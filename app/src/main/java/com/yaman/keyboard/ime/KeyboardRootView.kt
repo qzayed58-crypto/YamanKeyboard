@@ -438,7 +438,7 @@ private val specialColor get() = colors.special
         }
         val text = title(caption).apply { textSize = 13f; maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END }
         tile.addView(text, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
-        if (selected) tile.addView(TextView(context).apply { text = "✓"; textSize = 18f; typeface = Typeface.DEFAULT_BOLD; setTextColor(accent); gravity = Gravity.CENTER }, LayoutParams(dp(22), LayoutParams.MATCH_PARENT))
+        if (selected) tile.addView(TextView(context).apply { this.text = "✓"; textSize = 18f; typeface = Typeface.DEFAULT_BOLD; setTextColor(accent); gravity = Gravity.CENTER }, LayoutParams(dp(22), LayoutParams.MATCH_PARENT))
         tile.setOnClickListener {
             settingsSubpanel = null
             listener.onUiAction("setting", "$key|$value")
@@ -565,7 +565,7 @@ private val specialColor get() = colors.special
                 background = rounded(keyColor, 9)
             }
             val itemRow = LinearLayout(context).apply { orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR }
-            val pin = TextView(context).apply { text = if (pinned) "📌" else ""; gravity = Gravity.CENTER; setTextColor(textColor) }
+            val pin = TextView(context).apply { this.text = if (pinned) "📌" else ""; gravity = Gravity.CENTER; setTextColor(textColor) }
             itemRow.addView(pin, LayoutParams(dp(26), dp(34)))
             val value = TextView(context).apply {
                 this.text = text

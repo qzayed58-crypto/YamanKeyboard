@@ -43,7 +43,6 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private var speechRecognizer: SpeechRecognizer? = null
     private var dictationActive = false
     private var dictationTarget = TARGET_HOST
-    private var detectedSpeechLanguageTag = ""
     private var permissionRequestInProgress = false
     private var speechRestartRunnable: Runnable? = null
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -451,6 +450,8 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 if (Build.VERSION.SDK_INT >= 34) {
                     putExtra(RecognizerIntent.EXTRA_ENABLE_LANGUAGE_DETECTION, true)
                     putStringArrayListExtra(RecognizerIntent.EXTRA_LANGUAGE_DETECTION_ALLOWED_LANGUAGES, arrayListOf("ar-SA", "en-US"))
+                    putExtra(RecognizerIntent.EXTRA_ENABLE_LANGUAGE_SWITCH, RecognizerIntent.LANGUAGE_SWITCH_BALANCED)
+                    putStringArrayListExtra(RecognizerIntent.EXTRA_LANGUAGE_SWITCH_ALLOWED_LANGUAGES, arrayListOf("ar-SA", "en-US"))
                 } else {
                     putExtra(RecognizerIntent.EXTRA_LANGUAGE, if (lang == Lang.AR) "ar-SA" else "en-US")
                 }
@@ -484,13 +485,6 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         }
         override fun onPartialResults(partialResults: Bundle?) { }
         override fun onEvent(eventType: Int, params: Bundle?) { }
-        override fun onLanguageDetection(results: Bundle?) {
-            if (Build.VERSION.SDK_INT >= 34) {
-                results?.getString(SpeechRecognizer.DETECTED_LANGUAGE)?.let { detected ->
-                    detectedSpeechLanguageTag = detected
-                }
-            }
-        }
     }
 
     private fun scheduleSpeechRestart(delayMs: Long) {
