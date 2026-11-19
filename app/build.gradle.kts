@@ -11,6 +11,7 @@ android {
         applicationId = "com.yaman.keyboard"
         minSdk = 24
         targetSdk = 34
+        ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a") }
         versionCode = providers.gradleProperty("versionCode").orElse("1").get().toInt()
         versionName = providers.gradleProperty("versionName").orElse("0.1.0").get()
     }
