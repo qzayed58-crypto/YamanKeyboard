@@ -73,7 +73,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
 
     override fun onDestroy() {
         runCatching { clipboard.removePrimaryClipChangedListener(clipboardListener) }
-        if (active.get() === this) active = null
+        if (active?.get() === this) active = null
         super.onDestroy()
     }
 
