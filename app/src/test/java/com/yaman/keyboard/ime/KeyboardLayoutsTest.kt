@@ -38,6 +38,22 @@ class KeyboardLayoutsTest {
         assertEquals(listOf("١"), one.popup)
     }
 
+    @Test fun symbolsLayoutShowsArabicIndicDigitsUnderWesternDigits() {
+        assertEquals("1234567890", KeyboardLayouts.symbols.rows[0].map { (it.action as KeyAction.Text).text }.joinToString(""))
+        assertEquals("٠١٢٣٤٥٦٧٨٩", KeyboardLayouts.symbols.rows[1].map { (it.action as KeyAction.Text).text }.joinToString(""))
+    }
+
+    @Test fun backspaceRepeatRateIsTenPerSecondAfterInitialHold() {
+        assertEquals(400L, KeyboardTiming.BACKSPACE_INITIAL_HOLD_MS)
+        assertEquals(100L, KeyboardTiming.BACKSPACE_REPEAT_INTERVAL_MS)
+    }
+
+    @Test fun dictationFallbackFollowsKeyboardAndOffersArabicEnglishSwitching() {
+        assertEquals(DictationLanguagePolicy.ARABIC, DictationLanguagePolicy.fallbackFor(Lang.AR))
+        assertEquals(DictationLanguagePolicy.ENGLISH, DictationLanguagePolicy.fallbackFor(Lang.EN))
+        assertEquals(listOf("ar-SA", "en-US"), DictationLanguagePolicy.bilingualTags)
+    }
+
     @Test fun arabicBottomRowHasHarakatKeyInsteadOfDot() {
         val bottom = KeyboardLayouts.arabic.rows.last()
         assertTrue(bottom.any { it.action == KeyAction.SwitchHarakat })

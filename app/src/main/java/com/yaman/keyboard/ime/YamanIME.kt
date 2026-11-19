@@ -447,13 +447,12 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
                 putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, DictationLanguagePolicy.fallbackFor(lang))
                 if (Build.VERSION.SDK_INT >= 34) {
                     putExtra(RecognizerIntent.EXTRA_ENABLE_LANGUAGE_DETECTION, true)
-                    putStringArrayListExtra(RecognizerIntent.EXTRA_LANGUAGE_DETECTION_ALLOWED_LANGUAGES, arrayListOf("ar-SA", "en-US"))
+                    putStringArrayListExtra(RecognizerIntent.EXTRA_LANGUAGE_DETECTION_ALLOWED_LANGUAGES, ArrayList(DictationLanguagePolicy.bilingualTags))
                     putExtra(RecognizerIntent.EXTRA_ENABLE_LANGUAGE_SWITCH, RecognizerIntent.LANGUAGE_SWITCH_BALANCED)
-                    putStringArrayListExtra(RecognizerIntent.EXTRA_LANGUAGE_SWITCH_ALLOWED_LANGUAGES, arrayListOf("ar-SA", "en-US"))
-                } else {
-                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, if (lang == Lang.AR) "ar-SA" else "en-US")
+                    putStringArrayListExtra(RecognizerIntent.EXTRA_LANGUAGE_SWITCH_ALLOWED_LANGUAGES, ArrayList(DictationLanguagePolicy.bilingualTags))
                 }
             }
             recognizer.startListening(request)

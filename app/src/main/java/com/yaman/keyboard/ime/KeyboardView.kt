@@ -71,7 +71,7 @@ class KeyboardView(context: android.content.Context) : View(context) {
     private val repeat = object : Runnable {
         override fun run() {
             listener?.onKey(KeyAction.Backspace)
-            h.postDelayed(this, 120)
+            h.postDelayed(this, KeyboardTiming.BACKSPACE_REPEAT_INTERVAL_MS)
         }
     }
 
@@ -173,7 +173,7 @@ class KeyboardView(context: android.content.Context) : View(context) {
                 if (kr.key.action == KeyAction.Backspace) {
                     listener?.onKey(KeyAction.Backspace)
                     repeating = true
-                    h.postDelayed(repeat, 400)
+                    h.postDelayed(repeat, KeyboardTiming.BACKSPACE_INITIAL_HOLD_MS)
                 } else if (kr.key.action == KeyAction.Space) {
                     spaceStartX = e.x
                 } else if (kr.key.popup.isNotEmpty()) {

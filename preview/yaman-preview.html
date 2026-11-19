@@ -53,7 +53,7 @@ textarea:focus{outline:none;border-color:var(--ac)}
 .eh{font-size:12px;color:var(--mut);margin:10px 4px 4px;direction:rtl}
 .eg{direction:ltr}.eg button{color:var(--tx)}
 .eg.pkg{grid-template-columns:repeat(2,1fr);gap:4px}
-.eg.pkg button{font-size:18px;white-space:nowrap;overflow:hidden;background:var(--key);border-radius:8px;padding:8px 4px}
+.eg.pkg button{font-size:16px;white-space:normal;overflow:visible;line-height:1.15;min-height:56px;background:var(--key);border-radius:8px;padding:8px 4px}
 .eg.pr{grid-template-columns:repeat(4,1fr);gap:4px}
 .eg.pr button{font-size:20px;background:var(--key);border-radius:8px;padding:8px 2px}
 #lgp{display:none;position:absolute;z-index:6;width:210px;max-height:166px;overflow-y:auto;background:var(--card);border-radius:10px;box-shadow:0 4px 16px rgba(0,0,0,.35);direction:rtl;touch-action:pan-y;padding:2px;box-sizing:border-box}
@@ -136,7 +136,7 @@ const back=S("⌫","back");
 const lay={
 en:()=>[num(0),row("qwertyuiop",lp),row("asdfghjkl",lp),[S("⇧","shift"),...row("zxcvbnm",lp),back],bot(",","'\"","!?;:…",1)],
 ar:()=>[num(1),row("ضصثقفغعهخحج",ap),row("شسيبلاتنمكط",ap),[...row("ظزرذدءؤئىةو",ap),back],bot("،","؛\".؟!:…","",1,1)],
-sym:()=>[num(0),[..."@#$%&-+()/"].map(c=>T(c,c=="$"?"€£¥₹":c=="-"?"_–—":c=="("?"[{<«【「❨﴾":c==")"?"]}>»】」❩﴿":"")),[T("*"),T('"'),T("'"),T(":"),T(";","؛"),T("!"),T("?","؟"),back],bot(",","،","…",0)]
+sym:()=>[num(0),[...ad].map(c=>T(c)),[..."@#$%&-+()/"].map(c=>T(c,c=="$"?"€£¥₹":c=="-"?"_–—":c=="("?"[{<«【「❨﴾":c==")"?"]}>»】」❩﴿":"")),[T("*"),T('"'),T("'"),T(":"),T(";","؛"),T("!"),T("?","؟"),back],bot(",","،","…",0)]
 };
 const SKEY="yk-settings.v1";
 const DEF={kh:46,g:4,theme:"",defLang:"en",appLang:"ar",learn:true,fs:19,fw:400,order:["set","clip","emo","tr","mic"]};
@@ -222,7 +222,7 @@ function bindSpace(b,k){
 function bind(b,k){
  if(k.a=="space"){bindSpace(b,k);return}
  b.addEventListener("pointerdown",e=>{e.preventDefault();hide();
-  if(k.a=="back"){act(k);rep=setTimeout(function f(){del();rep=setTimeout(f,50)},400);return}
+  if(k.a=="back"){act(k);rep=setTimeout(function f(){del();rep=setTimeout(f,100)},400);return}
   if(k.p&&k.p.length){timer=setTimeout(()=>{timer=null;showPop(b,k)},400)}else if(k.a=="hk")showHarakat(b);else act(k)});
  b.addEventListener("pointerup",()=>{clearTimeout(rep);if(k.a=="back")return;
   if(timer){clearTimeout(timer);timer=null;act(k)}});

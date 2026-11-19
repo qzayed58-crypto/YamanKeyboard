@@ -15,6 +15,19 @@ sealed class KeyAction {
 
 enum class ShiftState { OFF, ON, CAPS }
 
+object KeyboardTiming {
+    const val BACKSPACE_INITIAL_HOLD_MS = 400L
+    const val BACKSPACE_REPEAT_INTERVAL_MS = 100L
+}
+
+object DictationLanguagePolicy {
+    const val ARABIC = "ar-SA"
+    const val ENGLISH = "en-US"
+    val bilingualTags = listOf(ARABIC, ENGLISH)
+
+    fun fallbackFor(layout: Lang): String = if (layout == Lang.AR) ARABIC else ENGLISH
+}
+
 data class Key(
     val label: String,
     val action: KeyAction,
@@ -67,6 +80,8 @@ object KeyboardLayouts {
         ch(it.toString(), if (arabic) listOf(ARABIC_DIGITS[it - '0'].toString()) else emptyList())
     }
 
+    private fun arabicDigitRow() = ARABIC_DIGITS.map { ch(it.toString()) }
+
     private val back = Key("⌫", KeyAction.Backspace, 1.5f, special = true)
 
     private fun bottomRow(
@@ -100,6 +115,7 @@ object KeyboardLayouts {
 
     val symbols = KeyboardLayout("symbols", listOf(
         numberRow(false),
+        arabicDigitRow(),
         listOf(
             ch("@"), ch("#"), ch("$", listOf("€", "£", "¥", "₹")), ch("%"), ch("&"),
             ch("-", listOf("_", "–", "—")), ch("+"), ch("(", listOf("[", "{", "<", "«", "【", "「", "❨", "﴾")),

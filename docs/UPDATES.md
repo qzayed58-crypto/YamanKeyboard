@@ -82,7 +82,7 @@ Validation is performed by the Android CI workflow before signed release publica
 
 ## Update 6: preview-matched panels, in-keyboard translation, and direct dictation
 
-The Android UI now follows the preview's fixed composition: suggestions above the icon-only toolbar, two-column settings tiles with choice panels and colour swatches, a draggable key-height handle, a compact translation row, and emoji-category tabs that stay fixed while the content scrolls. The emoji catalog retains each Arabic section heading and its original grid style; bracket pairs insert both marks and move the caret between them. Clipboard entries use the compact three-dot action menu, and a long press on Backspace now repeats at a moderate 120 ms interval after the initial hold delay.
+The Android UI now follows the preview's fixed composition: suggestions above the icon-only toolbar, two-column settings tiles with choice panels and colour swatches, a draggable key-height handle, a compact translation row, and emoji-category tabs that stay fixed while the content scrolls. The emoji catalog retains each Arabic section heading and its original grid style; bracket pairs insert both marks and move the caret between them. Clipboard entries use the compact three-dot action menu, and a long press on Backspace repeats at a moderate 100 ms interval after the initial hold delay.
 
 Translation opens inside the keyboard rather than launching another app. It identifies the typed text's language on-device and uses Google ML Kit models for translation; model downloads are requested only over Wi-Fi and are about 30 MB each. The target picker is therefore limited to ML Kit-supported languages, not the preview's roughly 250-language list. Translated text is inserted into the host field and the previous translation is replaced when the input changes.
 
@@ -91,3 +91,14 @@ The microphone requests Android's RECORD_AUDIO permission on first use and then 
 The CI workflow must pass before signing and publishing the APK. Source remains private; only the signed APK is public. The stable download URL remains `https://github.com/qzayed58-crypto/YamanKeyboard-Releases/releases/latest/download/YamanKeyboard-latest.apk`. Real-device behavior still requires a device check after CI.
 
 The single downloadable APK is configured for ARM32 (`armeabi-v7a`) and ARM64 (`arm64-v8a`) Android devices. x86 and x86_64 emulator binaries are excluded to reduce the APK size added by ML Kit's native translation runtime.
+
+
+## Update 7: stable language list, visible flower packs, and dual-number row
+
+The translation target picker is now a scrollable menu inside the keyboard rather than a separate popup window, so status refreshes no longer dismiss or flash it. Choosing a target keeps the existing flow: recognized or typed source text is translated, and the result is inserted into the active text field. The list contains every language supported by the installed on-device ML Kit translation models; it is not the preview's larger online-service list.
+
+Flower-package buttons now wrap onto two lines instead of replacing long sequences with ellipses. The symbols page shows Arabic-Indic digits (٠١٢٣٤٥٦٧٨٩) directly under the Western number row. Holding Backspace repeats at 100 ms per character after a 400 ms hold delay; each tap still deletes one character.
+
+Dictation now always sends the selected keyboard language as the fallback. On Android 14 and later, it also requests Arabic/English detection and balanced language switching when the installed recognizer supports them; older systems use the keyboard's current language. The app does not include text-to-speech or play recognized words. A sound cue owned by Android or the installed recognition service cannot be reliably muted by the keyboard without changing device-wide audio settings, and automatic language switching may be ignored by the recognition service. The browser preview was updated to match the flower wrapping, digits row, and moderate Backspace repeat.
+
+The APK still requires CI to pass before signed release publication. The source repository remains private, and the stable download address remains `https://github.com/qzayed58-crypto/YamanKeyboard-Releases/releases/latest/download/YamanKeyboard-latest.apk`. Hardware-dependent recognition behavior still needs a physical-device check.
