@@ -327,7 +327,7 @@ private val specialColor get() = colors.special
 
     private fun renderSuggestions() {
         suggestions.removeAllViews()
-        suggestions.visibility = if (suggestionsNow.isEmpty() || keyboardLayout.id != "en" || selectedPanel != null) View.GONE else View.VISIBLE
+        suggestions.visibility = if (suggestionsNow.isEmpty() || keyboardLayout.id !in setOf("en", "ar") || selectedPanel != null) View.GONE else View.VISIBLE
         if (suggestions.visibility == View.GONE) return
         repeat(3) { index ->
             val word = suggestionsNow.getOrNull(index).orEmpty()

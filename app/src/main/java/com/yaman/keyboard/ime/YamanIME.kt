@@ -14,6 +14,8 @@ import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.text.InputType
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.view.KeyEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
@@ -25,6 +27,7 @@ import com.yaman.keyboard.translate.TranslationLanguages
 import org.json.JSONArray
 import org.json.JSONObject
 import java.lang.ref.WeakReference
+import java.util.Locale
 
 class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootView.Listener {
 
@@ -57,6 +60,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private val clips = mutableListOf<ClipEntry>()
     private val recentEmojis = mutableListOf<String>()
     private val learnedWords = linkedMapOf<String, Int>()
+    private val learnedNextWords = linkedMapOf<String, LinkedHashMap<String, Int>>()
     private val suggestionEngine by lazy { SuggestionEngine.load(this) }
     private val prefs get() = KeyboardPreferences.read(this)
     private val localPrefs by lazy { getSharedPreferences(KeyboardPreferences.FILE, Context.MODE_PRIVATE) }
@@ -138,6 +142,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         when (action) {
             is KeyAction.Text -> {
                 val t = if (shift != ShiftState.OFF && lang.latin) action.text.uppercase() else action.text
+                if (isWordBoundary(t)) learnCompletedWord()
                 if (t.length == 1 && t in listOf(",", ".", "!", "?", ":", ";", "،", "؛", "؟") &&
                     ic.getTextBeforeCursor(1, 0)?.toString() == " ") ic.deleteSurroundingText(1, 0)
                 ic.commitText(t, 1)
@@ -150,7 +155,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 autoCap()
             }
             KeyAction.Backspace -> sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
-            KeyAction.Enter -> handleEnter()
+            KeyAction.Enter -> { learnCompletedWord(); handleEnter() }
             KeyAction.Shift -> {
                 val now = SystemClock.uptimeMillis()
                 shift = when {
@@ -189,6 +194,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                     toggleDictation(TARGET_HOST)
                 } else {
                     val id = if (value == "tr") "translate" else value
+                    if (id == "translate" && activePanel != "translate" && !hasInternetConnection()) showOfflineTranslationToast()
                     val nextPanel = if (activePanel == id) null else id
                     if (activePanel == "translate" && nextPanel != "translate") cancelTranslation()
                     activePanel = nextPanel
@@ -273,48 +279,86 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     }
 
     private fun currentSuggestions(prefs: KeyboardPreferences): List<String> {
-        if (lang != Lang.EN || symbols || prefs.fontSize < 1) return emptyList()
+        if (symbols || prefs.fontSize < 1) return emptyList()
         val ic = currentInputConnection ?: return emptyList()
         val type = currentInputEditorInfo?.inputType ?: 0
-        val variation = type and InputType.TYPE_MASK_VARIATION
         val cls = type and InputType.TYPE_MASK_CLASS
-        if (cls != InputType.TYPE_CLASS_TEXT || variation == InputType.TYPE_TEXT_VARIATION_PASSWORD ||
-            variation == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD || variation == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD ||
-            ic.getSelectedText(0)?.isNotEmpty() == true) return emptyList()
+        if (cls != InputType.TYPE_CLASS_TEXT || isSensitiveInput() || ic.getSelectedText(0)?.isNotEmpty() == true) return emptyList()
         val before = ic.getTextBeforeCursor(120, 0)?.toString().orEmpty()
-        if (before.isEmpty()) return suggestionEngine.suggest("", "", learnedWords, prefs.learnWords)
-        val match = Regex("[A-Za-z][A-Za-z']*$").find(before)
+        val match = Regex("[\\p{L}][\\p{L}\\p{M}'’]*$").find(before)
         val prefix = match?.value.orEmpty()
         val context = if (prefix.isEmpty()) before else before.dropLast(prefix.length)
-        return suggestionEngine.suggest(prefix, context, learnedWords, prefs.learnWords)
+        return suggestionEngine.suggest(
+            prefix = prefix,
+            beforeWord = context,
+            learned = learnedWords,
+            enabled = prefs.learnWords,
+            learnedNextWords = learnedNextWords,
+            includeBundledEnglish = lang == Lang.EN,
+        )
     }
 
     private fun acceptSuggestion(word: String) {
+        if (isSensitiveInput()) return
         val ic = currentInputConnection ?: return
         val before = ic.getTextBeforeCursor(120, 0)?.toString().orEmpty()
-        val m = Regex("[A-Za-z][A-Za-z']*$").find(before)
+        val m = Regex("[\\p{L}][\\p{L}\\p{M}'’]*$").find(before)
         val prefixLength = m?.value?.length ?: 0
+        val contextBefore = before.dropLast(prefixLength)
         ic.deleteSurroundingText(prefixLength, 0)
         if (prefixLength == 0 && before.isNotEmpty() && !before.last().isWhitespace() && before.last() !in "([{\"") ic.commitText(" ", 1)
         ic.commitText(word, 1)
         ic.commitText(" ", 1)
-        if (prefs.learnWords) remember(word)
+        remember(word, contextBefore)
         shift = ShiftState.OFF; autoCap(); activePanel = null
     }
 
     private fun learnCompletedWord() {
-        if (!prefs.learnWords) return
+        if (!prefs.learnWords || isSensitiveInput()) return
         val before = currentInputConnection?.getTextBeforeCursor(120, 0)?.toString().orEmpty()
-        val word = Regex("([A-Za-z][A-Za-z']*)[^A-Za-z']*$").find(before)?.groupValues?.getOrNull(1)
-            ?: return
-        remember(word)
+        val match = Regex("[\\p{L}][\\p{L}\\p{M}'’]*$").find(before) ?: return
+        remember(match.value, before.dropLast(match.value.length))
     }
 
-    private fun remember(word: String) {
-        if (!prefs.learnWords || word.length < 2) return
-        val key = word.lowercase()
+    private fun isWordBoundary(text: String): Boolean = text.any {
+        it.isWhitespace() || it in ".,!?:;،؛؟()[]{}"
+    }
+
+    private fun remember(word: String, contextBefore: String = "") {
+        if (!prefs.learnWords || isSensitiveInput()) return
+        val key = word.trim().lowercase(Locale.ROOT)
+        if (!WORD_REGEX.matches(key) || key.codePointCount(0, key.length) !in 2..40) return
+        if (key !in learnedWords && learnedWords.size >= MAX_LEARNED_WORDS) {
+            learnedWords.minByOrNull { it.value }?.key?.let(learnedWords::remove)
+        }
         learnedWords[key] = ((learnedWords[key] ?: 0) + 1).coerceAtMost(1000)
-        localPrefs.edit().putString("learned_words", JSONObject(learnedWords as Map<*, *>).toString()).apply()
+        val contextWords = WORD_REGEX.findAll(contextBefore).map { it.value.lowercase(Locale.ROOT) }.toList().takeLast(2)
+        if (contextWords.isNotEmpty()) {
+            val context = contextWords.joinToString(" ")
+            val followers = learnedNextWords.getOrPut(context) { linkedMapOf() }
+            followers[key] = ((followers[key] ?: 0) + 1).coerceAtMost(1000)
+            trimLearnedTransitions()
+        }
+        persistLearnedWords()
+    }
+
+    private fun trimLearnedTransitions() {
+        while (learnedNextWords.values.sumOf { it.size } > MAX_LEARNED_TRANSITIONS) {
+            val weakest = learnedNextWords.entries
+                .flatMap { (context, followers) -> followers.map { (word, count) -> Triple(context, word, count) } }
+                .minByOrNull { it.third } ?: return
+            learnedNextWords[weakest.first]?.remove(weakest.second)
+            if (learnedNextWords[weakest.first].isNullOrEmpty()) learnedNextWords.remove(weakest.first)
+        }
+    }
+
+    private fun persistLearnedWords() {
+        val transitions = JSONObject()
+        learnedNextWords.forEach { (context, followers) -> transitions.put(context, JSONObject(followers as Map<*, *>)) }
+        localPrefs.edit()
+            .putString("learned_words", JSONObject(learnedWords as Map<*, *>).toString())
+            .putString("learned_next_words", transitions.toString())
+            .apply()
     }
 
     private fun insertEmoji(before: String, after: String) {
@@ -351,7 +395,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                     scheduleTranslation()
                 }
             }
-            KeyAction.Enter -> scheduleTranslation(immediate = true)
+            KeyAction.Enter -> scheduleTranslation(immediate = true, showOfflineToast = true)
             KeyAction.Shift -> {
                 val now = SystemClock.uptimeMillis()
                 shift = when { now - lastShiftTap < 350 -> ShiftState.CAPS; shift == ShiftState.OFF -> ShiftState.ON; else -> ShiftState.OFF }
@@ -373,7 +417,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         scheduleTranslation()
     }
 
-    private fun scheduleTranslation(immediate: Boolean = false) {
+    private fun scheduleTranslation(immediate: Boolean = false, showOfflineToast: Boolean = false) {
         translationGeneration++
         val generation = translationGeneration
         translationEngine?.cancel()
@@ -387,6 +431,12 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 ic.deleteSurroundingText(previous.length, 0)
             }
             lastTranslationOutput = ""
+            refresh()
+            return
+        }
+        if (!hasInternetConnection()) {
+            translationStatus = ""
+            if (showOfflineToast) showOfflineTranslationToast()
             refresh()
             return
         }
@@ -408,6 +458,9 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                         if (translated != null) {
                             applyTranslationToHost(translated)
                             translationStatus = ""
+                        } else if (error == "network_unavailable") {
+                            translationStatus = ""
+                            if (showOfflineToast) showOfflineTranslationToast()
                         } else {
                             translationStatus = translationErrorText(error ?: "translation_failed")
                         }
@@ -453,15 +506,14 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
 
     private fun translationStatusText(state: String): String = when (state) {
         "detecting" -> if (prefs.appLanguage == "ar") "جارٍ تحديد اللغة…" else "Detecting language…"
-        "downloading" -> if (prefs.appLanguage == "ar") "يلزم تنزيل نموذج الترجمة عبر Wi‑Fi (نحو 30 MB)." else "Downloading translation model on Wi-Fi (about 30 MB)…"
         "translating" -> if (prefs.appLanguage == "ar") "جارٍ الترجمة…" else "Translating…"
         else -> state
     }
 
     private fun translationErrorText(error: String): String = when (error) {
         "unknown_source" -> if (prefs.appLanguage == "ar") "تعذّر تحديد لغة النص." else "Could not identify the text language."
-        "unsupported_target" -> if (prefs.appLanguage == "ar") "هذه اللغة غير مدعومة في الترجمة المحلية." else "This language is not supported for on-device translation."
-        "model_download_failed" -> if (prefs.appLanguage == "ar") "تعذّر تنزيل النموذج. اتصل بـ Wi‑Fi ثم أعد المحاولة." else "Could not download the model. Connect to Wi-Fi and retry."
+        "unsupported_target" -> if (prefs.appLanguage == "ar") "هذه اللغة غير مدعومة." else "This language is not supported."
+        "network_unavailable" -> ""
         else -> if (prefs.appLanguage == "ar") "تعذّرت الترجمة. أعد المحاولة." else "Translation failed. Please retry."
     }
 
@@ -595,15 +647,22 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         }
     }
 
+    private fun hasInternetConnection(): Boolean {
+        val manager = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return false
+        val network = manager.activeNetwork ?: return false
+        val capabilities = manager.getNetworkCapabilities(network) ?: return false
+        return capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+            capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+    }
+
+    private fun showOfflineTranslationToast() {
+        val message = if (prefs.appLanguage == "ar") "أنت غير متصل بالإنترنت" else "You are offline."
+        Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+    }
+
     private fun isSensitiveInput(): Boolean {
         val type = currentInputEditorInfo?.inputType ?: return false
-        val cls = type and InputType.TYPE_MASK_CLASS
-        val variation = type and InputType.TYPE_MASK_VARIATION
-        return (cls == InputType.TYPE_CLASS_TEXT && variation in setOf(
-            InputType.TYPE_TEXT_VARIATION_PASSWORD,
-            InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD,
-            InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD,
-        )) || (cls == InputType.TYPE_CLASS_NUMBER && variation == InputType.TYPE_NUMBER_VARIATION_PASSWORD)
+        return isSensitiveInputType(type)
     }
 
     private fun visibleClips(): List<ClipEntry> = clips.sortedWith(compareByDescending<ClipEntry> { it.pinned }.thenByDescending { it.time })
@@ -648,7 +707,33 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         }
         runCatching {
             val o = JSONObject(localPrefs.getString("learned_words", "{}"))
-            o.keys().forEach { learnedWords[it] = o.optInt(it) }
+            val keys = o.keys()
+            while (keys.hasNext() && learnedWords.size < MAX_LEARNED_WORDS) {
+                val key = keys.next().lowercase(Locale.ROOT)
+                val count = o.optInt(key).coerceIn(1, 1000)
+                if (WORD_REGEX.matches(key) && key.codePointCount(0, key.length) in 2..40) learnedWords[key] = count
+            }
+        }
+        runCatching {
+            val outer = JSONObject(localPrefs.getString("learned_next_words", "{}"))
+            val contexts = outer.keys()
+            var total = 0
+            while (contexts.hasNext() && total < MAX_LEARNED_TRANSITIONS) {
+                val context = contexts.next().lowercase(Locale.ROOT)
+                val contextTokens = WORD_REGEX.findAll(context).map { it.value }.toList()
+                if (contextTokens.isEmpty() || contextTokens.size > 2) continue
+                val source = outer.optJSONObject(context) ?: continue
+                val keys = source.keys()
+                val followers = linkedMapOf<String, Int>()
+                while (keys.hasNext() && total < MAX_LEARNED_TRANSITIONS) {
+                    val word = keys.next().lowercase(Locale.ROOT)
+                    val count = source.optInt(word).coerceIn(1, 1000)
+                    if (!WORD_REGEX.matches(word) || word.codePointCount(0, word.length) !in 2..40) continue
+                    followers[word] = count
+                    total++
+                }
+                if (followers.isNotEmpty()) learnedNextWords[contextTokens.joinToString(" ")] = followers
+            }
         }
     }
 
@@ -665,6 +750,9 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     companion object {
         private const val TARGET_HOST = "host"
         private const val TARGET_TRANSLATION = "translation"
+        private const val MAX_LEARNED_WORDS = 1000
+        private const val MAX_LEARNED_TRANSITIONS = 2000
+        private val WORD_REGEX = Regex("[\\p{L}][\\p{L}\\p{M}'’]*")
         private var active: WeakReference<YamanIME>? = null
         fun onMicPermissionResult(granted: Boolean) { active?.get()?.translationPermissionResult(granted) }
     }

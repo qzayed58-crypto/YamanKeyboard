@@ -12,8 +12,8 @@ android {
         minSdk = 24
         targetSdk = 34
         ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a") }
-        versionCode = providers.gradleProperty("versionCode").orElse("1").get().toInt()
-        versionName = providers.gradleProperty("versionName").orElse("0.1.0").get()
+        versionCode = providers.gradleProperty("versionCode").orElse("15").get().toInt()
+        versionName = providers.gradleProperty("versionName").orElse("0.1.15").get()
     }
 
     // Release signing is only configured when these env vars exist (CI secrets).
