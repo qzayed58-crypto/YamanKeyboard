@@ -348,8 +348,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private fun remember(word: String, contextBefore: String = "") {
         if (!prefs.learnWords || isSensitiveInput()) return
         val key = word.trim().lowercase(Locale.ROOT)
-        if (!WORD_REGEX.matches(key) || key.codePointCount(0, key.length) !in 2..40) return
-        if (!isSuggestionLanguageText(key, lang)) return
+        if (!isLearnableSuggestionWord(key, lang)) return
         if (key !in learnedWords && learnedWords.size >= MAX_LEARNED_WORDS) {
             learnedWords.minByOrNull { it.value }?.key?.let(learnedWords::remove)
         }
@@ -808,7 +807,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             while (keys.hasNext() && target.size < MAX_LEARNED_WORDS) {
                 val key = keys.next().lowercase(Locale.ROOT)
                 val count = source.optInt(key).coerceIn(1, 1000)
-                if (WORD_REGEX.matches(key) && key.codePointCount(0, key.length) in 2..40 && isSuggestionLanguageText(key, language)) {
+                if (isLearnableSuggestionWord(key, language)) {
                     target[key] = maxOf(target[key] ?: 0, count)
                 }
             }
@@ -831,7 +830,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 while (keys.hasNext() && total < MAX_LEARNED_TRANSITIONS) {
                     val word = keys.next().lowercase(Locale.ROOT)
                     val count = source.optInt(word).coerceIn(1, 1000)
-                    if (!WORD_REGEX.matches(word) || word.codePointCount(0, word.length) !in 2..40 || !isSuggestionLanguageText(word, language)) continue
+                    if (!isLearnableSuggestionWord(word, language)) continue
                     followers[word] = maxOf(followers[word] ?: 0, count)
                     total++
                 }

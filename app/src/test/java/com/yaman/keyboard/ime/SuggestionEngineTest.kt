@@ -28,6 +28,21 @@ class SuggestionEngineTest {
         assertTrue(engine.suggest("ther", "", learned, false).none { it.equals("theremin", ignoreCase = true) })
     }
 
+    @Test fun englishWordLearnedOnceIsSuggestedFromItsFirstOrSecondLetter() {
+        val learnedOnce = mapOf("theremin" to 1)
+        listOf("t", "th").forEach { prefix ->
+            val result = engine.suggest(prefix, "", learnedOnce, enabled = true, language = Lang.EN)
+            assertTrue("Expected the one-time learned word for prefix $prefix", result.any { it.equals("theremin", ignoreCase = true) })
+        }
+    }
+
+    @Test fun oneLetterWordsCanBeLearnedOnlyInTheirLanguage() {
+        assertTrue(isLearnableSuggestionWord("a", Lang.EN))
+        assertTrue(isLearnableSuggestionWord("و", Lang.AR))
+        assertFalse(isLearnableSuggestionWord("و", Lang.EN))
+        assertFalse(isLearnableSuggestionWord("a", Lang.AR))
+    }
+
     @Test fun arabicContextReturnsFourCommonFollowingWords() {
         val result = engine.suggest("", "أنا", enabled = false, language = Lang.AR)
         assertEquals(4, result.size)
@@ -44,6 +59,18 @@ class SuggestionEngineTest {
             language = Lang.AR,
         )
         assertTrue(result.any { it == "أبجد" })
+        assertTrue(result.all { isSuggestionLanguageText(it, Lang.AR) })
+    }
+
+    @Test fun aSingleArabicWordLearnedOnceRemainsVisibleForAnUnusualPrefix() {
+        val result = engine.suggest(
+            prefix = "قز",
+            beforeWord = "",
+            learned = mapOf("قزح" to 1),
+            enabled = true,
+            language = Lang.AR,
+        )
+        assertEquals(listOf("قزح"), result)
         assertTrue(result.all { isSuggestionLanguageText(it, Lang.AR) })
     }
 
@@ -88,11 +115,11 @@ class SuggestionEngineTest {
         assertFalse(result.any { it == "hello" })
     }
 
-    @Test fun arabicBarNeverShowsOnlyOneSuggestion() {
+    @Test fun arabicBarStillHidesUnsupportedPrefixesWithoutLearnedMatches() {
         val result = engine.suggest(
             prefix = "ززز",
             beforeWord = "",
-            learned = mapOf("زززة" to 20),
+            learned = emptyMap(),
             enabled = true,
             language = Lang.AR,
         )
