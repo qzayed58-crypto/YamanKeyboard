@@ -715,19 +715,21 @@ private val specialColor get() = colors.special
                     val grid = GridLayout(context).apply { columnCount = columns; useDefaultMargins = false; alignmentMode = GridLayout.ALIGN_BOUNDS }
                     section.items.forEach { item ->
                         val cell = TextView(context).apply {
-                            val packageCell = section.style == EmojiGridStyle.PACKAGES
+                            val packageCell = section.style == EmojiGridStyle.PACKAGES ||
+                                section.style == EmojiGridStyle.FLOWER_PACKAGES
                             val multiLineCell = section.style != EmojiGridStyle.STANDARD
                             text = if (packageCell) spacedEmojiSequence(item.label) else item.label
                             textSize = when (section.style) {
                                 EmojiGridStyle.STANDARD -> 23f
                                 EmojiGridStyle.PACKAGES -> 23f
+                                EmojiGridStyle.FLOWER_PACKAGES -> 18f
                                 EmojiGridStyle.PAIRS -> 20f
                             }
                             gravity = Gravity.CENTER
                             setTextColor(textColor)
                             maxLines = emojiGridCellMaxLines(section.style)
                             ellipsize = if (multiLineCell) null else android.text.TextUtils.TruncateAt.END
-                            setPadding(dp(if (section.style == EmojiGridStyle.PACKAGES) 4 else 1), dp(if (section.style == EmojiGridStyle.STANDARD) 5 else 7), dp(if (section.style == EmojiGridStyle.PACKAGES) 4 else 1), dp(if (section.style == EmojiGridStyle.STANDARD) 5 else 7))
+                            setPadding(dp(if (packageCell) 4 else 1), dp(if (section.style == EmojiGridStyle.STANDARD) 5 else 7), dp(if (packageCell) 4 else 1), dp(if (section.style == EmojiGridStyle.STANDARD) 5 else 7))
                             background = if (section.style == EmojiGridStyle.STANDARD) null else rounded(keyColor, 8)
                             contentDescription = item.label
                             isClickable = true
@@ -739,6 +741,7 @@ private val specialColor get() = colors.special
                         val height = when (section.style) {
                             EmojiGridStyle.STANDARD -> dp(42)
                             EmojiGridStyle.PACKAGES -> dp(76)
+                            EmojiGridStyle.FLOWER_PACKAGES -> dp(48)
                             EmojiGridStyle.PAIRS -> dp(64)
                         }
                         val lp = GridLayout.LayoutParams(

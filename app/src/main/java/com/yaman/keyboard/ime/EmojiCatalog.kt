@@ -6,16 +6,24 @@ import org.json.JSONObject
 
 data class EmojiItem(val label: String, val before: String, val after: String = "")
 data class EmojiCategory(val id: String, val icon: String, val nameAr: String, val nameEn: String)
-enum class EmojiGridStyle { STANDARD, PACKAGES, PAIRS }
+enum class EmojiGridStyle { STANDARD, PACKAGES, FLOWER_PACKAGES, PAIRS }
 data class EmojiSection(val heading: String, val style: EmojiGridStyle, val items: List<EmojiItem>)
 
 fun emojiGridColumnCount(style: EmojiGridStyle): Int = when (style) {
     EmojiGridStyle.STANDARD -> 8
     EmojiGridStyle.PACKAGES -> 1
+    EmojiGridStyle.FLOWER_PACKAGES -> 2
     EmojiGridStyle.PAIRS -> 4
 }
 
 fun emojiGridCellMaxLines(style: EmojiGridStyle): Int = if (style == EmojiGridStyle.STANDARD) 1 else 2
+
+fun emojiGridStyleFor(category: String, isPairs: Boolean, isPackages: Boolean): EmojiGridStyle = when {
+    isPairs -> EmojiGridStyle.PAIRS
+    isPackages && category == "flowers" -> EmojiGridStyle.FLOWER_PACKAGES
+    isPackages -> EmojiGridStyle.PACKAGES
+    else -> EmojiGridStyle.STANDARD
+}
 
 /** Adds visual separation without splitting variation selectors, modifiers, flags, or ZWJ emoji. */
 fun spacedEmojiSequence(value: String): String {
@@ -84,36 +92,32 @@ class EmojiCatalog private constructor(private val groups: Map<String, List<Emoj
                     val keys = root.keys()
                     while (keys.hasNext()) {
                         val key = keys.next()
-                        put(key, parseSections(root.opt(key)))
+                        put(key, parseSections(root.opt(key), key))
                     }
                 }
             }.getOrDefault(emptyMap())
             return EmojiCatalog(groups)
         }
 
-        private fun parseSections(value: Any?): List<EmojiSection> = when (value) {
+        private fun parseSections(value: Any?, category: String): List<EmojiSection> = when (value) {
             is JSONArray -> {
                 if (value.length() > 0 && value.opt(0) is JSONObject) {
                     buildList {
                         for (i in 0 until value.length()) {
                             val obj = value.optJSONObject(i) ?: continue
-                            add(parseSection(obj))
+                            add(parseSection(obj, category))
                         }
                     }
                 } else {
                     listOf(EmojiSection("", EmojiGridStyle.STANDARD, parseItems(value, EmojiGridStyle.STANDARD, false)))
                 }
             }
-            is JSONObject -> listOf(parseSection(value))
+            is JSONObject -> listOf(parseSection(value, category))
             else -> emptyList()
         }
 
-        private fun parseSection(section: JSONObject): EmojiSection {
-            val style = when {
-                section.optBoolean("pr") -> EmojiGridStyle.PAIRS
-                section.optBoolean("pk") -> EmojiGridStyle.PACKAGES
-                else -> EmojiGridStyle.STANDARD
-            }
+        private fun parseSection(section: JSONObject, category: String): EmojiSection {
+            val style = emojiGridStyleFor(category, section.optBoolean("pr"), section.optBoolean("pk"))
             val entries = section.optJSONArray("i") ?: JSONArray()
             return EmojiSection(
                 heading = section.optString("h", ""),

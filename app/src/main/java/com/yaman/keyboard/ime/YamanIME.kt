@@ -19,7 +19,6 @@ import android.net.NetworkCapabilities
 import android.view.KeyEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
-import android.view.inputmethod.ExtractedTextRequest
 import android.widget.Toast
 import androidx.core.content.ContextCompat
 import com.google.android.material.snackbar.Snackbar
@@ -44,8 +43,6 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private var translationDraft = ""
     private var translationSelectionStart = 0
     private var translationSelectionEnd = 0
-    private var applyingTranslationOutput = false
-    private var expectedHostSelection: Pair<Int, Int>? = null
     private var translationStatus = ""
     private var lastTranslationOutput = ""
     private var translationGeneration = 0
@@ -90,7 +87,6 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
 
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
         super.onStartInputView(info, restarting)
-        expectedHostSelection = null
         lang = Lang.fromId(prefs.defaultLanguage)
         val cls = info.inputType and InputType.TYPE_MASK_CLASS
         symbols = cls == InputType.TYPE_CLASS_NUMBER || cls == InputType.TYPE_CLASS_PHONE
@@ -112,13 +108,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         candidatesEnd: Int,
     ) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
-        if (applyingTranslationOutput || activePanel != "translate" || root?.translationInputFocused != true) return
-        if (oldSelStart == newSelStart && oldSelEnd == newSelEnd) return
-        val expected = expectedHostSelection
-        expectedHostSelection = null
-        if (expected == (-1 to -1) || expected == (newSelStart to newSelEnd)) return
-        activePanel = null
-        refresh()
+        // Host cursor updates are expected while applying translation results; keep the panel open.
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
@@ -496,20 +486,12 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             translationStatus = if (prefs.appLanguage == "ar") "افتح حقل كتابة أولاً." else "Open a text field first."
             return
         }
-        applyingTranslationOutput = true
-        expectedHostSelection = -1 to -1
-        try {
-            val previous = lastTranslationOutput
-            if (previous.isNotEmpty() && ic.getTextBeforeCursor(previous.length, 0)?.toString() == previous) {
-                ic.deleteSurroundingText(previous.length, 0)
-            }
-            ic.commitText(text, 1)
-        } finally {
-            applyingTranslationOutput = false
+        val previous = lastTranslationOutput
+        if (previous.isNotEmpty() && ic.getTextBeforeCursor(previous.length, 0)?.toString() == previous) {
+            ic.deleteSurroundingText(previous.length, 0)
         }
+        ic.commitText(text, 1)
         lastTranslationOutput = text
-        val selection = runCatching { ic.getExtractedText(ExtractedTextRequest(), 0) }.getOrNull()
-        expectedHostSelection = selection?.let { it.selectionStart to it.selectionEnd } ?: (-1 to -1)
     }
 
     private fun translationStatusText(state: String): String = when (state) {

@@ -11,11 +11,16 @@ class EmojiCatalogTest {
         assertNotEquals(packageText, spacedEmojiSequence(packageText))
     }
 
-    @Test fun packageSectionsUseOneFullWidthCellPerRow() {
+    @Test fun referenceFlowerPackagesUseTwoColumnsWithoutChangingOtherPackages() {
         assertEquals(1, emojiGridColumnCount(EmojiGridStyle.PACKAGES))
+        assertEquals(2, emojiGridColumnCount(EmojiGridStyle.FLOWER_PACKAGES))
         assertEquals(8, emojiGridColumnCount(EmojiGridStyle.STANDARD))
         assertEquals(4, emojiGridColumnCount(EmojiGridStyle.PAIRS))
+        assertEquals(EmojiGridStyle.FLOWER_PACKAGES, emojiGridStyleFor("flowers", false, true))
+        assertEquals(EmojiGridStyle.PACKAGES, emojiGridStyleFor("hearts", false, true))
+        assertEquals(EmojiGridStyle.PAIRS, emojiGridStyleFor("flowers", true, true))
         assertEquals(2, emojiGridCellMaxLines(EmojiGridStyle.PACKAGES))
+        assertEquals(2, emojiGridCellMaxLines(EmojiGridStyle.FLOWER_PACKAGES))
         assertEquals(2, emojiGridCellMaxLines(EmojiGridStyle.PAIRS))
         assertEquals(1, emojiGridCellMaxLines(EmojiGridStyle.STANDARD))
     }
