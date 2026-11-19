@@ -1,0 +1,11 @@
+<resources>
+    <string name="app_name">Yaman Keyboard</string>
+    <string name="ime_name">Yaman Keyboard</string>
+    <string name="step_enable">1. Enable keyboard</string>
+    <string name="step_select">2. Select as current keyboard</string>
+    <string name="test_hint">Type here to test the keyboard</string>
+    <string name="status_enabled">Enabled in system settings</string>
+    <string name="status_not_enabled">Not enabled yet</string>
+    <string name="status_default">Currently the default keyboard</string>
+    <string name="status_not_default">Not the default keyboard</string>
+</resources>

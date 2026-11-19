@@ -1,0 +1,133 @@
+package com.yaman.keyboard.ime
+
+/** Pure Kotlin (no Android deps) so layouts are unit-testable. */
+sealed class KeyAction {
+    data class Text(val text: String) : KeyAction()
+    object Shift : KeyAction()
+    object Backspace : KeyAction()
+    object Enter : KeyAction()
+    object Space : KeyAction()
+    object SwitchSymbols : KeyAction()
+    object SwitchLetters : KeyAction()
+    object SwitchLanguage : KeyAction()
+    object SwitchHarakat : KeyAction()
+}
+
+enum class ShiftState { OFF, ON, CAPS }
+
+data class Key(
+    val label: String,
+    val action: KeyAction,
+    val weight: Float = 1f,
+    val popup: List<String> = emptyList(),
+    val special: Boolean = false,
+)
+
+data class KeyboardLayout(val id: String, val rows: List<List<Key>>)
+
+enum class Lang(val id: String, val displayName: String, val latin: Boolean) {
+    EN("en", "English", true),
+    AR("ar", "العربية", false);
+
+    val layout: KeyboardLayout get() = if (this == EN) KeyboardLayouts.english else KeyboardLayouts.arabic
+
+    companion object {
+        fun fromId(id: String?) = values().firstOrNull { it.id == id } ?: EN
+    }
+}
+
+object KeyboardLayouts {
+
+    private fun ch(c: String, popup: List<String> = emptyList()) =
+        Key(c, KeyAction.Text(c), popup = popup)
+
+    private fun letters(chars: String, popups: Map<String, List<String>> = emptyMap()) =
+        chars.map { ch(it.toString(), popups[it.toString()].orEmpty()) }
+
+    private val latinPopups = mapOf(
+        "a" to listOf("à", "á", "â", "ä", "ã", "å", "æ"),
+        "e" to listOf("è", "é", "ê", "ë", "ē"),
+        "i" to listOf("ì", "í", "î", "ï"),
+        "o" to listOf("ò", "ó", "ô", "ö", "õ", "œ"),
+        "u" to listOf("ù", "ú", "û", "ü"),
+        "c" to listOf("ç"), "n" to listOf("ñ"), "s" to listOf("ß"),
+        "y" to listOf("ý", "ÿ"),
+    )
+
+    private val arabicPopups = mapOf(
+        "ا" to listOf("أ", "إ", "آ", "ء"),
+        "ي" to listOf("ى", "ئ"),
+        "و" to listOf("ؤ"),
+        "ه" to listOf("ة"),
+    )
+
+    private const val ARABIC_DIGITS = "٠١٢٣٤٥٦٧٨٩"
+
+    private fun numberRow(arabic: Boolean) = "1234567890".map {
+        ch(it.toString(), if (arabic) listOf(ARABIC_DIGITS[it - '0'].toString()) else emptyList())
+    }
+
+    private val back = Key("⌫", KeyAction.Backspace, 1.5f, special = true)
+
+    private fun bottomRow(
+        comma: String, commaPopup: List<String>, dotPopup: List<String>, toSymbols: Boolean = true,
+        harakat: Boolean = false,
+    ) = listOf(
+        if (toSymbols) Key("?123", KeyAction.SwitchSymbols, 1.5f, special = true)
+        else Key("ABC", KeyAction.SwitchLetters, 1.5f, special = true),
+        Key("🌐", KeyAction.SwitchLanguage, 1.2f, special = true),
+        ch(comma, commaPopup),
+        Key(" ", KeyAction.Space, 4f),
+        if (harakat) Key("\u0640\u064E", KeyAction.SwitchHarakat, 1f, special = true) else ch(".", dotPopup),
+        Key("⏎", KeyAction.Enter, 1.5f, special = true),
+    )
+
+    val english = KeyboardLayout("en", listOf(
+        numberRow(false),
+        letters("qwertyuiop", latinPopups),
+        letters("asdfghjkl", latinPopups),
+        listOf(Key("⇧", KeyAction.Shift, 1.5f, special = true)) + letters("zxcvbnm", latinPopups) + back,
+        bottomRow(",", listOf("'", "\""), listOf("!", "?", ";", ":", "…")),
+    ))
+
+    val arabic = KeyboardLayout("ar", listOf(
+        numberRow(true),
+        letters("ضصثقفغعهخحج", arabicPopups),
+        letters("شسيبلاتنمكط", arabicPopups),
+        letters("ظزرذدءؤئىةو", arabicPopups) + back,
+        bottomRow("،", listOf("؛", "\"", ".", "؟", "!", ":", "…"), emptyList(), harakat = true),
+    ))
+
+    val symbols = KeyboardLayout("symbols", listOf(
+        numberRow(false),
+        listOf(
+            ch("@"), ch("#"), ch("$", listOf("€", "£", "¥", "₹")), ch("%"), ch("&"),
+            ch("-", listOf("_", "–", "—")), ch("+"), ch("(", listOf("[", "{", "<", "«", "【", "「", "❨", "﴾")),
+            ch(")", listOf("]", "}", ">", "»", "】", "」", "❩", "﴿")), ch("/"),
+        ),
+        listOf(
+            ch("*"), ch("\""), ch("'"), ch(":"), ch(";", listOf("؛")), ch("!"), ch("?", listOf("؟")), back,
+        ),
+        bottomRow(",", listOf("،"), listOf("…"), toSymbols = false),
+    ))
+
+    private const val TATWEEL = "\u0640"
+
+    /** Arabic diacritics. The key label shows the mark on a tatweel; tapping inserts only the mark. */
+    val harakatMarks: List<String> = listOf(
+        "\u064E", "\u064F", "\u0650", "\u0652", "\u0651", "\u064B", "\u064C", "\u064D",
+        "\u0651\u064E", "\u0651\u064F", "\u0651\u0650", "\u0651\u064B", "\u0651\u064C", "\u0651\u064D",
+        "\u0653", "\u0654", "\u0655", "\u0670", "\u0656", "\u0657", "\u0658",
+    )
+
+    val harakat = KeyboardLayout("harakat",
+        (harakatMarks.map { Key(TATWEEL + it, KeyAction.Text(it)) } + Key(TATWEEL, KeyAction.Text(TATWEEL)))
+            .chunked(8) + listOf(listOf(
+                Key("أبج", KeyAction.SwitchLetters, 1.5f, special = true),
+                Key("🌐", KeyAction.SwitchLanguage, 1.2f, special = true),
+                Key(" ", KeyAction.Space, 4f),
+                back,
+                Key("⏎", KeyAction.Enter, 1.5f, special = true),
+            ))
+    )
+}

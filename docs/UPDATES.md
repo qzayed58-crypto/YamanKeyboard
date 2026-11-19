@@ -1,0 +1,72 @@
+# Yaman Keyboard: updates and status
+
+Two parts ship together in this zip:
+
+* `app/` is the real Android keyboard (Kotlin). **Written, never compiled or run on a device.** The first GitHub Actions run is its first real test.
+* `preview/yaman-preview.html` is a browser preview used to design the features. It is **not** the keyboard. Open it in a browser to try the layouts and panels.
+
+## Preview features (design reference)
+
+| Area | Details |
+|---|---|
+| Layouts | Arabic, English, symbols. Long-press alternatives. Shift and caps lock. Backspace repeat. Number row. |
+| Toolbar | One row of icons only: settings, clipboard, microphone, emoji, translate. |
+| Settings panel | Key height, key spacing, theme (auto, light, dark). |
+| Clipboard | Up to 100 entries, FIFO, pinned entries never evicted ("full" notice if all pinned), tap to paste at once, delete icon, three-dot menu (paste, delete, pin/unpin), pinned on top. |
+| Microphone | One tap starts dictation and asks for permission once. |
+| Emoji | 19 tabs: recent, flowers, hearts, brackets, Arabic, smileys, people, animals, food, travel, activities, objects, symbols, flags (269), drawings, punctuation, math, misc, Greek. Unicode up to 15.1. |
+| Flowers tab | Flower emoji, plants, garden friends, flower symbols, 80+ rose and flower packs, romantic combos, dividers, ASCII roses. |
+| Hearts tab | Outline-only heart and shapes, outline heart combos, mono hearts, colored hearts. |
+| Brackets tab | About 70 bracket pairs (inserts both, caret between), code and formatting pairs, single brackets. |
+| Arabic tab | Diacritics, Quranic marks, Arabic symbols, digits, extra letters. |
+| Arabic layout | The dot key is replaced by a diacritics key. One tap opens all diacritics. The dot is in the symbols layout and under long-press of the Arabic comma. |
+| Translate popup | One compact row: input field and target-language chip. Source language is auto-detected. Translates live while typing (re-translating the whole sentence and replacing the previous result in the main field). Tapping the chip opens a scrollable list (5 visible) of 250 Google Translate languages. |
+
+Preview limits: the browser preview translates with Claude (pages cannot reach Google). The real app is planned to use Google ML Kit on-device translation.
+
+## Android project status
+
+| Item | State |
+|---|---|
+| Phase 1 keyboard (Arabic, English, symbols, long-press, shift, auto-cap, IME actions) | Written, untested on device |
+| Arabic diacritics key and layout (tap key, pick a mark, returns to letters) | Written (differs from the preview: it switches the key grid instead of a popup) |
+| Dot moved out of Arabic layout, bracket alternatives on ( and ) in symbols | Written |
+| `TranslationLanguages.kt` (250 languages) with unit tests | Written, translation itself not built |
+| Clipboard manager, emoji/symbol panels, toolbar, voice, translation, AI, themes | **Not ported yet** (preview only) |
+
+Unit tests: `KeyboardLayoutsTest`, `TranslationLanguagesTest`.
+
+## Update 2: settings tiles, height handle, movable toolbar
+
+The preview is now one fixed screen: a text field above the keyboard, no scrolling, no extra pages.
+
+| Area | Details |
+|---|---|
+| Settings panel | Rectangular tiles, two per row: key height, default language, app language, letter size, letter weight, key spacing, theme, word learning (on/off). Tapping a tile with choices opens its list; tap a choice to apply it. |
+| Key height | Tapping the tile returns to the keyboard. A handle appears above the keys: drag it up or down (34 to 66). A **Done** button under the keys saves the value. |
+| Default language | The language the keyboard opens in (Arabic or English). |
+| App language | Arabic (default) or the system language. In the preview it changes the settings panel only. |
+| Letter size | Small, medium, large, extra large (16 to 25). |
+| Letter weight | Thin, regular, bold. |
+| Toolbar order | Long-press an icon, then drag it sideways. The other icons slide over to make room. The order is saved. |
+| Saving | Settings are kept in the browser (`localStorage`). |
+
+Not ported to Android yet: everything in this update is preview only. The Android keyboard still has the Phase 1 scope listed above.
+
+## Update 3: space-bar swipe and ten colour themes
+
+| Area | Details |
+|---|---|
+| Space bar swipe | Drag left or right on the space bar to switch to the next language. While dragging past 40 px the bar shows the next language name with an arrow. A plain tap still types a space. |
+| Themes | The Theme tile now offers Auto, Light, Dark and ten colour themes: ocean blue, midnight blue, ruby red, rose, emerald, mint, violet, sunset orange, gold, graphite teal. Each one restyles the keyboard, keys, special keys and the text field. Each choice shows a colour swatch. |
+
+Still preview only: neither feature is ported to the Android code yet.
+
+## Update 4: word learning switch and space-bar label
+
+| Area | Details |
+|---|---|
+| Word learning | Learning runs silently in the background and learned words are never deleted or listed. The settings tile is only an on/off switch; off stops both learning and using learned words (the data stays). |
+| Space-bar label | The language name is drawn at 70% of the chosen letter size, between two small obtuse-angle chevrons (`‹ English ›`). The swipe still shows the next language name while dragging. |
+
+Still preview only.

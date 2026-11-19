@@ -1,0 +1,71 @@
+package com.yaman.keyboard.ime
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class KeyboardLayoutsTest {
+    private val all = listOf(KeyboardLayouts.english, KeyboardLayouts.arabic, KeyboardLayouts.symbols, KeyboardLayouts.harakat)
+    private fun KeyboardLayout.keys() = rows.flatten()
+    private fun KeyboardLayout.texts() =
+        keys().map { it.action }.filterIsInstance<KeyAction.Text>().map { it.text }
+
+    @Test fun everyRowIsNonEmpty() = all.forEach { l -> l.rows.forEach { assertTrue(l.id, it.isNotEmpty()) } }
+
+    @Test fun everyLayoutHasCoreKeys() = all.forEach { l ->
+        val actions = l.keys().map { it.action }
+        assertTrue(l.id, KeyAction.Space in actions)
+        assertTrue(l.id, KeyAction.Enter in actions)
+        assertTrue(l.id, KeyAction.Backspace in actions)
+        assertTrue(l.id, KeyAction.SwitchLanguage in actions)
+    }
+
+    @Test fun noDuplicatePrimaryKeys() = all.forEach { l ->
+        assertEquals(l.id, l.texts().size, l.texts().toSet().size)
+    }
+
+    @Test fun arabicHasAll28BaseLetters() {
+        val present = KeyboardLayouts.arabic.texts().toSet()
+        "ابتثجحخدذرزسشصضطظعغفقكلمنهوي".forEach { assertTrue("missing $it", it.toString() in present) }
+    }
+
+    @Test fun englishHasAll26Letters() {
+        val present = KeyboardLayouts.english.texts().toSet()
+        ('a'..'z').forEach { assertTrue("missing $it", it.toString() in present) }
+    }
+
+    @Test fun arabicDigitsAvailableOnNumberRow() {
+        val one = KeyboardLayouts.arabic.rows[0].first { (it.action as KeyAction.Text).text == "1" }
+        assertEquals(listOf("١"), one.popup)
+    }
+
+    @Test fun arabicBottomRowHasHarakatKeyInsteadOfDot() {
+        val bottom = KeyboardLayouts.arabic.rows.last()
+        assertTrue(bottom.any { it.action == KeyAction.SwitchHarakat })
+        assertTrue(bottom.none { (it.action as? KeyAction.Text)?.text == "." })
+        val comma = bottom.first { (it.action as? KeyAction.Text)?.text == "،" }
+        assertTrue("." in comma.popup)
+    }
+
+    @Test fun englishAndSymbolsKeepTheDot() {
+        assertTrue("." in KeyboardLayouts.english.texts())
+        assertTrue("." in KeyboardLayouts.symbols.texts())
+    }
+
+    @Test fun harakatLayoutHasAllMainMarks() {
+        val t = KeyboardLayouts.harakat.texts().toSet()
+        listOf("\u064E", "\u064F", "\u0650", "\u0652", "\u0651", "\u064B", "\u064C", "\u064D").forEach {
+            assertTrue(it, it in t)
+        }
+        assertTrue(KeyboardLayouts.harakat.keys().any { it.action == KeyAction.SwitchLetters })
+    }
+
+    @Test fun symbolsParenthesesHaveBracketAlternatives() {
+        val open = KeyboardLayouts.symbols.keys().first { (it.action as? KeyAction.Text)?.text == "(" }
+        assertTrue("[" in open.popup && "{" in open.popup)
+    }
+
+    @Test fun langRoundTrip() {
+        assertEquals(Lang.AR, Lang.fromId("ar"))
+        assertEquals(Lang.EN, Lang.fromId("zz"))
+    }
+}
