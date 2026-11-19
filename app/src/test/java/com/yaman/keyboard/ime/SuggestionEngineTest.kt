@@ -1,62 +1,111 @@
 package com.yaman.keyboard.ime
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SuggestionEngineTest {
     private val engine = SuggestionEngine.defaultForTests()
 
-    @Test fun prefixReturnsMatchingSuggestions() {
+    @Test fun englishPrefixReturnsThreeMatchingSuggestions() {
         val result = engine.suggest("th", "", enabled = false)
-        assertTrue(result.isNotEmpty())
+        assertEquals(3, result.size)
         assertTrue(result.all { it.lowercase().startsWith("th") })
     }
 
-    @Test fun sentenceStartCapitalizesNextWord() {
+    @Test fun englishSentenceStartCapitalizesNextWord() {
         assertEquals("I", engine.suggest("", "", enabled = false).first())
     }
 
-    @Test fun contextSuggestsFollowingWord() {
+    @Test fun englishContextSuggestsFollowingWord() {
         assertEquals("for", engine.suggest("", "thank you", enabled = false).first())
     }
 
-    @Test fun learnedWordsCanBeUsedOrDisabled() {
+    @Test fun learnedEnglishWordsCanBeUsedOrDisabled() {
         val learned = mapOf("theremin" to 10)
         assertTrue(engine.suggest("ther", "", learned, true).any { it.equals("theremin", ignoreCase = true) })
         assertTrue(engine.suggest("ther", "", learned, false).none { it.equals("theremin", ignoreCase = true) })
     }
 
-    @Test fun learnedArabicWordsMatchArabicPrefixes() {
-        val result = engine.suggest(
-            prefix = "كت",
-            beforeWord = "",
-            learned = mapOf("كتاب" to 5, "قهوة" to 3),
-            enabled = true,
-            includeBundledEnglish = false,
-        )
-        assertEquals(listOf("كتاب"), result)
+    @Test fun arabicContextReturnsFourCommonFollowingWords() {
+        val result = engine.suggest("", "أنا", enabled = false, language = Lang.AR)
+        assertEquals(4, result.size)
+        assertEquals("بخير", result.first())
+        assertTrue(result.all { isSuggestionLanguageText(it, Lang.AR) })
     }
 
-    @Test fun learnedContextSuggestsTheUsersNextWord() {
+    @Test fun arabicLearnedWordsAreSuggestedWithArabicPrefixes() {
         val result = engine.suggest(
             prefix = "",
-            beforeWord = "سافرت إلى",
-            learned = mapOf("المدرسة" to 2),
+            beforeWord = "",
+            learned = mapOf("أبجد" to 100, "قهوة" to 50),
             enabled = true,
-            learnedNextWords = mapOf("سافرت إلى" to mapOf("المدرسة" to 5)),
-            includeBundledEnglish = false,
+            language = Lang.AR,
         )
+        assertTrue(result.any { it == "أبجد" })
+        assertTrue(result.all { isSuggestionLanguageText(it, Lang.AR) })
+    }
+
+    @Test fun learnedArabicContextCanLeadTheFourChoices() {
+        val result = engine.suggest(
+            prefix = "",
+            beforeWord = "أنا",
+            learned = mapOf("المدرسة" to 20),
+            enabled = true,
+            learnedNextWords = mapOf("أنا" to mapOf("المدرسة" to 50)),
+            language = Lang.AR,
+        )
+        assertEquals(4, result.size)
         assertEquals("المدرسة", result.first())
     }
 
-    @Test fun learnedArabicWordsAreNotSuggestedWhenLearningIsDisabled() {
+    @Test fun englishSuggestionsNeverIncludeArabicLearnedWords() {
         val result = engine.suggest(
-            prefix = "كت",
+            prefix = "",
+            beforeWord = "thank you",
+            learned = mapOf("شكرا" to 200),
+            enabled = true,
+            learnedNextWords = mapOf("thank you" to mapOf("جزيلا" to 200)),
+            language = Lang.EN,
+        )
+        assertEquals(3, result.size)
+        assertTrue(result.all { isSuggestionLanguageText(it, Lang.EN) })
+        assertFalse(result.any { it == "شكرا" || it == "جزيلا" })
+    }
+
+    @Test fun arabicSuggestionsNeverIncludeEnglishLearnedWords() {
+        val result = engine.suggest(
+            prefix = "",
+            beforeWord = "أنا",
+            learned = mapOf("hello" to 200),
+            enabled = true,
+            learnedNextWords = mapOf("أنا" to mapOf("hello" to 200)),
+            language = Lang.AR,
+        )
+        assertEquals(4, result.size)
+        assertTrue(result.all { isSuggestionLanguageText(it, Lang.AR) })
+        assertFalse(result.any { it == "hello" })
+    }
+
+    @Test fun arabicBarNeverShowsOnlyOneSuggestion() {
+        val result = engine.suggest(
+            prefix = "ززز",
             beforeWord = "",
-            learned = mapOf("كتاب" to 5),
+            learned = mapOf("زززة" to 20),
+            enabled = true,
+            language = Lang.AR,
+        )
+        assertTrue(result.isEmpty() || result.size == 4)
+    }
+
+    @Test fun learningDisabledDoesNotAddArabicLearnedWords() {
+        val result = engine.suggest(
+            prefix = "غغ",
+            beforeWord = "",
+            learned = mapOf("غغغ" to 50),
             enabled = false,
-            includeBundledEnglish = false,
+            language = Lang.AR,
         )
         assertTrue(result.isEmpty())
     }

@@ -329,18 +329,29 @@ private val specialColor get() = colors.special
         suggestions.removeAllViews()
         suggestions.visibility = if (suggestionsNow.isEmpty() || keyboardLayout.id !in setOf("en", "ar") || selectedPanel != null) View.GONE else View.VISIBLE
         if (suggestions.visibility == View.GONE) return
-        repeat(3) { index ->
-            val word = suggestionsNow.getOrNull(index).orEmpty()
+        val arabicSuggestions = keyboardLayout.id == "ar"
+        val suggestionCount = if (arabicSuggestions) 4 else 3
+        suggestions.layoutDirection = if (arabicSuggestions) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_INHERIT
+        val displaySuggestions = suggestionsNow.take(suggestionCount).toMutableList()
+        if (arabicSuggestions && displaySuggestions.isNotEmpty()) {
+            val preferred = displaySuggestions.removeAt(0)
+            displaySuggestions.add(minOf(1, displaySuggestions.size), preferred)
+        }
+        repeat(suggestionCount) { index ->
+            val word = displaySuggestions.getOrNull(index).orEmpty()
             val v = TextView(context).apply {
                 text = word
-                textSize = 16f
+                textSize = if (arabicSuggestions) 14f else 16f
                 gravity = Gravity.CENTER
                 setTextColor(textColor)
                 isClickable = word.isNotEmpty()
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
                 setOnClickListener { if (word.isNotEmpty()) listener.onUiAction("suggest", word) }
                 if (index == 1) background = rounded(withAlpha(specialColor, 80), 8)
             }
-            suggestions.addView(v, LayoutParams(0, dp(30), 1f).apply { setMargins(dp(3), 0, dp(3), 0) })
+            val horizontalMargin = if (arabicSuggestions) dp(1) else dp(3)
+            suggestions.addView(v, LayoutParams(0, dp(30), 1f).apply { setMargins(horizontalMargin, 0, horizontalMargin, 0) })
         }
     }
 

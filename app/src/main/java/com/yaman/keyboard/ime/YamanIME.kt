@@ -59,8 +59,10 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private lateinit var clipboard: ClipboardManager
     private val clips = mutableListOf<ClipEntry>()
     private val recentEmojis = mutableListOf<String>()
-    private val learnedWords = linkedMapOf<String, Int>()
-    private val learnedNextWords = linkedMapOf<String, LinkedHashMap<String, Int>>()
+    private val learnedWordsByLanguage = Lang.values().associateWith { linkedMapOf<String, Int>() }.toMutableMap()
+    private val learnedNextWordsByLanguage = Lang.values().associateWith { linkedMapOf<String, LinkedHashMap<String, Int>>() }.toMutableMap()
+    private val learnedWords: LinkedHashMap<String, Int> get() = learnedWordsByLanguage.getValue(lang)
+    private val learnedNextWords: LinkedHashMap<String, LinkedHashMap<String, Int>> get() = learnedNextWordsByLanguage.getValue(lang)
     private val suggestionEngine by lazy { SuggestionEngine.load(this) }
     private val prefs get() = KeyboardPreferences.read(this)
     private val localPrefs by lazy { getSharedPreferences(KeyboardPreferences.FILE, Context.MODE_PRIVATE) }
@@ -108,7 +110,8 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         candidatesEnd: Int,
     ) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
-        // Host cursor updates are expected while applying translation results; keep the panel open.
+        // Keep translation open; if the host cleared a sent message, clear its source for the next one.
+        clearTranslationDraftAfterHostSent(newSelStart == newSelEnd)
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
@@ -290,7 +293,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             learned = learnedWords,
             enabled = prefs.learnWords,
             learnedNextWords = learnedNextWords,
-            includeBundledEnglish = lang == Lang.EN,
+            language = lang,
         )
     }
 
@@ -324,11 +327,13 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         if (!prefs.learnWords || isSensitiveInput()) return
         val key = word.trim().lowercase(Locale.ROOT)
         if (!WORD_REGEX.matches(key) || key.codePointCount(0, key.length) !in 2..40) return
+        if (!isSuggestionLanguageText(key, lang)) return
         if (key !in learnedWords && learnedWords.size >= MAX_LEARNED_WORDS) {
             learnedWords.minByOrNull { it.value }?.key?.let(learnedWords::remove)
         }
         learnedWords[key] = ((learnedWords[key] ?: 0) + 1).coerceAtMost(1000)
-        val contextWords = WORD_REGEX.findAll(contextBefore).map { it.value.lowercase(Locale.ROOT) }.toList().takeLast(2)
+        val contextWords = WORD_REGEX.findAll(contextBefore).map { it.value.lowercase(Locale.ROOT) }
+            .filter { isSuggestionLanguageText(it, lang) }.toList().takeLast(2)
         if (contextWords.isNotEmpty()) {
             val context = contextWords.joinToString(" ")
             val followers = learnedNextWords.getOrPut(context) { linkedMapOf() }
@@ -349,12 +354,18 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     }
 
     private fun persistLearnedWords() {
+        val editor = localPrefs.edit()
+        writeLearnedData(lang, editor)
+        editor.apply()
+    }
+
+    private fun writeLearnedData(language: Lang, editor: android.content.SharedPreferences.Editor) {
         val transitions = JSONObject()
-        learnedNextWords.forEach { (context, followers) -> transitions.put(context, JSONObject(followers as Map<*, *>)) }
-        localPrefs.edit()
-            .putString("learned_words", JSONObject(learnedWords as Map<*, *>).toString())
-            .putString("learned_next_words", transitions.toString())
-            .apply()
+        learnedNextWordsByLanguage.getValue(language).forEach { (context, followers) ->
+            transitions.put(context, JSONObject(followers as Map<*, *>))
+        }
+        editor.putString("learned_words_${language.id}", JSONObject(learnedWordsByLanguage.getValue(language) as Map<*, *>).toString())
+            .putString("learned_next_words_${language.id}", transitions.toString())
     }
 
     private fun insertEmoji(before: String, after: String) {
@@ -492,6 +503,22 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         }
         ic.commitText(text, 1)
         lastTranslationOutput = text
+    }
+
+    private fun clearTranslationDraftAfterHostSent(selectionCollapsed: Boolean) {
+        val ic = currentInputConnection ?: return
+        val before = ic.getTextBeforeCursor(1, 0)?.toString() ?: return
+        val selected = ic.getSelectedText(0)?.toString().orEmpty()
+        val after = ic.getTextAfterCursor(1, 0)?.toString() ?: return
+        val hostText = before + selected + after
+        if (!TranslationDraftPolicy.shouldClearAfterSend(activePanel == "translate", lastTranslationOutput, hostText, selectionCollapsed)) return
+        cancelTranslation()
+        lastTranslationOutput = ""
+        translationDraft = ""
+        translationSelectionStart = 0
+        translationSelectionEnd = 0
+        translationStatus = ""
+        refresh()
     }
 
     private fun translationStatusText(state: String): String = when (state) {
@@ -725,34 +752,64 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             val a = JSONArray(localPrefs.getString("recent_emojis", "[]"))
             for (i in 0 until a.length()) recentEmojis += a.getString(i)
         }
+        loadLearnedData()
+    }
+
+    private fun loadLearnedData() {
+        val hasLegacy = localPrefs.contains("learned_words") || localPrefs.contains("learned_next_words")
+        Lang.values().forEach { language ->
+            readLearnedWords(localPrefs.getString("learned_words_${language.id}", null), language)
+            readLearnedTransitions(localPrefs.getString("learned_next_words_${language.id}", null), language)
+        }
+        if (hasLegacy) {
+            val oldWords = localPrefs.getString("learned_words", "{}")
+            val oldTransitions = localPrefs.getString("learned_next_words", "{}")
+            Lang.values().forEach { language ->
+                readLearnedWords(oldWords, language)
+                readLearnedTransitions(oldTransitions, language)
+            }
+            val editor = localPrefs.edit()
+            Lang.values().forEach { language -> writeLearnedData(language, editor) }
+            editor.remove("learned_words").remove("learned_next_words").apply()
+        }
+    }
+
+    private fun readLearnedWords(serialized: String?, language: Lang) {
         runCatching {
-            val o = JSONObject(localPrefs.getString("learned_words", "{}"))
-            val keys = o.keys()
-            while (keys.hasNext() && learnedWords.size < MAX_LEARNED_WORDS) {
+            val source = JSONObject(serialized ?: "{}")
+            val target = learnedWordsByLanguage.getValue(language)
+            val keys = source.keys()
+            while (keys.hasNext() && target.size < MAX_LEARNED_WORDS) {
                 val key = keys.next().lowercase(Locale.ROOT)
-                val count = o.optInt(key).coerceIn(1, 1000)
-                if (WORD_REGEX.matches(key) && key.codePointCount(0, key.length) in 2..40) learnedWords[key] = count
+                val count = source.optInt(key).coerceIn(1, 1000)
+                if (WORD_REGEX.matches(key) && key.codePointCount(0, key.length) in 2..40 && isSuggestionLanguageText(key, language)) {
+                    target[key] = maxOf(target[key] ?: 0, count)
+                }
             }
         }
+    }
+
+    private fun readLearnedTransitions(serialized: String?, language: Lang) {
         runCatching {
-            val outer = JSONObject(localPrefs.getString("learned_next_words", "{}"))
+            val outer = JSONObject(serialized ?: "{}")
+            val target = learnedNextWordsByLanguage.getValue(language)
             val contexts = outer.keys()
-            var total = 0
+            var total = target.values.sumOf { it.size }
             while (contexts.hasNext() && total < MAX_LEARNED_TRANSITIONS) {
                 val context = contexts.next().lowercase(Locale.ROOT)
                 val contextTokens = WORD_REGEX.findAll(context).map { it.value }.toList()
-                if (contextTokens.isEmpty() || contextTokens.size > 2) continue
+                if (contextTokens.isEmpty() || contextTokens.size > 2 || contextTokens.any { !isSuggestionLanguageText(it, language) }) continue
                 val source = outer.optJSONObject(context) ?: continue
                 val keys = source.keys()
-                val followers = linkedMapOf<String, Int>()
+                val followers = target.getOrPut(contextTokens.joinToString(" ")) { linkedMapOf() }
                 while (keys.hasNext() && total < MAX_LEARNED_TRANSITIONS) {
                     val word = keys.next().lowercase(Locale.ROOT)
                     val count = source.optInt(word).coerceIn(1, 1000)
-                    if (!WORD_REGEX.matches(word) || word.codePointCount(0, word.length) !in 2..40) continue
-                    followers[word] = count
+                    if (!WORD_REGEX.matches(word) || word.codePointCount(0, word.length) !in 2..40 || !isSuggestionLanguageText(word, language)) continue
+                    followers[word] = maxOf(followers[word] ?: 0, count)
                     total++
                 }
-                if (followers.isNotEmpty()) learnedNextWords[contextTokens.joinToString(" ")] = followers
+                if (followers.isEmpty()) target.remove(contextTokens.joinToString(" "))
             }
         }
     }

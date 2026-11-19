@@ -4,10 +4,12 @@ import android.content.Context
 import org.json.JSONObject
 import java.util.Locale
 
-/** Offline suggestions combining bundled English vocabulary with on-device learned words and context. */
+/** Offline suggestions with language-matched bundled vocabulary and on-device learned words. */
 class SuggestionEngine private constructor(
-    private val words: List<String>,
-    private val nextWords: Map<String, List<String>>,
+    private val englishWords: List<String>,
+    private val englishNextWords: Map<String, List<String>>,
+    private val arabicWords: List<String>,
+    private val arabicNextWords: Map<String, List<String>>,
 ) {
     fun suggest(
         prefix: String,
@@ -15,10 +17,15 @@ class SuggestionEngine private constructor(
         learned: Map<String, Int> = emptyMap(),
         enabled: Boolean = true,
         learnedNextWords: Map<String, Map<String, Int>> = emptyMap(),
-        includeBundledEnglish: Boolean = true,
+        language: Lang = Lang.EN,
     ): List<String> {
         val p = prefix.lowercase(Locale.ROOT)
-        val contextWords = WORD_REGEX.findAll(beforeWord).map { it.value.lowercase(Locale.ROOT) }.toList()
+        val words = if (language == Lang.AR) arabicWords else englishWords
+        val nextWords = if (language == Lang.AR) arabicNextWords else englishNextWords
+        val contextWords = WORD_REGEX.findAll(beforeWord)
+            .map { it.value.lowercase(Locale.ROOT) }
+            .filter { isSuggestionLanguageText(it, language) }
+            .toList()
         val previous = contextWords.lastOrNull().orEmpty()
         val previousTwo = if (contextWords.size > 1) contextWords.takeLast(2).joinToString(" ") else previous
         val sentence = beforeWord.trimEnd()
@@ -27,8 +34,9 @@ class SuggestionEngine private constructor(
         val scores = linkedMapOf<String, Double>()
 
         fun add(word: String, score: Double) {
-            val candidate = word.lowercase(Locale.ROOT)
-            if (candidate.isBlank() || (p.isNotEmpty() && !candidate.startsWith(p)) ||
+            val candidate = word.trim().lowercase(Locale.ROOT)
+            if (candidate.isBlank() || !isSuggestionLanguageText(candidate, language) ||
+                (p.isNotEmpty() && !candidate.startsWith(p)) ||
                 (p.isEmpty() && candidate == previous)) return
             scores[candidate] = (scores[candidate] ?: 0.0) + score
         }
@@ -36,35 +44,48 @@ class SuggestionEngine private constructor(
         if (enabled) {
             if (p.isEmpty()) {
                 if (previousTwo.isNotEmpty()) {
-                    learnedNextWords[previousTwo].orEmpty().forEach { (word, count) -> add(word, 280.0 + count.coerceAtMost(50) * 8.0) }
+                    learnedNextWords[previousTwo].orEmpty().forEach { (word, count) ->
+                        add(word, if (language == Lang.AR) 1000.0 + count.coerceAtMost(50) * 20.0 else 280.0 + count.coerceAtMost(50) * 8.0)
+                    }
                 }
                 if (previous.isNotEmpty() && previous != previousTwo) {
-                    learnedNextWords[previous].orEmpty().forEach { (word, count) -> add(word, 220.0 + count.coerceAtMost(50) * 6.0) }
+                    learnedNextWords[previous].orEmpty().forEach { (word, count) ->
+                        add(word, if (language == Lang.AR) 850.0 + count.coerceAtMost(50) * 16.0 else 220.0 + count.coerceAtMost(50) * 6.0)
+                    }
                 }
             } else {
-                learnedNextWords[previousTwo].orEmpty().forEach { (word, count) -> add(word, 70.0 + count.coerceAtMost(50) * 5.0) }
+                learnedNextWords[previousTwo].orEmpty().forEach { (word, count) ->
+                    add(word, if (language == Lang.AR) 850.0 + count.coerceAtMost(50) * 18.0 else 70.0 + count.coerceAtMost(50) * 5.0)
+                }
                 if (previous.isNotEmpty() && previous != previousTwo) {
-                    learnedNextWords[previous].orEmpty().forEach { (word, count) -> add(word, 50.0 + count.coerceAtMost(50) * 4.0) }
+                    learnedNextWords[previous].orEmpty().forEach { (word, count) ->
+                        add(word, if (language == Lang.AR) 700.0 + count.coerceAtMost(50) * 14.0 else 50.0 + count.coerceAtMost(50) * 4.0)
+                    }
                 }
             }
         }
 
-        if (includeBundledEnglish) {
-            if (p.isEmpty()) {
-                if (!sentenceStart && previousTwo.isNotEmpty()) {
-                    nextWords[previousTwo].orEmpty().forEachIndexed { i, word -> add(word, 160.0 - 12 * i) }
+        if (p.isEmpty()) {
+            if (!sentenceStart && previousTwo.isNotEmpty()) {
+                nextWords[previousTwo].orEmpty().forEachIndexed { i, word ->
+                    add(word, if (language == Lang.AR) 800.0 - 20 * i else 160.0 - 12 * i)
                 }
-                val key = if (sentenceStart) "^" else previous
-                nextWords[key].orEmpty().forEachIndexed { i, word -> add(word, 110.0 - 10 * i) }
-                if (scores.size < 3) words.take(12).forEachIndexed { i, word -> add(word, 30.0 - i) }
-            } else {
-                var matches = 0
-                for ((index, word) in words.withIndex()) {
-                    if (word.startsWith(p)) {
-                        add(word, (50.0 - 3.5 * (kotlin.math.ln(index + 1.0) / kotlin.math.ln(2.0))).coerceAtLeast(3.0))
-                        matches++
-                        if (matches >= 40) break
-                    }
+            }
+            val key = if (sentenceStart) "^" else previous
+            nextWords[key].orEmpty().forEachIndexed { i, word ->
+                add(word, if (language == Lang.AR) 700.0 - 18 * i else 110.0 - 10 * i)
+            }
+            val fallbackCount = if (language == Lang.AR) 16 else 12
+            val fallbackThreshold = if (language == Lang.AR) 4 else 3
+            if (scores.size < fallbackThreshold) words.take(fallbackCount).forEachIndexed { i, word -> add(word, 30.0 - i) }
+        } else {
+            var matches = 0
+            val maxMatches = if (language == Lang.AR) 64 else 40
+            for ((index, word) in words.withIndex()) {
+                if (word.startsWith(p)) {
+                    add(word, (50.0 - 3.5 * (kotlin.math.ln(index + 1.0) / kotlin.math.ln(2.0))).coerceAtLeast(3.0))
+                    matches++
+                    if (matches >= maxMatches) break
                 }
             }
         }
@@ -76,7 +97,11 @@ class SuggestionEngine private constructor(
             }
         }
 
-        return scores.entries.sortedByDescending { it.value }.take(3).map { format(it.key, prefix, sentenceStart) }
+        val limit = if (language == Lang.AR) 4 else 3
+        val result = scores.entries.sortedByDescending { it.value }.take(limit)
+            .map { format(it.key, prefix, sentenceStart) }
+        // Arabic's compact row is always four choices or hidden, never a lone suggestion.
+        return if (language == Lang.AR && result.size < 4) emptyList() else result
     }
 
     private fun format(word: String, prefix: String, sentenceStart: Boolean): String {
@@ -92,25 +117,57 @@ class SuggestionEngine private constructor(
         private val WORD_REGEX = Regex("[\\p{L}][\\p{L}\\p{M}'’]*")
 
         fun load(context: Context): SuggestionEngine {
-            val words = runCatching {
-                context.assets.open("suggestion_words.txt").bufferedReader().useLines { it.toList() }
-            }.getOrDefault(listOf("the", "to", "and", "of", "a", "in", "i", "is", "for", "that", "you", "it"))
-            val next = runCatching {
-                val text = context.assets.open("next_words.json").bufferedReader().use { it.readText() }
-                val obj = JSONObject(text)
-                buildMap<String, List<String>> {
-                    obj.keys().forEach { key ->
-                        val arr = obj.getJSONArray(key)
-                        put(key, (0 until arr.length()).map { arr.getString(it) })
-                    }
-                }
-            }.getOrDefault(emptyMap())
-            return SuggestionEngine(words, next)
+            val englishWords = readWords(context, "suggestion_words.txt", listOf("the", "to", "and", "of", "a", "in", "i", "is", "for", "that", "you", "it"))
+            val englishNext = readNextWords(context, "next_words.json")
+            val arabicFallback = listOf("أنا", "هو", "هي", "نحن", "هذا", "هذه", "كيف", "ماذا", "هل", "من", "نعم", "لا")
+            val arabicWords = readWords(context, "suggestion_words_ar.txt", arabicFallback)
+                .filter { isSuggestionLanguageText(it, Lang.AR) }
+            val arabicNext = readNextWords(context, "next_words_ar.json")
+            return SuggestionEngine(englishWords, englishNext, arabicWords, arabicNext)
         }
+
+        private fun readWords(context: Context, asset: String, fallback: List<String>): List<String> = runCatching {
+            context.assets.open(asset).bufferedReader().useLines { lines ->
+                lines.map { it.trim() }.filter { it.isNotEmpty() }.toList()
+            }
+        }.getOrDefault(fallback)
+
+        private fun readNextWords(context: Context, asset: String): Map<String, List<String>> = runCatching {
+            val text = context.assets.open(asset).bufferedReader().use { it.readText() }
+            val obj = JSONObject(text)
+            buildMap<String, List<String>> {
+                obj.keys().forEach { key ->
+                    val arr = obj.getJSONArray(key)
+                    put(key, (0 until arr.length()).map { arr.getString(it) })
+                }
+            }
+        }.getOrDefault(emptyMap())
 
         fun defaultForTests() = SuggestionEngine(
             listOf("the", "to", "there", "their", "then", "this", "thanks", "think", "hello", "help", "world", "work"),
             mapOf("^" to listOf("i", "the", "what"), "i" to listOf("am", "have", "was"), "thank you" to listOf("for", "so", "very")),
+            listOf("أنا", "أريد", "أحتاج", "أحب", "أذهب", "أدرس", "أعمل", "بخير", "اليوم", "هذا", "هذه", "كيف", "ماذا", "هل", "نعم", "لا"),
+            mapOf("^" to listOf("أنا", "هذا", "هذه", "كيف", "ماذا"), "أنا" to listOf("بخير", "أريد", "أحب", "أحتاج", "أعمل"), "شكرا لك" to listOf("جزيلا", "كثيرا", "على", "يا")),
         )
     }
+}
+
+/** True only when every letter in a candidate belongs to the selected language's script. */
+internal fun isSuggestionLanguageText(text: String, language: Lang): Boolean {
+    val script = if (language == Lang.AR) Character.UnicodeScript.ARABIC else Character.UnicodeScript.LATIN
+    var hasLetter = false
+    for (char in text) {
+        when {
+            char.isLetter() -> {
+                hasLetter = true
+                if (Character.UnicodeScript.of(char.code) != script) return false
+            }
+            Character.getType(char.code) in setOf(
+                Character.NON_SPACING_MARK.toInt(), Character.COMBINING_SPACING_MARK.toInt(), Character.ENCLOSING_MARK.toInt(),
+            ) -> Unit
+            char == '\'' || char == '’' -> Unit
+            else -> return false
+        }
+    }
+    return hasLetter
 }
