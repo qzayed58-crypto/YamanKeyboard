@@ -74,10 +74,11 @@ jobs:
           export GIT_SSH_COMMAND="ssh -o UserKnownHostsFile=$RUNNER_TEMP/ssh/known_hosts -o StrictHostKeyChecking=yes"
           git clone git@github.com:qzayed58-crypto/YamanKeyboard-Releases.git "$RUNNER_TEMP/releases"
           cp "$apk" "$RUNNER_TEMP/releases/YamanKeyboard-latest.apk"
+          printf '%s\n' "$VERSION_NAME" > "$RUNNER_TEMP/releases/YamanKeyboard-version.txt"
           cd "$RUNNER_TEMP/releases"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -- YamanKeyboard-latest.apk
+          git add -- YamanKeyboard-latest.apk YamanKeyboard-version.txt
           if ! git diff --cached --quiet; then
             git commit -m "Publish YamanKeyboard $VERSION_NAME ($VERSION_CODE)"
             git push origin HEAD:main
