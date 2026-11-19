@@ -9,6 +9,14 @@ data class EmojiCategory(val id: String, val icon: String, val nameAr: String, v
 enum class EmojiGridStyle { STANDARD, PACKAGES, PAIRS }
 data class EmojiSection(val heading: String, val style: EmojiGridStyle, val items: List<EmojiItem>)
 
+fun emojiGridColumnCount(style: EmojiGridStyle): Int = when (style) {
+    EmojiGridStyle.STANDARD -> 8
+    EmojiGridStyle.PACKAGES -> 1
+    EmojiGridStyle.PAIRS -> 4
+}
+
+fun emojiGridCellMaxLines(style: EmojiGridStyle): Int = if (style == EmojiGridStyle.STANDARD) 1 else 2
+
 /** Adds visual separation without splitting variation selectors, modifiers, flags, or ZWJ emoji. */
 fun spacedEmojiSequence(value: String): String {
     val clusters = mutableListOf<String>()

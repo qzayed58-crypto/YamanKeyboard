@@ -106,3 +106,7 @@ The APK still requires CI to pass before signed release publication. The source 
 ## Update 8: compact Arabic diacritics palette
 
 The Arabic diacritics control now opens a compact floating palette over the regular keyboard instead of replacing it. The keyboard stays visible but dimmed behind the palette. Three rounded rows use blue (basic marks), green (tanween), and purple (shadda combinations), with direct, enlarged diacritic glyphs and no tatweel guide strokes or separator lines. The rows follow the approved right-to-left order; the four marks in the last row are centered. Selecting a mark inserts it and leaves the palette open; tapping the same diacritics key again closes it. In the symbols layout, RTL languages show `؟` and LTR languages show `?`, with a long-press alternative for the other form. The source repository remains private, the public release repository remains APK-only, and the stable APK URL is unchanged.
+
+## Update 9: one package per emoji row
+
+Flower, romantic, decoration, and other package-style emoji sections now use one full-width item per row in both the Android picker and browser preview. This gives long bouquets and text decorations enough room to remain visible; tapping a package still inserts its original unspaced text. Standard emoji grids keep their existing columns. Longer paired-bracket labels now wrap instead of being cut off, while keeping the existing four-pair layout and insertion behavior.

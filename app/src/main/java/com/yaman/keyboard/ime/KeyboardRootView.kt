@@ -711,15 +711,12 @@ private val specialColor get() = colors.special
                     emojiContent.addView(heading, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
                 }
                 if (section.items.isNotEmpty()) {
-                    val columns = when (section.style) {
-                        EmojiGridStyle.STANDARD -> 8
-                        EmojiGridStyle.PACKAGES -> 2
-                        EmojiGridStyle.PAIRS -> 4
-                    }
+                    val columns = emojiGridColumnCount(section.style)
                     val grid = GridLayout(context).apply { columnCount = columns; useDefaultMargins = false; alignmentMode = GridLayout.ALIGN_BOUNDS }
                     section.items.forEach { item ->
                         val cell = TextView(context).apply {
                             val packageCell = section.style == EmojiGridStyle.PACKAGES
+                            val multiLineCell = section.style != EmojiGridStyle.STANDARD
                             text = if (packageCell) spacedEmojiSequence(item.label) else item.label
                             textSize = when (section.style) {
                                 EmojiGridStyle.STANDARD -> 23f
@@ -728,8 +725,8 @@ private val specialColor get() = colors.special
                             }
                             gravity = Gravity.CENTER
                             setTextColor(textColor)
-                            maxLines = if (packageCell) 2 else 1
-                            ellipsize = if (packageCell) null else android.text.TextUtils.TruncateAt.END
+                            maxLines = emojiGridCellMaxLines(section.style)
+                            ellipsize = if (multiLineCell) null else android.text.TextUtils.TruncateAt.END
                             setPadding(dp(if (section.style == EmojiGridStyle.PACKAGES) 4 else 1), dp(if (section.style == EmojiGridStyle.STANDARD) 5 else 7), dp(if (section.style == EmojiGridStyle.PACKAGES) 4 else 1), dp(if (section.style == EmojiGridStyle.STANDARD) 5 else 7))
                             background = if (section.style == EmojiGridStyle.STANDARD) null else rounded(keyColor, 8)
                             contentDescription = item.label
@@ -742,7 +739,7 @@ private val specialColor get() = colors.special
                         val height = when (section.style) {
                             EmojiGridStyle.STANDARD -> dp(42)
                             EmojiGridStyle.PACKAGES -> dp(76)
-                            EmojiGridStyle.PAIRS -> dp(46)
+                            EmojiGridStyle.PAIRS -> dp(64)
                         }
                         val lp = GridLayout.LayoutParams(
                             GridLayout.spec(GridLayout.UNDEFINED),
