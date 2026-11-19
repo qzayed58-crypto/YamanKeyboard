@@ -48,6 +48,12 @@ class KeyboardLayoutsTest {
         assertEquals(100L, KeyboardTiming.BACKSPACE_REPEAT_INTERVAL_MS)
     }
 
+    @Test fun backspaceFromEmojiPanelKeepsThePanelOpen() {
+        assertTrue(shouldKeepEmojiPanelVisible("emo", KeyAction.Backspace))
+        assertFalse(shouldKeepEmojiPanelVisible("emo", KeyAction.Space))
+        assertFalse(shouldKeepEmojiPanelVisible("clip", KeyAction.Backspace))
+    }
+
     @Test fun dictationFallbackFollowsKeyboardAndOffersArabicEnglishSwitching() {
         assertEquals(DictationLanguagePolicy.ARABIC, DictationLanguagePolicy.fallbackFor(Lang.AR))
         assertEquals(DictationLanguagePolicy.ENGLISH, DictationLanguagePolicy.fallbackFor(Lang.EN))

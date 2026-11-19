@@ -183,8 +183,9 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 autoCap()
             }
         }
-        if (action != KeyAction.SwitchLanguage && action != KeyAction.SwitchSymbols && action != KeyAction.SwitchHarakat && action != KeyAction.SwitchLetters) activePanel = null
-        refresh()
+        val keepEmojiPanel = shouldKeepEmojiPanelVisible(activePanel, action)
+        if (!keepEmojiPanel && action != KeyAction.SwitchLanguage && action != KeyAction.SwitchSymbols && action != KeyAction.SwitchHarakat && action != KeyAction.SwitchLetters) activePanel = null
+        if (!keepEmojiPanel) refresh()
     }
 
     override fun onUiAction(action: String, value: String) {

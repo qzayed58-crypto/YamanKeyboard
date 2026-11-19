@@ -20,6 +20,9 @@ object KeyboardTiming {
     const val BACKSPACE_REPEAT_INTERVAL_MS = 100L
 }
 
+fun shouldKeepEmojiPanelVisible(activePanel: String?, action: KeyAction): Boolean =
+    activePanel == "emo" && action == KeyAction.Backspace
+
 object DictationLanguagePolicy {
     const val ARABIC = "ar-SA"
     const val ENGLISH = "en-US"

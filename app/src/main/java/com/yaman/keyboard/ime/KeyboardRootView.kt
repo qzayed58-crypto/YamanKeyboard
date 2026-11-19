@@ -93,6 +93,7 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
     private var targetPickerView: View? = null
     private val emojiCatalog by lazy { EmojiCatalog.load(context) }
     private val emojiPressHandler = Handler(Looper.getMainLooper())
+    private val emojiDeleteHandler = Handler(Looper.getMainLooper())
     private var emojiRepeatPopup: PopupWindow? = null
 
     private val colors get() = KeyboardThemes.resolve(context, lastPrefs.theme)
@@ -787,6 +788,7 @@ private val specialColor get() = colors.special
         container.addView(contentScroll, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
         body.addView(container, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         addFloatingKeyboardButton()
+        addFloatingEmojiDeleteButton()
     }
 
     private fun configureEmojiRepeatPress(cell: TextView, item: EmojiItem) {
@@ -1015,6 +1017,75 @@ private val specialColor get() = colors.special
         }
         body.addView(bubble, FrameLayout.LayoutParams(dp(50), dp(50), Gravity.BOTTOM or Gravity.LEFT).apply {
             leftMargin = dp(8)
+            bottomMargin = dp(8)
+        })
+    }
+
+    private fun addFloatingEmojiDeleteButton() {
+        var deletePressed = false
+        var suppressTouchClick = false
+        val repeatDelete = object : Runnable {
+            override fun run() {
+                if (!deletePressed) return
+                listener.onKey(KeyAction.Backspace)
+                if (deletePressed) emojiDeleteHandler.postDelayed(this, KeyboardTiming.BACKSPACE_REPEAT_INTERVAL_MS)
+            }
+        }
+        val stopRepeating = {
+            deletePressed = false
+            emojiDeleteHandler.removeCallbacks(repeatDelete)
+        }
+        val bubble = TextView(context).apply {
+            text = "⌫"
+            textSize = 23f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            background = oval(accent)
+            elevation = dp(4).toFloat()
+            contentDescription = label("حذف حرف", "Delete character")
+            isClickable = true
+            isFocusable = true
+            isSoundEffectsEnabled = false
+            setOnClickListener { if (!suppressTouchClick) listener.onKey(KeyAction.Backspace) }
+            setOnTouchListener { view, event ->
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        if (!deletePressed) {
+                            deletePressed = true
+                            view.isPressed = true
+                            view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                            listener.onKey(KeyAction.Backspace)
+                            emojiDeleteHandler.removeCallbacks(repeatDelete)
+                            emojiDeleteHandler.postDelayed(repeatDelete, KeyboardTiming.BACKSPACE_INITIAL_HOLD_MS)
+                        }
+                        true
+                    }
+                    MotionEvent.ACTION_UP -> {
+                        stopRepeating()
+                        view.isPressed = false
+                        suppressTouchClick = true
+                        view.performClick()
+                        suppressTouchClick = false
+                        true
+                    }
+                    MotionEvent.ACTION_CANCEL -> {
+                        stopRepeating()
+                        view.isPressed = false
+                        true
+                    }
+                    else -> true
+                }
+            }
+            addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+                override fun onViewAttachedToWindow(view: View) = Unit
+                override fun onViewDetachedFromWindow(view: View) {
+                    stopRepeating()
+                    view.isPressed = false
+                }
+            })
+        }
+        body.addView(bubble, FrameLayout.LayoutParams(dp(50), dp(50), Gravity.BOTTOM or Gravity.RIGHT).apply {
+            rightMargin = dp(8)
             bottomMargin = dp(8)
         })
     }
