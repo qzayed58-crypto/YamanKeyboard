@@ -17,9 +17,11 @@ import android.text.InputType
 import android.view.KeyEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.ExtractedTextRequest
 import android.widget.Toast
 import androidx.core.content.ContextCompat
 import com.yaman.keyboard.translate.LocalTranslationEngine
+import com.yaman.keyboard.translate.TranslationLanguages
 import org.json.JSONArray
 import org.json.JSONObject
 import java.lang.ref.WeakReference
@@ -34,7 +36,12 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private var lastShiftTap = 0L
     private var activePanel: String? = null
     private var targetLanguage = "en"
+    private var recentTargetLanguages = listOf<String>()
     private var translationDraft = ""
+    private var translationSelectionStart = 0
+    private var translationSelectionEnd = 0
+    private var applyingTranslationOutput = false
+    private var expectedHostSelection: Pair<Int, Int>? = null
     private var translationStatus = ""
     private var lastTranslationOutput = ""
     private var translationGeneration = 0
@@ -63,6 +70,12 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         loadLocalData()
         targetLanguage = localPrefs.getString("translate_target", "en") ?: "en"
         if (!LocalTranslationEngine.isSupported(targetLanguage)) targetLanguage = "en"
+        recentTargetLanguages = localPrefs.getString("recent_translate_targets", "")
+            ?.split(',')?.filter { it.isNotBlank() }.orEmpty()
+        if (recentTargetLanguages.isEmpty()) {
+            recentTargetLanguages = listOf(targetLanguage)
+            localPrefs.edit().putString("recent_translate_targets", targetLanguage).apply()
+        }
         active = WeakReference(this)
     }
 
@@ -70,6 +83,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
 
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
         super.onStartInputView(info, restarting)
+        expectedHostSelection = null
         lang = Lang.fromId(prefs.defaultLanguage)
         val cls = info.inputType and InputType.TYPE_MASK_CLASS
         symbols = cls == InputType.TYPE_CLASS_NUMBER || cls == InputType.TYPE_CLASS_PHONE
@@ -79,6 +93,24 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             shift = ShiftState.OFF
         }
         autoCap()
+        refresh()
+    }
+
+    override fun onUpdateSelection(
+        oldSelStart: Int,
+        oldSelEnd: Int,
+        newSelStart: Int,
+        newSelEnd: Int,
+        candidatesStart: Int,
+        candidatesEnd: Int,
+    ) {
+        super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
+        if (applyingTranslationOutput || activePanel != "translate" || root?.translationInputFocused != true) return
+        if (oldSelStart == newSelStart && oldSelEnd == newSelEnd) return
+        val expected = expectedHostSelection
+        expectedHostSelection = null
+        if (expected == (-1 to -1) || expected == (newSelStart to newSelEnd)) return
+        activePanel = null
         refresh()
     }
 
@@ -97,7 +129,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     }
 
     override fun onKey(action: KeyAction) {
-        if (activePanel == "translate") {
+        if (activePanel == "translate" && root?.translationInputFocused == true) {
             handleTranslationKey(action)
             refresh()
             return
@@ -144,6 +176,15 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
 
     override fun onUiAction(action: String, value: String) {
         when (action) {
+            "translation_selection" -> {
+                val parts = value.split('|', limit = 2)
+                val start = parts.getOrNull(0)?.toIntOrNull()
+                val end = parts.getOrNull(1)?.toIntOrNull()
+                if (start != null && end != null) {
+                    translationSelectionStart = start.coerceIn(0, translationDraft.length)
+                    translationSelectionEnd = end.coerceIn(0, translationDraft.length)
+                }
+            }
             "tool" -> {
                 if (value == "mic") {
                     toggleDictation(TARGET_HOST)
@@ -181,7 +222,11 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             }
             "translate_target" -> {
                 targetLanguage = value
-                localPrefs.edit().putString("translate_target", value).apply()
+                recentTargetLanguages = TranslationLanguages.recordRecent(recentTargetLanguages, value)
+                localPrefs.edit()
+                    .putString("translate_target", value)
+                    .putString("recent_translate_targets", recentTargetLanguages.joinToString(","))
+                    .apply()
                 if (translationDraft.isNotBlank()) scheduleTranslation(immediate = true)
             }
             "dictate_translation" -> toggleDictation(TARGET_TRANSLATION)
@@ -223,7 +268,8 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         val current = prefs
         val layout = if (harakat) KeyboardLayouts.harakat else if (symbols) KeyboardLayouts.symbols else lang.layout
         v.render(current, layout, shift, enterLabel(), lang, currentSuggestions(current), visibleClips().map { it.text to it.pinned },
-            recentEmojis.toList(), translationDraft, translationStatus, dictationActive, dictationTarget)
+            recentEmojis.toList(), translationDraft, translationSelectionStart, translationSelectionEnd,
+            translationStatus, dictationActive, dictationTarget)
         v.setPanel(activePanel)
     }
 
@@ -289,15 +335,20 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         when (action) {
             is KeyAction.Text -> {
                 val value = if (shift != ShiftState.OFF && lang.latin) action.text.uppercase() else action.text
-                translationDraft += value
+                replaceTranslationSelection(value)
                 if (shift == ShiftState.ON) shift = ShiftState.OFF
-                scheduleTranslation()
             }
-            KeyAction.Space -> { translationDraft += " "; scheduleTranslation() }
+            KeyAction.Space -> replaceTranslationSelection(" ")
             KeyAction.Backspace -> {
-                if (translationDraft.isNotEmpty()) {
-                    val end = translationDraft.offsetByCodePoints(translationDraft.length, -1)
-                    translationDraft = translationDraft.substring(0, end)
+                val start = minOf(translationSelectionStart, translationSelectionEnd).coerceIn(0, translationDraft.length)
+                val end = maxOf(translationSelectionStart, translationSelectionEnd).coerceIn(0, translationDraft.length)
+                if (start != end) {
+                    replaceTranslationSelection("")
+                } else if (start > 0) {
+                    val previous = translationDraft.offsetByCodePoints(start, -1)
+                    translationDraft = translationDraft.removeRange(previous, start)
+                    translationSelectionStart = previous
+                    translationSelectionEnd = previous
                     scheduleTranslation()
                 }
             }
@@ -312,6 +363,15 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             KeyAction.SwitchLetters -> { symbols = false; harakat = false }
             KeyAction.SwitchLanguage -> { lang = if (lang == Lang.EN) Lang.AR else Lang.EN; symbols = false; harakat = false; shift = ShiftState.OFF }
         }
+    }
+
+    private fun replaceTranslationSelection(inserted: String) {
+        val start = minOf(translationSelectionStart, translationSelectionEnd).coerceIn(0, translationDraft.length)
+        val end = maxOf(translationSelectionStart, translationSelectionEnd).coerceIn(0, translationDraft.length)
+        translationDraft = translationDraft.substring(0, start) + inserted + translationDraft.substring(end)
+        translationSelectionStart = start + inserted.length
+        translationSelectionEnd = translationSelectionStart
+        scheduleTranslation()
     }
 
     private fun scheduleTranslation(immediate: Boolean = false) {
@@ -376,12 +436,20 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             translationStatus = if (prefs.appLanguage == "ar") "افتح حقل كتابة أولاً." else "Open a text field first."
             return
         }
-        val previous = lastTranslationOutput
-        if (previous.isNotEmpty() && ic.getTextBeforeCursor(previous.length, 0)?.toString() == previous) {
-            ic.deleteSurroundingText(previous.length, 0)
+        applyingTranslationOutput = true
+        expectedHostSelection = -1 to -1
+        try {
+            val previous = lastTranslationOutput
+            if (previous.isNotEmpty() && ic.getTextBeforeCursor(previous.length, 0)?.toString() == previous) {
+                ic.deleteSurroundingText(previous.length, 0)
+            }
+            ic.commitText(text, 1)
+        } finally {
+            applyingTranslationOutput = false
         }
-        ic.commitText(text, 1)
         lastTranslationOutput = text
+        val selection = runCatching { ic.getExtractedText(ExtractedTextRequest(), 0) }.getOrNull()
+        expectedHostSelection = selection?.let { it.selectionStart to it.selectionEnd } ?: (-1 to -1)
     }
 
     private fun translationStatusText(state: String): String = when (state) {
@@ -518,9 +586,10 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
 
     private fun onSpeechText(text: String) {
         if (dictationTarget == TARGET_TRANSLATION) {
-            val separator = if (translationDraft.isNotEmpty() && !translationDraft.last().isWhitespace()) " " else ""
-            translationDraft += separator + text.trim()
-            scheduleTranslation()
+            val insertionPoint = minOf(translationSelectionStart, translationSelectionEnd)
+                .coerceIn(0, translationDraft.length)
+            val separator = if (insertionPoint > 0 && !translationDraft[insertionPoint - 1].isWhitespace()) " " else ""
+            replaceTranslationSelection(separator + text.trim())
         } else {
             currentInputConnection?.commitText(text.trim() + " ", 1)
             refresh()

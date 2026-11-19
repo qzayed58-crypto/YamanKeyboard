@@ -9,6 +9,38 @@ data class EmojiCategory(val id: String, val icon: String, val nameAr: String, v
 enum class EmojiGridStyle { STANDARD, PACKAGES, PAIRS }
 data class EmojiSection(val heading: String, val style: EmojiGridStyle, val items: List<EmojiItem>)
 
+/** Adds visual separation without splitting variation selectors, modifiers, flags, or ZWJ emoji. */
+fun spacedEmojiSequence(value: String): String {
+    val clusters = mutableListOf<String>()
+    val current = StringBuilder()
+    var joinNext = false
+    var regionalIndicators = 0
+    var index = 0
+    while (index < value.length) {
+        val cp = value.codePointAt(index)
+        val regional = cp in 0x1F1E6..0x1F1FF
+        val type = Character.getType(cp)
+        val extender = cp == 0xFE0E || cp == 0xFE0F ||
+            type == Character.NON_SPACING_MARK.toInt() ||
+            type == Character.COMBINING_SPACING_MARK.toInt() ||
+            type == Character.ENCLOSING_MARK.toInt() ||
+            cp in 0x1F3FB..0x1F3FF || cp in 0xE0020..0xE007F
+        val attach = current.isNotEmpty() &&
+            (cp == 0x200D || joinNext || extender || (regional && regionalIndicators % 2 == 1))
+        if (!attach) {
+            if (current.isNotEmpty()) clusters += current.toString()
+            current.setLength(0)
+            regionalIndicators = 0
+        }
+        current.appendCodePoint(cp)
+        if (regional) regionalIndicators++ else if (!extender && cp != 0x200D) regionalIndicators = 0
+        joinNext = cp == 0x200D
+        index += Character.charCount(cp)
+    }
+    if (current.isNotEmpty()) clusters += current.toString()
+    return clusters.joinToString(" ")
+}
+
 class EmojiCatalog private constructor(private val groups: Map<String, List<EmojiSection>>) {
     fun sections(category: String): List<EmojiSection> = groups[category].orEmpty()
     fun items(category: String): List<EmojiItem> = sections(category).flatMap { it.items }

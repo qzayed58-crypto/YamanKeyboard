@@ -32,7 +32,13 @@ class KeyboardView(context: android.content.Context) : View(context) {
     var spaceLabel: String = ""
         set(v) { field = v; invalidate() }
     var preferences: KeyboardPreferences = KeyboardPreferences()
-        set(v) { field = v; rects = emptyList(); requestLayout(); invalidate() }
+        set(v) {
+            if (field == v) return
+            field = v
+            rects = emptyList()
+            requestLayout()
+            invalidate()
+        }
 
     private var rects: List<KeyRect> = emptyList()
     private var pressed: KeyRect? = null
@@ -70,8 +76,11 @@ class KeyboardView(context: android.content.Context) : View(context) {
 
     private val repeat = object : Runnable {
         override fun run() {
+            if (!repeating || pressed?.key?.action != KeyAction.Backspace) return
             listener?.onKey(KeyAction.Backspace)
-            h.postDelayed(this, KeyboardTiming.BACKSPACE_REPEAT_INTERVAL_MS)
+            if (repeating && pressed?.key?.action == KeyAction.Backspace) {
+                h.postDelayed(this, KeyboardTiming.BACKSPACE_REPEAT_INTERVAL_MS)
+            }
         }
     }
 
@@ -188,7 +197,7 @@ class KeyboardView(context: android.content.Context) : View(context) {
                 } else if (spaceStartX != null) {
                     val changed = abs(e.x - spaceStartX!!) >= dp(40f)
                     if (changed != spaceSwitched) { spaceSwitched = changed; invalidate() }
-                } else if (pressed != null && hit(e.x, e.y) !== pressed) {
+                } else if (pressed?.key?.action != KeyAction.Backspace && pressed != null && hit(e.x, e.y) !== pressed) {
                     cancelPress()
                 }
             }

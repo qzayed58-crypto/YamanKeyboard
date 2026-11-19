@@ -44,7 +44,7 @@ class KeyboardLayoutsTest {
     }
 
     @Test fun backspaceRepeatRateIsTenPerSecondAfterInitialHold() {
-        assertEquals(400L, KeyboardTiming.BACKSPACE_INITIAL_HOLD_MS)
+        assertEquals(250L, KeyboardTiming.BACKSPACE_INITIAL_HOLD_MS)
         assertEquals(100L, KeyboardTiming.BACKSPACE_REPEAT_INTERVAL_MS)
     }
 

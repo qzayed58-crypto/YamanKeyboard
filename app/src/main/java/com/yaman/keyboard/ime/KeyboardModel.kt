@@ -16,7 +16,7 @@ sealed class KeyAction {
 enum class ShiftState { OFF, ON, CAPS }
 
 object KeyboardTiming {
-    const val BACKSPACE_INITIAL_HOLD_MS = 400L
+    const val BACKSPACE_INITIAL_HOLD_MS = 250L
     const val BACKSPACE_REPEAT_INTERVAL_MS = 100L
 }
 

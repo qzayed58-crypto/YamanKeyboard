@@ -9,4 +9,19 @@ class TranslationLanguagesTest {
     @Test fun hasManyLanguages() = assertTrue(TranslationLanguages.all.size > 200)
     @Test fun autoIsNotATarget() = assertNull(TranslationLanguages.byCode(TranslationLanguages.AUTO))
     @Test fun lookupIsCaseInsensitive() = assertEquals("Chinese (Simplified)", TranslationLanguages.byCode("zh-cn")?.name)
+    @Test fun recentLanguageMovesToFrontWithoutDuplicatesAndKeepsOnlyFive() {
+        val result = TranslationLanguages.recordRecent(listOf("fr", "de", "ar", "it", "en"), "DE")
+        assertEquals(listOf("DE", "fr", "ar", "it", "en"), result)
+    }
+    @Test fun recentLanguagesComeFirstAndRemainingLanguagesKeepTheirOrder() {
+        val available = listOf(
+            TranslationLanguage("ar", "Arabic"),
+            TranslationLanguage("de", "German"),
+            TranslationLanguage("en", "English"),
+            TranslationLanguage("fr", "French"),
+        )
+        val (recent, remaining) = TranslationLanguages.prioritize(available, listOf("fr", "AR", "missing", "fr"))
+        assertEquals(listOf("fr", "ar"), recent.map { it.code })
+        assertEquals(listOf("de", "en"), remaining.map { it.code })
+    }
 }

@@ -16,6 +16,7 @@ import android.widget.FrameLayout
 import android.widget.GridLayout
 import android.widget.HorizontalScrollView
 import android.widget.ImageView
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -33,7 +34,22 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
     private val suggestions = LinearLayout(context).apply { orientation = HORIZONTAL; gravity = Gravity.CENTER }
     private val toolbar = LinearLayout(context).apply { orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_LTR }
     private val translationBar = LinearLayout(context).apply { orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL; visibility = GONE }
-    private val translationInput = TextView(context)
+    private var suppressTranslationSelectionEvents = false
+    val translationInputFocused: Boolean
+        get() = translationFieldFocused
+    private var translationFieldFocused = false
+    private var translationSelectionStart = 0
+    private var translationSelectionEnd = 0
+    private val translationInput = object : EditText(context) {
+        override fun onSelectionChanged(selStart: Int, selEnd: Int) {
+            super.onSelectionChanged(selStart, selEnd)
+            if (!suppressTranslationSelectionEvents) {
+                translationSelectionStart = selStart.coerceAtLeast(0)
+                translationSelectionEnd = selEnd.coerceAtLeast(0)
+                this@KeyboardRootView.listener.onUiAction("translation_selection", "$selStart|$selEnd")
+            }
+        }
+    }
     private val targetButton = TextView(context)
     private val translationMicButton = FrameLayout(context)
     private val translationMicIcon = ImageView(context)
@@ -102,12 +118,25 @@ private val specialColor get() = colors.special
         translationBar.setPadding(dp(2), dp(2), dp(2), dp(2))
         translationInput.apply {
             textSize = 15f
-            gravity = Gravity.CENTER
-            maxLines = 1
+            gravity = if (isArabic) Gravity.RIGHT or Gravity.CENTER_VERTICAL else Gravity.LEFT or Gravity.CENTER_VERTICAL
+            setPadding(dp(6), 0, dp(6), 0)
+            setSingleLine(true)
             ellipsize = android.text.TextUtils.TruncateAt.END
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_NONE
+            showSoftInputOnFocus = false
+            isFocusable = true
+            isFocusableInTouchMode = true
+            isCursorVisible = false
             setTextColor(textColor)
             background = roundedStroke(panelColor, 8, specialColor, dp(2))
             contentDescription = label("اكتب النص المراد ترجمته", "Type text to translate")
+            setOnClickListener {
+                translationFieldFocused = true
+                requestFocus()
+                isCursorVisible = true
+                updateTranslationBar()
+            }
         }
         translationBar.addView(translationInput, LayoutParams(0, dp(34), 1f).apply { setMargins(dp(2), 0, dp(2), 0) })
         targetButton.apply {
@@ -146,6 +175,8 @@ private val specialColor get() = colors.special
         clipItems: List<Pair<String, Boolean>>,
         recentItems: List<String>,
         draft: String,
+        selectionStart: Int,
+        selectionEnd: Int,
         translateStatus: String,
         listening: Boolean,
         listeningTarget: String,
@@ -159,6 +190,8 @@ private val specialColor get() = colors.special
         lastClipRows = clipItems
         lastRecents = recentItems
         translationDraft = draft
+        translationSelectionStart = selectionStart.coerceIn(0, draft.length)
+        translationSelectionEnd = selectionEnd.coerceIn(0, draft.length)
         translationStatus = translateStatus
         micListening = listening
         dictationTarget = listeningTarget
@@ -182,9 +215,20 @@ private val specialColor get() = colors.special
 
     fun setPanel(panel: String?) {
         selectedPanel = panel
+        if (panel == "translate") {
+            if (!translationFieldFocused) {
+                translationFieldFocused = true
+                translationInput.requestFocus()
+                translationInput.setSelection(translationInput.text.length)
+            }
+        } else {
+            translationFieldFocused = false
+            translationInput.isCursorVisible = false
+        }
         if (panel != "translate") targetPickerOpen = false
         if (panel != null) heightMode = false
         if (panel != "set") settingsSubpanel = null
+        updateTranslationBar()
         renderToolbar()
         renderSuggestions()
         renderBody()
@@ -193,9 +237,19 @@ private val specialColor get() = colors.special
     private fun label(ar: String, en: String) = if (isArabic) ar else en
 
     private fun updateTranslationBar() {
-        val content = translationDraft.ifEmpty { label("اكتب النص المراد ترجمته…", "Type text to translate…") }
-        translationInput.text = content
+        suppressTranslationSelectionEvents = true
+        if (translationInput.text.toString() != translationDraft) {
+            translationInput.setText(translationDraft)
+        }
+        val safeStart = translationSelectionStart.coerceIn(0, translationDraft.length)
+        val safeEnd = translationSelectionEnd.coerceIn(0, translationDraft.length)
+        translationInput.setSelection(safeStart, safeEnd)
+        suppressTranslationSelectionEvents = false
+        translationInput.hint = label("اكتب النص المراد ترجمته…", "Type text to translate…")
+        translationInput.gravity = if (isArabic) Gravity.RIGHT or Gravity.CENTER_VERTICAL else Gravity.LEFT or Gravity.CENTER_VERTICAL
+        translationInput.isCursorVisible = translationFieldFocused
         translationInput.setTextColor(if (translationDraft.isEmpty()) mutedColor else textColor)
+        translationInput.background = roundedStroke(panelColor, 8, if (translationFieldFocused) accent else specialColor, dp(if (translationFieldFocused) 2 else 1))
         targetButton.text = targetChip(currentTarget) + if (targetPickerOpen) " ▴" else " ▾"
         translationStatusView.text = translationStatus
         translationStatusView.setTextColor(mutedColor)
@@ -296,14 +350,17 @@ private val specialColor get() = colors.special
         val keepPicker = selectedPanel == "translate" && targetPickerOpen &&
             targetPickerView != null && body.childCount == 2 && body.getChildAt(1) === targetPickerView
         if (keepPicker) return
+        val keepKeyboard = !heightMode && (selectedPanel == null || selectedPanel == "translate")
         targetPickerView = null
+        if (keepKeyboard) {
+            // Detaching this View during a key callback cancels ACTION_DOWN and breaks held-key repeat.
+            showKeyboard()
+            if (selectedPanel == "translate" && targetPickerOpen) renderTargetPickerList()
+            return
+        }
         body.removeAllViews()
         when {
             heightMode -> renderHeightMode()
-            selectedPanel == null || selectedPanel == "translate" -> {
-                showKeyboard()
-                if (selectedPanel == "translate" && targetPickerOpen) renderTargetPickerList()
-            }
             selectedPanel == "set" -> renderScrollPanel(::settingsPanel)
             selectedPanel == "clip" -> renderScrollPanel(::clipboardPanel)
             selectedPanel == "emo" -> emojiPanel()
@@ -660,15 +717,15 @@ private val specialColor get() = colors.special
                     val grid = GridLayout(context).apply { columnCount = columns; useDefaultMargins = false; alignmentMode = GridLayout.ALIGN_BOUNDS }
                     section.items.forEach { item ->
                         val cell = TextView(context).apply {
-                            text = item.label
+                            val packageCell = section.style == EmojiGridStyle.PACKAGES
+                            text = if (packageCell) spacedEmojiSequence(item.label) else item.label
                             textSize = when (section.style) {
                                 EmojiGridStyle.STANDARD -> 23f
-                                EmojiGridStyle.PACKAGES -> 18f
+                                EmojiGridStyle.PACKAGES -> 23f
                                 EmojiGridStyle.PAIRS -> 20f
                             }
                             gravity = Gravity.CENTER
                             setTextColor(textColor)
-                            val packageCell = section.style == EmojiGridStyle.PACKAGES
                             maxLines = if (packageCell) 2 else 1
                             ellipsize = if (packageCell) null else android.text.TextUtils.TruncateAt.END
                             setPadding(dp(if (section.style == EmojiGridStyle.PACKAGES) 4 else 1), dp(if (section.style == EmojiGridStyle.STANDARD) 5 else 7), dp(if (section.style == EmojiGridStyle.PACKAGES) 4 else 1), dp(if (section.style == EmojiGridStyle.STANDARD) 5 else 7))
@@ -682,7 +739,7 @@ private val specialColor get() = colors.special
                         }
                         val height = when (section.style) {
                             EmojiGridStyle.STANDARD -> dp(42)
-                            EmojiGridStyle.PACKAGES -> dp(56)
+                            EmojiGridStyle.PACKAGES -> dp(76)
                             EmojiGridStyle.PAIRS -> dp(46)
                         }
                         val lp = GridLayout.LayoutParams(
@@ -720,6 +777,9 @@ private val specialColor get() = colors.special
             .filter { LocalTranslationEngine.isSupported(it.code) }
             .distinctBy { com.google.mlkit.nl.translate.TranslateLanguage.fromLanguageTag(it.code) }
             .sortedBy { languageDisplayName(it.code, it.name) }
+        val recentCodes = context.getSharedPreferences(KeyboardPreferences.FILE, Context.MODE_PRIVATE)
+            .getString("recent_translate_targets", currentTarget)?.split(',').orEmpty()
+        val (recentLanguages, remainingLanguages) = TranslationLanguages.prioritize(languages, recentCodes)
         val panel = LinearLayout(context).apply {
             orientation = VERTICAL
             setPadding(dp(3), dp(3), dp(3), dp(3))
@@ -763,34 +823,53 @@ private val specialColor get() = colors.special
             addView(content, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         }
         panel.addView(scroll, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
-        languages.forEach { language ->
-            val isSelected = language.code.equals(currentTarget, true) ||
-                com.google.mlkit.nl.translate.TranslateLanguage.fromLanguageTag(language.code) == com.google.mlkit.nl.translate.TranslateLanguage.fromLanguageTag(currentTarget)
-            val row = TextView(context).apply {
-                text = languageDisplayName(language.code, language.name)
-                textSize = 12f
+        if (recentLanguages.isNotEmpty()) {
+            val recentHeading = TextView(context).apply {
+                text = label("المستخدمة مؤخرًا", "Recently used")
+                textSize = 10f
                 gravity = if (isArabic) Gravity.RIGHT or Gravity.CENTER_VERTICAL else Gravity.LEFT or Gravity.CENTER_VERTICAL
+                setTextColor(mutedColor)
                 setPadding(dp(9), 0, dp(9), 0)
-                setTextColor(if (isSelected) Color.WHITE else textColor)
-                background = if (isSelected) rounded(accent, 8) else null
-                maxLines = 1
-                ellipsize = android.text.TextUtils.TruncateAt.END
-                isClickable = true
-                isFocusable = true
-                setOnClickListener {
-                    currentTarget = language.code
-                    targetPickerOpen = false
-                    updateTranslationBar()
-                    listener.onUiAction("translate_target", language.code)
-                }
             }
-            content.addView(row, LayoutParams(LayoutParams.MATCH_PARENT, dp(34)))
+            content.addView(recentHeading, LayoutParams(LayoutParams.MATCH_PARENT, dp(24)))
+            recentLanguages.forEach { language -> content.addView(languageRow(language), LayoutParams(LayoutParams.MATCH_PARENT, dp(34))) }
         }
+        if (recentLanguages.isNotEmpty() && remainingLanguages.isNotEmpty()) {
+            val divider = View(context).apply { setBackgroundColor(withAlpha(textColor, 64)) }
+            content.addView(divider, LayoutParams(LayoutParams.MATCH_PARENT, dp(1)).apply {
+                setMargins(dp(7), dp(5), dp(7), dp(5))
+            })
+        }
+        remainingLanguages.forEach { language -> content.addView(languageRow(language), LayoutParams(LayoutParams.MATCH_PARENT, dp(34))) }
         body.addView(panel, FrameLayout.LayoutParams(dp(238), dp(180), Gravity.TOP or Gravity.END).apply {
             topMargin = dp(4)
             marginEnd = dp(4)
         })
         targetPickerView = panel
+    }
+
+    private fun languageRow(language: com.yaman.keyboard.translate.TranslationLanguage): TextView {
+        val isSelected = language.code.equals(currentTarget, true) ||
+            com.google.mlkit.nl.translate.TranslateLanguage.fromLanguageTag(language.code) ==
+            com.google.mlkit.nl.translate.TranslateLanguage.fromLanguageTag(currentTarget)
+        return TextView(context).apply {
+            text = languageDisplayName(language.code, language.name)
+            textSize = 12f
+            gravity = if (isArabic) Gravity.RIGHT or Gravity.CENTER_VERTICAL else Gravity.LEFT or Gravity.CENTER_VERTICAL
+            setPadding(dp(9), 0, dp(9), 0)
+            setTextColor(if (isSelected) Color.WHITE else textColor)
+            background = if (isSelected) rounded(accent, 8) else null
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            isClickable = true
+            isFocusable = true
+            setOnClickListener {
+                currentTarget = language.code
+                targetPickerOpen = false
+                updateTranslationBar()
+                listener.onUiAction("translate_target", language.code)
+            }
+        }
     }
 
     private fun languageDisplayName(code: String, fallback: String): String {
@@ -824,6 +903,7 @@ private val specialColor get() = colors.special
     }
 
     private fun showKeyboard() {
+        if (body.childCount == 1 && body.getChildAt(0) === keyboard) return
         body.removeAllViews()
         body.addView(keyboard, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
     }
