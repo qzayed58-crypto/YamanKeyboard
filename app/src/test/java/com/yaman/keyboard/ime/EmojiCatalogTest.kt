@@ -11,22 +11,21 @@ class EmojiCatalogTest {
         assertNotEquals(packageText, spacedEmojiSequence(packageText))
     }
 
-    @Test fun flowersUseTwoColumnsAndNewFlowerPairsGetOneFullRow() {
+    @Test fun referenceFlowersUseEightColumnsAndTheirPackagesUseTwoColumnsOnly() {
         assertEquals(1, emojiGridColumnCount(EmojiGridStyle.PACKAGES))
+        assertEquals(2, emojiGridColumnCount(EmojiGridStyle.FLOWER_PACKAGES))
         assertEquals(8, emojiGridColumnCount(EmojiGridStyle.STANDARD))
         assertEquals(4, emojiGridColumnCount(EmojiGridStyle.PAIRS))
-        assertEquals(2, emojiGridColumnCount(EmojiGridStyle.FLOWERS))
-        assertEquals(1, emojiGridColumnCount(EmojiGridStyle.FLOWER_PAIRS))
-        assertEquals(EmojiGridStyle.FLOWERS, emojiGridStyleFor("flowers", false, false))
-        assertEquals(EmojiGridStyle.FLOWER_PAIRS, emojiGridStyleFor("flowers", true, false))
-        assertEquals(EmojiGridStyle.PACKAGES, emojiGridStyleFor("flowers", false, true))
+        assertEquals(EmojiGridStyle.STANDARD, emojiGridStyleFor("flowers", false, false))
+        assertEquals(EmojiGridStyle.PAIRS, emojiGridStyleFor("flowers", true, false))
+        assertEquals(EmojiGridStyle.FLOWER_PACKAGES, emojiGridStyleFor("flowers", false, true))
         assertEquals(EmojiGridStyle.STANDARD, emojiGridStyleFor("smileys", false, false))
         assertEquals(EmojiGridStyle.PACKAGES, emojiGridStyleFor("hearts", false, true))
         assertEquals(EmojiGridStyle.PAIRS, emojiGridStyleFor("brackets", true, true))
+        assertEquals(1, emojiGridCellMaxLines(EmojiGridStyle.FLOWER_PACKAGES))
         assertEquals(2, emojiGridCellMaxLines(EmojiGridStyle.PACKAGES))
         assertEquals(2, emojiGridCellMaxLines(EmojiGridStyle.PAIRS))
         assertEquals(1, emojiGridCellMaxLines(EmojiGridStyle.STANDARD))
-        assertEquals(1, emojiGridCellMaxLines(EmojiGridStyle.FLOWER_PAIRS))
     }
 
     @Test fun repeatingAnEmojiOrPairRepeatsTheWholeInsertion() {

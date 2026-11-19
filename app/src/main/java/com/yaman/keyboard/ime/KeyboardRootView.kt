@@ -735,13 +735,13 @@ private val specialColor get() = colors.special
                     val grid = GridLayout(context).apply { columnCount = columns; useDefaultMargins = false; alignmentMode = GridLayout.ALIGN_BOUNDS }
                     section.items.forEach { item ->
                         val cell = TextView(context).apply {
-                            val packageCell = section.style == EmojiGridStyle.PACKAGES
+                            val packageCell = section.style == EmojiGridStyle.PACKAGES ||
+                                section.style == EmojiGridStyle.FLOWER_PACKAGES
                             val multiLineCell = section.style != EmojiGridStyle.STANDARD
                             text = if (packageCell) spacedEmojiSequence(item.label) else item.label
                             textSize = when (section.style) {
                                 EmojiGridStyle.STANDARD -> 23f
-                                EmojiGridStyle.FLOWERS -> 23f
-                                EmojiGridStyle.FLOWER_PAIRS -> 24f
+                                EmojiGridStyle.FLOWER_PACKAGES -> 18f
                                 EmojiGridStyle.PACKAGES -> 23f
                                 EmojiGridStyle.PAIRS -> 20f
                             }
@@ -765,8 +765,7 @@ private val specialColor get() = colors.special
                         }
                         val height = when (section.style) {
                             EmojiGridStyle.STANDARD -> dp(42)
-                            EmojiGridStyle.FLOWERS -> dp(56)
-                            EmojiGridStyle.FLOWER_PAIRS -> dp(54)
+                            EmojiGridStyle.FLOWER_PACKAGES -> dp(48)
                             EmojiGridStyle.PACKAGES -> dp(76)
                             EmojiGridStyle.PAIRS -> dp(64)
                         }
