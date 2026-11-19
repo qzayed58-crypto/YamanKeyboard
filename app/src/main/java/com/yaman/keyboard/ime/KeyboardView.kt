@@ -1,8 +1,11 @@
 package com.yaman.keyboard.ime
 
 import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.Typeface
 import android.os.Handler
 import android.os.Looper
@@ -16,25 +19,12 @@ class KeyboardView(context: android.content.Context) : View(context) {
 
     interface Listener { fun onKey(action: KeyAction) }
     private class KeyRect(val key: Key, val rect: RectF)
-    private data class HarakatPalette(
-        val left: Float, val top: Float, val cellWidth: Float, val cellHeight: Float,
-        val padding: Float, val gap: Float, val columns: Int, val rows: Int,
-    ) {
-        val width get() = padding * 2 + columns * cellWidth + (columns - 1) * gap
-        val height get() = padding * 2 + rows * cellHeight + (rows - 1) * gap
-        val bounds get() = RectF(left, top, left + width, top + height)
+    private data class HarakatCell(val mark: String, val row: Int, val bounds: RectF)
+    private data class HarakatPalette(val bounds: RectF, val cells: List<HarakatCell>) {
         fun itemAt(x: Float, y: Float): Int? {
             if (!bounds.contains(x, y)) return null
-            val localX = x - left - padding
-            val localY = y - top - padding
-            if (localX < 0f || localY < 0f) return null
-            val col = (localX / (cellWidth + gap)).toInt()
-            val row = (localY / (cellHeight + gap)).toInt()
-            if (col !in 0 until columns || row !in 0 until rows) return null
-            if (localX - col * (cellWidth + gap) > cellWidth ||
-                localY - row * (cellHeight + gap) > cellHeight) return null
-            val index = row * columns + col
-            return index.takeIf { it < KeyboardLayouts.harakatMarks.size }
+            val index = cells.indexOfFirst { it.bounds.contains(x, y) }
+            return index.takeIf { it >= 0 }
         }
     }
 
@@ -192,21 +182,46 @@ class KeyboardView(context: android.content.Context) : View(context) {
             }
         }
 
+        if (harakatPopupVisible) {
+            keyPaint.style = Paint.Style.FILL
+            keyPaint.shader = null
+            keyPaint.color = Color.argb(105, 0, 0, 0)
+            canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), keyPaint)
+        }
         harakatPalette()?.let { palette ->
-            keyPaint.color = colors.special
-            canvas.drawRoundRect(palette.bounds, dp(8f), dp(8f), keyPaint)
-            KeyboardLayouts.harakatMarks.forEachIndexed { index, mark ->
-                val row = index / palette.columns
-                val col = index % palette.columns
-                val left = palette.left + palette.padding + col * (palette.cellWidth + palette.gap)
-                val top = palette.top + palette.padding + row * (palette.cellHeight + palette.gap)
-                val cell = RectF(left, top, left + palette.cellWidth, top + palette.cellHeight)
-                keyPaint.color = if (index == pressedHarakatIndex) colors.accent else colors.key
-                canvas.drawRoundRect(cell, dp(5f), dp(5f), keyPaint)
-                textPaint.color = colors.text
-                textPaint.typeface = if (preferences.fontWeight >= 650)
-                    Typeface.create("sans-serif", Typeface.BOLD) else Typeface.create("sans-serif", Typeface.NORMAL)
-                drawMarkLabel(canvas, mark, cell.centerX(), cell.centerY(), (preferences.fontSize * 1.5f).coerceAtLeast(27f))
+            keyPaint.style = Paint.Style.FILL
+            keyPaint.shader = null
+            keyPaint.color = Color.rgb(23, 34, 53)
+            canvas.drawRoundRect(palette.bounds, dp(20f), dp(20f), keyPaint)
+            keyPaint.style = Paint.Style.STROKE
+            keyPaint.strokeWidth = dp(1.5f)
+            keyPaint.color = Color.rgb(65, 84, 114)
+            val outer = RectF(palette.bounds).apply { inset(keyPaint.strokeWidth / 2, keyPaint.strokeWidth / 2) }
+            canvas.drawRoundRect(outer, dp(20f), dp(20f), keyPaint)
+            keyPaint.style = Paint.Style.FILL
+            palette.cells.forEachIndexed { index, cell ->
+                val colorsForRow = when (cell.row) {
+                    0 -> intArrayOf(Color.rgb(36, 111, 188), Color.rgb(16, 68, 124), Color.rgb(57, 165, 255))
+                    1 -> intArrayOf(Color.rgb(0, 153, 106), Color.rgb(0, 94, 67), Color.rgb(20, 215, 158))
+                    else -> intArrayOf(Color.rgb(126, 55, 177), Color.rgb(75, 31, 121), Color.rgb(184, 91, 255))
+                }
+                val isPressed = index == pressedHarakatIndex
+                keyPaint.shader = if (isPressed) null else LinearGradient(
+                    cell.bounds.left, cell.bounds.top, cell.bounds.left, cell.bounds.bottom,
+                    colorsForRow[0], colorsForRow[1], Shader.TileMode.CLAMP,
+                )
+                keyPaint.color = if (isPressed) colors.accent else colorsForRow[0]
+                canvas.drawRoundRect(cell.bounds, dp(16f), dp(16f), keyPaint)
+                keyPaint.shader = null
+                keyPaint.style = Paint.Style.STROKE
+                keyPaint.strokeWidth = dp(1.25f)
+                keyPaint.color = if (isPressed) colors.text else colorsForRow[2]
+                val border = RectF(cell.bounds).apply { inset(keyPaint.strokeWidth / 2, keyPaint.strokeWidth / 2) }
+                canvas.drawRoundRect(border, dp(16f), dp(16f), keyPaint)
+                keyPaint.style = Paint.Style.FILL
+                textPaint.color = Color.WHITE
+                textPaint.typeface = Typeface.create("sans-serif", Typeface.BOLD)
+                drawMarkLabel(canvas, cell.mark, cell.bounds.centerX(), cell.bounds.centerY(), (preferences.fontSize * 1.6f).coerceAtLeast(30f))
             }
         }
     }
@@ -223,22 +238,36 @@ class KeyboardView(context: android.content.Context) : View(context) {
 
     private fun harakatPalette(): HarakatPalette? {
         if (!harakatPopupVisible || width <= 0 || rects.isEmpty()) return null
-        val columns = 7
-        val rows = (KeyboardLayouts.harakatMarks.size + columns - 1) / columns
-        val padding = dp(6f)
-        val gap = dp(2f)
-        val available = (width - 2 * pad - 2 * padding - (columns - 1) * gap).coerceAtLeast(dp(24f) * columns)
-        val cellWidth = minOf(dp(40f), available / columns)
-        val cellHeight = dp(36f)
-        val paletteWidth = padding * 2 + columns * cellWidth + (columns - 1) * gap
-        val paletteHeight = padding * 2 + rows * cellHeight + (rows - 1) * gap
+        val columns = 5
+        val rows = KeyboardLayouts.harakatRows
+        val padding = dp(8f)
+        val gap = dp(6f)
+        val available = (width - 2 * pad - 2 * padding - (columns - 1) * gap).coerceAtLeast(dp(36f) * columns)
+        val cellWidth = minOf(dp(52f), available / columns)
+        val cellHeight = dp(44f)
+        val innerWidth = columns * cellWidth + (columns - 1) * gap
+        val paletteWidth = padding * 2 + innerWidth
+        val paletteHeight = padding * 2 + rows.size * cellHeight + (rows.size - 1) * gap
         val anchor = rects.firstOrNull { it.key.action == KeyAction.SwitchHarakat }?.rect
             ?: rects.firstOrNull { it.key.action == KeyAction.Space }?.rect
         val centerX = anchor?.centerX() ?: width / 2f
         val left = (centerX - paletteWidth / 2).coerceIn(0f, (width - paletteWidth).coerceAtLeast(0f))
         val desiredTop = (anchor?.top ?: height.toFloat()) - paletteHeight - dp(6f)
         val top = desiredTop.coerceIn(0f, (height - paletteHeight).coerceAtLeast(0f))
-        return HarakatPalette(left, top, cellWidth, cellHeight, padding, gap, columns, rows)
+        val paletteBounds = RectF(left, top, left + paletteWidth, top + paletteHeight)
+        val cells = buildList {
+            rows.forEachIndexed { rowIndex, marks ->
+                val groupWidth = marks.size * cellWidth + (marks.size - 1) * gap
+                val groupLeft = left + padding + (innerWidth - groupWidth) / 2
+                val cellTop = top + padding + rowIndex * (cellHeight + gap)
+                marks.forEachIndexed { markIndex, mark ->
+                    val colFromLeft = marks.lastIndex - markIndex
+                    val cellLeft = groupLeft + colFromLeft * (cellWidth + gap)
+                    add(HarakatCell(mark, rowIndex, RectF(cellLeft, cellTop, cellLeft + cellWidth, cellTop + cellHeight)))
+                }
+            }
+        }
+        return HarakatPalette(paletteBounds, cells)
     }
 
     private fun hit(x: Float, y: Float) = rects.firstOrNull { it.rect.contains(x, y) }
@@ -294,7 +323,8 @@ class KeyboardView(context: android.content.Context) : View(context) {
             MotionEvent.ACTION_UP -> {
                 if (harakatTouchActive) {
                     val index = harakatPalette()?.itemAt(e.x, e.y)
-                    if (index != null) listener?.onKey(KeyAction.Text(KeyboardLayouts.harakatMarks[index]))
+                    val mark = index?.let { harakatPalette()?.cells?.getOrNull(it)?.mark }
+                    if (mark != null) listener?.onKey(KeyAction.Text(mark))
                     harakatTouchActive = false
                     pressedHarakatIndex = null
                     invalidate()

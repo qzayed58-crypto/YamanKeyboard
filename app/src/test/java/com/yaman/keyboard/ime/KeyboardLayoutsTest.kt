@@ -4,7 +4,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class KeyboardLayoutsTest {
-    private val all = listOf(KeyboardLayouts.english, KeyboardLayouts.arabic, KeyboardLayouts.symbols)
+    private val all = listOf(KeyboardLayouts.english, KeyboardLayouts.arabic, KeyboardLayouts.symbols, KeyboardLayouts.symbolsFor(Lang.AR))
     private fun KeyboardLayout.keys() = rows.flatten()
     private fun KeyboardLayout.texts() =
         keys().map { it.action }.filterIsInstance<KeyAction.Text>().map { it.text }
@@ -67,13 +67,21 @@ class KeyboardLayoutsTest {
         assertTrue("." in KeyboardLayouts.symbols.texts())
     }
 
-    @Test fun harakatPaletteHasDirectMarksAndStackedShaddaKasra() {
-        val t = KeyboardLayouts.harakatMarks.toSet()
-        listOf("\u064E", "\u064F", "\u0650", "\u0652", "\u0651", "\u064B", "\u064C", "\u064D").forEach {
-            assertTrue(it, it in t)
-        }
-        assertTrue("shadda then kasra", "\u0651\u0650" in t)
-        assertTrue(t.none { "\u0640" in it })
+    @Test fun symbolsQuestionMarkFollowsLanguageDirectionAndInsertsTheShownMark() {
+        val arabicQuestion = KeyboardLayouts.symbolsFor(Lang.AR).keys().first { (it.action as? KeyAction.Text)?.text == "؟" }
+        assertEquals("؟", (arabicQuestion.action as KeyAction.Text).text)
+        assertEquals(listOf("?"), arabicQuestion.popup)
+        val englishQuestion = KeyboardLayouts.symbolsFor(Lang.EN).keys().first { (it.action as? KeyAction.Text)?.text == "?" }
+        assertEquals("?", (englishQuestion.action as KeyAction.Text).text)
+        assertEquals(listOf("؟"), englishQuestion.popup)
+    }
+
+    @Test fun harakatPaletteRowsMatchTheApprovedRightToLeftOrder() {
+        assertEquals(listOf("\u064E", "\u064F", "\u0650", "\u0652", "\u0651"), KeyboardLayouts.harakatRows[0])
+        assertEquals(listOf("\u064B", "\u064C", "\u064D", "\u0651\u064B", "\u0651\u064C"), KeyboardLayouts.harakatRows[1])
+        assertEquals(listOf("\u0651\u064E", "\u0651\u064F", "\u0651\u0650", "\u0651\u064D"), KeyboardLayouts.harakatRows[2])
+        assertEquals(4, KeyboardLayouts.harakatRows[2].size)
+        assertTrue(KeyboardLayouts.harakatMarks.none { "\u0640" in it })
         val toggle = KeyboardLayouts.arabic.rows.last().first { it.action == KeyAction.SwitchHarakat }
         assertEquals("\u0651\u0650", toggle.label)
     }

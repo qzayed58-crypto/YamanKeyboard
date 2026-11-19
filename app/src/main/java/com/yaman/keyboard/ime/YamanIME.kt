@@ -265,7 +265,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private fun refresh() {
         val v = root ?: return
         val current = prefs
-        val layout = if (symbols) KeyboardLayouts.symbols else lang.layout
+        val layout = if (symbols) KeyboardLayouts.symbolsFor(lang) else lang.layout
         v.render(current, layout, shift, enterLabel(), lang, currentSuggestions(current), visibleClips().map { it.text to it.pinned },
             recentEmojis.toList(), translationDraft, translationSelectionStart, translationSelectionEnd,
             translationStatus, dictationActive, dictationTarget, harakatPopupOpen = harakat)

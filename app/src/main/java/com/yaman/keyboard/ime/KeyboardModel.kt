@@ -43,8 +43,10 @@ enum class Lang(val id: String, val displayName: String, val latin: Boolean) {
     AR("ar", "العربية", false);
 
     val layout: KeyboardLayout get() = if (this == EN) KeyboardLayouts.english else KeyboardLayouts.arabic
+    val isRtl: Boolean get() = id in rtlLanguageIds
 
     companion object {
+        private val rtlLanguageIds = setOf("ar", "fa", "he", "ur", "ps", "sd", "ug", "yi")
         fun fromId(id: String?) = values().firstOrNull { it.id == id } ?: EN
     }
 }
@@ -113,7 +115,11 @@ object KeyboardLayouts {
         bottomRow("،", listOf("؛", "\"", ".", "؟", "!", ":", "…"), emptyList(), harakat = true),
     ))
 
-    val symbols = KeyboardLayout("symbols", listOf(
+    val symbols = symbolsLayout(arabic = false)
+    private val arabicSymbols = symbolsLayout(arabic = true)
+    fun symbolsFor(language: Lang): KeyboardLayout = if (language.isRtl) arabicSymbols else symbols
+
+    private fun symbolsLayout(arabic: Boolean) = KeyboardLayout("symbols", listOf(
         numberRow(false),
         arabicDigitRow(),
         listOf(
@@ -122,16 +128,18 @@ object KeyboardLayouts {
             ch(")", listOf("]", "}", ">", "»", "】", "」", "❩", "﴿")), ch("/"),
         ),
         listOf(
-            ch("*"), ch("\""), ch("'"), ch(":"), ch(";", listOf("؛")), ch("!"), ch("?", listOf("؟")), back,
+            ch("*"), ch("\""), ch("'"), ch(":"), ch(";", listOf("؛")), ch("!"),
+            ch(if (arabic) "؟" else "?", listOf(if (arabic) "?" else "؟")), back,
         ),
         bottomRow(",", listOf("،"), listOf("…"), toSymbols = false),
     ))
 
-    /** Arabic diacritics shown directly, without a tatweel carrier. */
-    val harakatMarks: List<String> = listOf(
-        "\u064E", "\u064F", "\u0650", "\u0652", "\u0651", "\u064B", "\u064C", "\u064D",
-        "\u0651\u064E", "\u0651\u064F", "\u0651\u0650", "\u0651\u064B", "\u0651\u064C", "\u0651\u064D",
-        "\u0653", "\u0654", "\u0655", "\u0670", "\u0656", "\u0657", "\u0658",
+    /** Direct Arabic diacritics, ordered right-to-left; the shorter third row is centered. */
+    val harakatRows: List<List<String>> = listOf(
+        listOf("\u064E", "\u064F", "\u0650", "\u0652", "\u0651"),
+        listOf("\u064B", "\u064C", "\u064D", "\u0651\u064B", "\u0651\u064C"),
+        listOf("\u0651\u064E", "\u0651\u064F", "\u0651\u0650", "\u0651\u064D"),
     )
+    val harakatMarks: List<String> = harakatRows.flatten()
 
 }
