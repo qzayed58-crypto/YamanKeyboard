@@ -37,7 +37,7 @@ class SuggestionEngineTest {
 
     @Test fun arabicLearnedWordsAreSuggestedWithArabicPrefixes() {
         val result = engine.suggest(
-            prefix = "",
+            prefix = "أ",
             beforeWord = "",
             learned = mapOf("أبجد" to 100, "قهوة" to 50),
             enabled = true,
