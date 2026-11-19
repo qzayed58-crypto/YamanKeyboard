@@ -23,7 +23,7 @@ class SuggestionEngineTest {
 
     @Test fun learnedWordsCanBeUsedOrDisabled() {
         val learned = mapOf("theremin" to 10)
-        assertTrue("Theremin" in engine.suggest("ther", "", learned, true))
-        assertTrue("Theremin" !in engine.suggest("ther", "", learned, false))
+        assertTrue(engine.suggest("ther", "", learned, true).any { it.equals("theremin", ignoreCase = true) })
+        assertTrue(engine.suggest("ther", "", learned, false).none { it.equals("theremin", ignoreCase = true) })
     }
 }
