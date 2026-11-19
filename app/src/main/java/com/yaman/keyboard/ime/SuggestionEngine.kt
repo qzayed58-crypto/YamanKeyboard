@@ -32,6 +32,7 @@ class SuggestionEngine private constructor(
         val sentenceStart = sentence.isEmpty() || sentence.endsWith('.') || sentence.endsWith('!') ||
             sentence.endsWith('?') || sentence.endsWith('؟') || sentence.endsWith('۔') || sentence.endsWith('\n')
         val scores = linkedMapOf<String, Double>()
+        var learnedPrefixMatch = false
 
         fun add(word: String, score: Double) {
             val candidate = word.trim().lowercase(Locale.ROOT)
@@ -93,15 +94,17 @@ class SuggestionEngine private constructor(
         if (enabled) learned.forEach { (word, count) ->
             val normalized = word.lowercase(Locale.ROOT)
             if (normalized.startsWith(p) && (p.isNotEmpty() || count >= 2)) {
-                add(normalized, 36.0 + count.coerceAtMost(100) * 6.0)
+                add(normalized, if (p.isNotEmpty()) 2500.0 + count.coerceAtMost(100) * 6.0 else 36.0 + count.coerceAtMost(100) * 6.0)
+                if (p.isNotEmpty() && isSuggestionLanguageText(normalized, language)) learnedPrefixMatch = true
             }
         }
 
         val limit = if (language == Lang.AR) 4 else 3
         val result = scores.entries.sortedByDescending { it.value }.take(limit)
             .map { format(it.key, prefix, sentenceStart) }
-        // Arabic's compact row is always four choices or hidden, never a lone suggestion.
-        return if (language == Lang.AR && result.size < 4) emptyList() else result
+        // Keep Arabic's four-slot row; show a one-off learned completion rather than hiding it
+        // when the bundled vocabulary has fewer than four matches for a rare prefix.
+        return if (language == Lang.AR && result.size < 4 && !learnedPrefixMatch) emptyList() else result
     }
 
     private fun format(word: String, prefix: String, sentenceStart: Boolean): String {
@@ -170,4 +173,13 @@ internal fun isSuggestionLanguageText(text: String, language: Lang): Boolean {
         }
     }
     return hasLetter
+}
+
+private val LEARNABLE_WORD_REGEX = Regex("[\\p{L}][\\p{L}\\p{M}'’]*")
+
+internal fun isLearnableSuggestionWord(text: String, language: Lang): Boolean {
+    val word = text.trim().lowercase(Locale.ROOT)
+    return LEARNABLE_WORD_REGEX.matches(word) &&
+        word.codePointCount(0, word.length) in 1..40 &&
+        isSuggestionLanguageText(word, language)
 }
