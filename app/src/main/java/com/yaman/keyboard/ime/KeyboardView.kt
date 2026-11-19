@@ -1,21 +1,20 @@
 package com.yaman.keyboard.ime
 
-import android.content.Context
-import android.content.res.Configuration
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
+import android.graphics.Typeface
 import android.os.Handler
 import android.os.Looper
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
+import kotlin.math.abs
 
-/** Custom-drawn keyboard. Single-pointer; supports long-press popups and backspace repeat. */
-class KeyboardView(context: Context) : View(context) {
+/** Custom-drawn key grid. Supports alternatives, repeated delete and swipe-to-switch on Space. */
+class KeyboardView(context: android.content.Context) : View(context) {
 
     interface Listener { fun onKey(action: KeyAction) }
-
     private class KeyRect(val key: Key, val rect: RectF)
 
     var listener: Listener? = null
@@ -32,6 +31,8 @@ class KeyboardView(context: Context) : View(context) {
         set(v) { field = v; invalidate() }
     var spaceLabel: String = ""
         set(v) { field = v; invalidate() }
+    var preferences: KeyboardPreferences = KeyboardPreferences()
+        set(v) { field = v; rects = emptyList(); requestLayout(); invalidate() }
 
     private var rects: List<KeyRect> = emptyList()
     private var pressed: KeyRect? = null
@@ -40,22 +41,24 @@ class KeyboardView(context: Context) : View(context) {
     private var popupIndex = 0
     private var popupLeft = 0f
     private var popupTop = 0f
+    private var spaceStartX: Float? = null
+    private var spaceSwitched = false
 
     private val h = Handler(Looper.getMainLooper())
     private val keyPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
 
     private fun dp(v: Float) = v * resources.displayMetrics.density
-    private val keyH get() = dp(52f)
+    private val keyH get() = dp(preferences.keyHeight.toFloat())
     private val pad get() = dp(4f)
-    private val gap get() = dp(4f)
+    private val gap get() = dp(preferences.keyGap.toFloat())
     private val popupItemW get() = dp(44f)
 
     private val longPress = Runnable {
         val p = pressed ?: return@Runnable
         if (p.key.popup.isEmpty()) return@Runnable
         popupItems = (listOf(p.key.label) + p.key.popup).map {
-            if (shift != ShiftState.OFF) it.uppercase() else it
+            if (shift != ShiftState.OFF && layout.id != "ar") it.uppercase() else it
         }
         popupIndex = 0
         val total = popupItems.size * popupItemW
@@ -74,7 +77,8 @@ class KeyboardView(context: Context) : View(context) {
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val w = MeasureSpec.getSize(widthMeasureSpec)
-        setMeasuredDimension(w, (layout.rows.size * keyH + pad * 2).toInt())
+        val natural = (layout.rows.size * keyH + (layout.rows.size - 1).coerceAtLeast(0) * gap + pad * 2).toInt()
+        setMeasuredDimension(w, natural)
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) { rects = emptyList() }
@@ -87,7 +91,8 @@ class KeyboardView(context: Context) : View(context) {
             var x = pad
             row.forEach { k ->
                 val w = avail * k.weight / total
-                out += KeyRect(k, RectF(x, pad + r * keyH + gap / 2, x + w, pad + (r + 1) * keyH - gap / 2))
+                val top = pad + r * (keyH + gap)
+                out += KeyRect(k, RectF(x, top, x + w, top + keyH))
                 x += w + gap
             }
         }
@@ -95,52 +100,54 @@ class KeyboardView(context: Context) : View(context) {
     }
 
     private fun labelFor(k: Key): String = when (k.action) {
-        is KeyAction.Text -> if (shift != ShiftState.OFF) k.label.uppercase() else k.label
+        is KeyAction.Text -> if (shift != ShiftState.OFF && layout.id != "ar" && layout.id != "harakat") k.label.uppercase() else k.label
         KeyAction.Enter -> enterLabel
-        KeyAction.Space -> spaceLabel
+        KeyAction.Space -> if (spaceSwitched) "‹ ${if (spaceLabel == "English") "العربية" else "English"} ›" else "‹ $spaceLabel ›"
         KeyAction.Shift -> if (shift == ShiftState.CAPS) "⇪" else "⇧"
         else -> k.label
     }
 
     override fun onDraw(canvas: Canvas) {
-        val dark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
-            Configuration.UI_MODE_NIGHT_YES
-        val bg = if (dark) 0xFF1B1B1F.toInt() else 0xFFE3E6EE.toInt()
-        val keyCol = if (dark) 0xFF3A3B42.toInt() else 0xFFFFFFFF.toInt()
-        val specialCol = if (dark) 0xFF2A2B31.toInt() else 0xFFC9CEDB.toInt()
-        val pressedCol = 0xFF7C93F0.toInt()
-        val textCol = if (dark) 0xFFFFFFFF.toInt() else 0xFF111111.toInt()
-        canvas.drawColor(bg)
+        val colors = KeyboardThemes.resolve(context, preferences.theme)
+        canvas.drawColor(colors.background)
         if (rects.isEmpty() && width > 0) computeRects()
         val radius = dp(8f)
 
         for (kr in rects) {
             keyPaint.color = when {
-                kr === pressed -> pressedCol
-                kr.key.action == KeyAction.Shift && shift != ShiftState.OFF -> pressedCol
-                kr.key.special -> specialCol
-                else -> keyCol
+                kr === pressed -> colors.accent
+                kr.key.action == KeyAction.Shift && shift != ShiftState.OFF -> colors.accent
+                kr.key.special -> colors.special
+                else -> colors.key
             }
             canvas.drawRoundRect(kr.rect, radius, radius, keyPaint)
             val label = labelFor(kr.key)
-            textPaint.color = textCol
-            textPaint.textSize = dp(if (label.length > 1 && !label.startsWith("\u0640")) 14f else 21f)
+            textPaint.color = colors.text
+            val fontSize = if (kr.key.action == KeyAction.Space) preferences.fontSize * 0.70f
+                else if (label.length > 1 && !label.startsWith("\u0640")) preferences.fontSize * 0.78f
+                else preferences.fontSize.toFloat()
+            textPaint.textSize = dp(fontSize)
+            textPaint.typeface = when {
+                preferences.fontWeight >= 650 -> Typeface.create("sans-serif", Typeface.BOLD)
+                preferences.fontWeight <= 325 -> Typeface.create("sans-serif-light", Typeface.NORMAL)
+                else -> Typeface.create("sans-serif", Typeface.NORMAL)
+            }
             val fm = textPaint.fontMetrics
             canvas.drawText(label, kr.rect.centerX(), kr.rect.centerY() - (fm.ascent + fm.descent) / 2, textPaint)
         }
 
         if (popupItems.isNotEmpty()) {
             val total = popupItems.size * popupItemW
-            keyPaint.color = if (dark) 0xFF4A4C57.toInt() else 0xFFF4F5FA.toInt()
+            keyPaint.color = colors.special
             canvas.drawRoundRect(popupLeft, popupTop, popupLeft + total, popupTop + keyH, radius, radius, keyPaint)
             popupItems.forEachIndexed { i, s ->
                 val l = popupLeft + i * popupItemW
                 if (i == popupIndex) {
-                    keyPaint.color = pressedCol
+                    keyPaint.color = colors.accent
                     canvas.drawRoundRect(l + 2, popupTop + 2, l + popupItemW - 2, popupTop + keyH - 2, radius, radius, keyPaint)
                 }
-                textPaint.color = textCol
-                textPaint.textSize = dp(22f)
+                textPaint.color = colors.text
+                textPaint.textSize = dp(preferences.fontSize.toFloat())
                 val fm = textPaint.fontMetrics
                 canvas.drawText(s, l + popupItemW / 2, popupTop + keyH / 2 - (fm.ascent + fm.descent) / 2, textPaint)
             }
@@ -151,7 +158,9 @@ class KeyboardView(context: Context) : View(context) {
 
     private fun cancelPress() {
         h.removeCallbacks(longPress); h.removeCallbacks(repeat)
-        pressed = null; repeating = false; popupItems = emptyList(); invalidate()
+        pressed = null; repeating = false; popupItems = emptyList()
+        spaceStartX = null; spaceSwitched = false
+        invalidate()
     }
 
     override fun onTouchEvent(e: MotionEvent): Boolean {
@@ -165,6 +174,8 @@ class KeyboardView(context: Context) : View(context) {
                     listener?.onKey(KeyAction.Backspace)
                     repeating = true
                     h.postDelayed(repeat, 400)
+                } else if (kr.key.action == KeyAction.Space) {
+                    spaceStartX = e.x
                 } else if (kr.key.popup.isNotEmpty()) {
                     h.postDelayed(longPress, 400)
                 }
@@ -174,13 +185,18 @@ class KeyboardView(context: Context) : View(context) {
                 if (popupItems.isNotEmpty()) {
                     popupIndex = ((e.x - popupLeft) / popupItemW).toInt().coerceIn(0, popupItems.size - 1)
                     invalidate()
+                } else if (spaceStartX != null) {
+                    val changed = abs(e.x - spaceStartX!!) >= dp(40f)
+                    if (changed != spaceSwitched) { spaceSwitched = changed; invalidate() }
                 } else if (pressed != null && hit(e.x, e.y) !== pressed) {
                     cancelPress()
                 }
             }
             MotionEvent.ACTION_UP -> {
                 val p = pressed
+                val switchLanguage = spaceStartX != null && spaceSwitched
                 if (popupItems.isNotEmpty()) listener?.onKey(KeyAction.Text(popupItems[popupIndex]))
+                else if (switchLanguage) listener?.onKey(KeyAction.SwitchLanguage)
                 else if (p != null && !repeating) listener?.onKey(p.key.action)
                 cancelPress()
             }

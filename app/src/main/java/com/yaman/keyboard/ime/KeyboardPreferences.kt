@@ -1,0 +1,90 @@
+package com.yaman.keyboard.ime
+
+import android.content.Context
+import android.content.SharedPreferences
+import android.graphics.Color
+
+/** Preferences are stored locally; the keyboard never uploads typing or learned words. */
+data class KeyboardPreferences(
+    val keyHeight: Int = 46,
+    val keyGap: Int = 4,
+    val fontSize: Int = 19,
+    val fontWeight: Int = 400,
+    val theme: String = "",
+    val defaultLanguage: String = "en",
+    val appLanguage: String = "ar",
+    val learnWords: Boolean = true,
+    val toolbarOrder: List<String> = DEFAULT_TOOLBAR,
+) {
+    companion object {
+        const val FILE = "yaman_prefs"
+        val DEFAULT_TOOLBAR = listOf("set", "clip", "emo", "tr", "mic")
+        private val validTools = DEFAULT_TOOLBAR.toSet()
+
+        fun read(context: Context): KeyboardPreferences {
+            val p = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+            val order = p.getString("toolbar_order", null)?.split(',')
+                ?.filter { it in validTools }?.distinct()
+            return KeyboardPreferences(
+                keyHeight = p.getInt("key_height", 46).coerceIn(34, 66),
+                keyGap = p.getInt("key_gap", 4).coerceIn(2, 8),
+                fontSize = p.getInt("font_size", 19).coerceIn(16, 25),
+                fontWeight = p.getInt("font_weight", 400).coerceIn(300, 700),
+                theme = p.getString("theme", "") ?: "",
+                defaultLanguage = p.getString("default_language", "en") ?: "en",
+                appLanguage = p.getString("app_language", "ar") ?: "ar",
+                learnWords = p.getBoolean("learn_words", true),
+                toolbarOrder = if (order?.size == DEFAULT_TOOLBAR.size) order else DEFAULT_TOOLBAR,
+            )
+        }
+
+        fun set(context: Context, key: String, value: String) {
+            val e = context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit()
+            when (key) {
+                "key_height" -> e.putInt(key, value.toIntOrNull()?.coerceIn(34, 66) ?: 46)
+                "key_gap" -> e.putInt(key, value.toIntOrNull()?.coerceIn(2, 8) ?: 4)
+                "font_size" -> e.putInt(key, value.toIntOrNull()?.coerceIn(16, 25) ?: 19)
+                "font_weight" -> e.putInt(key, value.toIntOrNull()?.coerceIn(300, 700) ?: 400)
+                "learn_words" -> e.putBoolean(key, value == "true")
+                "theme", "default_language", "app_language" -> e.putString(key, value)
+                "toolbar_order" -> {
+                    val order = value.split(',').filter { it in validTools }.distinct()
+                    if (order.size == DEFAULT_TOOLBAR.size) e.putString(key, order.joinToString(","))
+                }
+            }
+            e.apply()
+        }
+    }
+}
+
+data class KeyboardColors(
+    val background: Int,
+    val key: Int,
+    val special: Int,
+    val text: Int,
+    val accent: Int,
+)
+
+object KeyboardThemes {
+    private fun c(hex: String) = Color.parseColor(hex)
+    private val palettes = mapOf(
+        "ocean" to KeyboardColors(c("#CFE4F7"), c("#FFFFFF"), c("#A9CDEE"), c("#0B2A4A"), c("#1E6FD9")),
+        "midnight" to KeyboardColors(c("#101C3A"), c("#22345F"), c("#172647"), c("#EAF1FF"), c("#3F7DF0")),
+        "ruby" to KeyboardColors(c("#2A1014"), c("#4A2128"), c("#351419"), c("#FFF1F2"), c("#D62A43")),
+        "rose" to KeyboardColors(c("#F8D3DF"), c("#FFFFFF"), c("#EFB2C6"), c("#4A1226"), c("#D6336C")),
+        "emerald" to KeyboardColors(c("#0D2A1B"), c("#1D4A31"), c("#123423"), c("#E8FFF2"), c("#16A060")),
+        "mint" to KeyboardColors(c("#CDEEDD"), c("#FFFFFF"), c("#A4DCC2"), c("#0B3A28"), c("#0F9D68")),
+        "violet" to KeyboardColors(c("#1F1438"), c("#3A2863"), c("#2A1C4A"), c("#F3EDFF"), c("#8B5CF6")),
+        "sunset" to KeyboardColors(c("#FBD9B8"), c("#FFFFFF"), c("#F4BB88"), c("#4A2108"), c("#E0650A")),
+        "gold" to KeyboardColors(c("#241D0E"), c("#433818"), c("#302710"), c("#FFF7E0"), c("#B98500")),
+        "graphite" to KeyboardColors(c("#1A1F26"), c("#323A45"), c("#232A33"), c("#EEF2F7"), c("#0D9488")),
+    )
+
+    fun resolve(context: Context, theme: String): KeyboardColors {
+        palettes[theme]?.let { return it }
+        val night = (context.resources.configuration.uiMode and 0x30) == 0x20
+        return if (theme == "dark" || (theme == "" && night))
+            KeyboardColors(c("#1B1B1F"), c("#3A3B42"), c("#2A2B31"), c("#FFFFFF"), c("#7C93F0"))
+        else KeyboardColors(c("#E3E6EE"), c("#FFFFFF"), c("#C9CEDB"), c("#111111"), c("#7C93F0"))
+    }
+}

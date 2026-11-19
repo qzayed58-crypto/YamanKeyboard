@@ -70,3 +70,12 @@ Still preview only: neither feature is ported to the Android code yet.
 | Space-bar label | The language name is drawn at 70% of the chosen letter size, between two small obtuse-angle chevrons (`‹ English ›`). The swipe still shows the next language name while dragging. |
 
 Still preview only.
+
+
+## Update 5: Native Android keyboard tools and preview feature port
+
+The Android IME now includes the preview's five-tool toolbar (settings, clipboard, emoji, translate, dictation), configurable toolbar order, three English suggestions, optional on-device word learning, Arabic/English language switching by swiping the space bar, and the key height/spacing/font/theme settings. The keyboard includes the preview's 10 color palettes and the bundled Unicode catalog (18 categories, including 269 flags), with recent emoji and paired-bracket cursor placement. Clipboard history is local, supports pin/delete/paste, and is capped at 100 entries with pinned items retained.
+
+The English word list and context suggestions are bundled locally from the preview. Learning is optional and remains in app-private preferences; it is not uploaded. Android clipboard access follows platform restrictions, is read only while the IME is active, and skips password fields and clips marked sensitive. Dictation is handed to the speech recognition service installed on the device and requires that service to be available. Translation offers the preview's language list and opens Google Translate only after the user taps the open button; the selected text or, when there is no selection, the last 300 characters before the cursor are sent to Google, so translation requires a network connection. The app does not implement the planned on-device ML Kit translation.
+
+Validation is performed by the Android CI workflow before signed release publication. Public distribution remains APK-only in `YamanKeyboard-Releases`; source remains in the private repository. The latest APK URL remains `https://github.com/qzayed58-crypto/YamanKeyboard-Releases/releases/latest/download/YamanKeyboard-latest.apk`.
