@@ -28,6 +28,21 @@
             android:id="@+id/btnSelect"
             android:layout_width="match_parent" android:layout_height="wrap_content"
             android:layout_marginTop="8dp" android:text="@string/step_select" />
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnCheckUpdates"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="24dp" android:text="@string/check_updates" />
+        <TextView
+            android:id="@+id/updateStatus"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:accessibilityLiveRegion="polite"
+            android:text="@string/update_idle"
+            android:textAppearance="?attr/textAppearanceBodyMedium" />
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnInstallUpdate"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:visibility="gone" android:text="@string/update_now" />
         <EditText
             android:id="@+id/testField"
             android:layout_width="match_parent" android:layout_height="wrap_content"

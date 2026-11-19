@@ -1,4 +1,6 @@
 <resources>
+    <string name="check_updates">التحقق من التحديثات</string>
+    <string name="update_now">تحديث الآن</string>
     <string name="app_name">Yaman Keyboard</string>
     <string name="ime_name">Yaman Keyboard</string>
     <string name="step_enable">1. Enable keyboard</string>
@@ -8,4 +10,11 @@
     <string name="status_not_enabled">Not enabled yet</string>
     <string name="status_default">Currently the default keyboard</string>
     <string name="status_not_default">Not the default keyboard</string>
+    <string name="update_status_label">Update status</string>
+    <string name="update_idle">No update check result yet</string>
+    <string name="update_checking">Checking for updates…</string>
+    <string name="update_current">You have the latest version</string>
+    <string name="update_available">Version %1$s is ready. Use the update notification or check again to install.</string>
+    <string name="update_installing">Opening Android’s installer. Confirm installation there.</string>
+    <string name="update_error">Update check or installation failed: %1$s</string>
 </resources>

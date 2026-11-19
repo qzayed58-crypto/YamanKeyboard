@@ -4,15 +4,15 @@ Native Android IME (Kotlin). Personal-use keyboard, built phase by phase.
 
 ## Automatic builds
 
-The **Android CI** GitHub Actions workflow runs tests and builds a debug APK on every push and pull request. You can also start it manually from **Actions -> Android CI -> Run workflow**. Download the `yaman-keyboard-debug` artifact from a successful run to install the APK.
+The **Android CI** GitHub Actions workflow runs tests and builds a debug APK on every push and pull request. On pushes to `main` (or manual runs on `main`), it also builds a signed release and publishes only `YamanKeyboard-latest.apk` to the public `qzayed58-crypto/YamanKeyboard-Releases` repository. The source remains in the private repository. The debug artifact is for testing, not for distribution or in-place updating of release installs.
 
 The project has no Gradle wrapper JAR; CI installs Gradle 8.9. Android Studio users can open this folder and let Android Studio generate a wrapper.
 
 ## Android app updates
 
-A GitHub push automatically builds a new APK; it does **not** install that APK on users' phones. The CI debug APK is not signed with a persistent key, so it is not suitable for reliable in-place updates. For store-based automatic updates, the app must be signed and published through Google Play (or another app store that supports managed updates). For direct APK distribution, a persistent release-signing key is required, and Android normally asks the user to approve installation of each update.
+The app checks the public APK on launch, periodically in the background when connected, and when the user taps **التحقق من التحديثات**. If a newer signed version is found, it downloads the APK, displays its status, and offers **تحديث الآن** in the app and, if notification permission is enabled, in a notification. The Android installer requires user confirmation. Background timing is controlled by Android and cannot be guaranteed to run immediately when the connection returns. Android may ask the user to allow this app to install packages from this source.
 
-The Gradle release build can use repository secrets named `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, and `KEY_PASSWORD`. Keep the signing key backed up securely; future update APKs must use the same key.
+The release workflow uses the private repository secrets `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`, and `RELEASE_DEPLOY_KEY`. The deploy key grants write access only to the public APK repository. The signing secret must be preserved: future release APKs must use the same signing key, otherwise Android will not install them as updates. GitHub secret values cannot be recovered after deletion. A secure independent backup of the signing keystore and its passwords should be maintained. CI assigns an increasing version code from the workflow run number.
 
 ## Status
 
