@@ -17,6 +17,14 @@ class TranslationDraftPolicyTest {
         assertFalse(TranslationDraftPolicy.shouldKeepPanelOpen(true, restarting = false, sameEditor = false))
     }
 
+    @Test fun keepsTranslationPanelVisibleWhileTheHostMessageFieldOwnsInput() {
+        assertTrue(TranslationDraftPolicy.shouldKeepPanelVisibleForHostInput(true, translationInputFocused = false))
+    }
+
+    @Test fun doesNotRouteTranslationFieldInputToTheHost() {
+        assertFalse(TranslationDraftPolicy.shouldKeepPanelVisibleForHostInput(true, translationInputFocused = true))
+    }
+
     @Test fun keepsDraftBeforeHostSendsTheTranslatedMessage() {
         assertFalse(TranslationDraftPolicy.shouldClearAfterSend(true, "Hello", "Hello", true))
     }

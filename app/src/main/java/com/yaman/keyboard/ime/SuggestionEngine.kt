@@ -18,6 +18,7 @@ class SuggestionEngine private constructor(
         enabled: Boolean = true,
         learnedNextWords: Map<String, Map<String, Int>> = emptyMap(),
         language: Lang = Lang.EN,
+        learnedRecentNextWords: Map<String, List<String>> = emptyMap(),
     ): List<String> {
         val p = prefix.lowercase(Locale.ROOT)
         val words = if (language == Lang.AR) arabicWords else englishWords
@@ -28,6 +29,7 @@ class SuggestionEngine private constructor(
             .toList()
         val previous = contextWords.lastOrNull().orEmpty()
         val previousTwo = if (contextWords.size > 1) contextWords.takeLast(2).joinToString(" ") else previous
+        val previousThree = if (language == Lang.AR && contextWords.size > 2) contextWords.takeLast(3).joinToString(" ") else previousTwo
         val sentence = beforeWord.trimEnd()
         val sentenceStart = sentence.isEmpty() || sentence.endsWith('.') || sentence.endsWith('!') ||
             sentence.endsWith('?') || sentence.endsWith('؟') || sentence.endsWith('۔') || sentence.endsWith('\n')
@@ -36,37 +38,78 @@ class SuggestionEngine private constructor(
 
         fun add(word: String, score: Double) {
             val candidate = word.trim().lowercase(Locale.ROOT)
-            if (candidate.isBlank() || !isSuggestionLanguageText(candidate, language) ||
+            if (candidate.isBlank() || !isSuggestionCandidateForLanguage(candidate, language) ||
                 (p.isNotEmpty() && !candidate.startsWith(p)) ||
                 (p.isEmpty() && candidate == previous)) return
             scores[candidate] = (scores[candidate] ?: 0.0) + score
         }
 
+        fun addRecentContext(context: String, firstScore: Double): Boolean {
+            if (language != Lang.AR) return false
+            val recent = learnedRecentNextWords[context].orEmpty().take(4)
+            if (recent.isEmpty()) return false
+            recent.forEachIndexed { index, word ->
+                val candidate = word.trim().lowercase(Locale.ROOT)
+                add(candidate, firstScore - index * 20.0)
+                if (p.isNotEmpty() && candidate.startsWith(p) && isSuggestionLanguageCandidate(candidate, language)) {
+                    learnedPrefixMatch = true
+                }
+            }
+            return true
+        }
+
         if (enabled) {
             if (p.isEmpty()) {
+                if (previousThree.isNotEmpty() && previousThree != previousTwo) {
+                    if (!addRecentContext(previousThree, 2600.0)) {
+                        learnedNextWords[previousThree].orEmpty().forEach { (word, count) ->
+                            add(word, 1200.0 + count.coerceAtMost(50) * 22.0)
+                        }
+                    }
+                }
                 if (previousTwo.isNotEmpty()) {
-                    learnedNextWords[previousTwo].orEmpty().forEach { (word, count) ->
-                        add(word, if (language == Lang.AR) 1000.0 + count.coerceAtMost(50) * 20.0 else 280.0 + count.coerceAtMost(50) * 8.0)
+                    if (!addRecentContext(previousTwo, 2400.0)) {
+                        learnedNextWords[previousTwo].orEmpty().forEach { (word, count) ->
+                            add(word, if (language == Lang.AR) 1000.0 + count.coerceAtMost(50) * 20.0 else 280.0 + count.coerceAtMost(50) * 8.0)
+                        }
                     }
                 }
                 if (previous.isNotEmpty() && previous != previousTwo) {
-                    learnedNextWords[previous].orEmpty().forEach { (word, count) ->
-                        add(word, if (language == Lang.AR) 850.0 + count.coerceAtMost(50) * 16.0 else 220.0 + count.coerceAtMost(50) * 6.0)
+                    if (!addRecentContext(previous, 2200.0)) {
+                        learnedNextWords[previous].orEmpty().forEach { (word, count) ->
+                            add(word, if (language == Lang.AR) 850.0 + count.coerceAtMost(50) * 16.0 else 220.0 + count.coerceAtMost(50) * 6.0)
+                        }
                     }
                 }
             } else {
-                learnedNextWords[previousTwo].orEmpty().forEach { (word, count) ->
-                    add(word, if (language == Lang.AR) 850.0 + count.coerceAtMost(50) * 18.0 else 70.0 + count.coerceAtMost(50) * 5.0)
+                if (previousThree.isNotEmpty() && previousThree != previousTwo) {
+                    if (!addRecentContext(previousThree, 4400.0)) {
+                        learnedNextWords[previousThree].orEmpty().forEach { (word, count) ->
+                            add(word, 1000.0 + count.coerceAtMost(50) * 20.0)
+                        }
+                    }
+                }
+                if (!addRecentContext(previousTwo, 4200.0)) {
+                    learnedNextWords[previousTwo].orEmpty().forEach { (word, count) ->
+                        add(word, if (language == Lang.AR) 850.0 + count.coerceAtMost(50) * 18.0 else 70.0 + count.coerceAtMost(50) * 5.0)
+                    }
                 }
                 if (previous.isNotEmpty() && previous != previousTwo) {
-                    learnedNextWords[previous].orEmpty().forEach { (word, count) ->
-                        add(word, if (language == Lang.AR) 700.0 + count.coerceAtMost(50) * 14.0 else 50.0 + count.coerceAtMost(50) * 4.0)
+                    if (!addRecentContext(previous, 4000.0)) {
+                        learnedNextWords[previous].orEmpty().forEach { (word, count) ->
+                            add(word, if (language == Lang.AR) 700.0 + count.coerceAtMost(50) * 14.0 else 50.0 + count.coerceAtMost(50) * 4.0)
+                        }
                     }
                 }
             }
         }
 
         if (p.isEmpty()) {
+            if (!sentenceStart && previousThree.isNotEmpty() && previousThree != previousTwo) {
+                nextWords[previousThree].orEmpty().forEachIndexed { i, word ->
+                    add(word, 900.0 - 20 * i)
+                }
+            }
             if (!sentenceStart && previousTwo.isNotEmpty()) {
                 nextWords[previousTwo].orEmpty().forEachIndexed { i, word ->
                     add(word, if (language == Lang.AR) 800.0 - 20 * i else 160.0 - 12 * i)
@@ -94,7 +137,8 @@ class SuggestionEngine private constructor(
         if (enabled) learned.forEach { (word, count) ->
             val normalized = word.lowercase(Locale.ROOT)
             if (normalized.startsWith(p) && (p.isNotEmpty() || count >= 2)) {
-                add(normalized, if (p.isNotEmpty()) 2500.0 + count.coerceAtMost(100) * 6.0 else 36.0 + count.coerceAtMost(100) * 6.0)
+                val prefixScore = if (language == Lang.AR) 2500.0 else 2500.0 + count.coerceAtMost(100) * 6.0
+                add(normalized, if (p.isNotEmpty()) prefixScore else 36.0 + count.coerceAtMost(100) * 6.0)
                 if (p.isNotEmpty() && isSuggestionLanguageText(normalized, language)) learnedPrefixMatch = true
             }
         }
@@ -183,3 +227,14 @@ internal fun isLearnableSuggestionWord(text: String, language: Lang): Boolean {
         word.codePointCount(0, word.length) in 1..40 &&
         isSuggestionLanguageText(word, language)
 }
+
+private val SUGGESTION_CANDIDATE_REGEX = Regex("[\\p{L}][\\p{L}\\p{M}'’]*(?:\\s+[\\p{L}][\\p{L}\\p{M}'’]*){0,3}")
+
+internal fun isSuggestionLanguageCandidate(text: String, language: Lang): Boolean {
+    val candidate = text.trim()
+    return SUGGESTION_CANDIDATE_REGEX.matches(candidate) &&
+        candidate.split(Regex("\\s+")).all { isSuggestionLanguageText(it, language) }
+}
+
+internal fun isSuggestionCandidateForLanguage(text: String, language: Lang): Boolean =
+    if (language == Lang.AR) isSuggestionLanguageCandidate(text, language) else isLearnableSuggestionWord(text, language)

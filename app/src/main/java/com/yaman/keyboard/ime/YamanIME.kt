@@ -62,8 +62,10 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private val recentEmojis = mutableListOf<String>()
     private val learnedWordsByLanguage = Lang.values().associateWith { linkedMapOf<String, Int>() }.toMutableMap()
     private val learnedNextWordsByLanguage = Lang.values().associateWith { linkedMapOf<String, LinkedHashMap<String, Int>>() }.toMutableMap()
+    private val learnedRecentNextWordsByLanguage = Lang.values().associateWith { linkedMapOf<String, MutableList<String>>() }.toMutableMap()
     private val learnedWords: LinkedHashMap<String, Int> get() = learnedWordsByLanguage.getValue(lang)
     private val learnedNextWords: LinkedHashMap<String, LinkedHashMap<String, Int>> get() = learnedNextWordsByLanguage.getValue(lang)
+    private val learnedRecentNextWords: LinkedHashMap<String, MutableList<String>> get() = learnedRecentNextWordsByLanguage.getValue(lang)
     private val suggestionEngine by lazy { SuggestionEngine.load(this) }
     private val prefs get() = KeyboardPreferences.read(this)
     private val localPrefs by lazy { getSharedPreferences(KeyboardPreferences.FILE, Context.MODE_PRIVATE) }
@@ -123,6 +125,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     ) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
         // Keep translation open; if the host cleared a sent message, clear its source for the next one.
+        if (activePanel == "translate" && root?.translationInputFocused == true) root?.setTranslationInputFocused(false)
         clearTranslationDraftAfterHostSent(newSelStart == newSelEnd)
     }
 
@@ -184,8 +187,12 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             }
         }
         val keepEmojiPanel = shouldKeepEmojiPanelVisible(activePanel, action)
-        if (!keepEmojiPanel && action != KeyAction.SwitchLanguage && action != KeyAction.SwitchSymbols && action != KeyAction.SwitchHarakat && action != KeyAction.SwitchLetters) activePanel = null
-        if (!keepEmojiPanel) refresh()
+        val keepTranslationPanelVisible = TranslationDraftPolicy.shouldKeepPanelVisibleForHostInput(
+            panelOpen = activePanel == "translate",
+            translationInputFocused = root?.translationInputFocused == true,
+        )
+        if (!keepEmojiPanel && !keepTranslationPanelVisible && action != KeyAction.SwitchLanguage && action != KeyAction.SwitchSymbols && action != KeyAction.SwitchHarakat && action != KeyAction.SwitchLetters) activePanel = null
+        if (!keepEmojiPanel || keepTranslationPanelVisible) refresh()
     }
 
     override fun onUiAction(action: String, value: String) {
@@ -221,6 +228,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             "height_mode" -> activePanel = null
             "toolbar_order" -> KeyboardPreferences.set(this, "toolbar_order", value)
             "suggest" -> acceptSuggestion(value)
+            "translation_clear" -> clearTranslationInput()
             "clip_paste" -> {
                 clipAt(value.toIntOrNull())?.let { currentInputConnection?.commitText(it.text, 1) }
                 activePanel = null
@@ -316,6 +324,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             enabled = prefs.learnWords,
             learnedNextWords = learnedNextWords,
             language = lang,
+            learnedRecentNextWords = learnedRecentNextWords,
         )
     }
 
@@ -348,17 +357,25 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private fun remember(word: String, contextBefore: String = "") {
         if (!prefs.learnWords || isSensitiveInput()) return
         val key = word.trim().lowercase(Locale.ROOT)
-        if (!isLearnableSuggestionWord(key, lang)) return
-        if (key !in learnedWords && learnedWords.size >= MAX_LEARNED_WORDS) {
-            learnedWords.minByOrNull { it.value }?.key?.let(learnedWords::remove)
+        if (!isSuggestionCandidateForLanguage(key, lang)) return
+        val learnedTokens = WORD_REGEX.findAll(key).map { it.value.lowercase(Locale.ROOT) }.distinct().toList()
+        if (learnedTokens.isEmpty() || learnedTokens.any { !isLearnableSuggestionWord(it, lang) }) return
+        learnedTokens.forEach { token ->
+            if (token !in learnedWords && learnedWords.size >= MAX_LEARNED_WORDS) {
+                learnedWords.minByOrNull { it.value }?.key?.let(learnedWords::remove)
+            }
+            learnedWords[token] = ((learnedWords[token] ?: 0) + 1).coerceAtMost(1000)
         }
-        learnedWords[key] = ((learnedWords[key] ?: 0) + 1).coerceAtMost(1000)
         val contextWords = WORD_REGEX.findAll(contextBefore).map { it.value.lowercase(Locale.ROOT) }
-            .filter { isSuggestionLanguageText(it, lang) }.toList().takeLast(2)
+            .filter { isSuggestionLanguageText(it, lang) }.toList().takeLast(if (lang == Lang.AR) 3 else 2)
         if (contextWords.isNotEmpty()) {
             val context = contextWords.joinToString(" ")
             val followers = learnedNextWords.getOrPut(context) { linkedMapOf() }
             followers[key] = ((followers[key] ?: 0) + 1).coerceAtMost(1000)
+            val recent = learnedRecentNextWords.getOrPut(context) { mutableListOf() }
+            recent.remove(key)
+            recent.add(0, key)
+            while (recent.size > RECENT_CONTEXT_SUGGESTIONS) recent.removeAt(recent.lastIndex)
             trimLearnedTransitions()
         }
         persistLearnedWords()
@@ -370,7 +387,9 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 .flatMap { (context, followers) -> followers.map { (word, count) -> Triple(context, word, count) } }
                 .minByOrNull { it.third } ?: return
             learnedNextWords[weakest.first]?.remove(weakest.second)
+            learnedRecentNextWords[weakest.first]?.remove(weakest.second)
             if (learnedNextWords[weakest.first].isNullOrEmpty()) learnedNextWords.remove(weakest.first)
+            if (learnedRecentNextWords[weakest.first].isNullOrEmpty()) learnedRecentNextWords.remove(weakest.first)
         }
     }
 
@@ -385,8 +404,14 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         learnedNextWordsByLanguage.getValue(language).forEach { (context, followers) ->
             transitions.put(context, JSONObject(followers as Map<*, *>))
         }
+        val recentTransitions = JSONObject()
+        learnedRecentNextWordsByLanguage.getValue(language).forEach { (context, words) ->
+            val recent = words.distinct().take(RECENT_CONTEXT_SUGGESTIONS)
+            if (recent.isNotEmpty()) recentTransitions.put(context, JSONArray(recent))
+        }
         editor.putString("learned_words_${language.id}", JSONObject(learnedWordsByLanguage.getValue(language) as Map<*, *>).toString())
             .putString("learned_next_words_${language.id}", transitions.toString())
+            .putString("learned_recent_next_words_${language.id}", recentTransitions.toString())
     }
 
     private fun insertEmoji(before: String, after: String) {
@@ -539,6 +564,15 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         if (!TranslationDraftPolicy.shouldClearAfterSend(activePanel == "translate", lastTranslationOutput, hostText, selectionCollapsed)) return
         cancelTranslation()
         lastTranslationOutput = ""
+        translationDraft = ""
+        translationSelectionStart = 0
+        translationSelectionEnd = 0
+        translationStatus = ""
+        refresh()
+    }
+
+    private fun clearTranslationInput() {
+        cancelTranslation()
         translationDraft = ""
         translationSelectionStart = 0
         translationSelectionEnd = 0
@@ -785,6 +819,8 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         Lang.values().forEach { language ->
             readLearnedWords(localPrefs.getString("learned_words_${language.id}", null), language)
             readLearnedTransitions(localPrefs.getString("learned_next_words_${language.id}", null), language)
+            val recentKey = "learned_recent_next_words_${language.id}"
+            if (localPrefs.contains(recentKey)) readLearnedRecentTransitions(localPrefs.getString(recentKey, null), language)
         }
         if (hasLegacy) {
             val oldWords = localPrefs.getString("learned_words", "{}")
@@ -793,9 +829,23 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 readLearnedWords(oldWords, language)
                 readLearnedTransitions(oldTransitions, language)
             }
+            Lang.values().forEach { restoreRecentNextWordsFromCounts(it) }
             val editor = localPrefs.edit()
             Lang.values().forEach { language -> writeLearnedData(language, editor) }
             editor.remove("learned_words").remove("learned_next_words").apply()
+        } else {
+            Lang.values().forEach { restoreRecentNextWordsFromCounts(it) }
+        }
+    }
+
+    private fun restoreRecentNextWordsFromCounts(language: Lang) {
+        val recent = learnedRecentNextWordsByLanguage.getValue(language)
+        learnedNextWordsByLanguage.getValue(language).forEach { (context, followers) ->
+            if (context !in recent) {
+                val mostUsed = followers.entries.sortedByDescending { it.value }
+                    .take(RECENT_CONTEXT_SUGGESTIONS).map { it.key }.toMutableList()
+                if (mostUsed.isNotEmpty()) recent[context] = mostUsed
+            }
         }
     }
 
@@ -823,18 +873,39 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             while (contexts.hasNext() && total < MAX_LEARNED_TRANSITIONS) {
                 val context = contexts.next().lowercase(Locale.ROOT)
                 val contextTokens = WORD_REGEX.findAll(context).map { it.value }.toList()
-                if (contextTokens.isEmpty() || contextTokens.size > 2 || contextTokens.any { !isSuggestionLanguageText(it, language) }) continue
+                if (contextTokens.isEmpty() || contextTokens.size > (if (language == Lang.AR) 3 else 2) || contextTokens.any { !isSuggestionLanguageText(it, language) }) continue
                 val source = outer.optJSONObject(context) ?: continue
                 val keys = source.keys()
                 val followers = target.getOrPut(contextTokens.joinToString(" ")) { linkedMapOf() }
                 while (keys.hasNext() && total < MAX_LEARNED_TRANSITIONS) {
                     val word = keys.next().lowercase(Locale.ROOT)
                     val count = source.optInt(word).coerceIn(1, 1000)
-                    if (!isLearnableSuggestionWord(word, language)) continue
+                    if (!isSuggestionCandidateForLanguage(word, language)) continue
                     followers[word] = maxOf(followers[word] ?: 0, count)
                     total++
                 }
                 if (followers.isEmpty()) target.remove(contextTokens.joinToString(" "))
+            }
+        }
+    }
+
+    private fun readLearnedRecentTransitions(serialized: String?, language: Lang) {
+        runCatching {
+            val outer = JSONObject(serialized ?: "{}")
+            val target = learnedRecentNextWordsByLanguage.getValue(language)
+            val contexts = outer.keys()
+            while (contexts.hasNext()) {
+                val context = contexts.next().lowercase(Locale.ROOT)
+                val contextTokens = WORD_REGEX.findAll(context).map { it.value }.toList()
+                if (contextTokens.isEmpty() || contextTokens.size > (if (language == Lang.AR) 3 else 2) || contextTokens.any { !isSuggestionLanguageText(it, language) }) continue
+                val source = outer.optJSONArray(context) ?: continue
+                val recent = mutableListOf<String>()
+                for (index in 0 until source.length()) {
+                    val word = source.optString(index).trim().lowercase(Locale.ROOT)
+                    if (isSuggestionCandidateForLanguage(word, language) && word !in recent) recent.add(word)
+                    if (recent.size >= RECENT_CONTEXT_SUGGESTIONS) break
+                }
+                if (recent.isNotEmpty()) target[contextTokens.joinToString(" ")] = recent
             }
         }
     }
@@ -855,6 +926,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         private const val OFFLINE_NOTICE_DURATION_MS = 2_000L
         private const val MAX_LEARNED_WORDS = 1000
         private const val MAX_LEARNED_TRANSITIONS = 2000
+        private const val RECENT_CONTEXT_SUGGESTIONS = 4
         private val WORD_REGEX = Regex("[\\p{L}][\\p{L}\\p{M}'’]*")
         private var active: WeakReference<YamanIME>? = null
         fun onMicPermissionResult(granted: Boolean) { active?.get()?.translationPermissionResult(granted) }

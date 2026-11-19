@@ -9,18 +9,19 @@ val EMOJI_REPEAT_COUNTS = listOf(10, 20, 50, 100)
 
 data class EmojiItem(val label: String, val before: String, val after: String = "")
 data class EmojiCategory(val id: String, val icon: String, val nameAr: String, val nameEn: String)
-enum class EmojiGridStyle { STANDARD, FLOWER_PACKAGES, PACKAGES, PAIRS }
+enum class EmojiGridStyle { STANDARD, FLOWERS, FLOWER_PAIRS, PACKAGES, PAIRS }
 data class EmojiSection(val heading: String, val style: EmojiGridStyle, val items: List<EmojiItem>)
 
 fun emojiGridColumnCount(style: EmojiGridStyle): Int = when (style) {
     EmojiGridStyle.STANDARD -> 8
-    EmojiGridStyle.FLOWER_PACKAGES -> 2
+    EmojiGridStyle.FLOWERS -> 2
+    EmojiGridStyle.FLOWER_PAIRS -> 1
     EmojiGridStyle.PACKAGES -> 1
     EmojiGridStyle.PAIRS -> 4
 }
 
 fun emojiGridCellMaxLines(style: EmojiGridStyle): Int =
-    if (style == EmojiGridStyle.STANDARD || style == EmojiGridStyle.FLOWER_PACKAGES) 1 else 2
+    if (style == EmojiGridStyle.STANDARD || style == EmojiGridStyle.FLOWER_PAIRS) 1 else 2
 
 fun repeatedEmojiInsertion(before: String, after: String, count: Int): String {
     if (count <= 0) return ""
@@ -29,8 +30,10 @@ fun repeatedEmojiInsertion(before: String, after: String, count: Int): String {
 }
 
 fun emojiGridStyleFor(category: String, isPairs: Boolean, isPackages: Boolean): EmojiGridStyle = when {
+    category == "flowers" && isPairs -> EmojiGridStyle.FLOWER_PAIRS
+    category == "flowers" && isPackages -> EmojiGridStyle.PACKAGES
+    category == "flowers" -> EmojiGridStyle.FLOWERS
     isPairs -> EmojiGridStyle.PAIRS
-    isPackages && category == "flowers" -> EmojiGridStyle.FLOWER_PACKAGES
     isPackages -> EmojiGridStyle.PACKAGES
     else -> EmojiGridStyle.STANDARD
 }

@@ -36,6 +36,11 @@ class SuggestionEngineTest {
         }
     }
 
+    @Test fun englishSuggestionsRemainSingleWordCandidates() {
+        assertTrue(isSuggestionCandidateForLanguage("theremin", Lang.EN))
+        assertFalse(isSuggestionCandidateForLanguage("thank you", Lang.EN))
+    }
+
     @Test fun oneLetterWordsCanBeLearnedOnlyInTheirLanguage() {
         assertTrue(isLearnableSuggestionWord("a", Lang.EN))
         assertTrue(isLearnableSuggestionWord("و", Lang.AR))
@@ -60,6 +65,55 @@ class SuggestionEngineTest {
         )
         assertTrue(result.any { it == "أبجد" })
         assertTrue(result.all { isSuggestionLanguageText(it, Lang.AR) })
+    }
+
+    @Test fun arabicContextSuggestionsKeepTheLatestFourCompletionsInOrder() {
+        val latest = listOf("قلت", "عملت", "فعلت", "فهمت")
+        val result = engine.suggest(
+            prefix = "",
+            beforeWord = "أيش",
+            enabled = true,
+            learnedNextWords = mapOf("أيش" to mapOf("قلت" to 1, "عملت" to 100, "فعلت" to 50, "فهمت" to 20)),
+            language = Lang.AR,
+            learnedRecentNextWords = mapOf("أيش" to latest),
+        )
+        assertEquals(latest, result)
+    }
+
+    @Test fun arabicThreeWordContextKeepsItsLatestFourCompletions() {
+        val latest = listOf("بخير", "الحمد لله", "تمام", "إن شاء الله")
+        val result = engine.suggest(
+            prefix = "",
+            beforeWord = "إن شاء الله",
+            enabled = true,
+            learnedNextWords = mapOf("إن شاء الله" to mapOf("بخير" to 1, "الحمد لله" to 20, "تمام" to 50, "إن شاء الله" to 100)),
+            language = Lang.AR,
+            learnedRecentNextWords = mapOf("إن شاء الله" to latest),
+        )
+        assertEquals(latest, result)
+    }
+
+    @Test fun oneLetterArabicPrefixCanMatchARecentlyUsedContextWord() {
+        val result = engine.suggest(
+            prefix = "ق",
+            beforeWord = "أيش",
+            language = Lang.AR,
+            learnedRecentNextWords = mapOf("أيش" to listOf("قلت", "فهمت", "فعلت", "عملت")),
+        )
+        assertEquals(listOf("قلت"), result)
+    }
+
+    @Test fun shortArabicPhrasesAreAllowedAsContextSuggestions() {
+        assertTrue(isSuggestionLanguageCandidate("كيف أبدأ الآن", Lang.AR))
+        assertTrue(isSuggestionCandidateForLanguage("كيف أبدأ الآن", Lang.AR))
+        assertFalse(isSuggestionLanguageCandidate("how do I start", Lang.AR))
+        val result = engine.suggest(
+            prefix = "كيف",
+            beforeWord = "أيش",
+            language = Lang.AR,
+            learnedRecentNextWords = mapOf("أيش" to listOf("كيف أبدأ", "قلت", "فعلت", "عملت")),
+        )
+        assertEquals("كيف أبدأ", result.first())
     }
 
     @Test fun aSingleArabicWordLearnedOnceRemainsVisibleForAnUnusualPrefix() {
@@ -95,6 +149,7 @@ class SuggestionEngineTest {
             enabled = true,
             learnedNextWords = mapOf("thank you" to mapOf("جزيلا" to 200)),
             language = Lang.EN,
+            learnedRecentNextWords = mapOf("thank you" to listOf("شكرا")),
         )
         assertEquals(3, result.size)
         assertTrue(result.all { isSuggestionLanguageText(it, Lang.EN) })
@@ -109,6 +164,7 @@ class SuggestionEngineTest {
             enabled = true,
             learnedNextWords = mapOf("أنا" to mapOf("hello" to 200)),
             language = Lang.AR,
+            learnedRecentNextWords = mapOf("أنا" to listOf("hello")),
         )
         assertEquals(4, result.size)
         assertTrue(result.all { isSuggestionLanguageText(it, Lang.AR) })

@@ -56,6 +56,8 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
             }
         }
     }
+    private val translationInputContainer = FrameLayout(context)
+    private val translationClearButton = TextView(context)
     private val targetButton = TextView(context)
     private val translationMicButton = FrameLayout(context)
     private val translationMicIcon = ImageView(context)
@@ -128,7 +130,7 @@ private val specialColor get() = colors.special
         translationInput.apply {
             textSize = 15f
             gravity = if (isArabic) Gravity.RIGHT or Gravity.CENTER_VERTICAL else Gravity.LEFT or Gravity.CENTER_VERTICAL
-            setPadding(dp(6), 0, dp(6), 0)
+            setPadding(dp(30), 0, dp(6), 0)
             setSingleLine(true)
             ellipsize = android.text.TextUtils.TruncateAt.END
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
@@ -147,7 +149,30 @@ private val specialColor get() = colors.special
                 updateTranslationBar()
             }
         }
-        translationBar.addView(translationInput, LayoutParams(0, dp(34), 1f).apply { setMargins(dp(2), 0, dp(2), 0) })
+        translationInputContainer.addView(translationInput, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        translationClearButton.apply {
+            text = "×"
+            textSize = 19f
+            includeFontPadding = false
+            gravity = Gravity.CENTER
+            setTextColor(mutedColor)
+            setBackgroundColor(Color.TRANSPARENT)
+            contentDescription = label("مسح نص الترجمة", "Clear translation text")
+            isClickable = true
+            isFocusable = false
+            setOnClickListener {
+                translationFieldFocused = true
+                translationInput.requestFocus()
+                translationInput.setSelection(translationInput.text.length)
+                updateTranslationBar()
+                listener.onUiAction("translation_clear")
+            }
+        }
+        translationInputContainer.addView(
+            translationClearButton,
+            FrameLayout.LayoutParams(dp(24), dp(24), Gravity.LEFT or Gravity.CENTER_VERTICAL).apply { leftMargin = dp(3) },
+        )
+        translationBar.addView(translationInputContainer, LayoutParams(0, dp(34), 1f).apply { setMargins(dp(2), 0, dp(2), 0) })
         targetButton.apply {
             textSize = 14f
             gravity = Gravity.CENTER
@@ -225,9 +250,10 @@ private val specialColor get() = colors.special
     }
 
     fun setPanel(panel: String?) {
+        val enteringTranslation = panel == "translate" && selectedPanel != "translate"
         selectedPanel = panel
         if (panel == "translate") {
-            if (!translationFieldFocused) {
+            if (enteringTranslation) {
                 translationFieldFocused = true
                 translationInput.requestFocus()
                 translationInput.setSelection(translationInput.text.length)
@@ -243,6 +269,16 @@ private val specialColor get() = colors.special
         renderToolbar()
         renderSuggestions()
         renderBody()
+    }
+
+    fun setTranslationInputFocused(focused: Boolean) {
+        if (selectedPanel != "translate") return
+        translationFieldFocused = focused
+        if (focused) translationInput.requestFocus() else {
+            translationInput.isCursorVisible = false
+            translationInput.clearFocus()
+        }
+        updateTranslationBar()
     }
 
     private fun label(ar: String, en: String) = if (isArabic) ar else en
@@ -261,6 +297,8 @@ private val specialColor get() = colors.special
         translationInput.isCursorVisible = translationFieldFocused
         translationInput.setTextColor(if (translationDraft.isEmpty()) mutedColor else textColor)
         translationInput.background = roundedStroke(panelColor, 8, if (translationFieldFocused) accent else specialColor, dp(if (translationFieldFocused) 2 else 1))
+        translationClearButton.setTextColor(if (translationDraft.isEmpty()) mutedColor else textColor)
+        translationClearButton.contentDescription = label("مسح نص الترجمة", "Clear translation text")
         targetButton.text = targetChip(currentTarget) + if (targetPickerOpen) " ▴" else " ▾"
         translationStatusView.text = translationStatus
         translationStatusView.setTextColor(mutedColor)
@@ -735,13 +773,13 @@ private val specialColor get() = colors.special
                     val grid = GridLayout(context).apply { columnCount = columns; useDefaultMargins = false; alignmentMode = GridLayout.ALIGN_BOUNDS }
                     section.items.forEach { item ->
                         val cell = TextView(context).apply {
-                            val packageCell = section.style == EmojiGridStyle.PACKAGES ||
-                                section.style == EmojiGridStyle.FLOWER_PACKAGES
+                            val packageCell = section.style == EmojiGridStyle.PACKAGES
                             val multiLineCell = section.style != EmojiGridStyle.STANDARD
                             text = if (packageCell) spacedEmojiSequence(item.label) else item.label
                             textSize = when (section.style) {
                                 EmojiGridStyle.STANDARD -> 23f
-                                EmojiGridStyle.FLOWER_PACKAGES -> 18f
+                                EmojiGridStyle.FLOWERS -> 23f
+                                EmojiGridStyle.FLOWER_PAIRS -> 24f
                                 EmojiGridStyle.PACKAGES -> 23f
                                 EmojiGridStyle.PAIRS -> 20f
                             }
@@ -765,7 +803,8 @@ private val specialColor get() = colors.special
                         }
                         val height = when (section.style) {
                             EmojiGridStyle.STANDARD -> dp(42)
-                            EmojiGridStyle.FLOWER_PACKAGES -> dp(48)
+                            EmojiGridStyle.FLOWERS -> dp(56)
+                            EmojiGridStyle.FLOWER_PAIRS -> dp(54)
                             EmojiGridStyle.PACKAGES -> dp(76)
                             EmojiGridStyle.PAIRS -> dp(64)
                         }

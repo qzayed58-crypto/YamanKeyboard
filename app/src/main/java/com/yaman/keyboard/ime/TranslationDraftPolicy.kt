@@ -5,6 +5,9 @@ internal object TranslationDraftPolicy {
     fun shouldKeepPanelOpen(panelOpen: Boolean, restarting: Boolean, sameEditor: Boolean): Boolean =
         panelOpen && (restarting || sameEditor)
 
+    fun shouldKeepPanelVisibleForHostInput(panelOpen: Boolean, translationInputFocused: Boolean): Boolean =
+        panelOpen && !translationInputFocused
+
     fun shouldClearAfterSend(
         panelOpen: Boolean,
         translatedOutput: String,
