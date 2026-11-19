@@ -11,18 +11,26 @@ class EmojiCatalogTest {
         assertNotEquals(packageText, spacedEmojiSequence(packageText))
     }
 
-    @Test fun referenceFlowerPackagesUseTwoColumnsWithoutChangingOtherPackages() {
+    @Test fun flowersUseTheStandardGridWhileOtherPackageAndPairStylesRemainAvailable() {
         assertEquals(1, emojiGridColumnCount(EmojiGridStyle.PACKAGES))
-        assertEquals(2, emojiGridColumnCount(EmojiGridStyle.FLOWER_PACKAGES))
         assertEquals(8, emojiGridColumnCount(EmojiGridStyle.STANDARD))
         assertEquals(4, emojiGridColumnCount(EmojiGridStyle.PAIRS))
-        assertEquals(EmojiGridStyle.FLOWER_PACKAGES, emojiGridStyleFor("flowers", false, true))
-        assertEquals(EmojiGridStyle.PACKAGES, emojiGridStyleFor("hearts", false, true))
-        assertEquals(EmojiGridStyle.PAIRS, emojiGridStyleFor("flowers", true, true))
+        assertEquals(EmojiGridStyle.STANDARD, emojiGridStyleFor(false, false))
+        assertEquals(EmojiGridStyle.PACKAGES, emojiGridStyleFor(false, true))
+        assertEquals(EmojiGridStyle.PAIRS, emojiGridStyleFor(true, true))
         assertEquals(2, emojiGridCellMaxLines(EmojiGridStyle.PACKAGES))
-        assertEquals(2, emojiGridCellMaxLines(EmojiGridStyle.FLOWER_PACKAGES))
         assertEquals(2, emojiGridCellMaxLines(EmojiGridStyle.PAIRS))
         assertEquals(1, emojiGridCellMaxLines(EmojiGridStyle.STANDARD))
+    }
+
+    @Test fun repeatingAnEmojiOrPairRepeatsTheWholeInsertion() {
+        assertEquals("🌹".repeat(10), repeatedEmojiInsertion("🌹", "", 10))
+        assertEquals("()".repeat(20), repeatedEmojiInsertion("(", ")", 20))
+        assertEquals("", repeatedEmojiInsertion("🌹", "", 0))
+    }
+
+    @Test fun repeatPopupOffersTheFourRequestedCountsInOrder() {
+        assertEquals(listOf(10, 20, 50, 100), EMOJI_REPEAT_COUNTS)
     }
 
     @Test fun displaySpacingDoesNotChangeThePackageInsertionPayload() {

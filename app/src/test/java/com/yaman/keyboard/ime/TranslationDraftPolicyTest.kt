@@ -5,6 +5,18 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TranslationDraftPolicyTest {
+    @Test fun keepsTranslationPanelOpenWhenTheSameEditorRestartsAfterSend() {
+        assertTrue(TranslationDraftPolicy.shouldKeepPanelOpen(true, restarting = false, sameEditor = true))
+    }
+
+    @Test fun keepsTranslationPanelOpenDuringAnExplicitInputRestart() {
+        assertTrue(TranslationDraftPolicy.shouldKeepPanelOpen(true, restarting = true, sameEditor = false))
+    }
+
+    @Test fun closesTranslationPanelForANewEditor() {
+        assertFalse(TranslationDraftPolicy.shouldKeepPanelOpen(true, restarting = false, sameEditor = false))
+    }
+
     @Test fun keepsDraftBeforeHostSendsTheTranslatedMessage() {
         assertFalse(TranslationDraftPolicy.shouldClearAfterSend(true, "Hello", "Hello", true))
     }

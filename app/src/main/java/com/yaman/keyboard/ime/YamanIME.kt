@@ -35,6 +35,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private var lang = Lang.EN
     private var symbols = false
     private var harakat = false
+    private var activeEditorIdentity: String? = null
     private var shift = ShiftState.OFF
     private var lastShiftTap = 0L
     private var activePanel: String? = null
@@ -89,14 +90,25 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
 
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
         super.onStartInputView(info, restarting)
+        val editorIdentity = listOf(info.packageName.orEmpty(), info.fieldId.toString(), info.fieldName.orEmpty(), info.inputType.toString()).joinToString("|")
+        val keepTranslationPanel = TranslationDraftPolicy.shouldKeepPanelOpen(
+            panelOpen = activePanel == "translate",
+            restarting = restarting,
+            sameEditor = activeEditorIdentity == editorIdentity,
+        )
+        if (keepTranslationPanel) {
+            val selectionCollapsed = currentInputConnection?.getSelectedText(0)?.toString() == ""
+            clearTranslationDraftAfterHostSent(selectionCollapsed)
+        }
         lang = Lang.fromId(prefs.defaultLanguage)
         val cls = info.inputType and InputType.TYPE_MASK_CLASS
         symbols = cls == InputType.TYPE_CLASS_NUMBER || cls == InputType.TYPE_CLASS_PHONE
         harakat = false
         if (!permissionRequestInProgress && !dictationActive) {
-            activePanel = null
+            if (!keepTranslationPanel) activePanel = null
             shift = ShiftState.OFF
         }
+        activeEditorIdentity = editorIdentity
         autoCap()
         refresh()
     }
@@ -219,6 +231,15 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             }
             "clip_delete" -> { clipAt(value.toIntOrNull())?.let { clips.remove(it) }; saveClips(); activePanel = "clip" }
             "emoji_insert" -> insertEmoji(value, "")
+            "emoji_repeat" -> {
+                val parts = value.split('\u0000', limit = 3)
+                val count = parts.getOrNull(0)?.toIntOrNull()
+                val before = parts.getOrNull(1).orEmpty()
+                val after = parts.getOrNull(2).orEmpty()
+                if (count != null && count in EMOJI_REPEAT_COUNTS && before.isNotEmpty()) {
+                    insertEmojiRepeated(before, after, count)
+                }
+            }
             "emoji_pair" -> {
                 val parts = value.split('\u0000', limit = 2)
                 if (parts.size == 2) insertEmoji(parts[0], parts[1])
@@ -369,8 +390,12 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     }
 
     private fun insertEmoji(before: String, after: String) {
+        insertEmojiRepeated(before, after, 1)
+    }
+
+    private fun insertEmojiRepeated(before: String, after: String, count: Int) {
         val ic = currentInputConnection ?: return
-        ic.commitText(before + after, 1)
+        ic.commitText(repeatedEmojiInsertion(before, after, count), 1)
         if (after.isNotEmpty()) {
             repeat(after.codePointCount(0, after.length)) { sendDownUpKeyEvents(KeyEvent.KEYCODE_DPAD_LEFT) }
         }

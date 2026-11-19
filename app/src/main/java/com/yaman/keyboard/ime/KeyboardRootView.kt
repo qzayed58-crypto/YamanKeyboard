@@ -7,22 +7,28 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.view.DragEvent
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewConfiguration
 import android.widget.FrameLayout
 import android.widget.GridLayout
 import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.PopupWindow
 import android.widget.ScrollView
 import android.widget.TextView
 import com.yaman.keyboard.translate.LocalTranslationEngine
 import com.yaman.keyboard.translate.TranslationLanguages
 import java.util.Locale
+import kotlin.math.abs
 
 /** Native toolbar and panels shown above the real Android keyboard input grid. */
 class KeyboardRootView(context: Context, private val listener: Listener) : LinearLayout(context) {
@@ -86,6 +92,8 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
     private var targetPickerOpen = false
     private var targetPickerView: View? = null
     private val emojiCatalog by lazy { EmojiCatalog.load(context) }
+    private val emojiPressHandler = Handler(Looper.getMainLooper())
+    private var emojiRepeatPopup: PopupWindow? = null
 
     private val colors get() = KeyboardThemes.resolve(context, lastPrefs.theme)
 private val accent get() = colors.accent
@@ -726,14 +734,12 @@ private val specialColor get() = colors.special
                     val grid = GridLayout(context).apply { columnCount = columns; useDefaultMargins = false; alignmentMode = GridLayout.ALIGN_BOUNDS }
                     section.items.forEach { item ->
                         val cell = TextView(context).apply {
-                            val packageCell = section.style == EmojiGridStyle.PACKAGES ||
-                                section.style == EmojiGridStyle.FLOWER_PACKAGES
+                            val packageCell = section.style == EmojiGridStyle.PACKAGES
                             val multiLineCell = section.style != EmojiGridStyle.STANDARD
                             text = if (packageCell) spacedEmojiSequence(item.label) else item.label
                             textSize = when (section.style) {
                                 EmojiGridStyle.STANDARD -> 23f
                                 EmojiGridStyle.PACKAGES -> 23f
-                                EmojiGridStyle.FLOWER_PACKAGES -> 18f
                                 EmojiGridStyle.PAIRS -> 20f
                             }
                             gravity = Gravity.CENTER
@@ -748,11 +754,15 @@ private val specialColor get() = colors.special
                                 if (item.after.isNotEmpty()) listener.onUiAction("emoji_pair", item.before + "\u0000" + item.after)
                                 else listener.onUiAction("emoji_insert", item.before)
                             }
+                            setOnLongClickListener {
+                                showEmojiRepeatPopup(this, item)
+                                true
+                            }
+                            configureEmojiRepeatPress(this, item)
                         }
                         val height = when (section.style) {
                             EmojiGridStyle.STANDARD -> dp(42)
                             EmojiGridStyle.PACKAGES -> dp(76)
-                            EmojiGridStyle.FLOWER_PACKAGES -> dp(48)
                             EmojiGridStyle.PAIRS -> dp(64)
                         }
                         val lp = GridLayout.LayoutParams(
@@ -777,6 +787,100 @@ private val specialColor get() = colors.special
         container.addView(contentScroll, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
         body.addView(container, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         addFloatingKeyboardButton()
+    }
+
+    private fun configureEmojiRepeatPress(cell: TextView, item: EmojiItem) {
+        val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
+        var downX = 0f
+        var downY = 0f
+        var moved = false
+        var longPressed = false
+        var pendingPress: Runnable? = null
+        cell.isLongClickable = true
+        cell.setOnTouchListener { view, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downX = event.x
+                    downY = event.y
+                    moved = false
+                    longPressed = false
+                    view.isPressed = true
+                    view.parent?.requestDisallowInterceptTouchEvent(true)
+                    val task = Runnable {
+                        if (!moved && view.isPressed && view.isAttachedToWindow) {
+                            longPressed = true
+                            view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                            showEmojiRepeatPopup(view, item)
+                        }
+                    }
+                    pendingPress = task
+                    emojiPressHandler.postDelayed(task, EMOJI_LONG_PRESS_TIMEOUT_MS)
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (!moved && (abs(event.x - downX) > touchSlop || abs(event.y - downY) > touchSlop)) {
+                        moved = true
+                        pendingPress?.let { emojiPressHandler.removeCallbacks(it) }
+                        pendingPress = null
+                        view.isPressed = false
+                        view.parent?.requestDisallowInterceptTouchEvent(false)
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    pendingPress?.let { emojiPressHandler.removeCallbacks(it) }
+                    pendingPress = null
+                    view.parent?.requestDisallowInterceptTouchEvent(false)
+                    val shouldClick = !moved && !longPressed
+                    view.isPressed = false
+                    if (shouldClick) view.performClick()
+                    true
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    pendingPress?.let { emojiPressHandler.removeCallbacks(it) }
+                    pendingPress = null
+                    view.isPressed = false
+                    view.parent?.requestDisallowInterceptTouchEvent(false)
+                    true
+                }
+                else -> true
+            }
+        }
+    }
+
+    private fun showEmojiRepeatPopup(anchor: View, item: EmojiItem) {
+        emojiRepeatPopup?.dismiss()
+        val row = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            setPadding(dp(6), dp(6), dp(6), dp(6))
+        }
+        val popup = PopupWindow(row, dp(196), dp(48), true).apply {
+            setBackgroundDrawable(rounded(panelColor, 12))
+            isOutsideTouchable = true
+            elevation = dp(8).toFloat()
+        }
+        EMOJI_REPEAT_COUNTS.forEach { count ->
+            val option = TextView(context).apply {
+                text = count.toString()
+                textSize = 13f
+                gravity = Gravity.CENTER
+                setTextColor(textColor)
+                background = roundedStroke(keyColor, 8, accent, dp(1))
+                contentDescription = label("إدراج الرمز $count مرات", "Insert symbol $count times")
+                isClickable = true
+                isFocusable = true
+                setOnClickListener {
+                    popup.dismiss()
+                    if (emojiRepeatPopup === popup) emojiRepeatPopup = null
+                    listener.onUiAction("emoji_repeat", "$count\u0000${item.before}\u0000${item.after}")
+                }
+            }
+            row.addView(option, LayoutParams(dp(42), dp(36)).apply { setMargins(dp(2), 0, dp(2), 0) })
+        }
+        emojiRepeatPopup = popup
+        popup.showAsDropDown(anchor, anchor.width / 2 - dp(98), dp(2))
     }
 
     private fun showTargetPicker() {
