@@ -4,7 +4,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class KeyboardLayoutsTest {
-    private val all = listOf(KeyboardLayouts.english, KeyboardLayouts.arabic, KeyboardLayouts.symbols, KeyboardLayouts.harakat)
+    private val all = listOf(KeyboardLayouts.english, KeyboardLayouts.arabic, KeyboardLayouts.symbols)
     private fun KeyboardLayout.keys() = rows.flatten()
     private fun KeyboardLayout.texts() =
         keys().map { it.action }.filterIsInstance<KeyAction.Text>().map { it.text }
@@ -67,12 +67,15 @@ class KeyboardLayoutsTest {
         assertTrue("." in KeyboardLayouts.symbols.texts())
     }
 
-    @Test fun harakatLayoutHasAllMainMarks() {
-        val t = KeyboardLayouts.harakat.texts().toSet()
+    @Test fun harakatPaletteHasDirectMarksAndStackedShaddaKasra() {
+        val t = KeyboardLayouts.harakatMarks.toSet()
         listOf("\u064E", "\u064F", "\u0650", "\u0652", "\u0651", "\u064B", "\u064C", "\u064D").forEach {
             assertTrue(it, it in t)
         }
-        assertTrue(KeyboardLayouts.harakat.keys().any { it.action == KeyAction.SwitchLetters })
+        assertTrue("shadda then kasra", "\u0651\u0650" in t)
+        assertTrue(t.none { "\u0640" in it })
+        val toggle = KeyboardLayouts.arabic.rows.last().first { it.action == KeyAction.SwitchHarakat }
+        assertEquals("\u0651\u0650", toggle.label)
     }
 
     @Test fun symbolsParenthesesHaveBracketAlternatives() {

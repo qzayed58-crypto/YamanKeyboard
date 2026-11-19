@@ -29,7 +29,7 @@ Preview limits: the browser preview translates with Claude (pages cannot reach G
 | Item | State |
 |---|---|
 | Phase 1 keyboard (Arabic, English, symbols, long-press, shift, auto-cap, IME actions) | Written, untested on device |
-| Arabic diacritics key and layout (tap key, pick a mark, returns to letters) | Written (differs from the preview: it switches the key grid instead of a popup) |
+| Arabic diacritics key and layout | A compact floating palette overlays the regular keyboard; marks use direct, enlarged glyphs and remain open until the key is tapped again. |
 | Dot moved out of Arabic layout, bracket alternatives on ( and ) in symbols | Written |
 | `TranslationLanguages.kt` (250 languages) with unit tests | Written, translation itself not built |
 | Clipboard manager, emoji/symbol panels, toolbar, voice, translation, AI, themes | **Not ported yet** (preview only) |
@@ -102,3 +102,7 @@ Flower-package buttons now wrap onto two lines instead of replacing long sequenc
 Dictation now always sends the selected keyboard language as the fallback. On Android 14 and later, it also requests Arabic/English detection and balanced language switching when the installed recognizer supports them; older systems use the keyboard's current language. The app does not include text-to-speech or play recognized words. A sound cue owned by Android or the installed recognition service cannot be reliably muted by the keyboard without changing device-wide audio settings, and automatic language switching may be ignored by the recognition service. The browser preview was updated to match the flower wrapping, digits row, and moderate Backspace repeat.
 
 The APK still requires CI to pass before signed release publication. The source repository remains private, and the stable download address remains `https://github.com/qzayed58-crypto/YamanKeyboard-Releases/releases/latest/download/YamanKeyboard-latest.apk`. Hardware-dependent recognition behavior still needs a physical-device check.
+
+## Update 8: compact Arabic diacritics palette
+
+The Arabic diacritics control now opens a compact floating palette over the regular keyboard instead of replacing the keyboard with a separate full-height layout. Diacritics are shown directly in a larger font without tatweel guide strokes; combined shadda-and-kasra marks are rendered together, with the shadda above the kasra. Selecting a mark inserts it and leaves the palette open. Tapping the same diacritics key again closes it. The source repository remains private, the public release repository remains APK-only, and the stable APK URL is unchanged.

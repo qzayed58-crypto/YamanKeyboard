@@ -93,7 +93,7 @@ object KeyboardLayouts {
         Key("🌐", KeyAction.SwitchLanguage, 1.2f, special = true),
         ch(comma, commaPopup),
         Key(" ", KeyAction.Space, 4f),
-        if (harakat) Key("\u0640\u064E", KeyAction.SwitchHarakat, 1f, special = true) else ch(".", dotPopup),
+        if (harakat) Key("\u0651\u0650", KeyAction.SwitchHarakat, 1f, special = true) else ch(".", dotPopup),
         Key("⏎", KeyAction.Enter, 1.5f, special = true),
     )
 
@@ -127,23 +127,11 @@ object KeyboardLayouts {
         bottomRow(",", listOf("،"), listOf("…"), toSymbols = false),
     ))
 
-    private const val TATWEEL = "\u0640"
-
-    /** Arabic diacritics. The key label shows the mark on a tatweel; tapping inserts only the mark. */
+    /** Arabic diacritics shown directly, without a tatweel carrier. */
     val harakatMarks: List<String> = listOf(
         "\u064E", "\u064F", "\u0650", "\u0652", "\u0651", "\u064B", "\u064C", "\u064D",
         "\u0651\u064E", "\u0651\u064F", "\u0651\u0650", "\u0651\u064B", "\u0651\u064C", "\u0651\u064D",
         "\u0653", "\u0654", "\u0655", "\u0670", "\u0656", "\u0657", "\u0658",
     )
 
-    val harakat = KeyboardLayout("harakat",
-        (harakatMarks.map { Key(TATWEEL + it, KeyAction.Text(it)) } + Key(TATWEEL, KeyAction.Text(TATWEEL)))
-            .chunked(8) + listOf(listOf(
-                Key("أبج", KeyAction.SwitchLetters, 1.5f, special = true),
-                Key("🌐", KeyAction.SwitchLanguage, 1.2f, special = true),
-                Key(" ", KeyAction.Space, 4f),
-                back,
-                Key("⏎", KeyAction.Enter, 1.5f, special = true),
-            ))
-    )
 }

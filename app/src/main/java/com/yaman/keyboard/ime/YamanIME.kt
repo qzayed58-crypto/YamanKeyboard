@@ -141,7 +141,6 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 if (t.length == 1 && t in listOf(",", ".", "!", "?", ":", ";", "،", "؛", "؟") &&
                     ic.getTextBeforeCursor(1, 0)?.toString() == " ") ic.deleteSurroundingText(1, 0)
                 ic.commitText(t, 1)
-                harakat = false
                 if (shift == ShiftState.ON) shift = ShiftState.OFF
                 autoCap()
             }
@@ -162,11 +161,11 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 lastShiftTap = now
             }
             KeyAction.SwitchSymbols -> symbols = true
-            KeyAction.SwitchHarakat -> harakat = true
-            KeyAction.SwitchLetters -> { symbols = false; harakat = false }
+            KeyAction.SwitchHarakat -> harakat = !harakat
+            KeyAction.SwitchLetters -> symbols = false
             KeyAction.SwitchLanguage -> {
                 lang = if (lang == Lang.EN) Lang.AR else Lang.EN
-                harakat = false; symbols = false; shift = ShiftState.OFF
+                symbols = false; shift = ShiftState.OFF
                 autoCap()
             }
         }
@@ -266,15 +265,15 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private fun refresh() {
         val v = root ?: return
         val current = prefs
-        val layout = if (harakat) KeyboardLayouts.harakat else if (symbols) KeyboardLayouts.symbols else lang.layout
+        val layout = if (symbols) KeyboardLayouts.symbols else lang.layout
         v.render(current, layout, shift, enterLabel(), lang, currentSuggestions(current), visibleClips().map { it.text to it.pinned },
             recentEmojis.toList(), translationDraft, translationSelectionStart, translationSelectionEnd,
-            translationStatus, dictationActive, dictationTarget)
+            translationStatus, dictationActive, dictationTarget, harakatPopupOpen = harakat)
         v.setPanel(activePanel)
     }
 
     private fun currentSuggestions(prefs: KeyboardPreferences): List<String> {
-        if (lang != Lang.EN || symbols || harakat || prefs.fontSize < 1) return emptyList()
+        if (lang != Lang.EN || symbols || prefs.fontSize < 1) return emptyList()
         val ic = currentInputConnection ?: return emptyList()
         val type = currentInputEditorInfo?.inputType ?: 0
         val variation = type and InputType.TYPE_MASK_VARIATION
@@ -359,9 +358,9 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 lastShiftTap = now
             }
             KeyAction.SwitchSymbols -> symbols = true
-            KeyAction.SwitchHarakat -> harakat = true
-            KeyAction.SwitchLetters -> { symbols = false; harakat = false }
-            KeyAction.SwitchLanguage -> { lang = if (lang == Lang.EN) Lang.AR else Lang.EN; symbols = false; harakat = false; shift = ShiftState.OFF }
+            KeyAction.SwitchHarakat -> harakat = !harakat
+            KeyAction.SwitchLetters -> symbols = false
+            KeyAction.SwitchLanguage -> { lang = if (lang == Lang.EN) Lang.AR else Lang.EN; symbols = false; shift = ShiftState.OFF }
         }
     }
 

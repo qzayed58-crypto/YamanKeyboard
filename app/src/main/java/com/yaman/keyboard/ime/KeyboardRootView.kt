@@ -180,6 +180,7 @@ private val specialColor get() = colors.special
         translateStatus: String,
         listening: Boolean,
         listeningTarget: String,
+        harakatPopupOpen: Boolean = false,
     ) {
         lastPrefs = prefs
         keyboardLayout = layout
@@ -204,6 +205,7 @@ private val specialColor get() = colors.special
         setBackgroundColor(panelColor)
         keyboard.preferences = prefs.copy(keyHeight = if (heightMode) heightPreview else prefs.keyHeight)
         keyboard.layout = layout
+        keyboard.harakatPopupVisible = harakatPopupOpen
         keyboard.shift = shift
         keyboard.enterLabel = enterLabel
         keyboard.spaceLabel = lang.displayName
