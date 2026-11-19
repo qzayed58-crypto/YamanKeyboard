@@ -22,6 +22,7 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.ExtractedTextRequest
 import android.widget.Toast
 import androidx.core.content.ContextCompat
+import com.google.android.material.snackbar.Snackbar
 import com.yaman.keyboard.translate.LocalTranslationEngine
 import com.yaman.keyboard.translate.TranslationLanguages
 import org.json.JSONArray
@@ -52,6 +53,8 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private var translationEngine: LocalTranslationEngine? = null
     private var speechRecognizer: SpeechRecognizer? = null
     private var dictationActive = false
+    private var offlineNotice: Snackbar? = null
+    private var offlineNoticeTimeout: Runnable? = null
     private var dictationTarget = TARGET_HOST
     private var permissionRequestInProgress = false
     private var speechRestartRunnable: Runnable? = null
@@ -126,6 +129,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     override fun onDestroy() {
         stopDictation(refreshUi = false)
         cancelTranslation()
+        clearOfflineTranslationNotice()
         translationEngine?.close()
         translationEngine = null
         if (active?.get() === this) active = null
@@ -179,6 +183,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     }
 
     override fun onUiAction(action: String, value: String) {
+        var showOfflineNotice = false
         when (action) {
             "translation_selection" -> {
                 val parts = value.split('|', limit = 2)
@@ -194,7 +199,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                     toggleDictation(TARGET_HOST)
                 } else {
                     val id = if (value == "tr") "translate" else value
-                    if (id == "translate" && activePanel != "translate" && !hasInternetConnection()) showOfflineTranslationToast()
+                    if (id == "translate" && activePanel != "translate" && !hasInternetConnection()) showOfflineNotice = true
                     val nextPanel = if (activePanel == id) null else id
                     if (activePanel == "translate" && nextPanel != "translate") cancelTranslation()
                     activePanel = nextPanel
@@ -238,6 +243,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             "close_panel" -> activePanel = null
         }
         refresh()
+        if (showOfflineNotice) showOfflineTranslationNotice()
     }
 
     private fun handleEnter() {
@@ -436,8 +442,8 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         }
         if (!hasInternetConnection()) {
             translationStatus = ""
-            if (showOfflineToast) showOfflineTranslationToast()
             refresh()
+            if (showOfflineToast) showOfflineTranslationNotice()
             return
         }
         translationStatus = if (prefs.appLanguage == "ar") "جارٍ تحديد اللغة…" else "Detecting language…"
@@ -455,16 +461,18 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 onComplete = { translated, error ->
                     mainHandler.post {
                         if (generation != translationGeneration || activePanel != "translate") return@post
+                        var showOfflineNotice = false
                         if (translated != null) {
                             applyTranslationToHost(translated)
                             translationStatus = ""
                         } else if (error == "network_unavailable") {
                             translationStatus = ""
-                            if (showOfflineToast) showOfflineTranslationToast()
+                            showOfflineNotice = showOfflineToast
                         } else {
                             translationStatus = translationErrorText(error ?: "translation_failed")
                         }
                         refresh()
+                        if (showOfflineNotice) showOfflineTranslationNotice()
                     }
                 })
         }
@@ -655,9 +663,39 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
     }
 
-    private fun showOfflineTranslationToast() {
+    private fun showOfflineTranslationNotice() {
+        val anchor = root ?: return
+        clearOfflineTranslationNotice()
         val message = if (prefs.appLanguage == "ar") "أنت غير متصل بالإنترنت" else "You are offline."
-        Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+        val notice = Snackbar.make(anchor, message, Snackbar.LENGTH_INDEFINITE)
+            .setDuration(OFFLINE_NOTICE_DURATION_MS.toInt())
+        offlineNotice = notice
+        notice.addCallback(object : Snackbar.Callback() {
+            override fun onShown(transientBottomBar: Snackbar) {
+                if (offlineNotice !== notice) return
+                val timeout = Runnable {
+                    if (offlineNotice === notice) clearOfflineTranslationNotice()
+                }
+                offlineNoticeTimeout = timeout
+                mainHandler.postDelayed(timeout, OFFLINE_NOTICE_DURATION_MS)
+            }
+
+            override fun onDismissed(transientBottomBar: Snackbar, event: Int) {
+                if (offlineNotice === notice) {
+                    offlineNotice = null
+                    offlineNoticeTimeout?.let(mainHandler::removeCallbacks)
+                    offlineNoticeTimeout = null
+                }
+            }
+        })
+        notice.show()
+    }
+
+    private fun clearOfflineTranslationNotice() {
+        offlineNoticeTimeout?.let(mainHandler::removeCallbacks)
+        offlineNoticeTimeout = null
+        offlineNotice?.dismiss()
+        offlineNotice = null
     }
 
     private fun isSensitiveInput(): Boolean {
@@ -750,6 +788,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     companion object {
         private const val TARGET_HOST = "host"
         private const val TARGET_TRANSLATION = "translation"
+        private const val OFFLINE_NOTICE_DURATION_MS = 2_000L
         private const val MAX_LEARNED_WORDS = 1000
         private const val MAX_LEARNED_TRANSITIONS = 2000
         private val WORD_REGEX = Regex("[\\p{L}][\\p{L}\\p{M}'’]*")
