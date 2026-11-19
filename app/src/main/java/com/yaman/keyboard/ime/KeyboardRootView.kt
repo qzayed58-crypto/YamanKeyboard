@@ -2,21 +2,27 @@ package com.yaman.keyboard.ime
 
 import android.content.ClipData
 import android.content.Context
+import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
+import android.view.DragEvent
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.GridLayout
 import android.widget.HorizontalScrollView
+import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.PopupWindow
 import android.widget.ScrollView
-import android.widget.SeekBar
 import android.widget.TextView
+import com.yaman.keyboard.translate.LocalTranslationEngine
 import com.yaman.keyboard.translate.TranslationLanguages
+import java.util.Locale
 
 /** Native toolbar and panels shown above the real Android keyboard input grid. */
 class KeyboardRootView(context: Context, private val listener: Listener) : LinearLayout(context) {
@@ -25,42 +31,108 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
         fun onUiAction(action: String, value: String = "")
     }
 
-    private val toolbar = LinearLayout(context).apply { orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
     private val suggestions = LinearLayout(context).apply { orientation = HORIZONTAL; gravity = Gravity.CENTER }
+    private val toolbar = LinearLayout(context).apply { orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_LTR }
+    private val translationBar = LinearLayout(context).apply { orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL; visibility = GONE }
+    private val translationInput = TextView(context)
+    private val targetButton = TextView(context)
+    private val translationMicButton = FrameLayout(context)
+    private val translationMicIcon = ImageView(context)
+    private val translationStatusView = TextView(context).apply { visibility = GONE; maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
     private val body = FrameLayout(context)
-    private val keyboard = KeyboardView(context).apply { listener = object : KeyboardView.Listener { override fun onKey(action: KeyAction) { this@KeyboardRootView.listener.onKey(action) } } }
+    private val keyboard = KeyboardView(context).apply {
+        listener = object : KeyboardView.Listener {
+            override fun onKey(action: KeyAction) { this@KeyboardRootView.listener.onKey(action) }
+        }
+    }
+
     private var selectedPanel: String? = null
+    private var settingsSubpanel: String? = null
     private var selectedEmojiCategory = "flowers"
+    private var expandedClipIndex: Int? = null
     private var currentTarget = "en"
     private var lastPrefs = KeyboardPreferences()
     private var isArabic = true
     private var lastClipRows: List<Pair<String, Boolean>> = emptyList()
     private var lastRecents: List<String> = emptyList()
-    private var selectedText: String = ""
+    private var translationDraft = ""
+    private var translationStatus = ""
+    private var micListening = false
+    private var dictationTarget = "host"
     private var suggestionsNow: List<String> = emptyList()
     private var keyboardLayout: KeyboardLayout = KeyboardLayouts.english
     private var shiftState = ShiftState.OFF
     private var enterText = "⏎"
     private var spaceText = "English"
-    private var speechMessage = ""
+    private var heightMode = false
+    private var heightPreview = 46
+    private var heightStartValue = 46
+    private var heightStartY = 0f
+    private var targetPopup: PopupWindow? = null
+    private val emojiCatalog by lazy { EmojiCatalog.load(context) }
 
-    private val accent: Int get() = KeyboardThemes.resolve(context, lastPrefs.theme).accent
-    private val textColor: Int get() = KeyboardThemes.resolve(context, lastPrefs.theme).text
-    private val panelColor: Int get() = KeyboardThemes.resolve(context, lastPrefs.theme).background
-    private val keyColor: Int get() = KeyboardThemes.resolve(context, lastPrefs.theme).key
-    private val specialColor: Int get() = KeyboardThemes.resolve(context, lastPrefs.theme).special
+    private val colors get() = KeyboardThemes.resolve(context, lastPrefs.theme)
+private val accent get() = colors.accent
+private val textColor get() = colors.text
+private val mutedColor get() = if (isLightColor(textColor)) Color.parseColor("#A6AAB8") else Color.parseColor("#5B6070")
+private val panelColor get() = colors.background
+private val keyColor get() = colors.key
+private val specialColor get() = colors.special
     private fun dp(v: Int) = (v * resources.displayMetrics.density + 0.5f).toInt()
 
     init {
         orientation = VERTICAL
         setBackgroundColor(panelColor)
-        addView(HorizontalScrollView(context).apply {
-            isHorizontalScrollBarEnabled = false
-            addView(toolbar, LayoutParams(LayoutParams.WRAP_CONTENT, dp(42)))
-        }, LayoutParams(LayoutParams.MATCH_PARENT, dp(42)))
-        addView(suggestions, LayoutParams(LayoutParams.MATCH_PARENT, dp(34)))
+        addView(suggestions, LayoutParams(LayoutParams.MATCH_PARENT, dp(30)))
+        addView(toolbar, LayoutParams(LayoutParams.MATCH_PARENT, dp(50)))
+        buildTranslationBar()
+        addView(translationBar, LayoutParams(LayoutParams.MATCH_PARENT, dp(40)))
+        translationStatusView.apply {
+            textSize = 11f
+            setTextColor(mutedColor)
+            gravity = if (isArabic) Gravity.RIGHT or Gravity.CENTER_VERTICAL else Gravity.LEFT or Gravity.CENTER_VERTICAL
+            setPadding(dp(8), 0, dp(8), 0)
+        }
+        addView(translationStatusView, LayoutParams(LayoutParams.MATCH_PARENT, dp(22)))
         addView(body, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         showKeyboard()
+    }
+
+    private fun buildTranslationBar() {
+        translationBar.setPadding(dp(2), dp(2), dp(2), dp(2))
+        translationInput.apply {
+            textSize = 15f
+            gravity = Gravity.CENTER
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setTextColor(textColor)
+            background = roundedStroke(panelColor, 8, specialColor, dp(2))
+            contentDescription = label("اكتب النص المراد ترجمته", "Type text to translate")
+        }
+        translationBar.addView(translationInput, LayoutParams(0, dp(34), 1f).apply { setMargins(dp(2), 0, dp(2), 0) })
+        targetButton.apply {
+            textSize = 14f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            background = rounded(accent, 8)
+            contentDescription = label("لغة الهدف", "Target language")
+            setOnClickListener { showTargetPicker() }
+        }
+        translationBar.addView(targetButton, LayoutParams(dp(52), dp(34)).apply { setMargins(dp(2), 0, dp(2), 0) })
+        translationMicButton.apply {
+            background = rounded(accent, 8)
+            contentDescription = label("إملاء نص الترجمة", "Dictate translation input")
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { listener.onUiAction("dictate_translation") }
+        }
+        translationMicIcon.apply {
+            setImageResource(com.yaman.keyboard.R.drawable.ic_tool_microphone)
+            imageTintList = ColorStateList.valueOf(Color.WHITE)
+            contentDescription = null
+        }
+        translationMicButton.addView(translationMicIcon, FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER))
+        translationBar.addView(translationMicButton, LayoutParams(dp(42), dp(34)).apply { setMargins(dp(2), 0, dp(2), 0) })
     }
 
     fun render(
@@ -72,74 +144,124 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
         suggested: List<String>,
         clipItems: List<Pair<String, Boolean>>,
         recentItems: List<String>,
-        chosenText: String,
-        micMessage: String,
+        draft: String,
+        translateStatus: String,
+        listening: Boolean,
+        listeningTarget: String,
     ) {
-        lastPrefs = prefs; keyboardLayout = layout; shiftState = shift; enterText = enterLabel
-        spaceText = lang.displayName; suggestionsNow = suggested; lastClipRows = clipItems
-        lastRecents = recentItems; selectedText = chosenText; speechMessage = micMessage
+        lastPrefs = prefs
+        keyboardLayout = layout
+        shiftState = shift
+        enterText = enterLabel
+        spaceText = lang.displayName
+        suggestionsNow = suggested
+        lastClipRows = clipItems
+        lastRecents = recentItems
+        translationDraft = draft
+        translationStatus = translateStatus
+        micListening = listening
+        dictationTarget = listeningTarget
+        if (!heightMode) heightPreview = prefs.keyHeight
         currentTarget = context.getSharedPreferences(KeyboardPreferences.FILE, Context.MODE_PRIVATE)
             .getString("translate_target", currentTarget) ?: currentTarget
         isArabic = prefs.appLanguage == "ar" || (prefs.appLanguage == "system" &&
             (resources.configuration.locales[0]?.language ?: "en").startsWith("ar"))
         setBackgroundColor(panelColor)
-        val panelHeight = dp(prefs.keyHeight * layout.rows.size + prefs.keyGap * (layout.rows.size - 1) + 8)
-        body.layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, panelHeight)
-        keyboard.preferences = prefs
+        keyboard.preferences = prefs.copy(keyHeight = if (heightMode) heightPreview else prefs.keyHeight)
         keyboard.layout = layout
         keyboard.shift = shift
         keyboard.enterLabel = enterLabel
         keyboard.spaceLabel = lang.displayName
+        updateTranslationBar()
         renderToolbar()
         renderSuggestions()
         renderBody()
     }
 
-    fun setPanel(panel: String?) { selectedPanel = panel; renderSuggestions(); renderBody() }
+    fun setPanel(panel: String?) {
+        selectedPanel = panel
+        if (panel != null) heightMode = false
+        if (panel != "set") settingsSubpanel = null
+        renderToolbar()
+        renderSuggestions()
+        renderBody()
+    }
 
     private fun label(ar: String, en: String) = if (isArabic) ar else en
 
+    private fun updateTranslationBar() {
+        val content = translationDraft.ifEmpty { label("اكتب النص المراد ترجمته…", "Type text to translate…") }
+        translationInput.text = content
+        translationInput.setTextColor(if (translationDraft.isEmpty()) mutedColor else textColor)
+        targetButton.text = targetChip(currentTarget)
+        translationStatusView.text = translationStatus
+        translationStatusView.setTextColor(mutedColor)
+        translationStatusView.gravity = if (isArabic) Gravity.RIGHT or Gravity.CENTER_VERTICAL else Gravity.LEFT or Gravity.CENTER_VERTICAL
+        translationMicButton.background = rounded(if (micListening && dictationTarget == "translation") Color.parseColor("#E5484D") else accent, 8)
+    }
+
     private fun renderToolbar() {
         toolbar.removeAllViews()
-        val data = listOf(
-            "set" to "⚙", "clip" to "▤", "emo" to "☺", "tr" to "文", "mic" to "🎙"
-        ).toMap()
-        val names = mapOf("set" to label("الإعدادات", "Settings"), "clip" to label("الحافظة", "Clipboard"),
-            "emo" to label("الرموز التعبيرية", "Emoji"), "tr" to label("الترجمة", "Translate"), "mic" to label("الإملاء", "Dictation"))
+        val icons = mapOf(
+            "set" to com.yaman.keyboard.R.drawable.ic_tool_settings,
+            "clip" to com.yaman.keyboard.R.drawable.ic_tool_clipboard,
+            "emo" to com.yaman.keyboard.R.drawable.ic_tool_emoji,
+            "tr" to com.yaman.keyboard.R.drawable.ic_tool_translate,
+            "mic" to com.yaman.keyboard.R.drawable.ic_tool_microphone,
+        )
+        val names = mapOf(
+            "set" to label("الإعدادات", "Settings"),
+            "clip" to label("الحافظة", "Clipboard"),
+            "emo" to label("الرموز التعبيرية", "Emoji"),
+            "tr" to label("الترجمة", "Translate"),
+            "mic" to label("الإملاء الصوتي", "Voice typing"),
+        )
         lastPrefs.toolbarOrder.forEach { id ->
-            val v = TextView(context).apply {
-                text = data[id] ?: "•"
-                textSize = 21f
-                gravity = Gravity.CENTER
-                contentDescription = names[id]
-                isFocusable = true
-                setTextColor(if (selectedPanel == id || (id == "tr" && selectedPanel == "translate")) accent else textColor)
-                setBackgroundColor(Color.TRANSPARENT)
-                setOnClickListener { listener.onUiAction("tool", id) }
-                if (Build.VERSION.SDK_INT >= 24) {
-                    setOnLongClickListener {
-                        val payload = ClipData.newPlainText("yaman-tool", id)
-                        startDragAndDrop(payload, DragShadowBuilder(this), id, 0)
-                    }
-                    setOnDragListener { view, event ->
-                        when (event.action) {
-                            android.view.DragEvent.ACTION_DROP -> {
-                                val source = event.localState as? String
-                                val target = view.tag as? String
-                                if (source != null && target != null && source != target) {
-                                    val order = lastPrefs.toolbarOrder.toMutableList()
-                                    order.remove(source); order.add(order.indexOf(target).coerceAtLeast(0), source)
-                                    listener.onUiAction("toolbar_order", order.joinToString(","))
-                                }
-                                true
-                            }
-                            else -> true
-                        }
-                    }
-                }
+            val selected = selectedPanel == id || (id == "tr" && selectedPanel == "translate")
+            val recording = id == "mic" && micListening
+            val frame = FrameLayout(context).apply {
                 tag = id
+                contentDescription = names[id]
+                isClickable = true
+                isFocusable = true
+                setOnClickListener {
+                    if (id == "set" && selectedPanel != "set") settingsSubpanel = null
+                    listener.onUiAction("tool", id)
+                }
+                if (selected) background = rounded(accent, 12)
+                else setBackgroundColor(Color.TRANSPARENT)
             }
-            toolbar.addView(v, LayoutParams(dp(54), dp(42)))
+            val icon = ImageView(context).apply {
+                setImageResource(icons[id] ?: com.yaman.keyboard.R.drawable.ic_tool_settings)
+                val tint = if (selected || recording) Color.WHITE else textColor
+                imageTintList = ColorStateList.valueOf(tint)
+                contentDescription = null
+                if (id == "mic") background = oval(if (recording) Color.parseColor("#E5484D") else withAlpha(accent, 64))
+            }
+            val iconSize = if (id == "mic") dp(38) else dp(25)
+            frame.addView(icon, FrameLayout.LayoutParams(iconSize, iconSize, Gravity.CENTER))
+            frame.setOnLongClickListener {
+                if (Build.VERSION.SDK_INT < 24) return@setOnLongClickListener false
+                val payload = ClipData.newPlainText("yaman-tool", id)
+                frame.startDragAndDrop(payload, DragShadowBuilder(frame), id, 0)
+            }
+            frame.setOnDragListener { view, event ->
+                when (event.action) {
+                    DragEvent.ACTION_DROP -> {
+                        val source = event.localState as? String
+                        val target = view.tag as? String
+                        if (source != null && target != null && source != target) {
+                            val order = lastPrefs.toolbarOrder.toMutableList()
+                            order.remove(source)
+                            order.add(order.indexOf(target).coerceAtLeast(0), source)
+                            listener.onUiAction("toolbar_order", order.joinToString(","))
+                        }
+                        true
+                    }
+                    else -> true
+                }
+            }
+            toolbar.addView(frame, LayoutParams(0, dp(48), 1f).apply { setMargins(dp(2), dp(1), dp(2), dp(1)) })
         }
     }
 
@@ -150,154 +272,494 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
         repeat(3) { index ->
             val word = suggestionsNow.getOrNull(index).orEmpty()
             val v = TextView(context).apply {
-                text = word; textSize = 15f; gravity = Gravity.CENTER
-                setTextColor(textColor); isClickable = word.isNotEmpty()
+                text = word
+                textSize = 16f
+                gravity = Gravity.CENTER
+                setTextColor(textColor)
+                isClickable = word.isNotEmpty()
                 setOnClickListener { if (word.isNotEmpty()) listener.onUiAction("suggest", word) }
-                if (index == 1) background = rounded(specialColor, 8)
+                if (index == 1) background = rounded(withAlpha(specialColor, 80), 8)
             }
-            suggestions.addView(v, LayoutParams(0, dp(32), 1f).apply { setMargins(dp(3), 0, dp(3), 0) })
+            suggestions.addView(v, LayoutParams(0, dp(30), 1f).apply { setMargins(dp(3), 0, dp(3), 0) })
         }
     }
 
     private fun renderBody() {
         body.removeAllViews()
-        if (selectedPanel == null) {
-            body.addView(keyboard, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-            return
-        }
-        val panel = LinearLayout(context).apply { orientation = VERTICAL; setBackgroundColor(panelColor); setPadding(dp(6), dp(4), dp(6), dp(4)) }
-        body.addView(ScrollView(context).apply { isFillViewport = true; addView(panel, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)) },
-            FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
-        when (selectedPanel) {
-            "set" -> settingsPanel(panel)
-            "clip" -> clipboardPanel(panel)
-            "emo" -> emojiPanel(panel)
-            "translate" -> translatePanel(panel)
-            "mic" -> micPanel(panel)
+        translationBar.visibility = if (selectedPanel == "translate") View.VISIBLE else View.GONE
+        translationStatusView.visibility = if (selectedPanel == "translate" && translationStatus.isNotBlank()) View.VISIBLE else View.GONE
+        val baseHeight = dp(lastPrefs.keyHeight * keyboardLayout.rows.size + lastPrefs.keyGap * (keyboardLayout.rows.size - 1) + 8)
+        body.layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, baseHeight + if (heightMode) dp(80) else 0)
+        when {
+            heightMode -> renderHeightMode()
+            selectedPanel == null || selectedPanel == "translate" -> showKeyboard()
+            selectedPanel == "set" -> renderScrollPanel(::settingsPanel)
+            selectedPanel == "clip" -> renderScrollPanel(::clipboardPanel)
+            selectedPanel == "emo" -> emojiPanel()
             else -> showKeyboard()
         }
     }
 
-    private fun settingsPanel(panel: LinearLayout) {
-        val row = LinearLayout(context).apply { orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        row.addView(title(label("ارتفاع المفاتيح", "Key height")), LayoutParams(0, dp(38), 1f))
-        row.addView(title("${lastPrefs.keyHeight} dp"), LayoutParams(dp(56), dp(38)))
-        panel.addView(row)
-        val seek = SeekBar(context).apply {
-            max = 32; progress = lastPrefs.keyHeight - 34
-            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(bar: SeekBar?, value: Int, fromUser: Boolean) { row.getChildAt(1).let { (it as TextView).text = "${value + 34} dp" } }
-                override fun onStartTrackingTouch(bar: SeekBar?) {}
-                override fun onStopTrackingTouch(bar: SeekBar?) { listener.onUiAction("setting", "key_height|${(bar?.progress ?: 12) + 34}") }
-            })
+    private fun renderScrollPanel(populate: (LinearLayout) -> Unit) {
+        val panel = LinearLayout(context).apply {
+            orientation = VERTICAL
+            layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+            setBackgroundColor(panelColor)
+            setPadding(dp(6), dp(4), dp(6), dp(8))
         }
-        panel.addView(seek, LayoutParams(LayoutParams.MATCH_PARENT, dp(42)))
-        choiceRow(panel, label("اللغة الافتراضية", "Default language"), "default_language", listOf("ar" to "العربية", "en" to "English"), lastPrefs.defaultLanguage)
-        choiceRow(panel, label("لغة الواجهة", "App language"), "app_language", listOf("ar" to "العربية", "system" to label("النظام", "System")), lastPrefs.appLanguage)
-        choiceRow(panel, label("حجم الأحرف", "Letter size"), "font_size", listOf("16" to "16", "19" to "19", "22" to "22", "25" to "25"), lastPrefs.fontSize.toString())
-        choiceRow(panel, label("سمك الأحرف", "Letter weight"), "font_weight", listOf("300" to label("رفيع", "Thin"), "400" to label("عادي", "Regular"), "700" to label("عريض", "Bold")), lastPrefs.fontWeight.toString())
-        choiceRow(panel, label("تباعد المفاتيح", "Key spacing"), "key_gap", listOf("2" to label("ضيق", "Tight"), "4" to label("متوسط", "Medium"), "8" to label("واسع", "Wide")), lastPrefs.keyGap.toString())
-        val themes = listOf("" to label("تلقائي", "Auto"), "light" to label("فاتح", "Light"), "dark" to label("داكن", "Dark"),
-            "ocean" to label("محيطي", "Ocean"), "midnight" to label("ليلي", "Midnight"), "ruby" to label("ياقوتي", "Ruby"),
-            "rose" to label("وردي", "Rose"), "emerald" to label("زمردي", "Emerald"), "mint" to label("نعناعي", "Mint"),
-            "violet" to label("بنفسجي", "Violet"), "sunset" to label("غروب", "Sunset"), "gold" to label("ذهبي", "Gold"), "graphite" to label("فحمي", "Graphite"))
-        choiceRow(panel, label("المظهر", "Theme"), "theme", themes, lastPrefs.theme)
-        choiceRow(panel, label("تعلّم الكلمات", "Word learning"), "learn_words", listOf("true" to label("مفعّل", "On"), "false" to label("متوقف", "Off")), lastPrefs.learnWords.toString())
-        panel.addView(title(label("اسحب رموز شريط الأدوات لإعادة ترتيبها.", "Drag toolbar icons to reorder them.")), LayoutParams(LayoutParams.MATCH_PARENT, dp(34)))
+        val scroll = ScrollView(context).apply {
+            isFillViewport = true
+            clipToPadding = false
+            addView(panel, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        }
+        body.addView(scroll, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        populate(panel)
+        addFloatingKeyboardButton()
     }
 
-    private fun choiceRow(parent: LinearLayout, heading: String, key: String, options: List<Pair<String, String>>, current: String) {
-        parent.addView(title(heading), LayoutParams(LayoutParams.MATCH_PARENT, dp(28)))
-        val scroll = HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false }
-        val row = LinearLayout(context).apply { orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        options.forEach { (value, caption) ->
-            val b = button(caption, if (value == current) accent else specialColor) {
-                listener.onUiAction("setting", "$key|$value")
-            }
-            b.textSize = 13f
-            row.addView(b, LayoutParams(LayoutParams.WRAP_CONTENT, dp(34)).apply { setMargins(dp(2), 0, dp(2), dp(2)) })
+    private data class SettingCard(val key: String, val icon: String, val title: String, val value: String)
+
+    private fun settingsPanel(panel: LinearLayout) {
+        if (settingsSubpanel != null) {
+            settingsChoices(panel, settingsSubpanel!!)
+            return
         }
-        scroll.addView(row); parent.addView(scroll, LayoutParams(LayoutParams.MATCH_PARENT, dp(38)))
+        val items = listOf(
+            SettingCard("key_height", "↕", label("ارتفاع المفاتيح", "Key height"), lastPrefs.keyHeight.toString()),
+            SettingCard("default_language", "◎", label("اللغة الافتراضية", "Default language"), if (lastPrefs.defaultLanguage == "ar") "العربية" else "English"),
+            SettingCard("app_language", "▯", label("لغة التطبيق", "App language"), if (lastPrefs.appLanguage == "system") label("النظام", "System") else if (lastPrefs.appLanguage == "ar") "العربية" else "English"),
+            SettingCard("font_size", "Aa", label("حجم الأحرف", "Letter size"), sizeLabel(lastPrefs.fontSize)),
+            SettingCard("key_gap", "⊞", label("تباعد المفاتيح", "Key spacing"), gapLabel(lastPrefs.keyGap)),
+            SettingCard("font_weight", "B", label("سمك الأحرف", "Letter weight"), weightLabel(lastPrefs.fontWeight)),
+            SettingCard("theme", "◐", label("المظهر", "Theme"), themeLabel(lastPrefs.theme)),
+            SettingCard("learn_words", "◉", label("تعلّم الكلمات", "Word learning"), if (lastPrefs.learnWords) label("مفعّل", "On") else label("متوقف", "Off")),
+        )
+        items.chunked(2).forEach { pair ->
+            val row = LinearLayout(context).apply {
+                orientation = HORIZONTAL
+                layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+            }
+            pair.forEach { item ->
+                row.addView(settingCard(item), LayoutParams(0, dp(82), 1f).apply { setMargins(dp(4), dp(4), dp(4), dp(4)) })
+            }
+            if (pair.size == 1) row.addView(View(context), LayoutParams(0, dp(82), 1f))
+            panel.addView(row, LayoutParams(LayoutParams.MATCH_PARENT, dp(90)))
+        }
+    }
+
+    private fun settingCard(item: SettingCard): View {
+        val isLearningSelected = item.key == "learn_words" && lastPrefs.learnWords
+        val card = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+            setPadding(dp(8), dp(6), dp(8), dp(6))
+            background = roundedStroke(keyColor, 14, if (isLearningSelected) accent else withAlpha(textColor, 20), dp(if (isLearningSelected) 2 else 1))
+            isClickable = true
+            isFocusable = true
+        }
+        val icon = TextView(context).apply {
+            text = item.icon
+            textSize = if (item.icon == "Aa") 17f else 21f
+            gravity = Gravity.CENTER
+            setTextColor(textColor)
+            background = rounded(withAlpha(accent, 52), 12)
+        }
+        card.addView(icon, LayoutParams(dp(42), dp(42)).apply { setMargins(dp(3), 0, dp(3), 0) })
+        val info = LinearLayout(context).apply {
+            orientation = VERTICAL
+            gravity = if (isArabic) Gravity.RIGHT or Gravity.CENTER_VERTICAL else Gravity.LEFT or Gravity.CENTER_VERTICAL
+            layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+        }
+        val heading = title(item.title).apply { textSize = 14f; typeface = Typeface.create("sans-serif", Typeface.BOLD); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
+        val value = title(item.value).apply { textSize = 12f; setTextColor(mutedColor); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
+        info.addView(heading, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        info.addView(value, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        card.addView(info, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(4), 0, dp(4), 0) })
+        card.setOnClickListener {
+            when (item.key) {
+                "key_height" -> {
+                    heightMode = true
+                    heightPreview = lastPrefs.keyHeight
+                    listener.onUiAction("height_mode")
+                }
+                "learn_words" -> listener.onUiAction("setting", "learn_words|${!lastPrefs.learnWords}")
+                else -> {
+                    settingsSubpanel = item.key
+                    renderBody()
+                }
+            }
+        }
+        return card
+    }
+
+    private fun settingsChoices(panel: LinearLayout, key: String) {
+        val header = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        header.addView(title(settingHeading(key)).apply { textSize = 15f; typeface = Typeface.DEFAULT_BOLD }, LayoutParams(0, dp(42), 1f))
+        val back = actionButton(label("› رجوع", "‹ Back"), specialColor, textColor) {
+            settingsSubpanel = null
+            renderBody()
+        }
+        header.addView(back, LayoutParams(dp(84), dp(34)))
+        panel.addView(header, LayoutParams(LayoutParams.MATCH_PARENT, dp(46)))
+
+        val options = settingOptions(key)
+        options.chunked(2).forEach { pair ->
+            val row = LinearLayout(context).apply {
+                orientation = HORIZONTAL
+                layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+            }
+            pair.forEach { (value, caption) ->
+                val selected = value == settingCurrent(key)
+                row.addView(optionTile(key, value, caption, selected), LayoutParams(0, dp(60), 1f).apply { setMargins(dp(4), dp(4), dp(4), dp(4)) })
+            }
+            if (pair.size == 1) row.addView(View(context), LayoutParams(0, dp(60), 1f))
+            panel.addView(row, LayoutParams(LayoutParams.MATCH_PARENT, dp(68)))
+        }
+    }
+
+    private fun optionTile(key: String, value: String, caption: String, selected: Boolean): View {
+        val tile = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+            setPadding(dp(8), dp(5), dp(8), dp(5))
+            background = roundedStroke(keyColor, 12, if (selected) accent else withAlpha(textColor, 20), dp(if (selected) 2 else 1))
+            isClickable = true
+            isFocusable = true
+        }
+        if (key == "theme") {
+            val swatch = View(context).apply { background = themeSwatch(value, selected) }
+            tile.addView(swatch, LayoutParams(dp(34), dp(34)).apply { setMargins(dp(2), 0, dp(6), 0) })
+        }
+        val text = title(caption).apply { textSize = 13f; maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END }
+        tile.addView(text, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
+        if (selected) tile.addView(TextView(context).apply { text = "✓"; textSize = 18f; typeface = Typeface.DEFAULT_BOLD; setTextColor(accent); gravity = Gravity.CENTER }, LayoutParams(dp(22), LayoutParams.MATCH_PARENT))
+        tile.setOnClickListener {
+            settingsSubpanel = null
+            listener.onUiAction("setting", "$key|$value")
+        }
+        return tile
+    }
+
+    private fun settingHeading(key: String): String = when (key) {
+        "default_language" -> label("اللغة الافتراضية", "Default language")
+        "app_language" -> label("لغة التطبيق", "App language")
+        "font_size" -> label("حجم الأحرف", "Letter size")
+        "font_weight" -> label("سمك الأحرف", "Letter weight")
+        "key_gap" -> label("تباعد المفاتيح", "Key spacing")
+        "theme" -> label("المظهر", "Theme")
+        else -> key
+    }
+
+    private fun settingOptions(key: String): List<Pair<String, String>> = when (key) {
+        "default_language" -> listOf("ar" to "العربية", "en" to "English")
+        "app_language" -> listOf("ar" to "العربية", "system" to label("النظام", "System"))
+        "font_size" -> listOf("16" to label("صغير", "Small"), "19" to label("متوسط", "Medium"), "22" to label("كبير", "Large"), "25" to label("كبير جداً", "Extra large"))
+        "font_weight" -> listOf("300" to label("رفيع", "Thin"), "400" to label("عادي", "Regular"), "700" to label("عريض", "Bold"))
+        "key_gap" -> listOf("2" to label("ضيق", "Tight"), "4" to label("متوسط", "Medium"), "8" to label("واسع", "Wide"))
+        "theme" -> listOf(
+            "" to label("تلقائي", "Auto"), "light" to label("فاتح", "Light"), "dark" to label("داكن", "Dark"),
+            "ocean" to label("أزرق محيطي", "Ocean blue"), "ruby" to label("أحمر ياقوتي", "Ruby red"),
+            "midnight" to label("أزرق ليلي", "Midnight blue"), "rose" to label("وردي", "Rose"),
+            "emerald" to label("أخضر زمردي", "Emerald"), "mint" to label("أخضر نعناعي", "Mint"),
+            "violet" to label("بنفسجي", "Violet"), "gold" to label("ذهبي", "Gold"),
+            "sunset" to label("برتقالي غروب", "Sunset orange"), "graphite" to label("فحمي فيروزي", "Graphite teal"),
+        )
+        else -> emptyList()
+    }
+
+    private fun settingCurrent(key: String): String = when (key) {
+        "default_language" -> lastPrefs.defaultLanguage
+        "app_language" -> lastPrefs.appLanguage
+        "font_size" -> lastPrefs.fontSize.toString()
+        "font_weight" -> lastPrefs.fontWeight.toString()
+        "key_gap" -> lastPrefs.keyGap.toString()
+        "theme" -> lastPrefs.theme
+        else -> ""
+    }
+
+    private fun sizeLabel(size: Int) = when (size) {
+        16 -> label("صغير", "Small")
+        22 -> label("كبير", "Large")
+        25 -> label("كبير جداً", "Extra large")
+        else -> label("متوسط", "Medium")
+    }
+    private fun gapLabel(gap: Int) = when (gap) {
+        2 -> label("ضيق", "Tight")
+        8 -> label("واسع", "Wide")
+        else -> label("متوسط", "Medium")
+    }
+    private fun weightLabel(weight: Int) = when {
+        weight <= 325 -> label("رفيع", "Thin")
+        weight >= 650 -> label("عريض", "Bold")
+        else -> label("عادي", "Regular")
+    }
+    private fun themeLabel(id: String) = settingOptions("theme").firstOrNull { it.first == id }?.second ?: label("تلقائي", "Auto")
+
+    private fun themeSwatch(id: String, selected: Boolean): GradientDrawable {
+        val pair = when (id) {
+            "" -> Color.WHITE to Color.parseColor("#1B1B1F")
+            "light" -> Color.WHITE to Color.parseColor("#C9CEDB")
+            "dark" -> Color.parseColor("#1B1B1F") to Color.parseColor("#3A3B42")
+            else -> KeyboardThemes.resolve(context, id).let { it.background to it.accent }
+        }
+        return GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(pair.first, pair.second)).apply {
+            shape = GradientDrawable.OVAL
+            if (selected) setStroke(dp(2), accent) else setStroke(dp(1), withAlpha(textColor, 48))
+        }
+    }
+
+    private fun renderHeightMode() {
+        val content = LinearLayout(context).apply { orientation = VERTICAL; setBackgroundColor(panelColor) }
+        val handle = TextView(context).apply {
+            gravity = Gravity.CENTER
+            textSize = 13f
+            setTextColor(mutedColor)
+            setCompoundDrawables(null, null, null, null)
+            text = "━   ⇅  $heightPreview"
+            setOnTouchListener { _, event ->
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> { heightStartY = event.rawY; heightStartValue = heightPreview; true }
+                    MotionEvent.ACTION_MOVE -> {
+                        val change = ((heightStartY - event.rawY) / dp(5).coerceAtLeast(1)).toInt()
+                        val next = (heightStartValue + change).coerceIn(34, 66)
+                        if (next != heightPreview) {
+                            heightPreview = next
+                            text = "━   ⇅  $heightPreview"
+                            keyboard.preferences = lastPrefs.copy(keyHeight = heightPreview)
+                            body.layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, dp(heightPreview * keyboardLayout.rows.size + lastPrefs.keyGap * (keyboardLayout.rows.size - 1) + 8 + 80))
+                            requestLayout()
+                        }
+                        true
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> true
+                    else -> true
+                }
+            }
+        }
+        content.addView(handle, LayoutParams(LayoutParams.MATCH_PARENT, dp(38)))
+        content.addView(keyboard, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        val done = actionButton(label("تم", "Done"), accent, Color.WHITE) {
+            heightMode = false
+            listener.onUiAction("setting", "key_height|$heightPreview")
+        }
+        content.addView(done, LayoutParams(LayoutParams.MATCH_PARENT, dp(42)).apply { setMargins(dp(4), dp(4), dp(4), 0) })
+        body.addView(content, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
     }
 
     private fun clipboardPanel(panel: LinearLayout) {
-        panel.addView(title(label("الحافظة — اضغط على النص للصقه", "Clipboard — tap text to paste")), LayoutParams(LayoutParams.MATCH_PARENT, dp(34)))
         if (lastClipRows.isEmpty()) {
-            panel.addView(title(label("لا توجد مقاطع محفوظة. انسخ نصاً ثم افتح الحافظة.", "No clips yet. Copy text, then open the clipboard.")), LayoutParams(LayoutParams.MATCH_PARENT, dp(52)))
+            panel.addView(title(label("الحافظة فارغة. انسخ نصاً ثم افتحها هنا.", "Clipboard is empty. Copy text, then open it here.")), LayoutParams(LayoutParams.MATCH_PARENT, dp(56)))
             return
         }
         lastClipRows.forEachIndexed { index, (text, pinned) ->
-            val card = LinearLayout(context).apply { orientation = VERTICAL; setPadding(dp(7), dp(4), dp(7), dp(4)); background = rounded(keyColor, 8) }
-            val value = TextView(context).apply { this.text = (if (pinned) "📌 " else "") + text; textSize = 14f; setTextColor(textColor); maxLines = 2; gravity = if (isArabic) Gravity.RIGHT else Gravity.LEFT; setOnClickListener { listener.onUiAction("clip_paste", index.toString()) } }
-            card.addView(value, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-            val buttons = LinearLayout(context).apply { orientation = HORIZONTAL; gravity = Gravity.END }
-            buttons.addView(button(label("لصق", "Paste"), "clip_paste", index.toString()), LayoutParams(0, dp(32), 1f))
-            buttons.addView(button(if (pinned) label("إلغاء التثبيت", "Unpin") else label("تثبيت", "Pin"), "clip_pin", index.toString()), LayoutParams(0, dp(32), 1f))
-            buttons.addView(button(label("حذف", "Delete"), "clip_delete", index.toString()), LayoutParams(0, dp(32), 1f))
-            card.addView(buttons); panel.addView(card, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { setMargins(0, 0, 0, dp(5)) })
+            val card = LinearLayout(context).apply {
+                orientation = VERTICAL
+                layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+                setPadding(dp(7), dp(4), dp(7), dp(4))
+                background = rounded(keyColor, 9)
+            }
+            val itemRow = LinearLayout(context).apply { orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR }
+            val pin = TextView(context).apply { text = if (pinned) "📌" else ""; gravity = Gravity.CENTER; setTextColor(textColor) }
+            itemRow.addView(pin, LayoutParams(dp(26), dp(34)))
+            val value = TextView(context).apply {
+                this.text = text
+                textSize = 14f
+                setTextColor(textColor)
+                maxLines = 2
+                gravity = if (isArabic) Gravity.RIGHT or Gravity.CENTER_VERTICAL else Gravity.LEFT or Gravity.CENTER_VERTICAL
+                setOnClickListener { listener.onUiAction("clip_paste", index.toString()) }
+            }
+            itemRow.addView(value, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(3), 0, dp(3), 0) })
+            val menu = actionButton("⋮", specialColor, textColor) { expandedClipIndex = if (expandedClipIndex == index) null else index; renderBody() }
+            itemRow.addView(menu, LayoutParams(dp(38), dp(34)).apply { setMargins(dp(2), 0, dp(2), 0) })
+            val delete = actionButton("×", Color.TRANSPARENT, textColor) { listener.onUiAction("clip_delete", index.toString()) }
+            itemRow.addView(delete, LayoutParams(dp(34), dp(34)))
+            card.addView(itemRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+            if (expandedClipIndex == index) {
+                val actions = LinearLayout(context).apply { orientation = HORIZONTAL; layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR }
+                actions.addView(actionButton(label("لصق", "Paste"), specialColor, textColor) { listener.onUiAction("clip_paste", index.toString()) }, LayoutParams(0, dp(34), 1f).apply { setMargins(dp(2), dp(3), dp(2), 0) })
+                actions.addView(actionButton(label("حذف", "Delete"), specialColor, textColor) { listener.onUiAction("clip_delete", index.toString()) }, LayoutParams(0, dp(34), 1f).apply { setMargins(dp(2), dp(3), dp(2), 0) })
+                actions.addView(actionButton(if (pinned) label("إلغاء التثبيت", "Unpin") else label("تثبيت في الأعلى", "Pin to top"), specialColor, textColor) { listener.onUiAction("clip_pin", index.toString()) }, LayoutParams(0, dp(34), 1f).apply { setMargins(dp(2), dp(3), dp(2), 0) })
+                card.addView(actions)
+            }
+            panel.addView(card, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { setMargins(0, 0, 0, dp(5)) })
         }
     }
 
-    private fun emojiPanel(panel: LinearLayout) {
-        val categoriesScroll = HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false }
-        val categories = LinearLayout(context).apply { orientation = HORIZONTAL }
-        EmojiCatalog.categories.forEach { cat ->
-            val b = button(cat.icon, if (cat.id == selectedEmojiCategory) accent else specialColor) {
-                selectedEmojiCategory = cat.id; renderBody()
+    /** Category tabs remain fixed while only the reference-style emoji content scrolls. */
+    private fun emojiPanel() {
+        val container = LinearLayout(context).apply { orientation = VERTICAL; setBackgroundColor(panelColor) }
+        val categoriesScroll = HorizontalScrollView(context).apply {
+            isHorizontalScrollBarEnabled = false
+            isFillViewport = false
+            setBackgroundColor(panelColor)
+        }
+        val categories = LinearLayout(context).apply { orientation = HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_LTR; gravity = Gravity.CENTER_VERTICAL }
+        EmojiCatalog.categories.forEach { category ->
+            val tab = TextView(context).apply {
+                text = category.icon
+                textSize = if (category.id == "brackets") 17f else 21f
+                gravity = Gravity.CENTER
+                setTextColor(if (category.id == selectedEmojiCategory) Color.WHITE else textColor)
+                background = rounded(if (category.id == selectedEmojiCategory) accent else Color.TRANSPARENT, 9)
+                contentDescription = if (isArabic) category.nameAr else category.nameEn
+                isClickable = true
+                isFocusable = true
+                setOnClickListener { selectedEmojiCategory = category.id; renderBody() }
             }
-            b.contentDescription = if (isArabic) cat.nameAr else cat.nameEn
-            categories.addView(b, LayoutParams(dp(46), dp(38)).apply { setMargins(dp(2), 0, dp(2), 0) })
+            categories.addView(tab, LayoutParams(dp(44), dp(38)).apply { setMargins(dp(2), 0, dp(2), 0) })
         }
-        categoriesScroll.addView(categories); panel.addView(categoriesScroll)
-        val items = if (selectedEmojiCategory == "recent") lastRecents.map { EmojiItem(it, it) } else EmojiCatalog.load(context).items(selectedEmojiCategory)
-        if (items.isEmpty()) {
-            panel.addView(title(label("لا توجد رموز حديثة بعد.", "No recent symbols yet.")), LayoutParams(LayoutParams.MATCH_PARENT, dp(46)))
-            return
+        categoriesScroll.addView(categories, ViewGroup.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT))
+        container.addView(categoriesScroll, LayoutParams(LayoutParams.MATCH_PARENT, dp(42)))
+
+        val emojiContent = LinearLayout(context).apply {
+            orientation = VERTICAL
+            layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+            setPadding(dp(4), dp(2), dp(4), dp(58))
         }
-        val grid = GridLayout(context).apply { columnCount = 8; alignmentMode = GridLayout.ALIGN_BOUNDS }
-        items.forEach { item ->
-            val cell = TextView(context).apply {
-                text = item.label; textSize = if (item.label.length > 3) 18f else 23f; gravity = Gravity.CENTER
-                setTextColor(textColor); background = rounded(keyColor, 5)
-                contentDescription = item.label
-                setOnClickListener {
-                    if (item.after.isNotEmpty()) listener.onUiAction("emoji_pair", item.before + "\u0000" + item.after)
-                    else listener.onUiAction("emoji_insert", item.before)
+        val sections = if (selectedEmojiCategory == "recent") {
+            if (lastRecents.isEmpty()) emptyList() else listOf(EmojiSection("", EmojiGridStyle.STANDARD, lastRecents.take(40).map { EmojiItem(it, it) }))
+        } else emojiCatalog.sections(selectedEmojiCategory)
+
+        if (sections.isEmpty() || sections.all { it.items.isEmpty() }) {
+            val message = title(label("لا توجد رموز مستخدمة حديثاً.", "No recently used symbols yet.")).apply { setTextColor(mutedColor); gravity = Gravity.CENTER }
+            emojiContent.addView(message, LayoutParams(LayoutParams.MATCH_PARENT, dp(52)))
+        } else {
+            sections.forEach { section ->
+                if (section.heading.isNotBlank()) {
+                    val heading = title(section.heading).apply {
+                        textSize = 12f
+                        setTextColor(mutedColor)
+                        setPadding(dp(4), dp(7), dp(4), dp(3))
+                    }
+                    emojiContent.addView(heading, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+                }
+                if (section.items.isNotEmpty()) {
+                    val columns = when (section.style) {
+                        EmojiGridStyle.STANDARD -> 8
+                        EmojiGridStyle.PACKAGES -> 2
+                        EmojiGridStyle.PAIRS -> 4
+                    }
+                    val grid = GridLayout(context).apply { columnCount = columns; useDefaultMargins = false; alignmentMode = GridLayout.ALIGN_BOUNDS }
+                    section.items.forEach { item ->
+                        val cell = TextView(context).apply {
+                            text = item.label
+                            textSize = when (section.style) {
+                                EmojiGridStyle.STANDARD -> 23f
+                                EmojiGridStyle.PACKAGES -> 18f
+                                EmojiGridStyle.PAIRS -> 20f
+                            }
+                            gravity = Gravity.CENTER
+                            setTextColor(textColor)
+                            maxLines = 1
+                            ellipsize = android.text.TextUtils.TruncateAt.END
+                            setPadding(dp(if (section.style == EmojiGridStyle.PACKAGES) 4 else 1), dp(if (section.style == EmojiGridStyle.STANDARD) 5 else 7), dp(if (section.style == EmojiGridStyle.PACKAGES) 4 else 1), dp(if (section.style == EmojiGridStyle.STANDARD) 5 else 7))
+                            background = if (section.style == EmojiGridStyle.STANDARD) null else rounded(keyColor, 8)
+                            contentDescription = item.label
+                            isClickable = true
+                            setOnClickListener {
+                                if (item.after.isNotEmpty()) listener.onUiAction("emoji_pair", item.before + "\u0000" + item.after)
+                                else listener.onUiAction("emoji_insert", item.before)
+                            }
+                        }
+                        val height = when (section.style) {
+                            EmojiGridStyle.STANDARD -> dp(42)
+                            EmojiGridStyle.PACKAGES -> dp(48)
+                            EmojiGridStyle.PAIRS -> dp(46)
+                        }
+                        val lp = GridLayout.LayoutParams(
+                            GridLayout.spec(GridLayout.UNDEFINED),
+                            GridLayout.spec(GridLayout.UNDEFINED, 1, 1f),
+                        ).apply {
+                            width = 0
+                            this.height = height
+                            setMargins(dp(1), dp(1), dp(1), dp(1))
+                        }
+                        grid.addView(cell, lp)
+                    }
+                    emojiContent.addView(grid, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
                 }
             }
-            grid.addView(cell, GridLayout.LayoutParams().apply { width = dp(40); height = dp(40); setMargins(dp(2), dp(2), dp(2), dp(2)) })
         }
-        panel.addView(grid, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        val contentScroll = ScrollView(context).apply {
+            isFillViewport = true
+            clipToPadding = false
+            addView(emojiContent, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        }
+        container.addView(contentScroll, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+        body.addView(container, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        addFloatingKeyboardButton()
     }
 
-    private fun translatePanel(panel: LinearLayout) {
-        panel.addView(title(label("الترجمة — المصدر يُكتشف تلقائياً", "Translate — source language is automatic")), LayoutParams(LayoutParams.MATCH_PARENT, dp(34)))
-        val preview = TextView(context).apply {
-            text = if (selectedText.isBlank()) label("لا يوجد نص محدد؛ سيُستخدم آخر 300 حرف قبل المؤشر.", "No selection; the last 300 characters before the cursor will be used.") else selectedText
-            textSize = 15f; setTextColor(textColor); setPadding(dp(8), dp(8), dp(8), dp(8)); maxLines = 4; background = rounded(keyColor, 8)
-        }
-        panel.addView(preview, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-        panel.addView(title(label("لغة الهدف", "Target language")), LayoutParams(LayoutParams.MATCH_PARENT, dp(30)))
-        val languageScroll = HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false }
-        val languageRow = LinearLayout(context).apply { orientation = HORIZONTAL }
-        TranslationLanguages.all.forEach { language ->
-            val b = button(language.code, if (language.code == currentTarget) accent else specialColor) {
-                currentTarget = language.code
-                listener.onUiAction("translate_target", language.code)
-                renderBody()
+    private fun showTargetPicker() {
+        targetPopup?.dismiss()
+        val languages = TranslationLanguages.all
+            .filter { LocalTranslationEngine.isSupported(it.code) }
+            .distinctBy { com.google.mlkit.nl.translate.TranslateLanguage.fromLanguageTag(it.code) }
+            .sortedBy { languageDisplayName(it.code, it.name) }
+        val content = LinearLayout(context).apply { orientation = VERTICAL; setPadding(dp(2), dp(2), dp(2), dp(2)); setBackgroundColor(keyColor) }
+        val scroll = ScrollView(context).apply { isFillViewport = true; addView(content) }
+        languages.forEach { language ->
+            val isSelected = language.code.equals(currentTarget, true) ||
+                com.google.mlkit.nl.translate.TranslateLanguage.fromLanguageTag(language.code) == com.google.mlkit.nl.translate.TranslateLanguage.fromLanguageTag(currentTarget)
+            val row = TextView(context).apply {
+                text = languageDisplayName(language.code, language.name)
+                textSize = 12f
+                gravity = if (isArabic) Gravity.RIGHT or Gravity.CENTER_VERTICAL else Gravity.LEFT or Gravity.CENTER_VERTICAL
+                setPadding(dp(9), 0, dp(9), 0)
+                setTextColor(if (isSelected) Color.WHITE else textColor)
+                background = if (isSelected) rounded(accent, 8) else null
+                setOnClickListener {
+                    currentTarget = language.code
+                    targetPopup?.dismiss()
+                    listener.onUiAction("translate_target", language.code)
+                }
             }
-            b.contentDescription = language.name
-            languageRow.addView(b, LayoutParams(dp(56), dp(36)).apply { setMargins(dp(2), 0, dp(2), 0) })
+            content.addView(row, LayoutParams(LayoutParams.MATCH_PARENT, dp(32)))
         }
-        languageScroll.addView(languageRow); panel.addView(languageScroll)
-        panel.addView(button(label("فتح Google Translate", "Open Google Translate"), "translate", selectedText), LayoutParams(LayoutParams.MATCH_PARENT, dp(42)))
-        panel.addView(title(label("سيُرسل النص الظاهر أعلاه إلى Google عند الضغط على زر الفتح فقط.", "The text shown above is sent to Google only when you tap Open.")), LayoutParams(LayoutParams.MATCH_PARENT, dp(34)))
+        targetPopup = PopupWindow(scroll, dp(220), dp(166), true).apply {
+            setBackgroundDrawable(rounded(keyColor, 10))
+            elevation = dp(8).toFloat()
+            isOutsideTouchable = true
+            setOnDismissListener { targetPopup = null }
+            showAsDropDown(targetButton, -dp(165), dp(2))
+        }
     }
 
-    private fun micPanel(panel: LinearLayout) {
-        panel.addView(title(label("الإملاء الصوتي", "Voice dictation")), LayoutParams(LayoutParams.MATCH_PARENT, dp(36)))
-        panel.addView(button(label("بدء الإملاء", "Start dictation"), "dictate", ""), LayoutParams(LayoutParams.MATCH_PARENT, dp(46)))
-        panel.addView(title(speechMessage.ifBlank { label("تستخدم هذه الميزة خدمة التعرف الصوتي المتاحة على جهازك.", "Uses the speech recognition service available on your device.") }), LayoutParams(LayoutParams.MATCH_PARENT, dp(46)))
+    private fun languageDisplayName(code: String, fallback: String): String {
+        val locale = Locale.forLanguageTag(code)
+        val display = locale.getDisplayName(if (isArabic) Locale("ar") else Locale.ENGLISH)
+        return if (display.isBlank() || display.equals(code, true)) fallback else "$display · $fallback"
+    }
+
+    private fun targetChip(code: String): String {
+        val short = code.substringBefore('-').take(2)
+        return short.replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.ROOT) else it.toString() }
+    }
+
+    private fun addFloatingKeyboardButton() {
+        val bubble = TextView(context).apply {
+            text = "⌨"
+            textSize = 22f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            background = oval(accent)
+            elevation = dp(4).toFloat()
+            contentDescription = label("العودة إلى لوحة المفاتيح", "Return to keyboard")
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { listener.onUiAction("close_panel") }
+        }
+        body.addView(bubble, FrameLayout.LayoutParams(dp(50), dp(50), Gravity.BOTTOM or Gravity.LEFT).apply {
+            leftMargin = dp(8)
+            bottomMargin = dp(8)
+        })
     }
 
     private fun showKeyboard() {
@@ -305,21 +767,40 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
         body.addView(keyboard, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
     }
 
-    private fun button(text: String, action: String, value: String): TextView = button(text, specialColor) {
-        listener.onUiAction(action, value)
-    }
-
-    private fun button(text: String, color: Int, click: () -> Unit): TextView = TextView(context).apply {
-        this.text = text; textSize = 14f; gravity = Gravity.CENTER; setTextColor(textColor)
-        background = rounded(color, 7); isClickable = true; isFocusable = true; setOnClickListener { click() }
-    }
-
     private fun title(text: String): TextView = TextView(context).apply {
-        this.text = text; textSize = 14f; gravity = if (isArabic) Gravity.RIGHT or Gravity.CENTER_VERTICAL else Gravity.LEFT or Gravity.CENTER_VERTICAL
-        setTextColor(textColor); typeface = Typeface.DEFAULT
+        this.text = text
+        textSize = 14f
+        gravity = if (isArabic) Gravity.RIGHT or Gravity.CENTER_VERTICAL else Gravity.LEFT or Gravity.CENTER_VERTICAL
+        setTextColor(textColor)
+        typeface = Typeface.DEFAULT
+    }
+
+    private fun actionButton(text: String, color: Int, foreground: Int, click: () -> Unit): TextView = TextView(context).apply {
+        this.text = text
+        textSize = 14f
+        gravity = Gravity.CENTER
+        setTextColor(foreground)
+        background = rounded(color, 8)
+        isClickable = true
+        isFocusable = true
+        setOnClickListener { click() }
     }
 
     private fun rounded(color: Int, radius: Int): GradientDrawable = GradientDrawable().apply {
-        setColor(color); cornerRadius = dp(radius).toFloat()
+        setColor(color)
+        cornerRadius = dp(radius).toFloat()
     }
+
+    private fun roundedStroke(color: Int, radius: Int, strokeColor: Int, strokeWidth: Int): GradientDrawable = rounded(color, radius).apply {
+        if (strokeWidth > 0) setStroke(strokeWidth, strokeColor)
+    }
+
+    private fun oval(color: Int): GradientDrawable = GradientDrawable().apply {
+        shape = GradientDrawable.OVAL
+        setColor(color)
+    }
+
+    private fun isLightColor(color: Int): Boolean = (0.299 * Color.red(color) + 0.587 * Color.green(color) + 0.114 * Color.blue(color)) / 255.0 > 0.5
+
+    private fun withAlpha(color: Int, alpha: Int): Int = (color and 0x00FFFFFF) or ((alpha.coerceIn(0, 255)) shl 24)
 }

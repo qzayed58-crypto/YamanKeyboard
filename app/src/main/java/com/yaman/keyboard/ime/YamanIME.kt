@@ -1,21 +1,25 @@
 package com.yaman.keyboard.ime
 
-import android.app.PendingIntent
-import android.content.ClipData
+import android.Manifest
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
+import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
+import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
 import android.text.InputType
 import android.view.KeyEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.widget.Toast
-import com.yaman.keyboard.translate.TranslationLanguages
+import androidx.core.content.ContextCompat
+import com.yaman.keyboard.translate.LocalTranslationEngine
 import org.json.JSONArray
 import org.json.JSONObject
 import java.lang.ref.WeakReference
@@ -29,10 +33,21 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private var shift = ShiftState.OFF
     private var lastShiftTap = 0L
     private var activePanel: String? = null
-    private var speechMessage = ""
     private var targetLanguage = "en"
+    private var translationDraft = ""
+    private var translationStatus = ""
+    private var lastTranslationOutput = ""
+    private var translationGeneration = 0
+    private var translationRunnable: Runnable? = null
+    private var translationEngine: LocalTranslationEngine? = null
+    private var speechRecognizer: SpeechRecognizer? = null
+    private var dictationActive = false
+    private var dictationTarget = TARGET_HOST
+    private var detectedSpeechLanguageTag = ""
+    private var permissionRequestInProgress = false
+    private var speechRestartRunnable: Runnable? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
     private lateinit var clipboard: ClipboardManager
-    private val clipboardListener = ClipboardManager.OnPrimaryClipChangedListener { savePrimaryClip() }
     private val clips = mutableListOf<ClipEntry>()
     private val recentEmojis = mutableListOf<String>()
     private val learnedWords = linkedMapOf<String, Int>()
@@ -48,6 +63,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         lang = Lang.fromId(prefs.defaultLanguage)
         loadLocalData()
         targetLanguage = localPrefs.getString("translate_target", "en") ?: "en"
+        if (!LocalTranslationEngine.isSupported(targetLanguage)) targetLanguage = "en"
         active = WeakReference(this)
     }
 
@@ -59,25 +75,34 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         val cls = info.inputType and InputType.TYPE_MASK_CLASS
         symbols = cls == InputType.TYPE_CLASS_NUMBER || cls == InputType.TYPE_CLASS_PHONE
         harakat = false
-        activePanel = null
-        shift = ShiftState.OFF
+        if (!permissionRequestInProgress && !dictationActive) {
+            activePanel = null
+            shift = ShiftState.OFF
+        }
         autoCap()
-        runCatching { clipboard.addPrimaryClipChangedListener(clipboardListener) }
         refresh()
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
-        runCatching { clipboard.removePrimaryClipChangedListener(clipboardListener) }
+        if (!permissionRequestInProgress) stopDictation(refreshUi = false)
         super.onFinishInputView(finishingInput)
     }
 
     override fun onDestroy() {
-        runCatching { clipboard.removePrimaryClipChangedListener(clipboardListener) }
+        stopDictation(refreshUi = false)
+        cancelTranslation()
+        translationEngine?.close()
+        translationEngine = null
         if (active?.get() === this) active = null
         super.onDestroy()
     }
 
     override fun onKey(action: KeyAction) {
+        if (activePanel == "translate") {
+            handleTranslationKey(action)
+            refresh()
+            return
+        }
         val ic = currentInputConnection ?: return
         when (action) {
             is KeyAction.Text -> {
@@ -121,9 +146,15 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     override fun onUiAction(action: String, value: String) {
         when (action) {
             "tool" -> {
-                val id = when (value) { "tr" -> "translate"; else -> value }
-                activePanel = if (activePanel == id) null else id
-                if (id == "clip") savePrimaryClip()
+                if (value == "mic") {
+                    toggleDictation(TARGET_HOST)
+                } else {
+                    val id = if (value == "tr") "translate" else value
+                    val nextPanel = if (activePanel == id) null else id
+                    if (activePanel == "translate" && nextPanel != "translate") cancelTranslation()
+                    activePanel = nextPanel
+                    if (id == "clip") savePrimaryClip()
+                }
             }
             "setting" -> {
                 val key = value.substringBefore('|')
@@ -131,6 +162,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 KeyboardPreferences.set(this, key, v)
                 if (key == "default_language") lang = Lang.fromId(v)
             }
+            "height_mode" -> activePanel = null
             "toolbar_order" -> KeyboardPreferences.set(this, "toolbar_order", value)
             "suggest" -> acceptSuggestion(value)
             "clip_paste" -> {
@@ -148,9 +180,13 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 val parts = value.split('\u0000', limit = 2)
                 if (parts.size == 2) insertEmoji(parts[0], parts[1])
             }
-            "translate_target" -> { targetLanguage = value; localPrefs.edit().putString("translate_target", value).apply() }
-            "translate" -> openTranslation(value)
-            "dictate" -> startDictation()
+            "translate_target" -> {
+                targetLanguage = value
+                localPrefs.edit().putString("translate_target", value).apply()
+                if (translationDraft.isNotBlank()) scheduleTranslation(immediate = true)
+            }
+            "dictate_translation" -> toggleDictation(TARGET_TRANSLATION)
+            "close_panel" -> activePanel = null
         }
         refresh()
     }
@@ -185,10 +221,10 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
 
     private fun refresh() {
         val v = root ?: return
-        val prefs = prefs
+        val current = prefs
         val layout = if (harakat) KeyboardLayouts.harakat else if (symbols) KeyboardLayouts.symbols else lang.layout
-        v.render(prefs, layout, shift, enterLabel(), lang, currentSuggestions(prefs), visibleClips().map { it.text to it.pinned },
-            recentEmojis.toList(), translationText(), speechMessage)
+        v.render(current, layout, shift, enterLabel(), lang, currentSuggestions(current), visibleClips().map { it.text to it.pinned },
+            recentEmojis.toList(), translationDraft, translationStatus, dictationActive, dictationTarget)
         v.setPanel(activePanel)
     }
 
@@ -225,7 +261,8 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private fun learnCompletedWord() {
         if (!prefs.learnWords) return
         val before = currentInputConnection?.getTextBeforeCursor(120, 0)?.toString().orEmpty()
-        val word = Regex("([A-Za-z][A-Za-z']*)[^A-Za-z']*$").find(before)?.groupValues?.getOrNull(1) ?: return
+        val word = Regex("([A-Za-z][A-Za-z']*)[^A-Za-z']*$").find(before)?.groupValues?.getOrNull(1)
+            ?: return
         remember(word)
     }
 
@@ -249,44 +286,267 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         activePanel = "emo"
     }
 
-    private fun openTranslation(text: String) {
-        val chosen = text.ifBlank { translationText() }
-        if (chosen.isBlank()) {
-            speechMessage = if (prefs.appLanguage == "ar") "حدّد نصاً أولاً." else "Select text first."
+    private fun handleTranslationKey(action: KeyAction) {
+        when (action) {
+            is KeyAction.Text -> {
+                val value = if (shift != ShiftState.OFF && lang.latin) action.text.uppercase() else action.text
+                translationDraft += value
+                if (shift == ShiftState.ON) shift = ShiftState.OFF
+                scheduleTranslation()
+            }
+            KeyAction.Space -> { translationDraft += " "; scheduleTranslation() }
+            KeyAction.Backspace -> {
+                if (translationDraft.isNotEmpty()) {
+                    val end = translationDraft.offsetByCodePoints(translationDraft.length, -1)
+                    translationDraft = translationDraft.substring(0, end)
+                    scheduleTranslation()
+                }
+            }
+            KeyAction.Enter -> scheduleTranslation(immediate = true)
+            KeyAction.Shift -> {
+                val now = SystemClock.uptimeMillis()
+                shift = when { now - lastShiftTap < 350 -> ShiftState.CAPS; shift == ShiftState.OFF -> ShiftState.ON; else -> ShiftState.OFF }
+                lastShiftTap = now
+            }
+            KeyAction.SwitchSymbols -> symbols = true
+            KeyAction.SwitchHarakat -> harakat = true
+            KeyAction.SwitchLetters -> { symbols = false; harakat = false }
+            KeyAction.SwitchLanguage -> { lang = if (lang == Lang.EN) Lang.AR else Lang.EN; symbols = false; harakat = false; shift = ShiftState.OFF }
+        }
+    }
+
+    private fun scheduleTranslation(immediate: Boolean = false) {
+        translationGeneration++
+        val generation = translationGeneration
+        translationEngine?.cancel()
+        translationRunnable?.let(mainHandler::removeCallbacks)
+        val text = translationDraft.trim()
+        if (text.isBlank()) {
+            translationStatus = ""
+            val previous = lastTranslationOutput
+            val ic = currentInputConnection
+            if (previous.isNotEmpty() && ic?.getTextBeforeCursor(previous.length, 0)?.toString() == previous) {
+                ic.deleteSurroundingText(previous.length, 0)
+            }
+            lastTranslationOutput = ""
+            refresh()
             return
         }
-        val url = "https://translate.google.com/?sl=${TranslationLanguages.AUTO}&tl=${Uri.encode(targetLanguage)}&text=${Uri.encode(chosen)}&op=translate"
-        runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-            .onFailure { Toast.makeText(this, "Could not open Google Translate", Toast.LENGTH_SHORT).show() }
-        activePanel = null
-    }
-
-    private fun translationText(): String {
-        val ic = currentInputConnection ?: return ""
-        ic.getSelectedText(0)?.toString()?.takeIf { it.isNotBlank() }?.let { return it }
-        return ic.getTextBeforeCursor(300, 0)?.toString()?.trim()?.takeLast(300).orEmpty()
-    }
-
-    private fun startDictation() {
-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, if (lang == Lang.AR) "ar-SA" else "en-US")
-            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
-            val result = Intent(this@YamanIME, SpeechResultReceiver::class.java).setAction(SpeechResultReceiver.ACTION_RESULT)
-            val mutability = if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
-            val pending = PendingIntent.getBroadcast(this@YamanIME, 971, result,
-                PendingIntent.FLAG_UPDATE_CURRENT or mutability)
-            putExtra(RecognizerIntent.EXTRA_RESULTS_PENDINGINTENT, pending)
-            putExtra(RecognizerIntent.EXTRA_RESULTS_PENDINGINTENT_BUNDLE, Bundle())
+        translationStatus = if (prefs.appLanguage == "ar") "جارٍ تحديد اللغة…" else "Detecting language…"
+        val work = Runnable {
+            if (generation != translationGeneration || activePanel != "translate") return@Runnable
+            ensureTranslationEngine().translate(text, targetLanguage,
+                onStatus = { state ->
+                    mainHandler.post {
+                        if (generation == translationGeneration && activePanel == "translate") {
+                            translationStatus = translationStatusText(state)
+                            refresh()
+                        }
+                    }
+                },
+                onComplete = { translated, error ->
+                    mainHandler.post {
+                        if (generation != translationGeneration || activePanel != "translate") return@post
+                        if (translated != null) {
+                            applyTranslationToHost(translated)
+                            translationStatus = ""
+                        } else {
+                            translationStatus = translationErrorText(error ?: "translation_failed")
+                        }
+                        refresh()
+                    }
+                })
         }
+        translationRunnable = work
+        mainHandler.postDelayed(work, if (immediate) 0 else 650)
+        refresh()
+    }
+
+    private fun ensureTranslationEngine(): LocalTranslationEngine = translationEngine ?: LocalTranslationEngine(this).also { translationEngine = it }
+
+    private fun cancelTranslation() {
+        translationGeneration++
+        translationRunnable?.let(mainHandler::removeCallbacks)
+        translationRunnable = null
+        translationEngine?.cancel()
+    }
+
+    private fun applyTranslationToHost(text: String) {
+        val ic = currentInputConnection
+        if (ic == null) {
+            translationStatus = if (prefs.appLanguage == "ar") "افتح حقل كتابة أولاً." else "Open a text field first."
+            return
+        }
+        val previous = lastTranslationOutput
+        if (previous.isNotEmpty() && ic.getTextBeforeCursor(previous.length, 0)?.toString() == previous) {
+            ic.deleteSurroundingText(previous.length, 0)
+        }
+        ic.commitText(text, 1)
+        lastTranslationOutput = text
+    }
+
+    private fun translationStatusText(state: String): String = when (state) {
+        "detecting" -> if (prefs.appLanguage == "ar") "جارٍ تحديد اللغة…" else "Detecting language…"
+        "downloading" -> if (prefs.appLanguage == "ar") "يلزم تنزيل نموذج الترجمة عبر Wi‑Fi (نحو 30 MB)." else "Downloading translation model on Wi-Fi (about 30 MB)…"
+        "translating" -> if (prefs.appLanguage == "ar") "جارٍ الترجمة…" else "Translating…"
+        else -> state
+    }
+
+    private fun translationErrorText(error: String): String = when (error) {
+        "unknown_source" -> if (prefs.appLanguage == "ar") "تعذّر تحديد لغة النص." else "Could not identify the text language."
+        "unsupported_target" -> if (prefs.appLanguage == "ar") "هذه اللغة غير مدعومة في الترجمة المحلية." else "This language is not supported for on-device translation."
+        "model_download_failed" -> if (prefs.appLanguage == "ar") "تعذّر تنزيل النموذج. اتصل بـ Wi‑Fi ثم أعد المحاولة." else "Could not download the model. Connect to Wi-Fi and retry."
+        else -> if (prefs.appLanguage == "ar") "تعذّرت الترجمة. أعد المحاولة." else "Translation failed. Please retry."
+    }
+
+    private fun toggleDictation(target: String) {
+        if (dictationActive) {
+            if (dictationTarget == target) stopDictation()
+            else { dictationTarget = target; restartSpeechRecognizer() }
+            return
+        }
+        if (isSensitiveInput()) {
+            Toast.makeText(this, if (prefs.appLanguage == "ar") "الإملاء الصوتي متوقف في الحقول الحساسة." else "Voice typing is disabled for sensitive fields.", Toast.LENGTH_LONG).show()
+            return
+        }
+        dictationTarget = target
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            permissionRequestInProgress = true
+            runCatching {
+                startActivity(Intent(this, MicPermissionActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }.onFailure {
+                permissionRequestInProgress = false
+                Toast.makeText(this, if (prefs.appLanguage == "ar") "تعذّر طلب إذن الميكروفون." else "Could not request microphone permission.", Toast.LENGTH_LONG).show()
+            }
+            return
+        }
+        beginDictation()
+    }
+
+    private fun beginDictation() {
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+            Toast.makeText(this, if (prefs.appLanguage == "ar") "لا تتوفر خدمة التعرف على الكلام." else "Speech recognition is unavailable.", Toast.LENGTH_LONG).show()
+            return
+        }
+        dictationActive = true
+        if (dictationTarget == TARGET_TRANSLATION) {
+            translationStatus = if (prefs.appLanguage == "ar") "جارٍ الاستماع… اضغط الميكروفون للإيقاف." else "Listening… tap the microphone to stop."
+        }
+        startSpeechSession()
+        refresh()
+    }
+
+    private fun startSpeechSession() {
+        if (!dictationActive) return
         try {
-            startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            speechMessage = if (prefs.appLanguage == "ar") "جارٍ فتح خدمة الإملاء…" else "Opening the device speech service…"
+            val recognizer = speechRecognizer ?: SpeechRecognizer.createSpeechRecognizer(this).also {
+                it.setRecognitionListener(createRecognitionListener())
+                speechRecognizer = it
+            }
+            val request = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
+                if (Build.VERSION.SDK_INT >= 34) {
+                    putExtra(RecognizerIntent.EXTRA_ENABLE_LANGUAGE_DETECTION, true)
+                    putStringArrayListExtra(RecognizerIntent.EXTRA_LANGUAGE_DETECTION_ALLOWED_LANGUAGES, arrayListOf("ar-SA", "en-US"))
+                } else {
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, if (lang == Lang.AR) "ar-SA" else "en-US")
+                }
+            }
+            recognizer.startListening(request)
         } catch (_: Exception) {
-            speechMessage = if (prefs.appLanguage == "ar") "لا تتوفر خدمة إملاء على هذا الجهاز." else "No speech service is available on this device."
-            Toast.makeText(this, speechMessage, Toast.LENGTH_LONG).show()
+            dictationActive = false
+            speechRecognizer?.destroy()
+            speechRecognizer = null
+            Toast.makeText(this, if (prefs.appLanguage == "ar") "تعذّر بدء الإملاء الصوتي." else "Could not start voice typing.", Toast.LENGTH_LONG).show()
+            refresh()
         }
     }
+
+    private fun createRecognitionListener() = object : RecognitionListener {
+        override fun onReadyForSpeech(params: Bundle?) { }
+        override fun onBeginningOfSpeech() { }
+        override fun onRmsChanged(rmsdB: Float) { }
+        override fun onBufferReceived(buffer: ByteArray?) { }
+        override fun onEndOfSpeech() { }
+        override fun onError(error: Int) {
+            if (!dictationActive) return
+            val delay = if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) 250L else 1200L
+            scheduleSpeechRestart(delay)
+        }
+        override fun onResults(results: Bundle?) {
+            if (!dictationActive) return
+            val recognized = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
+            if (recognized.isNotBlank()) onSpeechText(recognized)
+            scheduleSpeechRestart(250)
+        }
+        override fun onPartialResults(partialResults: Bundle?) { }
+        override fun onEvent(eventType: Int, params: Bundle?) { }
+        override fun onLanguageDetection(results: Bundle?) {
+            if (Build.VERSION.SDK_INT >= 34) {
+                results?.getString(SpeechRecognizer.DETECTED_LANGUAGE)?.let { detected ->
+                    detectedSpeechLanguageTag = detected
+                }
+            }
+        }
+    }
+
+    private fun scheduleSpeechRestart(delayMs: Long) {
+        speechRestartRunnable?.let(mainHandler::removeCallbacks)
+        val task = Runnable { if (dictationActive) startSpeechSession() }
+        speechRestartRunnable = task
+        mainHandler.postDelayed(task, delayMs)
+    }
+
+    private fun restartSpeechRecognizer() {
+        speechRestartRunnable?.let(mainHandler::removeCallbacks)
+        runCatching { speechRecognizer?.cancel() }
+        speechRecognizer?.destroy()
+        speechRecognizer = null
+        startSpeechSession()
+        refresh()
+    }
+
+    private fun stopDictation(refreshUi: Boolean = true) {
+        val wasActive = dictationActive
+        dictationActive = false
+        speechRestartRunnable?.let(mainHandler::removeCallbacks)
+        speechRestartRunnable = null
+        runCatching { speechRecognizer?.stopListening() }
+        runCatching { speechRecognizer?.cancel() }
+        speechRecognizer?.destroy()
+        speechRecognizer = null
+        if (dictationTarget == TARGET_TRANSLATION && translationStatus.contains("Listening", true) ||
+            dictationTarget == TARGET_TRANSLATION && translationStatus.contains("الاستماع", true)) translationStatus = ""
+        if (wasActive && refreshUi) refresh()
+    }
+
+    private fun onSpeechText(text: String) {
+        if (dictationTarget == TARGET_TRANSLATION) {
+            val separator = if (translationDraft.isNotEmpty() && !translationDraft.last().isWhitespace()) " " else ""
+            translationDraft += separator + text.trim()
+            scheduleTranslation()
+        } else {
+            currentInputConnection?.commitText(text.trim() + " ", 1)
+            refresh()
+        }
+    }
+
+    private fun isSensitiveInput(): Boolean {
+        val type = currentInputEditorInfo?.inputType ?: return false
+        val cls = type and InputType.TYPE_MASK_CLASS
+        val variation = type and InputType.TYPE_MASK_VARIATION
+        return (cls == InputType.TYPE_CLASS_TEXT && variation in setOf(
+            InputType.TYPE_TEXT_VARIATION_PASSWORD,
+            InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD,
+            InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD,
+        )) || (cls == InputType.TYPE_CLASS_NUMBER && variation == InputType.TYPE_NUMBER_VARIATION_PASSWORD)
+    }
+
+    private fun visibleClips(): List<ClipEntry> = clips.sortedWith(compareByDescending<ClipEntry> { it.pinned }.thenByDescending { it.time })
+    private fun clipAt(index: Int?): ClipEntry? = index?.let { visibleClips().getOrNull(it) }
 
     private fun savePrimaryClip() {
         try {
@@ -306,20 +566,6 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             if (activePanel == "clip") refresh()
         } catch (_: SecurityException) { /* Android restricts clipboard reads outside the active IME/user gesture. */ }
     }
-
-    private fun isSensitiveInput(): Boolean {
-        val type = currentInputEditorInfo?.inputType ?: return false
-        val cls = type and InputType.TYPE_MASK_CLASS
-        val variation = type and InputType.TYPE_MASK_VARIATION
-        return (cls == InputType.TYPE_CLASS_TEXT && variation in setOf(
-            InputType.TYPE_TEXT_VARIATION_PASSWORD,
-            InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD,
-            InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD,
-        )) || (cls == InputType.TYPE_CLASS_NUMBER && variation == InputType.TYPE_NUMBER_VARIATION_PASSWORD)
-    }
-
-    private fun visibleClips(): List<ClipEntry> = clips.sortedWith(compareByDescending<ClipEntry> { it.pinned }.thenByDescending { it.time })
-    private fun clipAt(index: Int?): ClipEntry? = index?.let { visibleClips().getOrNull(it) }
 
     private fun saveClips() {
         val array = JSONArray()
@@ -345,16 +591,20 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         }
     }
 
-    private fun onSpeechText(text: String) {
-        if (text.isNotBlank()) {
-            currentInputConnection?.commitText(text, 1)
-            speechMessage = if (prefs.appLanguage == "ar") "تم إدراج النص." else "Text inserted."
-        } else speechMessage = if (prefs.appLanguage == "ar") "لم يتم التعرف على كلام." else "No speech was recognized."
-        activePanel = "mic"; refresh()
+    private fun translationPermissionResult(granted: Boolean) {
+        permissionRequestInProgress = false
+        if (granted) beginDictation()
+        else {
+            dictationActive = false
+            Toast.makeText(this, if (prefs.appLanguage == "ar") "يلزم إذن الميكروفون للإملاء الصوتي." else "Microphone permission is required for voice typing.", Toast.LENGTH_LONG).show()
+            refresh()
+        }
     }
 
     companion object {
+        private const val TARGET_HOST = "host"
+        private const val TARGET_TRANSLATION = "translation"
         private var active: WeakReference<YamanIME>? = null
-        fun acceptSpeechResult(text: String?) { active?.get()?.onSpeechText(text.orEmpty()) }
+        fun onMicPermissionResult(granted: Boolean) { active?.get()?.translationPermissionResult(granted) }
     }
 }
