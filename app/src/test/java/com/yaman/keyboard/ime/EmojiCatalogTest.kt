@@ -5,22 +5,28 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Test
 
 class EmojiCatalogTest {
-    @Test fun flowerPackagesGetVisibleSeparatorsWithoutChangingInsertedText() {
+    @Test fun spacedEmojiSequencesGetVisibleSeparatorsWithoutChangingInsertedText() {
         val packageText = "🌹🌹🌹🌹🌹"
         assertEquals("🌹 🌹 🌹 🌹 🌹", spacedEmojiSequence(packageText))
         assertNotEquals(packageText, spacedEmojiSequence(packageText))
     }
 
-    @Test fun flowersUseTheStandardGridWhileOtherPackageAndPairStylesRemainAvailable() {
+    @Test fun flowersUseTwoColumnsAndNewFlowerPairsGetOneFullRow() {
         assertEquals(1, emojiGridColumnCount(EmojiGridStyle.PACKAGES))
         assertEquals(8, emojiGridColumnCount(EmojiGridStyle.STANDARD))
         assertEquals(4, emojiGridColumnCount(EmojiGridStyle.PAIRS))
-        assertEquals(EmojiGridStyle.STANDARD, emojiGridStyleFor(false, false))
-        assertEquals(EmojiGridStyle.PACKAGES, emojiGridStyleFor(false, true))
-        assertEquals(EmojiGridStyle.PAIRS, emojiGridStyleFor(true, true))
+        assertEquals(2, emojiGridColumnCount(EmojiGridStyle.FLOWERS))
+        assertEquals(1, emojiGridColumnCount(EmojiGridStyle.FLOWER_PAIRS))
+        assertEquals(EmojiGridStyle.FLOWERS, emojiGridStyleFor("flowers", false, false))
+        assertEquals(EmojiGridStyle.FLOWER_PAIRS, emojiGridStyleFor("flowers", true, false))
+        assertEquals(EmojiGridStyle.PACKAGES, emojiGridStyleFor("flowers", false, true))
+        assertEquals(EmojiGridStyle.STANDARD, emojiGridStyleFor("smileys", false, false))
+        assertEquals(EmojiGridStyle.PACKAGES, emojiGridStyleFor("hearts", false, true))
+        assertEquals(EmojiGridStyle.PAIRS, emojiGridStyleFor("brackets", true, true))
         assertEquals(2, emojiGridCellMaxLines(EmojiGridStyle.PACKAGES))
         assertEquals(2, emojiGridCellMaxLines(EmojiGridStyle.PAIRS))
         assertEquals(1, emojiGridCellMaxLines(EmojiGridStyle.STANDARD))
+        assertEquals(1, emojiGridCellMaxLines(EmojiGridStyle.FLOWER_PAIRS))
     }
 
     @Test fun repeatingAnEmojiOrPairRepeatsTheWholeInsertion() {
@@ -33,7 +39,7 @@ class EmojiCatalogTest {
         assertEquals(listOf(10, 20, 50, 100), EMOJI_REPEAT_COUNTS)
     }
 
-    @Test fun displaySpacingDoesNotChangeThePackageInsertionPayload() {
+    @Test fun displaySpacingDoesNotChangeTheEmojiInsertionPayload() {
         val packageText = "🌹🌹🌹🌹🌹"
         val item = EmojiItem(spacedEmojiSequence(packageText), packageText)
         assertEquals("🌹 🌹 🌹 🌹 🌹", item.label)
