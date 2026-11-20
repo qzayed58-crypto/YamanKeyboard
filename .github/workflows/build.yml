@@ -74,10 +74,16 @@ jobs:
           test -s "$apk"
           build_tools="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
           "$build_tools/apksigner" verify --verbose "$apk"
-          signer_sha256="$("$build_tools/apksigner" verify --print-certs "$apk" | awk '/Signer #1 certificate SHA-256 digest:/ {print $NF}')"
+          signer_output="$("$build_tools/apksigner" verify --print-certs "$apk" 2>&1)"
+          signer_sha256="$(awk '/Signer #1 certificate SHA-256 digest:/ {print $NF}' <<< "$signer_output")"
           badging="$("$build_tools/aapt" dump badging "$apk")"
           echo "APK signer SHA-256: $signer_sha256"
           grep -m1 '^package:' <<< "$badging"
+          if [[ -z "$signer_sha256" ]]; then
+            echo "Could not extract signer SHA-256 from apksigner output; refusing to publish." >&2
+            printf '%s\n' "$signer_output" >&2
+            exit 1
+          fi
           if [[ "$signer_sha256" != "8fa371b454ec0edd14639837baf35f726ce43ac4d2d01c3a90a43c5a0be3d5d0" ]]; then
             echo "Signer certificate differs from the public v0.1.57 certificate; refusing to publish." >&2
             exit 1
