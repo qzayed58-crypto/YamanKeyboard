@@ -36,8 +36,14 @@ jobs:
           name: yaman-keyboard-debug
           path: app/build/outputs/apk/debug/*.apk
 
+      - name: Require signing secrets for feature release
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/feature/local-arabic-dialects-20261120' && env.HAS_SIGNING_SECRETS != 'true'
+        run: |
+          echo "Signing secrets are not available; refusing to build an unsigned release." >&2
+          exit 1
+
       - name: Build signed release APK
-        if: env.HAS_SIGNING_SECRETS == 'true' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+        if: env.HAS_SIGNING_SECRETS == 'true' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/local-arabic-dialects-20261120') && github.event_name == 'workflow_dispatch'
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -47,14 +53,19 @@ jobs:
           set -euo pipefail
           printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
           chmod 600 "$RUNNER_TEMP/release.jks"
+          if [[ "$GITHUB_REF" == "refs/heads/feature/local-arabic-dialects-20261120" ]]; then
+            release_code=57
+          else
+            release_code="$GITHUB_RUN_NUMBER"
+          fi
           KEYSTORE_PATH="$RUNNER_TEMP/release.jks" \
           KEYSTORE_PASSWORD="$KEYSTORE_PASSWORD" \
           KEY_ALIAS="$KEY_ALIAS" \
           KEY_PASSWORD="$KEY_PASSWORD" \
-          gradle assembleRelease -PversionCode="$GITHUB_RUN_NUMBER" -PversionName="0.1.$GITHUB_RUN_NUMBER" --stacktrace
+          gradle assembleRelease -PversionCode="$release_code" -PversionName="0.1.$release_code" --stacktrace
 
       - uses: actions/upload-artifact@v4
-        if: env.HAS_SIGNING_SECRETS == 'true' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+        if: env.HAS_SIGNING_SECRETS == 'true' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/local-arabic-dialects-20261120') && github.event_name == 'workflow_dispatch'
         with:
           name: yaman-keyboard-release
           path: app/build/outputs/apk/release/app-release.apk
