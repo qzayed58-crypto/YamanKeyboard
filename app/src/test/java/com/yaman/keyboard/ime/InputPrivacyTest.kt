@@ -17,4 +17,19 @@ class InputPrivacyTest {
         assertFalse(isSensitiveInputType(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_NORMAL))
         assertFalse(isSensitiveInputType(InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_NORMAL))
     }
+
+    @Test fun emailAndUriFieldsAreNotLearnedOrShared() {
+        assertTrue(isSensitiveInputType(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS))
+        assertTrue(isSensitiveInputType(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS))
+        assertTrue(isSensitiveInputType(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI))
+    }
+
+    @Test fun localLearningAcceptsOnlyPlainWordTokens() {
+        assertTrue(isPlainLearningText("hello world", Lang.EN))
+        assertTrue(isPlainLearningText("مرحبا بالعالم", Lang.AR))
+        assertFalse(isPlainLearningText("hello@example.com", Lang.EN))
+        assertFalse(isPlainLearningText("hello2", Lang.EN))
+        assertFalse(isPlainLearningText("مرحبا1", Lang.AR))
+        assertFalse(isPlainLearningText("مرحبا!", Lang.AR))
+    }
 }

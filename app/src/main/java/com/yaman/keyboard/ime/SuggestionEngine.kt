@@ -19,6 +19,7 @@ class SuggestionEngine private constructor(
         learnedNextWords: Map<String, Map<String, Int>> = emptyMap(),
         language: Lang = Lang.EN,
         learnedRecentNextWords: Map<String, List<String>> = emptyMap(),
+        communityWords: List<String> = emptyList(),
     ): List<String> {
         val p = prefix.lowercase(Locale.ROOT)
         val words = if (language == Lang.AR) arabicWords else englishWords
@@ -77,7 +78,7 @@ class SuggestionEngine private constructor(
                 if (previous.isNotEmpty() && previous != previousTwo) {
                     if (!addRecentContext(previous, 2200.0)) {
                         learnedNextWords[previous].orEmpty().forEach { (word, count) ->
-                            add(word, if (language == Lang.AR) 850.0 + count.coerceAtMost(50) * 16.0 else 220.0 + count.coerceAtMost(50) * 6.0)
+                            add(word, if (language == Lang.AR) 950.0 + count.coerceAtMost(50) * 16.0 else 220.0 + count.coerceAtMost(50) * 6.0)
                         }
                     }
                 }
@@ -97,7 +98,7 @@ class SuggestionEngine private constructor(
                 if (previous.isNotEmpty() && previous != previousTwo) {
                     if (!addRecentContext(previous, 4000.0)) {
                         learnedNextWords[previous].orEmpty().forEach { (word, count) ->
-                            add(word, if (language == Lang.AR) 700.0 + count.coerceAtMost(50) * 14.0 else 50.0 + count.coerceAtMost(50) * 4.0)
+                            add(word, if (language == Lang.AR) 1100.0 + count.coerceAtMost(50) * 14.0 else 50.0 + count.coerceAtMost(50) * 4.0)
                         }
                     }
                 }
@@ -138,10 +139,14 @@ class SuggestionEngine private constructor(
             val normalized = word.lowercase(Locale.ROOT)
             if (normalized.startsWith(p) && (p.isNotEmpty() || count >= 2)) {
                 val prefixScore = if (language == Lang.AR) 2500.0 else 2500.0 + count.coerceAtMost(100) * 6.0
-                add(normalized, if (p.isNotEmpty()) prefixScore else 36.0 + count.coerceAtMost(100) * 6.0)
+                add(normalized, if (p.isNotEmpty()) prefixScore else 1000.0 + count.coerceAtMost(100) * 6.0)
                 if (p.isNotEmpty() && isSuggestionLanguageText(normalized, language)) learnedPrefixMatch = true
             }
         }
+
+        // Community completions are below the user's own transitions/words, but above the bundled dictionary.
+        val communityBase = if (language == Lang.AR) 901.0 else 170.0
+        communityWords.forEachIndexed { index, word -> add(word, communityBase - index * 10.0) }
 
         val limit = if (language == Lang.AR) 4 else 3
         val result = scores.entries.sortedByDescending { it.value }.take(limit)

@@ -11,6 +11,9 @@ import android.view.View
 import android.view.inputmethod.InputMethodManager
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.app.AlertDialog
+import com.yaman.keyboard.ime.CommunitySuggestions
+import com.yaman.keyboard.ime.KeyboardPreferences
 import com.google.android.material.button.MaterialButton
 
 class MainActivity : AppCompatActivity() {
@@ -30,6 +33,7 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
+        showCommunityDisclosureIfNeeded()
         updateStatus = findViewById(R.id.updateStatus)
         installButton = findViewById(R.id.btnInstallUpdate)
         installButton.setOnClickListener { UpdateWorker.install(this, null) }
@@ -44,6 +48,27 @@ class MainActivity : AppCompatActivity() {
         handleInstallIntent(intent)
         findViewById<MaterialButton>(R.id.btnEnable).setOnClickListener { startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)) }
         findViewById<MaterialButton>(R.id.btnSelect).setOnClickListener { imm.showInputMethodPicker() }
+    }
+
+    private fun showCommunityDisclosureIfNeeded() {
+        val prefs = getSharedPreferences(KeyboardPreferences.FILE, MODE_PRIVATE)
+        if (prefs.getBoolean("community_notice_shown", false)) {
+            if (prefs.getBoolean("community_sharing", true)) CommunitySuggestions.enable(this)
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle("اقتراحات المجتمع")
+            .setMessage("لتحسين الاقتراحات، قد يُرسل آخر سياق مكتمل من كلمة أو كلمتين مؤقتًا لطلب اقتراحات المجتمع. يُحفظ في GitHub ضمن خادم المشروع السياق والكلمة التالية مع عدد مرات ارتباطها، لا الجملة الكاملة. تشمل المشاركة الكلمات العربية، ومن الإنجليزية الكلمات الشائعة المكتوبة بحروف صغيرة. لا تُرسل الجمل الكاملة أو سجل الكتابة أو كلمات المرور أو البريد الإلكتروني أو الرموز أو الأرقام، ولا تعمل في الحقول الحساسة. يبقى التعلم الشخصي على جهازك. المشاركة مفعّلة افتراضيًا بعد الإقرار بهذا الإشعار باختيار «متابعة مع التفعيل»، ويمكن اختيار «إيقاف المشاركة» الآن أو إيقافها لاحقًا من إعدادات لوحة المفاتيح. تبقى الإحصاءات المجمّعة التي دُمجت سابقًا ضمن المجموع، وتُحذف العناصر غير المرسلة عند الإيقاف.")
+            .setPositiveButton("متابعة مع التفعيل") { _, _ ->
+                prefs.edit().putBoolean("community_sharing", true).putBoolean("community_notice_shown", true).apply()
+                CommunitySuggestions.enable(this)
+            }
+            .setNegativeButton("إيقاف المشاركة") { _, _ ->
+                prefs.edit().putBoolean("community_sharing", false).putBoolean("community_notice_shown", true).apply()
+                CommunitySuggestions.clear(this)
+            }
+            .setCancelable(false)
+            .show()
     }
 
     override fun onNewIntent(intent: Intent) {

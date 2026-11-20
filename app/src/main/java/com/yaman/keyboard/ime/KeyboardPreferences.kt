@@ -4,7 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.graphics.Color
 
-/** Preferences are stored locally; the keyboard never uploads typing or learned words. */
+/** Preferences are local; community sharing sends filtered aggregate counts only after disclosure. */
 data class KeyboardPreferences(
     val keyHeight: Int = 46,
     val keyGap: Int = 4,
@@ -14,6 +14,8 @@ data class KeyboardPreferences(
     val defaultLanguage: String = "en",
     val appLanguage: String = "ar",
     val learnWords: Boolean = true,
+    val communitySharing: Boolean = true,
+    val communityNoticeShown: Boolean = false,
     val toolbarOrder: List<String> = DEFAULT_TOOLBAR,
 ) {
     companion object {
@@ -34,6 +36,8 @@ data class KeyboardPreferences(
                 defaultLanguage = p.getString("default_language", "en") ?: "en",
                 appLanguage = p.getString("app_language", "ar") ?: "ar",
                 learnWords = p.getBoolean("learn_words", true),
+                communitySharing = p.getBoolean("community_sharing", true),
+                communityNoticeShown = p.getBoolean("community_notice_shown", false),
                 toolbarOrder = if (order?.size == DEFAULT_TOOLBAR.size) order else DEFAULT_TOOLBAR,
             )
         }
@@ -46,6 +50,8 @@ data class KeyboardPreferences(
                 "font_size" -> e.putInt(key, value.toIntOrNull()?.coerceIn(16, 25) ?: 19)
                 "font_weight" -> e.putInt(key, value.toIntOrNull()?.coerceIn(300, 700) ?: 400)
                 "learn_words" -> e.putBoolean(key, value == "true")
+                "community_sharing" -> e.putBoolean(key, value == "true")
+                "community_notice_shown" -> e.putBoolean(key, value == "true")
                 "theme", "default_language", "app_language" -> e.putString(key, value)
                 "toolbar_order" -> {
                     val order = value.split(',').filter { it in validTools }.distinct()

@@ -1,6 +1,8 @@
 name: Android CI
 on:
   push:
+    branches-ignore:
+      - context-stats
   pull_request:
   workflow_dispatch:
 
@@ -21,6 +23,11 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: '8.9' }
 
+      - uses: actions/setup-node@v4
+        with: { node-version: '20' }
+      - name: Vercel API unit tests
+        run: node --test api/suggestions.test.js
+
       - name: Unit tests + debug APK
         run: gradle testDebugUnitTest assembleDebug --stacktrace
 
@@ -30,7 +37,7 @@ jobs:
           path: app/build/outputs/apk/debug/*.apk
 
       - name: Build signed release APK
-        if: env.HAS_SIGNING_SECRETS == 'true' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        if: env.HAS_SIGNING_SECRETS == 'true' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -47,19 +54,19 @@ jobs:
           gradle assembleRelease -PversionCode="$GITHUB_RUN_NUMBER" -PversionName="0.1.$GITHUB_RUN_NUMBER" --stacktrace
 
       - uses: actions/upload-artifact@v4
-        if: env.HAS_SIGNING_SECRETS == 'true' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        if: env.HAS_SIGNING_SECRETS == 'true' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
         with:
           name: yaman-keyboard-release
           path: app/build/outputs/apk/release/app-release.apk
 
       - name: Start SSH agent for release repository
-        if: env.HAS_PUBLISH_SECRETS == 'true' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        if: env.HAS_PUBLISH_SECRETS == 'true' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
         uses: webfactory/ssh-agent@v0.9.0
         with:
           ssh-private-key: ${{ secrets.RELEASE_DEPLOY_KEY }}
 
       - name: Publish signed APK
-        if: env.HAS_PUBLISH_SECRETS == 'true' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        if: env.HAS_PUBLISH_SECRETS == 'true' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
         env:
           VERSION_CODE: ${{ github.run_number }}
           VERSION_NAME: 0.1.${{ github.run_number }}
