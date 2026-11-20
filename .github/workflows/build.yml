@@ -75,9 +75,18 @@ jobs:
           build_tools="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
           "$build_tools/apksigner" verify --verbose "$apk"
           signer_sha256="$("$build_tools/apksigner" verify --print-certs "$apk" | awk '/Signer #1 certificate SHA-256 digest:/ {print $NF}')"
-          test "$signer_sha256" = "8fa371b454ec0edd14639837baf35f726ce43ac4d2d01c3a90a43c5a0be3d5d0"
           badging="$("$build_tools/aapt" dump badging "$apk")"
-          grep -F "package: name='com.yaman.keyboard' versionCode='${RELEASE_VERSION_CODE}' versionName='${RELEASE_VERSION_NAME}'" <<< "$badging"
+          echo "APK signer SHA-256: $signer_sha256"
+          grep -m1 '^package:' <<< "$badging"
+          if [[ "$signer_sha256" != "8fa371b454ec0edd14639837baf35f726ce43ac4d2d01c3a90a43c5a0be3d5d0" ]]; then
+            echo "Signer certificate differs from the public v0.1.57 certificate; refusing to publish." >&2
+            exit 1
+          fi
+          expected_metadata="package: name='com.yaman.keyboard' versionCode='${RELEASE_VERSION_CODE}' versionName='${RELEASE_VERSION_NAME}'"
+          if ! grep -Fq "$expected_metadata" <<< "$badging"; then
+            echo "APK package/version mismatch; expected: $expected_metadata" >&2
+            exit 1
+          fi
 
       - uses: actions/upload-artifact@v4
         if: env.HAS_SIGNING_SECRETS == 'true' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
