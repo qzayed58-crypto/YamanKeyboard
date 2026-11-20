@@ -481,8 +481,8 @@ private val specialColor get() = colors.special
             panel.addView(row, LayoutParams(LayoutParams.MATCH_PARENT, dp(90)))
         }
         panel.addView(title(label(
-            "تُشارك كلمات عربية وسياقات إنجليزية شائعة كأعداد مجمّعة فقط. لا تُرسل الجمل أو كلمات المرور أو البريد أو الرموز أو الأرقام. إيقاف المشاركة يوقف الإرسال وطلبات الاقتراحات المشتركة.",
-            "Only aggregate counts for Arabic words and common English contexts are shared. No sentences, passwords, email, symbols or numbers. Turning this off stops uploads and community lookups."
+            "بعد عرض إشعار الخصوصية، تبدأ مشاركة إحصاءات الكلمات العربية والسياقات الإنجليزية الشائعة افتراضيًا. يمكنك إيقافها هنا؛ عند الإيقاف يتوقف الرفع وطلب الاقتراحات المشتركة. لا تُرسل الجمل أو كلمات المرور أو البريد أو الرموز أو الأرقام.",
+            "After the first-run privacy notice, sharing aggregate Arabic and common English context counts starts enabled by default. Turn it off here to stop uploads and community lookups. No sentences, passwords, email, symbols, or digits are sent."
         )).apply {
             textSize = 12f
             setTextColor(mutedColor)

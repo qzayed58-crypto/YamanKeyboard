@@ -6,6 +6,15 @@ import org.junit.Test
 class CommunitySuggestionsTest {
     private val words = setOf("the", "hello", "world", "thank", "you")
 
+    @Test fun sharingDefaultsOnAfterDisclosureAndHonorsOptOut() {
+        val defaults = KeyboardPreferences()
+        assertTrue(defaults.communitySharing)
+        assertFalse(defaults.communityNoticeShown)
+        assertFalse(CommunitySuggestions.isSharingActive(defaults.communitySharing, defaults.communityNoticeShown))
+        assertTrue(CommunitySuggestions.isSharingActive(defaults.communitySharing, true))
+        assertFalse(CommunitySuggestions.isSharingActive(false, true))
+    }
+
     @Test fun englishRequiresLowercaseCommonVocabulary() {
         assertTrue(CommunitySuggestions.safeWord("hello", Lang.EN, words))
         assertFalse(CommunitySuggestions.safeWord("Hello", Lang.EN, words))

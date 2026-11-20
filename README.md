@@ -4,7 +4,7 @@ Native Android IME (Kotlin). Personal-use keyboard, built phase by phase.
 
 ## Automatic builds
 
-The **Android CI** GitHub Actions workflow runs tests and builds a debug APK on pushes and pull requests, except commits to the `context-stats` data branch. On pushes to `main` (or manual runs on `main`), it also builds a signed release and publishes only `YamanKeyboard-latest.apk` to the public `qzayed58-crypto/YamanKeyboard-Releases` repository. The source remains in the private repository. The debug artifact is for testing, not for distribution or in-place updating of release installs.
+The **Android CI** GitHub Actions workflow runs tests and builds a debug APK on pushes and pull requests, except commits to the `context-stats` data branch. A signed release and publication of `YamanKeyboard-latest.apk` to the public `qzayed58-crypto/YamanKeyboard-Releases` repository happen only through a deliberate manual run on `main`, when the signing and publishing secrets are available. The source remains in the private repository. The debug artifact is for testing, not for distribution or in-place updating of release installs.
 
 The project has no Gradle wrapper JAR; CI installs Gradle 8.9. Android Studio users can open this folder and let Android Studio generate a wrapper.
 
@@ -16,7 +16,7 @@ The release workflow uses the private repository secrets `KEYSTORE_BASE64`, `KEY
 
 ## Community context suggestions
 
-Community suggestions start enabled only if the user chooses “Continue with sharing” in the first-run disclosure; the user can turn sharing and lookups off in keyboard settings. Completed Arabic words and conservative common lowercase English words may be used as short context-to-next-word counts. Password/sensitive fields, digits, symbols, email-like text, full sentences, and per-device identifiers are excluded. Personal English learning remains local. Previously merged aggregate counts remain after opt-out, while unsent local items are cleared. The storage and filtering details are in [the context-sharing note](docs/community-context-sharing.md).
+Community sharing defaults on after the first-run privacy disclosure is displayed; no uploads or community lookups occur before then, and a saved opt-out stays off. The disclosure and keyboard settings provide a clear way to stop sharing. Completed Arabic words and conservative common lowercase English words may be used as short context-to-next-word counts. Password/sensitive fields, digits, symbols, email-like text, full sentences, and per-device identifiers are excluded. Personal English learning remains local. Previously merged aggregate counts remain after opt-out, while unsent local items are cleared. The storage and filtering details are in [the context-sharing note](docs/community-context-sharing.md).
 
 Statistics are written in atomic batches to the private `context-stats` branch under `community/context-stats/`. Both GitHub Actions and Vercel automatic deployments are disabled for that branch, so data contributions do not rebuild or deploy the Android app or Vercel service.
 
