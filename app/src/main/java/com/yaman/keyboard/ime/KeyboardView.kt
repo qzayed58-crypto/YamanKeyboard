@@ -17,7 +17,10 @@ import kotlin.math.abs
 /** Custom-drawn key grid. Supports alternatives, repeated delete and swipe-to-switch on Space. */
 class KeyboardView(context: android.content.Context) : View(context) {
 
-    interface Listener { fun onKey(action: KeyAction) }
+    interface Listener {
+        fun onKey(action: KeyAction)
+        fun onLetterLongPress(letter: String, variants: List<String>, centerXInWindow: Int, topInWindow: Int)
+    }
     private class KeyRect(val key: Key, val rect: RectF)
     private data class HarakatCell(val mark: String, val row: Int, val bounds: RectF)
     private data class HarakatPalette(val bounds: RectF, val cells: List<HarakatCell>) {
@@ -60,6 +63,7 @@ class KeyboardView(context: android.content.Context) : View(context) {
     private var popupIndex = 0
     private var popupLeft = 0f
     private var popupTop = 0f
+    private var longPressHandled = false
     private var harakatTouchActive = false
     private var pressedHarakatIndex: Int? = null
     private var spaceStartX: Float? = null
@@ -77,6 +81,21 @@ class KeyboardView(context: android.content.Context) : View(context) {
 
     private val longPress = Runnable {
         val p = pressed ?: return@Runnable
+        if (isLetterKey(p.key)) {
+            longPressHandled = true
+            val location = IntArray(2)
+            getLocationInWindow(location)
+            val letter = (p.key.action as KeyAction.Text).text
+            val variants = listOf(p.key.label) + p.key.popup
+            listener?.onLetterLongPress(
+                letter,
+                if (shift != ShiftState.OFF && layout.id != "ar") variants.map { it.uppercase() } else variants,
+                location[0] + p.rect.centerX().toInt(),
+                location[1] + p.rect.top.toInt(),
+            )
+            invalidate()
+            return@Runnable
+        }
         if (p.key.popup.isEmpty()) return@Runnable
         popupItems = (listOf(p.key.label) + p.key.popup).map {
             if (shift != ShiftState.OFF && layout.id != "ar") it.uppercase() else it
@@ -272,9 +291,18 @@ class KeyboardView(context: android.content.Context) : View(context) {
 
     private fun hit(x: Float, y: Float) = rects.firstOrNull { it.rect.contains(x, y) }
 
+    private fun isLetterKey(key: Key): Boolean {
+        val text = (key.action as? KeyAction.Text)?.text ?: return false
+        return when (layout.id) {
+            "ar" -> text.length == 1 && text[0] in '\u0621'..'\u064A'
+            "en" -> text.length == 1 && text[0].lowercaseChar() in 'a'..'z'
+            else -> false
+        }
+    }
+
     private fun cancelPress() {
         h.removeCallbacks(longPress); h.removeCallbacks(repeat)
-        pressed = null; repeating = false; popupItems = emptyList()
+        pressed = null; repeating = false; popupItems = emptyList(); longPressHandled = false
         harakatTouchActive = false; pressedHarakatIndex = null
         spaceStartX = null; spaceSwitched = false
         invalidate()
@@ -294,6 +322,7 @@ class KeyboardView(context: android.content.Context) : View(context) {
                 }
                 val kr = hit(e.x, e.y) ?: return true
                 pressed = kr
+                longPressHandled = false
                 performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                 if (kr.key.action == KeyAction.Backspace) {
                     listener?.onKey(KeyAction.Backspace)
@@ -301,7 +330,7 @@ class KeyboardView(context: android.content.Context) : View(context) {
                     h.postDelayed(repeat, KeyboardTiming.BACKSPACE_INITIAL_HOLD_MS)
                 } else if (kr.key.action == KeyAction.Space) {
                     spaceStartX = e.x
-                } else if (kr.key.popup.isNotEmpty()) {
+                } else if (kr.key.popup.isNotEmpty() || isLetterKey(kr.key)) {
                     h.postDelayed(longPress, 400)
                 }
                 invalidate()
@@ -334,7 +363,7 @@ class KeyboardView(context: android.content.Context) : View(context) {
                 val switchLanguage = spaceStartX != null && spaceSwitched
                 if (popupItems.isNotEmpty()) listener?.onKey(KeyAction.Text(popupItems[popupIndex]))
                 else if (switchLanguage) listener?.onKey(KeyAction.SwitchLanguage)
-                else if (p != null && !repeating) listener?.onKey(p.key.action)
+                else if (p != null && !repeating && !longPressHandled) listener?.onKey(p.key.action)
                 cancelPress()
             }
             MotionEvent.ACTION_CANCEL -> cancelPress()

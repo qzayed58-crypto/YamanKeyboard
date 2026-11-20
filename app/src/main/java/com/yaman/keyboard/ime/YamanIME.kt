@@ -75,6 +75,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private var communityEmojiResults = emptyList<String>()
     private var communityEmojiLookupKey = ""
     private var communityEmojiLookupAt = 0L
+    private var skipNextCompletedWordAfterShortcut = false
     private val prefs get() = KeyboardPreferences.read(this)
     private val localPrefs by lazy { getSharedPreferences(KeyboardPreferences.FILE, Context.MODE_PRIVATE) }
 
@@ -247,6 +248,17 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             "height_mode" -> activePanel = null
             "toolbar_order" -> KeyboardPreferences.set(this, "toolbar_order", value)
             "suggest" -> acceptSuggestion(value)
+            "letter_shortcut_insert" -> {
+                // Insert the selected local shortcut directly; never pass it through word learning or community contribution.
+                if (activePanel == "translate" && root?.translationInputFocused == true) {
+                    replaceTranslationSelection(value)
+                } else {
+                    currentInputConnection?.commitText(value, 1)
+                    skipNextCompletedWordAfterShortcut = true
+                    shift = ShiftState.OFF
+                    autoCap()
+                }
+            }
             "translation_clear" -> clearTranslationInput()
             "clip_paste" -> {
                 clipAt(value.toIntOrNull())?.let { currentInputConnection?.commitText(it.text, 1) }
@@ -468,6 +480,10 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     }
 
     private fun learnCompletedWord() {
+        if (skipNextCompletedWordAfterShortcut) {
+            skipNextCompletedWordAfterShortcut = false
+            return
+        }
         if (isSensitiveInput()) return
         val before = currentInputConnection?.getTextBeforeCursor(120, 0)?.toString().orEmpty()
         val match = Regex("[\\p{L}][\\p{L}\\p{M}'’]*$").find(before) ?: return

@@ -1,6 +1,7 @@
 package com.yaman.keyboard.ime
 
 import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Color
@@ -65,9 +66,16 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
     private val translationMicIcon = ImageView(context)
     private val translationStatusView = TextView(context).apply { visibility = GONE; maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
     private val body = FrameLayout(context)
+    private val letterShortcutStore = LetterShortcutStore(context)
     private val keyboard = KeyboardView(context).apply {
         listener = object : KeyboardView.Listener {
-            override fun onKey(action: KeyAction) { this@KeyboardRootView.listener.onKey(action) }
+            override fun onKey(action: KeyAction) {
+                if (letterShortcutEditorOpen) handleLetterShortcutEditorKey(action)
+                else this@KeyboardRootView.listener.onKey(action)
+            }
+            override fun onLetterLongPress(letter: String, variants: List<String>, centerXInWindow: Int, topInWindow: Int) {
+                if (!letterShortcutEditorOpen) showLetterShortcutPopup(letter, variants, centerXInWindow, topInWindow)
+            }
         }
     }
 
@@ -102,6 +110,25 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
     private val emojiPressHandler = Handler(Looper.getMainLooper())
     private val emojiDeleteHandler = Handler(Looper.getMainLooper())
     private var emojiRepeatPopup: PopupWindow? = null
+    private enum class ShortcutEntryType { LETTER_VARIANT, DEFAULT_PHRASE, CUSTOM_PHRASE }
+    private data class ShortcutEntry(val text: String, val type: ShortcutEntryType)
+    private var letterShortcutPopup: PopupWindow? = null
+    private var letterShortcutPopupContainer: LinearLayout? = null
+    private var letterShortcutPopupWidth = 0
+    private var letterShortcutAnchorX = 0
+    private var letterShortcutAnchorY = 0
+    private var shortcutScroll: ScrollView? = null
+    private var shortcutScrollY = 0
+    private var shortcutEditorField: TextView? = null
+    private var shortcutEditorErrorView: TextView? = null
+    private var shortcutEditorOpen = false
+    private var shortcutEditorDraft = ""
+    private var shortcutEditorError = ""
+    private var pendingShortcutDelete: ShortcutEntry? = null
+    private var activeShortcutLanguage = "en"
+    private var activeShortcutLetter = ""
+    private var activeShortcutVariants = emptyList<String>()
+    val letterShortcutEditorOpen: Boolean get() = shortcutEditorOpen
 
     private val colors get() = KeyboardThemes.resolve(context, lastPrefs.theme)
 private val accent get() = colors.accent
@@ -929,6 +956,369 @@ private val specialColor get() = colors.special
         }
     }
 
+    private fun showLetterShortcutPopup(letter: String, variants: List<String>, centerXInWindow: Int, topInWindow: Int) {
+        dismissLetterShortcutPopup()
+        activeShortcutLanguage = if (keyboardLayout.id == "ar") "ar" else "en"
+        activeShortcutLetter = if (activeShortcutLanguage == "en") letter.lowercase(Locale.ROOT) else letter
+        activeShortcutVariants = variants.distinct()
+        letterShortcutAnchorX = centerXInWindow
+        letterShortcutAnchorY = topInWindow
+        shortcutScrollY = 0
+        shortcutEditorOpen = false
+        shortcutEditorDraft = ""
+        shortcutEditorError = ""
+        pendingShortcutDelete = null
+
+        val screenThird = resources.displayMetrics.widthPixels / 3
+        val usableWidth = (keyboard.width - dp(12)).coerceAtLeast(dp(190))
+        letterShortcutPopupWidth = screenThird.coerceAtLeast(dp(190)).coerceAtMost(usableWidth)
+        val content = LinearLayout(context).apply {
+            orientation = VERTICAL
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+            background = rounded(panelColor, 11)
+        }
+        letterShortcutPopupContainer = content
+        renderLetterShortcutPopup()
+        val popupHeight = shortcutPopupHeight()
+        val popup = PopupWindow(content, letterShortcutPopupWidth, popupHeight, true).apply {
+            setBackgroundDrawable(rounded(panelColor, 11))
+            isOutsideTouchable = true
+            elevation = dp(8).toFloat()
+        }
+        letterShortcutPopup = popup
+        popup.setOnDismissListener {
+            if (letterShortcutPopup === popup) {
+                letterShortcutPopup = null
+                letterShortcutPopupContainer = null
+                shortcutScroll = null
+                shortcutEditorField = null
+                shortcutEditorOpen = false
+                shortcutEditorDraft = ""
+                pendingShortcutDelete = null
+            }
+        }
+        val position = letterShortcutPopupPosition(popupHeight)
+        popup.showAtLocation(this, Gravity.TOP or Gravity.LEFT, position.first, position.second)
+    }
+
+    private fun dismissLetterShortcutPopup() {
+        val popup = letterShortcutPopup ?: return
+        letterShortcutPopup = null
+        letterShortcutPopupContainer = null
+        shortcutScroll = null
+        shortcutEditorField = null
+        shortcutEditorOpen = false
+        shortcutEditorDraft = ""
+        pendingShortcutDelete = null
+        popup.setOnDismissListener(null)
+        popup.dismiss()
+    }
+
+    private fun letterShortcutPopupPosition(popupHeight: Int): Pair<Int, Int> {
+        val rootLocation = IntArray(2)
+        getLocationInWindow(rootLocation)
+        val leftLimit = (width - letterShortcutPopupWidth - dp(4)).coerceAtLeast(dp(4))
+        val left = (letterShortcutAnchorX - rootLocation[0] - letterShortcutPopupWidth / 2)
+            .coerceIn(dp(4), leftLimit)
+        val top = (letterShortcutAnchorY - rootLocation[1] - popupHeight - dp(6)).coerceAtLeast(dp(4))
+        return left to top
+    }
+
+    private fun currentShortcutEntries(): List<ShortcutEntry> = buildList {
+        activeShortcutVariants.forEach { add(ShortcutEntry(it, ShortcutEntryType.LETTER_VARIANT)) }
+        letterShortcutStore.defaultPhrase(activeShortcutLanguage, activeShortcutLetter)
+            ?.takeIf { letterShortcutStore.isDefaultVisible(activeShortcutLanguage, activeShortcutLetter) }
+            ?.let { add(ShortcutEntry(it, ShortcutEntryType.DEFAULT_PHRASE)) }
+        letterShortcutStore.customPhrases(activeShortcutLanguage, activeShortcutLetter)
+            .forEach { add(ShortcutEntry(it, ShortcutEntryType.CUSTOM_PHRASE)) }
+    }
+
+    private fun shortcutPopupHeight(): Int {
+        val body = if (shortcutEditorOpen) {
+            dp(60 + (if (shortcutEditorError.isNotEmpty()) 20 else 0) + 38)
+        } else {
+            dp(38 * currentShortcutEntries().size.coerceAtMost(5) + if (pendingShortcutDelete != null) 56 else 36)
+        }
+        return dp(8 + 36) + body
+    }
+
+    private fun renderLetterShortcutPopup() {
+        val content = letterShortcutPopupContainer ?: return
+        val previousScroll = shortcutScroll?.scrollY ?: shortcutScrollY
+        content.removeAllViews()
+        content.setPadding(dp(4), dp(4), dp(4), dp(4))
+        shortcutScroll = null
+        shortcutEditorField = null
+        shortcutEditorErrorView = null
+
+        val header = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+        }
+        val headerText = TextView(context).apply {
+            text = if (activeShortcutLanguage == "ar") "اختصارات حرف $activeShortcutLetter" else "Shortcuts for $activeShortcutLetter"
+            textSize = 14f
+            gravity = Gravity.CENTER
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setTextColor(textColor)
+        }
+        header.addView(headerText, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
+        val plus = TextView(context).apply {
+            text = "+"
+            textSize = 23f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            background = oval(accent)
+            contentDescription = shortcutLabel("إضافة عبارة", "Add a phrase")
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { openShortcutEditor() }
+        }
+        header.addView(plus, LayoutParams(dp(30), dp(30)).apply { setMargins(dp(2), 0, dp(2), 0) })
+        content.addView(header, LayoutParams(LayoutParams.MATCH_PARENT, dp(36)))
+
+        if (shortcutEditorOpen) {
+            val field = TextView(context).apply {
+                text = if (shortcutEditorDraft.isEmpty()) shortcutLabel("اكتب العبارة هنا…", "Type a phrase…")
+                else shortcutEditorDraft + "│"
+                textSize = 15f
+                gravity = (if (activeShortcutLanguage == "ar") Gravity.RIGHT else Gravity.LEFT) or Gravity.CENTER_VERTICAL
+                textDirection = if (activeShortcutLanguage == "ar") View.TEXT_DIRECTION_RTL else View.TEXT_DIRECTION_LTR
+                maxLines = 2
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                setTextColor(if (shortcutEditorDraft.isEmpty()) mutedColor else textColor)
+                setPadding(dp(8), dp(4), dp(8), dp(4))
+                background = roundedStroke(keyColor, 8, accent, dp(1))
+                contentDescription = shortcutLabel("نص العبارة الجديدة", "New phrase text")
+                isClickable = true
+                setOnClickListener { shortcutEditorError = ""; updateShortcutEditorField() }
+            }
+            shortcutEditorField = field
+            content.addView(field, LayoutParams(LayoutParams.MATCH_PARENT, dp(54)).apply {
+                setMargins(dp(2), dp(3), dp(2), dp(3))
+            })
+            if (shortcutEditorError.isNotEmpty()) {
+                val errorView = TextView(context).apply {
+                    text = shortcutEditorError
+                    textSize = 11f
+                    gravity = if (activeShortcutLanguage == "ar") Gravity.RIGHT else Gravity.LEFT
+                    setTextColor(Color.RED)
+                }
+                shortcutEditorErrorView = errorView
+                content.addView(errorView, LayoutParams(LayoutParams.MATCH_PARENT, dp(20)))
+            }
+            val actions = LinearLayout(context).apply { orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            actions.addView(actionButton(shortcutLabel("إلغاء", "Cancel"), specialColor, textColor) {
+                shortcutEditorOpen = false
+                shortcutEditorDraft = ""
+                shortcutEditorError = ""
+                renderLetterShortcutPopup()
+            }, LayoutParams(0, dp(34), 1f).apply { setMargins(dp(2), dp(3), dp(2), 0) })
+            actions.addView(actionButton(shortcutLabel("حفظ", "Save"), accent, Color.WHITE) {
+                saveShortcutEditorPhrase()
+            }, LayoutParams(0, dp(34), 1f).apply { setMargins(dp(2), dp(3), dp(2), 0) })
+            content.addView(actions, LayoutParams(LayoutParams.MATCH_PARENT, dp(38)))
+        } else {
+            val entries = currentShortcutEntries()
+            if (entries.isNotEmpty()) {
+                val visibleRows = entries.size.coerceAtMost(5)
+                val rows = LinearLayout(context).apply { orientation = VERTICAL }
+                entries.forEach { entry ->
+                    rows.addView(shortcutEntryRow(entry), LayoutParams(LayoutParams.MATCH_PARENT, dp(36)).apply {
+                        setMargins(0, 0, 0, dp(2))
+                    })
+                }
+                val scroll = ScrollView(context).apply {
+                    isFillViewport = false
+                    isVerticalScrollBarEnabled = false
+                    clipToPadding = false
+                    addView(rows, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+                    setOnScrollChangeListener { _, _, y, _, _ -> shortcutScrollY = y }
+                }
+                shortcutScroll = scroll
+                content.addView(scroll, LayoutParams(LayoutParams.MATCH_PARENT, dp(38 * visibleRows)))
+                scroll.post { scroll.scrollTo(0, previousScroll) }
+            }
+            if (pendingShortcutDelete != null) content.addView(shortcutDeleteConfirmation(), LayoutParams(LayoutParams.MATCH_PARENT, dp(56)))
+            else {
+                val add = TextView(context).apply {
+                    text = shortcutLabel("＋ إضافة عبارة جديدة", "＋ Add a new phrase")
+                    textSize = 13f
+                    gravity = Gravity.CENTER
+                    setTextColor(accent)
+                    isClickable = true
+                    isFocusable = true
+                    setOnClickListener { openShortcutEditor() }
+                }
+                content.addView(add, LayoutParams(LayoutParams.MATCH_PARENT, dp(36)))
+            }
+        }
+
+        val popup = letterShortcutPopup
+        if (popup != null && popup.isShowing) {
+            val height = shortcutPopupHeight()
+            val position = letterShortcutPopupPosition(height)
+            popup.update(position.first, position.second, letterShortcutPopupWidth, height)
+        }
+    }
+
+    private fun shortcutEntryRow(entry: ShortcutEntry): View {
+        val row = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            setPadding(dp(3), dp(1), dp(3), dp(1))
+            background = rounded(keyColor, 7)
+            isClickable = true
+            contentDescription = entry.text
+            setOnClickListener {
+                listener.onUiAction("letter_shortcut_insert", entry.text)
+                dismissLetterShortcutPopup()
+            }
+        }
+        val canDelete = entry.type != ShortcutEntryType.LETTER_VARIANT
+        if (canDelete) {
+            val delete = TextView(context).apply {
+                text = "×"
+                textSize = 20f
+                gravity = Gravity.CENTER
+                setTextColor(textColor)
+                contentDescription = shortcutLabel("حذف العبارة", "Delete phrase")
+                isClickable = true
+                isFocusable = true
+                setOnClickListener { pendingShortcutDelete = entry; renderLetterShortcutPopup() }
+            }
+            row.addView(delete, LayoutParams(dp(26), LayoutParams.MATCH_PARENT))
+        } else {
+            row.addView(View(context), LayoutParams(dp(26), LayoutParams.MATCH_PARENT))
+        }
+        val phrase = TextView(context).apply {
+            text = entry.text
+            textSize = 13f
+            gravity = when {
+                entry.type == ShortcutEntryType.LETTER_VARIANT -> Gravity.CENTER
+                activeShortcutLanguage == "ar" -> Gravity.RIGHT or Gravity.CENTER_VERTICAL
+                else -> Gravity.LEFT or Gravity.CENTER_VERTICAL
+            }
+            textDirection = if (activeShortcutLanguage == "ar") View.TEXT_DIRECTION_RTL else View.TEXT_DIRECTION_LTR
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setTextColor(textColor)
+            setPadding(dp(3), 0, dp(3), 0)
+        }
+        row.addView(phrase, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
+        val copy = TextView(context).apply {
+            text = "▢"
+            textSize = 18f
+            gravity = Gravity.CENTER
+            setTextColor(textColor)
+            contentDescription = shortcutLabel("نسخ العبارة", "Copy phrase")
+            isClickable = true
+            isFocusable = true
+            setOnClickListener {
+                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                clipboard.setPrimaryClip(ClipData.newPlainText("Yaman Keyboard shortcut", entry.text))
+            }
+        }
+        row.addView(copy, LayoutParams(dp(26), LayoutParams.MATCH_PARENT))
+        return row
+    }
+
+    private fun shortcutDeleteConfirmation(): View {
+        val entry = pendingShortcutDelete ?: return View(context)
+        val box = LinearLayout(context).apply { orientation = VERTICAL; gravity = Gravity.CENTER_VERTICAL }
+        val message = TextView(context).apply {
+            text = if (activeShortcutLanguage == "ar") "هل تريد حذف «${entry.text}»؟" else "Delete “${entry.text}”?"
+            textSize = 11f
+            gravity = Gravity.CENTER
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setTextColor(textColor)
+        }
+        box.addView(message, LayoutParams(LayoutParams.MATCH_PARENT, dp(20)))
+        val actions = LinearLayout(context).apply { orientation = HORIZONTAL }
+        actions.addView(actionButton(shortcutLabel("إلغاء", "Cancel"), specialColor, textColor) {
+            pendingShortcutDelete = null
+            renderLetterShortcutPopup()
+        }, LayoutParams(0, dp(30), 1f).apply { setMargins(dp(2), 0, dp(2), 0) })
+        actions.addView(actionButton(shortcutLabel("حذف", "Delete"), accent, Color.WHITE) {
+            letterShortcutStore.remove(activeShortcutLanguage, activeShortcutLetter, entry.text)
+            pendingShortcutDelete = null
+            renderLetterShortcutPopup()
+        }, LayoutParams(0, dp(30), 1f).apply { setMargins(dp(2), 0, dp(2), 0) })
+        box.addView(actions, LayoutParams(LayoutParams.MATCH_PARENT, dp(32)))
+        return box
+    }
+
+    private fun openShortcutEditor() {
+        shortcutEditorOpen = true
+        shortcutEditorDraft = ""
+        shortcutEditorError = ""
+        pendingShortcutDelete = null
+        renderLetterShortcutPopup()
+    }
+
+    private fun saveShortcutEditorPhrase() {
+        when (letterShortcutStore.add(activeShortcutLanguage, activeShortcutLetter, shortcutEditorDraft)) {
+            LetterShortcutStore.AddResult.ADDED -> {
+                shortcutEditorOpen = false
+                shortcutEditorDraft = ""
+                shortcutEditorError = ""
+                pendingShortcutDelete = null
+                shortcutScrollY = Int.MAX_VALUE
+                renderLetterShortcutPopup()
+            }
+            LetterShortcutStore.AddResult.EMPTY -> shortcutEditorError = shortcutLabel("اكتب عبارة أولاً", "Enter a phrase first")
+            LetterShortcutStore.AddResult.ALREADY_EXISTS -> shortcutEditorError = shortcutLabel("هذه العبارة موجودة", "This phrase already exists")
+            LetterShortcutStore.AddResult.TOO_LONG -> shortcutEditorError = shortcutLabel("العبارة طويلة جدًا", "Phrase is too long")
+            LetterShortcutStore.AddResult.INVALID_LETTER -> shortcutEditorError = shortcutLabel("هذا الحرف غير مدعوم", "This letter is not supported")
+        }
+        if (shortcutEditorOpen) renderLetterShortcutPopup()
+    }
+
+    private fun handleLetterShortcutEditorKey(action: KeyAction) {
+        when (action) {
+            is KeyAction.Text -> {
+                val text = if (activeShortcutLanguage == "en" && shiftState != ShiftState.OFF) action.text.uppercase(Locale.ROOT) else action.text
+                shortcutEditorDraft += text
+                if (shiftState == ShiftState.ON) {
+                    shiftState = ShiftState.OFF
+                    keyboard.shift = shiftState
+                }
+                updateShortcutEditorField()
+            }
+            KeyAction.Space -> { shortcutEditorDraft += " "; updateShortcutEditorField() }
+            KeyAction.Backspace -> {
+                if (shortcutEditorDraft.isNotEmpty()) {
+                    val end = shortcutEditorDraft.length
+                    val start = shortcutEditorDraft.offsetByCodePoints(end, -1)
+                    shortcutEditorDraft = shortcutEditorDraft.substring(0, start)
+                    updateShortcutEditorField()
+                }
+            }
+            KeyAction.Enter -> saveShortcutEditorPhrase()
+            else -> listener.onKey(action)
+        }
+    }
+
+    private fun updateShortcutEditorField() {
+        shortcutEditorError = ""
+        shortcutEditorErrorView?.visibility = GONE
+        shortcutEditorField?.apply {
+            text = if (shortcutEditorDraft.isEmpty()) shortcutLabel("اكتب العبارة هنا…", "Type a phrase…") else shortcutEditorDraft + "│"
+            setTextColor(if (shortcutEditorDraft.isEmpty()) mutedColor else textColor)
+        }
+        letterShortcutPopup?.takeIf { it.isShowing }?.let { popup ->
+            val height = shortcutPopupHeight()
+            val position = letterShortcutPopupPosition(height)
+            popup.update(position.first, position.second, letterShortcutPopupWidth, height)
+        }
+    }
+
+    private fun shortcutLabel(ar: String, en: String) = if (activeShortcutLanguage == "ar") ar else en
+
     private fun showEmojiRepeatPopup(anchor: View, item: EmojiItem) {
         emojiRepeatPopup?.dismiss()
         val row = LinearLayout(context).apply {
@@ -1173,6 +1563,11 @@ private val specialColor get() = colors.special
         if (body.childCount == 1 && body.getChildAt(0) === keyboard) return
         body.removeAllViews()
         body.addView(keyboard, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+    }
+
+    override fun onDetachedFromWindow() {
+        dismissLetterShortcutPopup()
+        super.onDetachedFromWindow()
     }
 
     private fun title(text: String): TextView = TextView(context).apply {
