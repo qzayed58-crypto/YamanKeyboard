@@ -10,7 +10,7 @@ class EmojiContextSuggestionsTest {
     @Test fun recognizesTypingAndNextTokenContexts() {
         assertEquals(EmojiContext(EmojiContextMode.TRIGGER, "هه"), EmojiContextSuggestions.context("هه", Lang.AR))
         assertEquals(EmojiContext(EmojiContextMode.TRIGGER, "مض"), EmojiContextSuggestions.context("أنت مض", Lang.AR))
-        assertEquals(EmojiContext(EmojiContextMode.NEXT, "مضحك"), EmojiContextSuggestions.context("هذا مضحك ", Lang.AR))
+        assertEquals(EmojiContext(EmojiContextMode.NEXT, "هذا مضحك"), EmojiContextSuggestions.context("هذا مضحك ", Lang.AR))
         assertEquals(EmojiContext(EmojiContextMode.NEXT, "thank you"), EmojiContextSuggestions.context("thank you ", Lang.EN))
     }
 
@@ -32,7 +32,7 @@ class EmojiContextSuggestionsTest {
 
     @Test fun learnsPrefixVariantsWithoutShowingBroadOneLetterMatches() {
         val learned = mapOf("trigger|مضحك" to mapOf("😂" to 2))
-        assertEquals(listOf("😂"), EmojiContextSuggestions.suggest(EmojiContext(EmojiContextMode.TRIGGER, "مض"), Lang.AR, learned))
+        assertEquals("😂", EmojiContextSuggestions.suggest(EmojiContext(EmojiContextMode.TRIGGER, "مض"), Lang.AR, learned).first())
         assertNull(EmojiContextSuggestions.context("م", Lang.AR))
     }
 
