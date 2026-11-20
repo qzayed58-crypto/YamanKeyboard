@@ -59,10 +59,10 @@ class CommunitySuggestionsTest {
         assertTrue(CommunitySuggestions.fitsBatchPayload("contribute", "en", emptyList(), normal))
         val oversized = "{\"context\":\"${"مرحبا".repeat(2200)}\",\"next\":\"world\",\"count\":1}"
         assertFalse(CommunitySuggestions.fitsBatchPayload("contribute", "en", emptyList(), oversized))
-        // The framing for action="a", language="e" makes the JSON item add 40 bytes total; exactly 12 KiB passes, one byte over fails.
-        val exactLimitItem = "\"${"x".repeat(12 * 1024 - 40)}\""
+        // The request framing adds 40 bytes, and the JSON string item adds two quote bytes.
+        val exactLimitItem = "\"${"x".repeat(12 * 1024 - 42)}\""
         assertTrue(CommunitySuggestions.fitsBatchPayload("a", "e", emptyList(), exactLimitItem))
-        val oneByteOverItem = "\"${"x".repeat(12 * 1024 - 39)}\""
+        val oneByteOverItem = "\"${"x".repeat(12 * 1024 - 41)}\""
         assertFalse(CommunitySuggestions.fitsBatchPayload("a", "e", emptyList(), oneByteOverItem))
     }
 
