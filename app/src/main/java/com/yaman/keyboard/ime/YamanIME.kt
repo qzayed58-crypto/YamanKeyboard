@@ -60,6 +60,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private lateinit var clipboard: ClipboardManager
     private val clips = mutableListOf<ClipEntry>()
     private val recentEmojis = mutableListOf<String>()
+    private val quranHistory = mutableListOf<String>()
     private val learnedWordsByLanguage = Lang.values().associateWith { linkedMapOf<String, Int>() }.toMutableMap()
     private val learnedNextWordsByLanguage = Lang.values().associateWith { linkedMapOf<String, LinkedHashMap<String, Int>>() }.toMutableMap()
     private val learnedRecentNextWordsByLanguage = Lang.values().associateWith { linkedMapOf<String, MutableList<String>>() }.toMutableMap()
@@ -270,6 +271,19 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 saveClips(); activePanel = "clip"
             }
             "clip_delete" -> { clipAt(value.toIntOrNull())?.let { clips.remove(it) }; saveClips(); activePanel = "clip" }
+            "quran_insert" -> {
+                if (!isSensitiveInput()) {
+                    val verse = runCatching { QuranCatalog.load(this).verse(value) }.getOrNull()
+                    val input = currentInputConnection
+                    if (verse != null && input?.commitText("${verse.text} ", 1) == true) {
+                        val updatedHistory = QuranSearch.addToHistory(quranHistory, verse.referenceKey)
+                        quranHistory.clear()
+                        quranHistory.addAll(updatedHistory)
+                        localPrefs.edit().putString("quran_history", JSONArray(quranHistory).toString()).apply()
+                        activePanel = "quran"
+                    }
+                }
+            }
             "emoji_insert" -> insertEmoji(value, "")
             "emoji_repeat" -> {
                 val parts = value.split('\u0000', limit = 3)
@@ -333,13 +347,13 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         val current = prefs
         val layout = if (symbols) KeyboardLayouts.symbolsFor(lang) else lang.layout
         v.render(current, layout, shift, enterLabel(), lang, currentSuggestions(current), visibleClips().map { it.text to it.pinned },
-            recentEmojis.toList(), translationDraft, translationSelectionStart, translationSelectionEnd,
+            recentEmojis.toList(), quranHistory.toList(), translationDraft, translationSelectionStart, translationSelectionEnd,
             translationStatus, dictationActive, dictationTarget, harakatPopupOpen = harakat)
         v.setPanel(activePanel)
     }
 
     private fun currentSuggestions(prefs: KeyboardPreferences): List<String> {
-        if (symbols || prefs.fontSize < 1) return emptyList()
+        if (symbols || prefs.fontSize < 1 || activePanel == "quran") return emptyList()
         val translationInputActive = activePanel == "translate" &&
             (root?.translationInputFocused == true || root?.translationPanelOpen != true)
         val before = if (translationInputActive) {
@@ -990,6 +1004,14 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             val a = JSONArray(localPrefs.getString("recent_emojis", "[]"))
             for (i in 0 until a.length()) recentEmojis += a.getString(i)
         }
+        val storedQuranHistory = runCatching {
+            val a = JSONArray(localPrefs.getString("quran_history", "[]"))
+            (0 until a.length()).map { a.getString(it) }
+        }.getOrDefault(emptyList())
+        val normalizedQuranHistory = storedQuranHistory.asReversed().fold(emptyList<String>()) { current, key ->
+            QuranSearch.addToHistory(current, key)
+        }
+        quranHistory.addAll(normalizedQuranHistory)
         loadLearnedData()
         loadLearnedEmojiContexts()
     }

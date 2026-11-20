@@ -20,13 +20,11 @@ data class KeyboardPreferences(
 ) {
     companion object {
         const val FILE = "yaman_prefs"
-        val DEFAULT_TOOLBAR = listOf("set", "clip", "emo", "tr", "mic")
-        private val validTools = DEFAULT_TOOLBAR.toSet()
+        val DEFAULT_TOOLBAR = listOf("set", "quran", "clip", "emo", "tr", "mic")
 
         fun read(context: Context): KeyboardPreferences {
             val p = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
             val order = p.getString("toolbar_order", null)?.split(',')
-                ?.filter { it in validTools }?.distinct()
             return KeyboardPreferences(
                 keyHeight = p.getInt("key_height", 46).coerceIn(34, 66),
                 keyGap = p.getInt("key_gap", 4).coerceIn(2, 8),
@@ -38,7 +36,7 @@ data class KeyboardPreferences(
                 learnWords = p.getBoolean("learn_words", true),
                 communitySharing = p.getBoolean("community_sharing", true),
                 communityNoticeShown = p.getBoolean("community_notice_shown", false),
-                toolbarOrder = if (order?.size == DEFAULT_TOOLBAR.size) order else DEFAULT_TOOLBAR,
+                toolbarOrder = normalizeToolbarOrder(order),
             )
         }
 
@@ -54,13 +52,30 @@ data class KeyboardPreferences(
                 "community_notice_shown" -> e.putBoolean(key, value == "true")
                 "theme", "default_language", "app_language" -> e.putString(key, value)
                 "toolbar_order" -> {
-                    val order = value.split(',').filter { it in validTools }.distinct()
+                    val order = normalizeToolbarOrder(value.split(','))
                     if (order.size == DEFAULT_TOOLBAR.size) e.putString(key, order.joinToString(","))
                 }
             }
             e.apply()
         }
     }
+}
+
+/** Adds newly introduced toolbar tools without discarding a saved order from an older version. */
+internal fun normalizeToolbarOrder(order: List<String>?): List<String> {
+    val defaults = KeyboardPreferences.DEFAULT_TOOLBAR
+    val valid = defaults.toSet()
+    val result = order?.filter { it in valid }?.distinct()?.toMutableList() ?: return defaults
+    if (result.isEmpty()) return defaults
+    defaults.filterNot { it in result }.forEach { missing ->
+        if (missing == "quran") {
+            val settingsPosition = result.indexOf("set")
+            if (settingsPosition >= 0) result.add(settingsPosition + 1, missing) else result.add(missing)
+        } else {
+            result.add(missing)
+        }
+    }
+    return result
 }
 
 data class KeyboardColors(
