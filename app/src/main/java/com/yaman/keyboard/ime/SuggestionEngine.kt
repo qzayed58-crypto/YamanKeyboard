@@ -158,7 +158,8 @@ class SuggestionEngine private constructor(
 
         val limit = if (language == Lang.AR) 4 else 3
         val result = scores.entries.sortedWith(
-            compareByDescending { priorities[it.key] ?: 0 }.thenByDescending { it.value },
+            compareByDescending<Map.Entry<String, Double>, Int> { priorities[it.key] ?: 0 }
+                .thenByDescending { it.value },
         ).take(limit)
             .map { format(it.key, prefix, sentenceStart) }
         // Keep Arabic's four-slot row; show a one-off learned completion rather than hiding it
