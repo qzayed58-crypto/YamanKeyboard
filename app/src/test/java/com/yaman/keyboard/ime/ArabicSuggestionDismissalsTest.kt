@@ -41,6 +41,7 @@ class ArabicSuggestionDismissalsTest {
         assertEquals(10, dismissals.dismissalCounts()["كيف حالك"])
         dismissals.display("new context", listOf("كيف حالك"))
         assertTrue("كيف حالك" in dismissals.hiddenPhrases())
+        // The capped phrase is filtered from visible suggestions, so it cannot accrue another dismissal.
         assertFalse(dismissals.dismissVisibleExcept())
         assertEquals(10, dismissals.dismissalCounts()["كيف حالك"])
     }

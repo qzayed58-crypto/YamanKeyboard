@@ -26,23 +26,17 @@ function request(body) {
   return { method: 'POST', headers: { 'content-type': 'application/json' }, body };
 }
 
-test('filters accept dictionary words only and keep known personal names local', () => {
+test('English accepts lowercase dictionary words only, regardless of whether they are names', () => {
   assert.equal(handler.validWord('hello', 'en'), true);
   assert.equal(handler.validWord('Hello', 'en'), false);
   assert.equal(handler.validWord('theremin', 'en'), false);
-  assert.equal(handler.validWord('john', 'en'), false);
-  assert.equal(handler.validWord('london', 'en'), false);
-  for (const properName of ['bruce', 'kate', 'maria', 'peter', 'seattle', 'disney']) {
-    assert.equal(handler.validWord(properName, 'en'), false);
-  }
+  assert.equal(handler.validWord('may', 'en'), true);
+  assert.equal(handler.validWord('qzayed', 'en'), false);
   assert.equal(handler.validWord('hello2', 'en'), false);
   assert.equal(handler.validWord('name@example.com', 'en'), false);
   assert.equal(handler.validWord('hello!', 'en'), false);
   assert.equal(handler.validWord('عربي', 'en'), false);
-  assert.equal(handler.validWord('may', 'en'), false);
-  assert.equal(handler.validWord('محمد', 'ar'), false);
-  assert.equal(handler.validWord('احمد', 'ar'), false);
-  assert.equal(handler.isPersonalName('أحمد', 'ar'), true);
+  assert.equal(handler.validWord('محمد', 'ar'), true);
 });
 
 test('Arabic accepts Arabic letters only and rejects email, digits, symbols and English', () => {
@@ -63,7 +57,7 @@ test('English context has no word-count cap and Arabic context is limited to ten
   assert.equal(handler.validContext('أريد أن', 'ar'), true);
   assert.equal(handler.validContext(Array(10).fill('أريد').join(' '), 'ar'), true);
   assert.equal(handler.validContext(Array(11).fill('أريد').join(' '), 'ar'), false);
-  assert.equal(handler.validContext('أنا محمد', 'ar'), false);
+  assert.equal(handler.validContext('أنا محمد', 'ar'), true);
 });
 
 test('emoji trigger contexts allow short lowercase prefixes of common English words only', () => {
@@ -104,7 +98,7 @@ test('emoji contributions aggregate repeated cue-to-emoji counts and reject unsa
   assert.equal(handler.normalizeEmojiItems('en', 'trigger', [{ context: 'ha', emoji: '😂', count: 1 }]).get('ha').get('😂'), 1);
   assert.equal(handler.normalizeEmojiItems('en', 'trigger', [{ context: 'zz', emoji: '😂', count: 1 }]), null);
   assert.equal(handler.normalizeEmojiItems('ar', 'trigger', [{ context: 'هه2', emoji: '😂', count: 1 }]), null);
-  assert.equal(handler.normalizeEmojiItems('en', 'next', [{ context: 'john', emoji: '😂', count: 1 }]), null);
+  assert.equal(handler.normalizeEmojiItems('en', 'next', [{ context: 'qzayed', emoji: '😂', count: 1 }]), null);
   assert.equal(handler.normalizeEmojiItems('en', 'next', [{ context: 'funny', emoji: '∑', count: 1 }]), null);
   assert.equal(handler.normalizeEmojiItems('en', 'other', [{ context: 'funny', emoji: '😂', count: 1 }]), null);
 });

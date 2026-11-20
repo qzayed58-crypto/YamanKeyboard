@@ -17,7 +17,9 @@ internal class ArabicSuggestionDismissals(
         val key = context.trim()
         if (attemptContext != key) beginAttempt(key)
         visiblePhrases.clear()
-        suggestions.mapNotNull(::normalizePhrase).forEach(visiblePhrases::add)
+        suggestions.mapNotNull(::normalizePhrase)
+            .filterNot { it in hiddenForAttempt || (counts[it] ?: 0) >= threshold }
+            .forEach(visiblePhrases::add)
     }
 
     /** Called only when the user types onward or accepts a different suggestion. */

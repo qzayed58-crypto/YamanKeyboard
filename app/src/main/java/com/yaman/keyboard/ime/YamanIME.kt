@@ -76,7 +76,6 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private val arabicDialectSuggestions by lazy { ArabicDialectSuggestions.load(this) }
     private val suggestionEngine by lazy { SuggestionEngine.load(this, arabicDialectSuggestions) }
     private val englishCommunityWords by lazy { englishVocabulary(this) }
-    private val communityPersonNames: Set<String> get() = CommunitySuggestions.personalNames(this, lang)
     private var communityResults = emptyList<String>()
     private var communityLookupKey = ""
     private var communityLookupAt = 0L
@@ -395,7 +394,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         if (CommunitySuggestions.sharingEnabled(this) && !translationInputActive && !isSensitiveInput()) {
             val match = Regex("[\\p{L}][\\p{L}\\p{M}'’]*$").find(before)
             val contextBeforeWord = if (match == null) before else before.dropLast(match.value.length)
-            val cue = CommunitySuggestions.safeCue(contextBeforeWord, lang, englishCommunityWords, communityPersonNames)
+            val cue = CommunitySuggestions.safeCue(contextBeforeWord, lang, englishCommunityWords)
             val lookupKey = cue?.let { "${lang.id}|$it" }.orEmpty()
             if (lookupKey.isNotEmpty()) {
                 val contextChanged = lookupKey != communityLookupKey
@@ -405,7 +404,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 }
                 if (contextChanged || SystemClock.elapsedRealtime() - communityLookupAt >= 24L * 60 * 60 * 1000) {
                     communityLookupAt = SystemClock.elapsedRealtime()
-                    CommunitySuggestions.lookup(this, lang, cue!!, englishCommunityWords, communityPersonNames) { words, received ->
+                    CommunitySuggestions.lookup(this, lang, cue!!, englishCommunityWords) { words, received ->
                         mainHandler.post {
                             if (CommunitySuggestions.sharingEnabled(this) && communityLookupKey == lookupKey && !isSensitiveInput()) {
                                 if (received) communityResults = words
@@ -451,7 +450,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         val emojiContext = EmojiContextSuggestions.context(before, lang)
         val cue = emojiContext?.cue
         val eligible = emojiContext != null && CommunitySuggestions.safeEmojiCue(
-            emojiContext.cue, emojiContext.mode, lang, englishCommunityWords, communityPersonNames,
+            emojiContext.cue, emojiContext.mode, lang, englishCommunityWords,
         )
         if (eligible && CommunitySuggestions.sharingEnabled(this) && !isSensitiveInput()) {
             val context = emojiContext!!
@@ -463,7 +462,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             }
             if (contextChanged || SystemClock.elapsedRealtime() - communityEmojiLookupAt >= 24L * 60 * 60 * 1000) {
                 communityEmojiLookupAt = SystemClock.elapsedRealtime()
-                CommunitySuggestions.lookupEmoji(this, lang, context.mode, context.cue, englishCommunityWords, communityPersonNames) { emojis, received ->
+                CommunitySuggestions.lookupEmoji(this, lang, context.mode, context.cue, englishCommunityWords) { emojis, received ->
                     mainHandler.post {
                         if (CommunitySuggestions.sharingEnabled(this) && communityEmojiLookupKey == key && !isSensitiveInput()) {
                             if (received) communityEmojiResults = emojis
@@ -556,9 +555,9 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
 
     private fun contributeCompletedWord(word: String, contextBefore: String) {
         if (isSensitiveInput() || !CommunitySuggestions.sharingEnabled(this)) return
-        val cue = CommunitySuggestions.safeCue(contextBefore, lang, englishCommunityWords, communityPersonNames) ?: return
-        if (CommunitySuggestions.safeWord(word, lang, englishCommunityWords, communityPersonNames)) {
-            CommunitySuggestions.enqueue(this, lang, cue, word, englishCommunityWords, communityPersonNames)
+        val cue = CommunitySuggestions.safeCue(contextBefore, lang, englishCommunityWords) ?: return
+        if (CommunitySuggestions.safeWord(word, lang, englishCommunityWords)) {
+            CommunitySuggestions.enqueue(this, lang, cue, word, englishCommunityWords)
         }
     }
 
@@ -756,7 +755,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             persistLearnedEmojiContexts(lang)
         }
         if (CommunitySuggestions.sharingEnabled(this)) {
-            CommunitySuggestions.enqueueEmoji(this, lang, context.mode, context.cue, emoji, englishCommunityWords, communityPersonNames)
+            CommunitySuggestions.enqueueEmoji(this, lang, context.mode, context.cue, emoji, englishCommunityWords)
         }
     }
 

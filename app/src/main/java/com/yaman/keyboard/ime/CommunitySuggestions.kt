@@ -33,7 +33,6 @@ object CommunitySuggestions {
     private const val UPLOAD_WORK = "community_suggestions_upload"
     private const val DAILY_WORK = "community_suggestions_daily"
     private val inFlightLookups = mutableSetOf<String>()
-    private val nameCache = mutableMapOf<String, Set<String>>()
 
     internal fun isSharingActive(communitySharing: Boolean, noticeShown: Boolean): Boolean =
         communitySharing && noticeShown
@@ -44,28 +43,8 @@ object CommunitySuggestions {
         return isSharingActive(prefs.communitySharing, prefs.communityNoticeShown)
     }
 
-    internal fun personalNames(context: Context, language: Lang): Set<String> = synchronized(nameCache) {
-        nameCache.getOrPut(language.id) {
-            runCatching {
-                val root = JSONObject(context.assets.open("community_person_names.json").bufferedReader().use { it.readText() })
-                val names = root.optJSONArray(language.id) ?: JSONArray()
-                (0 until names.length()).mapNotNull { names.optString(it).takeIf(String::isNotBlank) }
-                    .map { normalizeName(it, language) }.toSet()
-            }.getOrDefault(emptySet())
-        }
-    }
-
-    private fun normalizeName(word: String, language: Lang): String {
-        val normalized = Normalizer.normalize(word.trim(), Normalizer.Form.NFKC)
-        if (language == Lang.EN) return normalized.lowercase(Locale.ROOT)
-        return normalized.replace(Regex("[\\u064B-\\u065F\\u0670\\u06D6-\\u06ED]"), "")
-            .replace(Regex("[أإآٱ]"), "ا").replace("ى", "ي").replace("ؤ", "و").replace("ئ", "ي").replace("ة", "ه")
-    }
-
-    fun safeWord(word: String, language: Lang, vocabulary: Set<String>, personalNames: Set<String> = emptySet()): Boolean {
+    fun safeWord(word: String, language: Lang, vocabulary: Set<String>): Boolean {
         if (word.isEmpty() || word.codePointCount(0, word.length) > (if (language == Lang.EN) 24 else 32)) return false
-        if (language == Lang.AR && personalNames.isEmpty()) return false
-        if (normalizeName(word, language) in personalNames) return false
         return if (language == Lang.EN) {
             word == word.lowercase(Locale.ROOT) && word.matches(Regex("[a-z]{1,24}")) && word in vocabulary
         } else {
@@ -82,20 +61,20 @@ object CommunitySuggestions {
     }
 
     /** Keep the complete filtered English context; Arabic context is limited to its last ten words. */
-    fun safeCue(beforeWord: String, language: Lang, vocabulary: Set<String>, personalNames: Set<String> = emptySet()): String? {
+    fun safeCue(beforeWord: String, language: Lang, vocabulary: Set<String>): String? {
         val trimmed = beforeWord.trimEnd()
         if (trimmed.isEmpty()) return null
         val allTokens = trimmed.split(Regex("\\s+"))
         val tokens = if (language == Lang.AR) allTokens.takeLast(10) else allTokens.map { it.lowercase(Locale.ROOT) }
-        if (tokens.isEmpty() || !safeContext(tokens.joinToString(" "), language, vocabulary, personalNames)) return null
+        if (tokens.isEmpty() || !safeContext(tokens.joinToString(" "), language, vocabulary)) return null
         return tokens.joinToString(" ")
     }
 
-    internal fun safeContext(context: String, language: Lang, vocabulary: Set<String>, personalNames: Set<String> = emptySet()): Boolean {
+    internal fun safeContext(context: String, language: Lang, vocabulary: Set<String>): Boolean {
         if (context.isBlank() || context != context.trim()) return false
         val tokens = context.split(' ')
         if (tokens.any(String::isEmpty) || (language == Lang.AR && tokens.size > 10)) return false
-        return tokens.all { safeWord(it, language, vocabulary, personalNames) }
+        return tokens.all { safeWord(it, language, vocabulary) }
     }
 
     internal fun safeEmojiCue(
@@ -103,7 +82,6 @@ object CommunitySuggestions {
         mode: EmojiContextMode,
         language: Lang,
         vocabulary: Set<String>,
-        personalNames: Set<String> = emptySet(),
     ): Boolean {
         val tokens = cue.trim().split(Regex("\\s+"))
         if (mode == EmojiContextMode.TRIGGER && language == Lang.EN) {
@@ -112,7 +90,7 @@ object CommunitySuggestions {
         }
         val count = if (mode == EmojiContextMode.TRIGGER) tokens.size == 1 else tokens.isNotEmpty() &&
             (language != Lang.AR || tokens.size <= 10)
-        return count && tokens.all { safeWord(it, language, vocabulary, personalNames) } &&
+        return count && tokens.all { safeWord(it, language, vocabulary) } &&
             (mode != EmojiContextMode.TRIGGER || cue.codePointCount(0, cue.length) >= 2)
     }
 
@@ -139,11 +117,10 @@ object CommunitySuggestions {
         cue: String,
         next: String,
         vocabulary: Set<String>,
-        personalNames: Set<String> = emptySet(),
     ) {
         val canonicalCue = cue.trim().split(Regex("\\s+")).joinToString(" ")
-        if (!safeContext(canonicalCue, language, vocabulary, personalNames) ||
-            !safeWord(next, language, vocabulary, personalNames)) return
+        if (!safeContext(canonicalCue, language, vocabulary) ||
+            !safeWord(next, language, vocabulary)) return
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         var wasEmpty = false
         synchronized(this) {
@@ -166,10 +143,9 @@ object CommunitySuggestions {
         cue: String,
         emoji: String,
         vocabulary: Set<String>,
-        personalNames: Set<String> = emptySet(),
     ) {
         val canonicalCue = cue.trim().split(Regex("\\s+")).joinToString(" ")
-        if (!safeEmojiCue(canonicalCue, mode, language, vocabulary, personalNames) || !safeEmoji(emoji)) return
+        if (!safeEmojiCue(canonicalCue, mode, language, vocabulary) || !safeEmoji(emoji)) return
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         var wasEmpty = false
         synchronized(this) {
@@ -200,13 +176,18 @@ object CommunitySuggestions {
         WorkManager.getInstance(context).cancelUniqueWork(DAILY_WORK)
     }
 
-    internal fun fitsBatch(action: String, language: String, items: JSONArray, next: JSONObject, mode: String? = null): Boolean {
-        val combined = JSONArray()
-        for (index in 0 until items.length()) combined.put(items.get(index))
-        combined.put(next)
-        val request = JSONObject().put("action", action).put("language", language).put("items", combined)
-        if (mode != null) request.put("mode", mode)
-        return request.toString().toByteArray(Charsets.UTF_8).size <= MAX_BATCH_BYTES
+    /** Pure byte-size check over already serialized JSON items; item order and JSON bytes are preserved. */
+    internal fun fitsBatchPayload(
+        action: String,
+        language: String,
+        itemJsonStrings: List<String>,
+        nextItemJson: String,
+        mode: String? = null,
+    ): Boolean {
+        val allItems = (itemJsonStrings + nextItemJson).joinToString(",")
+        val modeField = mode?.let { ",\"mode\":\"$it\"" }.orEmpty()
+        val payload = "{\"action\":\"$action\",\"language\":\"$language\",\"items\":[$allItems]$modeField}"
+        return payload.toByteArray(Charsets.UTF_8).size <= MAX_BATCH_BYTES
     }
 
     fun lookup(
@@ -214,10 +195,9 @@ object CommunitySuggestions {
         language: Lang,
         cue: String,
         vocabulary: Set<String>,
-        personalNames: Set<String> = emptySet(),
         callback: (List<String>, Boolean) -> Unit,
     ) {
-        if (!sharingEnabled(context) || !safeContext(cue, language, vocabulary, personalNames)) {
+        if (!sharingEnabled(context) || !safeContext(cue, language, vocabulary)) {
             callback(emptyList(), false)
             return
         }
@@ -248,7 +228,7 @@ object CommunitySuggestions {
             val words = runCatching {
                 val array = result?.getJSONArray("suggestions") ?: JSONArray()
                 (0 until array.length()).mapNotNull { array.optJSONObject(it)?.optString("word") }
-                    .filter { safeWord(it, language, vocabulary, personalNames) }.distinct().take(5)
+                    .filter { safeWord(it, language, vocabulary) }.distinct().take(5)
             }.getOrDefault(emptyList())
             synchronized(this) {
                 inFlightLookups.remove(key)
@@ -269,11 +249,10 @@ object CommunitySuggestions {
         mode: EmojiContextMode,
         cue: String,
         vocabulary: Set<String>,
-        personalNames: Set<String> = emptySet(),
         callback: (List<String>, Boolean) -> Unit,
     ) {
         val canonicalCue = cue.trim().split(Regex("\\s+")).joinToString(" ")
-        if (!sharingEnabled(context) || !safeEmojiCue(canonicalCue, mode, language, vocabulary, personalNames)) {
+        if (!sharingEnabled(context) || !safeEmojiCue(canonicalCue, mode, language, vocabulary)) {
             callback(emptyList(), false)
             return
         }
@@ -360,10 +339,6 @@ class CommunityUploadWorker(context: Context, params: WorkerParameters) : Worker
         val selectedContexts = linkedMapOf("ar" to mutableSetOf<String>(), "en" to mutableSetOf<String>())
         val itemsByLanguage = linkedMapOf("ar" to JSONArray(), "en" to JSONArray())
         val english = englishVocabulary(applicationContext)
-        val namesByLanguage = mapOf(
-            "ar" to CommunitySuggestions.personalNames(applicationContext, Lang.AR),
-            "en" to CommunitySuggestions.personalNames(applicationContext, Lang.EN),
-        )
         for (key in pendingKeys) {
             val parts = key.split('|', limit = 3)
             if (parts.size != 3 || parts[0] !in validKeys) {
@@ -373,9 +348,8 @@ class CommunityUploadWorker(context: Context, params: WorkerParameters) : Worker
             }
             val language = if (parts[0] == "ar") Lang.AR else Lang.EN
             val vocabulary = if (language == Lang.EN) english else emptySet()
-            val personalNames = namesByLanguage.getValue(parts[0])
-            val safe = CommunitySuggestions.safeContext(parts[1], language, vocabulary, personalNames) &&
-                CommunitySuggestions.safeWord(parts[2], language, vocabulary, personalNames)
+            val safe = CommunitySuggestions.safeContext(parts[1], language, vocabulary) &&
+                CommunitySuggestions.safeWord(parts[2], language, vocabulary)
             if (!safe) {
                 data.remove(key)
                 invalidKeys += key
@@ -391,7 +365,7 @@ class CommunityUploadWorker(context: Context, params: WorkerParameters) : Worker
                 .put("context", parts[1])
                 .put("next", parts[2])
                 .put("count", count)
-            if (!CommunitySuggestions.fitsBatch("contribute", id, items, item)) {
+            if (!CommunitySuggestions.fitsBatchPayload("contribute", id, (0 until items.length()).map { items.get(it).toString() }, item.toString())) {
                 if (items.length() == 0) { data.remove(key); invalidKeys += key }
                 continue
             }
@@ -452,10 +426,6 @@ class CommunityUploadWorker(context: Context, params: WorkerParameters) : Worker
         val invalidKeys = mutableSetOf<String>()
         val successfulKeys = mutableSetOf<String>()
         val english = englishVocabulary(applicationContext)
-        val namesByLanguage = mapOf(
-            "ar" to CommunitySuggestions.personalNames(applicationContext, Lang.AR),
-            "en" to CommunitySuggestions.personalNames(applicationContext, Lang.EN),
-        )
 
         data.keys().asSequence().toList().forEach { key ->
             val parts = key.split('|', limit = 4)
@@ -465,8 +435,7 @@ class CommunityUploadWorker(context: Context, params: WorkerParameters) : Worker
             val mode = if (parts[0] == "trigger") EmojiContextMode.TRIGGER else EmojiContextMode.NEXT
             val language = if (parts[1] == "ar") Lang.AR else Lang.EN
             val vocabulary = if (language == Lang.EN) english else emptySet()
-            val personalNames = namesByLanguage.getValue(parts[1])
-            if (!CommunitySuggestions.safeEmojiCue(parts[2], mode, language, vocabulary, personalNames) || !CommunitySuggestions.safeEmoji(parts[3])) {
+            if (!CommunitySuggestions.safeEmojiCue(parts[2], mode, language, vocabulary) || !CommunitySuggestions.safeEmoji(parts[3])) {
                 data.remove(key); invalidKeys += key; return@forEach
             }
             val batchId = "${parts[1]}|${parts[0]}"
@@ -475,7 +444,7 @@ class CommunityUploadWorker(context: Context, params: WorkerParameters) : Worker
             if (batchItems.length() >= 64 || (parts[2] !in batchContexts && batchContexts.size >= 12)) return@forEach
             val count = data.optInt(key, 1).coerceIn(1, 100)
             val item = JSONObject().put("context", parts[2]).put("emoji", parts[3]).put("count", count)
-            if (!CommunitySuggestions.fitsBatch("contribute_emoji", language.id, batchItems, item, mode.id)) {
+            if (!CommunitySuggestions.fitsBatchPayload("contribute_emoji", language.id, (0 until batchItems.length()).map { batchItems.get(it).toString() }, item.toString(), mode.id)) {
                 if (batchItems.length() == 0) { data.remove(key); invalidKeys += key }
                 return@forEach
             }
@@ -515,12 +484,10 @@ class CommunityUploadWorker(context: Context, params: WorkerParameters) : Worker
 }
 
 internal fun englishVocabulary(context: Context): Set<String> = runCatching {
-    val personalNames = CommunitySuggestions.personalNames(context, Lang.EN)
-    if (personalNames.isEmpty()) return@runCatching emptySet()
     context.assets.open("community_english_words.json").bufferedReader().use { reader ->
         val array = JSONArray(reader.readText())
         (0 until array.length()).mapNotNull { array.optString(it).takeIf { word ->
-            word.matches(Regex("[a-z]{1,24}")) && word !in personalNames
+            word.matches(Regex("[a-z]{1,24}"))
         } }.toSet()
     }
 }.getOrDefault(emptySet())

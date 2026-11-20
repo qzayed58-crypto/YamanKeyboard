@@ -2,7 +2,6 @@
 
 const crypto = require('node:crypto');
 const COMMON_ENGLISH_WORDS = new Set(require('../app/src/main/assets/community_english_words.json'));
-const COMMUNITY_PERSON_NAMES = require('../app/src/main/assets/community_person_names.json');
 const EMOJI_CATALOG = require('../app/src/main/assets/emoji_catalog.json');
 const EMOJI_BASE = /^\p{Extended_Pictographic}$/u;
 const REGIONAL_INDICATOR = /^\p{Regional_Indicator}$/u;
@@ -62,21 +61,6 @@ const LOOKUP_CACHE_TTL_MS = 5 * 60_000;
 const LOOKUP_CACHE_MAX = 1000;
 const lookupCache = new Map();
 const API_ROOT = `https://api.github.com/repos/${OWNER}/${REPO}`;
-const PERSONAL_NAMES = Object.fromEntries(['ar', 'en'].map((language) => [
-  language,
-  new Set((COMMUNITY_PERSON_NAMES[language] || []).map((name) => normalizedName(name, language))),
-]));
-
-function normalizedName(word, language) {
-  const normalized = word.normalize('NFKC');
-  if (language === 'en') return normalized.toLowerCase();
-  return normalized.replace(/[\u064B-\u065F\u0670\u06D6-\u06ED]/g, '')
-    .replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/ؤ/g, 'و').replace(/ئ/g, 'ي').replace(/ة/g, 'ه');
-}
-
-function isPersonalName(word, language) {
-  return PERSONAL_NAMES[language]?.has(normalizedName(word, language)) || false;
-}
 
 class GitHubError extends Error {
   constructor(status) {
@@ -94,14 +78,12 @@ function normalizedWord(word, language) {
 function validWord(word, language) {
   if (typeof word !== 'string' || word.length > 64 || word.length === 0) return false;
   if (language === 'en') {
-    return PERSONAL_NAMES.en.size > 0 && /^[a-z]{1,24}$/.test(word) &&
-      COMMON_ENGLISH_WORDS.has(word) && !isPersonalName(word, language);
+    return /^[a-z]{1,24}$/.test(word) && COMMON_ENGLISH_WORDS.has(word);
   }
   if (language !== 'ar') return false;
-  if (PERSONAL_NAMES.ar.size === 0) return false;
   // Arabic letters and combining marks only: no digits, email characters, punctuation, or symbols.
   return /^[\u0621-\u063A\u0641-\u064A\u066E-\u06D3\u06FA-\u06FC\u0750-\u077F\u08A0-\u08FF][\u0621-\u063A\u0641-\u064A\u066E-\u06D3\u06FA-\u06FC\u0750-\u077F\u08A0-\u08FF\u064B-\u065F\u0670\u06D6-\u06ED]*$/u.test(word) &&
-      Array.from(word).length <= 32 && !isPersonalName(word, language);
+      Array.from(word).length <= 32;
 }
 
 function validContext(context, language) {
@@ -490,7 +472,6 @@ module.exports.normalizeItems = normalizeItems;
 module.exports.normalizeEmojiItems = normalizeEmojiItems;
 module.exports.validEmoji = validEmoji;
 module.exports.isEmojiToken = isEmojiToken;
-module.exports.isPersonalName = isPersonalName;
 module.exports.lookupEmoji = lookupEmoji;
 module.exports.contextPath = contextPath;
 module.exports.MIN_PUBLIC_COUNT = MIN_PUBLIC_COUNT;
