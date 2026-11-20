@@ -36,6 +36,33 @@ class QuranSearchTest {
         assertEquals(listOf("2:255", "1:1"), found.map { it.referenceKey })
     }
 
+    @Test fun searchingWhileRecentIsSelectedStillSearchesTheWholeQuran() {
+        val found = QuranSearch.filter(
+            sample,
+            "القيوم",
+            selectedSurah = 1,
+            history = listOf("1:2"),
+            historyMode = true,
+        )
+        assertEquals(listOf("2:255"), found.map { it.referenceKey })
+    }
+
+    @Test fun matchingRecentVersesAreSuggestionsBeforeOtherSearchResults() {
+        val found = QuranSearch.filter(
+            sample,
+            "الله",
+            selectedSurah = 1,
+            history = listOf("1:2", "2:255", "1:1"),
+            historyMode = true,
+        )
+        assertEquals(listOf("2:255", "1:1"), found.map { it.referenceKey })
+    }
+
+    @Test fun selectedVerseUsesTheExactInsertionFormat() {
+        val verse = QuranVerse(1, "الفاتحة", 1, "الحمد لله رب العالمين")
+        assertEquals("{ الحمد لله رب العالمين } 【الفاتحة/الآية«1»】", verse.insertionText)
+    }
+
     @Test fun historyMovesDuplicatesToFrontAndKeepsOnlyTwenty() {
         val old = (1..20).map { "$it:1" }
         val moved = QuranSearch.addToHistory(old, "3:9")
