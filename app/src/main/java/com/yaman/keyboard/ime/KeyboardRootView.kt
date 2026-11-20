@@ -96,12 +96,14 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
     private var quranHistoryButton: FrameLayout? = null
     private var quranHistoryIcon: ImageView? = null
     private var quranResults: LinearLayout? = null
+    private var quranResultsScrollView: ScrollView? = null
     private var quranContentArea: LinearLayout? = null
     private var quranOuter: LinearLayout? = null
     private var quranSurahPopup: PopupWindow? = null
     private var quranSurahButton: View? = null
     private var selectedEmojiCategory = "flowers"
-    private val emojiScrollPositions = mutableMapOf<String, Int>()
+    private val pickerScrollPositions = PickerScrollPositionState()
+    private var emojiCategoryScrollView: HorizontalScrollView? = null
     private var emojiContentScrollView: ScrollView? = null
     private var displayedEmojiCategory: String? = null
     private var expandedClipIndex: Int? = null
@@ -308,8 +310,7 @@ private val specialColor get() = colors.special
     }
 
     fun setPanel(panel: String?) {
-        if (panel == "emo" && panel == selectedPanel) return
-        if (selectedPanel == "emo" && panel != "emo") rememberEmojiScrollPosition()
+        if (panel == selectedPanel) return
         if (panel != "quran") {
             quranSearchFocused = false
             quranSearchInput?.isCursorVisible = false
@@ -608,6 +609,7 @@ private val specialColor get() = colors.special
             return
         }
         if (selectedPanel == "emo") rememberEmojiScrollPosition()
+        if (selectedPanel == "quran") rememberQuranScrollPosition()
         body.removeAllViews()
         when {
             heightMode -> renderHeightMode()
@@ -624,6 +626,7 @@ private val specialColor get() = colors.special
         quranHistoryButton = null
         quranHistoryIcon = null
         quranResults = null
+        quranResultsScrollView = null
         quranContentArea = null
         quranOuter = null
         quranSurahButton = null
@@ -736,6 +739,7 @@ private val specialColor get() = colors.special
             isFillViewport = true
             clipToPadding = false
             overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+            setOnScrollChangeListener { _, _, scrollY, _, _ -> pickerScrollPositions.rememberQuranListScrollY(scrollY) }
         }
         val results = LinearLayout(context).apply {
             orientation = VERTICAL
@@ -743,8 +747,10 @@ private val specialColor get() = colors.special
             setPadding(dp(2), dp(3), dp(2), dp(10))
         }
         quranResults = results
+        quranResultsScrollView = scroll
         scroll.addView(results, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         contentArea.addView(scroll, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+        scroll.post { scroll.scrollTo(0, pickerScrollPositions.quranListScrollY) }
 
         if (quranSearchFocused) {
             detachKeyboardFromParent()
@@ -874,7 +880,6 @@ private val specialColor get() = colors.special
                 isFocusable = true
                 contentDescription = label("إدراج آية ${verse.ayahNumber} من سورة ${verse.surahName}", "Insert verse ${verse.ayahNumber} from ${verse.surahName}")
                 setOnClickListener {
-                    collapseQuranSearch()
                     listener.onUiAction("quran_insert", verse.referenceKey)
                 }
             }
@@ -1441,6 +1446,7 @@ private val specialColor get() = colors.special
             }
         }
         content.addView(handle, LayoutParams(LayoutParams.MATCH_PARENT, dp(38)))
+        detachKeyboardFromParent()
         content.addView(keyboard, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         val done = actionButton(label("تم", "Done"), accent, Color.WHITE) {
             heightMode = false
@@ -1497,7 +1503,9 @@ private val specialColor get() = colors.special
             isHorizontalScrollBarEnabled = false
             isFillViewport = false
             setBackgroundColor(panelColor)
+            setOnScrollChangeListener { _, scrollX, _, _, _ -> pickerScrollPositions.rememberEmojiCategoryStripScrollX(scrollX) }
         }
+        emojiCategoryScrollView = categoriesScroll
         val categories = LinearLayout(context).apply { orientation = HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_LTR; gravity = Gravity.CENTER_VERTICAL }
         EmojiCatalog.categories.forEach { category ->
             val tab = TextView(context).apply {
@@ -1600,13 +1608,14 @@ private val specialColor get() = colors.special
         val contentScroll = ScrollView(context).apply {
             isFillViewport = true
             clipToPadding = false
-            setOnScrollChangeListener { _, _, scrollY, _, _ -> emojiScrollPositions[contentCategory] = scrollY }
+            setOnScrollChangeListener { _, _, scrollY, _, _ -> pickerScrollPositions.rememberEmojiContentScrollY(contentCategory, scrollY) }
             addView(emojiContent, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         }
         displayedEmojiCategory = contentCategory
         emojiContentScrollView = contentScroll
         container.addView(contentScroll, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
-        contentScroll.post { contentScroll.scrollTo(0, emojiScrollPositions[selectedEmojiCategory] ?: 0) }
+        categoriesScroll.post { categoriesScroll.scrollTo(pickerScrollPositions.emojiCategoryStripScrollX, 0) }
+        contentScroll.post { contentScroll.scrollTo(0, pickerScrollPositions.emojiContentScrollY(selectedEmojiCategory)) }
         body.addView(container, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         addFloatingKeyboardButton()
         addFloatingEmojiDeleteButton()
@@ -1615,7 +1624,12 @@ private val specialColor get() = colors.special
     private fun rememberEmojiScrollPosition() {
         val category = displayedEmojiCategory ?: return
         val scroll = emojiContentScrollView ?: return
-        emojiScrollPositions[category] = scroll.scrollY
+        pickerScrollPositions.rememberEmojiContentScrollY(category, scroll.scrollY)
+        emojiCategoryScrollView?.let { pickerScrollPositions.rememberEmojiCategoryStripScrollX(it.scrollX) }
+    }
+
+    private fun rememberQuranScrollPosition() {
+        quranResultsScrollView?.let { pickerScrollPositions.rememberQuranListScrollY(it.scrollY) }
     }
 
     private fun configureEmojiRepeatPress(cell: TextView, item: EmojiItem) {
