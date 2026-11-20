@@ -158,7 +158,7 @@ class SuggestionEngine private constructor(
 
         val limit = if (language == Lang.AR) 4 else 3
         val result = scores.entries.sortedWith(
-            compareByDescending<Map.Entry<String, Double>, Int> { priorities[it.key] ?: 0 }
+            compareByDescending<Map.Entry<String, Double>> { priorities[it.key] ?: 0 }
                 .thenByDescending { it.value },
         ).take(limit)
             .map { format(it.key, prefix, sentenceStart) }
