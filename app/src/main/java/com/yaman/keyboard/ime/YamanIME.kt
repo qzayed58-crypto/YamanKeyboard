@@ -67,6 +67,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private val learnedEmojiContextsByLanguage = Lang.values().associateWith { linkedMapOf<String, LinkedHashMap<String, Int>>() }.toMutableMap()
     private val arabicDialectProfile = linkedMapOf<String, Int>()
     private val favoriteArabicPhrases = linkedMapOf<String, Int>()
+    private val arabicSuggestionDismissals = ArabicSuggestionDismissals()
     private val acceptedArabicPhrasePrefixes = linkedSetOf<List<String>>()
     private val acceptedArabicSuggestionTrail = mutableListOf<String>()
     private val learnedWords: LinkedHashMap<String, Int> get() = learnedWordsByLanguage.getValue(lang)
@@ -75,6 +76,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private val arabicDialectSuggestions by lazy { ArabicDialectSuggestions.load(this) }
     private val suggestionEngine by lazy { SuggestionEngine.load(this, arabicDialectSuggestions) }
     private val englishCommunityWords by lazy { englishVocabulary(this) }
+    private val communityPersonNames: Set<String> get() = CommunitySuggestions.personalNames(this, lang)
     private var communityResults = emptyList<String>()
     private var communityLookupKey = ""
     private var communityLookupAt = 0L
@@ -168,6 +170,8 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             return
         }
         val ic = currentInputConnection ?: return
+        if (lang == Lang.AR && actionDismissesArabicPhrases(action) &&
+            arabicSuggestionDismissals.dismissVisibleExcept()) persistArabicSuggestionDismissals()
         if (acceptedArabicPhrasePrefixes.isNotEmpty() &&
             (action is KeyAction.Text || action == KeyAction.Space || action == KeyAction.Backspace ||
                 action == KeyAction.Enter || action == KeyAction.SwitchLanguage)) {
@@ -182,14 +186,16 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 ic.commitText(t, 1)
                 if (shift == ShiftState.ON) shift = ShiftState.OFF
                 autoCap()
+                if (isWordBoundary(t)) finishArabicSuggestionAttempt()
             }
             KeyAction.Space -> {
                 learnCompletedWord()
                 ic.commitText(" ", 1)
                 autoCap()
+                finishArabicSuggestionAttempt()
             }
             KeyAction.Backspace -> sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
-            KeyAction.Enter -> { learnCompletedWord(); handleEnter() }
+            KeyAction.Enter -> { learnCompletedWord(); handleEnter(); finishArabicSuggestionAttempt() }
             KeyAction.Shift -> {
                 val now = SystemClock.uptimeMillis()
                 shift = when {
@@ -364,23 +370,32 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     }
 
     private fun currentSuggestions(prefs: KeyboardPreferences): List<String> {
-        if (symbols || prefs.fontSize < 1 || activePanel == "quran") return emptyList()
+        if (symbols || prefs.fontSize < 1 || activePanel == "quran") {
+            arabicSuggestionDismissals.finishAttempt()
+            return emptyList()
+        }
         val translationInputActive = activePanel == "translate" &&
             (root?.translationInputFocused == true || root?.translationPanelOpen != true)
         val before = if (translationInputActive) {
-            if (isSensitiveInput() || translationSelectionStart != translationSelectionEnd) return emptyList()
+            if (isSensitiveInput() || translationSelectionStart != translationSelectionEnd) {
+                arabicSuggestionDismissals.finishAttempt()
+                return emptyList()
+            }
             translationDraft
         } else {
-            val ic = currentInputConnection ?: return emptyList()
+            val ic = currentInputConnection ?: run { arabicSuggestionDismissals.finishAttempt(); return emptyList() }
             val type = currentInputEditorInfo?.inputType ?: 0
             val cls = type and InputType.TYPE_MASK_CLASS
-            if (cls != InputType.TYPE_CLASS_TEXT || isSensitiveInput() || ic.getSelectedText(0)?.isNotEmpty() == true) return emptyList()
-            ic.getTextBeforeCursor(120, 0)?.toString().orEmpty()
+            if (cls != InputType.TYPE_CLASS_TEXT || isSensitiveInput() || ic.getSelectedText(0)?.isNotEmpty() == true) {
+                arabicSuggestionDismissals.finishAttempt()
+                return emptyList()
+            }
+            ic.getTextBeforeCursor(4096, 0)?.toString().orEmpty()
         }
         if (CommunitySuggestions.sharingEnabled(this) && !translationInputActive && !isSensitiveInput()) {
             val match = Regex("[\\p{L}][\\p{L}\\p{M}'’]*$").find(before)
             val contextBeforeWord = if (match == null) before else before.dropLast(match.value.length)
-            val cue = CommunitySuggestions.safeCue(contextBeforeWord, lang, englishCommunityWords)
+            val cue = CommunitySuggestions.safeCue(contextBeforeWord, lang, englishCommunityWords, communityPersonNames)
             val lookupKey = cue?.let { "${lang.id}|$it" }.orEmpty()
             if (lookupKey.isNotEmpty()) {
                 val contextChanged = lookupKey != communityLookupKey
@@ -390,7 +405,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 }
                 if (contextChanged || SystemClock.elapsedRealtime() - communityLookupAt >= 24L * 60 * 60 * 1000) {
                     communityLookupAt = SystemClock.elapsedRealtime()
-                    CommunitySuggestions.lookup(this, lang, cue!!, englishCommunityWords) { words, received ->
+                    CommunitySuggestions.lookup(this, lang, cue!!, englishCommunityWords, communityPersonNames) { words, received ->
                         mainHandler.post {
                             if (CommunitySuggestions.sharingEnabled(this) && communityLookupKey == lookupKey && !isSensitiveInput()) {
                                 if (received) communityResults = words
@@ -412,7 +427,10 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         }
         if (!translationInputActive) updateCommunityEmojiLookup(before)
         val wordSuggestions = suggestionsForText(before, prefs)
-        if (translationInputActive) return wordSuggestions
+        if (translationInputActive) {
+            arabicSuggestionDismissals.finishAttempt()
+            return wordSuggestions
+        }
         val emojiContext = EmojiContextSuggestions.context(before, lang)
         val emojiSuggestions = EmojiContextSuggestions.suggest(
             context = emojiContext,
@@ -420,14 +438,20 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             learned = if (prefs.learnWords) learnedEmojiContextsByLanguage.getValue(lang) else emptyMap(),
             community = communityEmojiResults,
         )
-        return (emojiSuggestions + wordSuggestions).distinct().take(if (lang == Lang.AR) 4 else 3)
+        val visible = (emojiSuggestions + wordSuggestions).distinct().take(if (lang == Lang.AR) 4 else 3)
+        if (lang == Lang.AR) {
+            val match = Regex("[\\p{L}][\\p{L}\\p{M}'’]*$").find(before)
+            val context = if (match == null) before else before.dropLast(match.value.length)
+            arabicSuggestionDismissals.display(context, visible)
+        } else arabicSuggestionDismissals.finishAttempt()
+        return visible
     }
 
     private fun updateCommunityEmojiLookup(before: String) {
         val emojiContext = EmojiContextSuggestions.context(before, lang)
         val cue = emojiContext?.cue
         val eligible = emojiContext != null && CommunitySuggestions.safeEmojiCue(
-            emojiContext.cue, emojiContext.mode, lang, englishCommunityWords,
+            emojiContext.cue, emojiContext.mode, lang, englishCommunityWords, communityPersonNames,
         )
         if (eligible && CommunitySuggestions.sharingEnabled(this) && !isSensitiveInput()) {
             val context = emojiContext!!
@@ -439,7 +463,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             }
             if (contextChanged || SystemClock.elapsedRealtime() - communityEmojiLookupAt >= 24L * 60 * 60 * 1000) {
                 communityEmojiLookupAt = SystemClock.elapsedRealtime()
-                CommunitySuggestions.lookupEmoji(this, lang, context.mode, context.cue, englishCommunityWords) { emojis, received ->
+                CommunitySuggestions.lookupEmoji(this, lang, context.mode, context.cue, englishCommunityWords, communityPersonNames) { emojis, received ->
                     mainHandler.post {
                         if (CommunitySuggestions.sharingEnabled(this) && communityEmojiLookupKey == key && !isSensitiveInput()) {
                             if (received) communityEmojiResults = emojis
@@ -476,17 +500,21 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             personalArabicPhrases = if (prefs.learnWords && lang == Lang.AR) favoriteArabicPhrases else emptyMap(),
             acceptedDialectPrefixes = if (lang == Lang.AR) activePrefixes else emptySet(),
             dialectProfile = if (prefs.learnWords && lang == Lang.AR) arabicDialectProfile else emptyMap(),
+            dismissedArabicPhraseCounts = if (lang == Lang.AR) arabicSuggestionDismissals.dismissalCounts() else emptyMap(),
+            hiddenArabicPhrases = if (lang == Lang.AR) arabicSuggestionDismissals.hiddenPhrases() else emptySet(),
         )
     }
 
     private fun acceptSuggestion(word: String) {
         if (isSensitiveInput()) return
+        val ic = currentInputConnection ?: return
+        if (lang == Lang.AR && arabicSuggestionDismissals.dismissVisibleExcept(word)) persistArabicSuggestionDismissals()
         if (CommunitySuggestions.safeEmoji(word)) {
             acceptEmojiSuggestion(word)
+            finishArabicSuggestionAttempt()
             return
         }
-        val ic = currentInputConnection ?: return
-        val before = ic.getTextBeforeCursor(120, 0)?.toString().orEmpty()
+        val before = ic.getTextBeforeCursor(4096, 0)?.toString().orEmpty()
         val m = Regex("[\\p{L}][\\p{L}\\p{M}'’]*$").find(before)
         val prefixLength = m?.value?.length ?: 0
         val contextBefore = before.dropLast(prefixLength)
@@ -498,11 +526,12 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         noteAcceptedDialectSuggestion(word, contextBefore)
         contributeCompletedWord(word, contextBefore)
         shift = ShiftState.OFF; autoCap(); activePanel = null
+        finishArabicSuggestionAttempt()
     }
 
     private fun acceptEmojiSuggestion(emoji: String) {
         val ic = currentInputConnection ?: return
-        val before = ic.getTextBeforeCursor(120, 0)?.toString().orEmpty()
+        val before = ic.getTextBeforeCursor(4096, 0)?.toString().orEmpty()
         recordEmojiChoice(before, emoji)
         if (before.isNotEmpty() && !before.last().isWhitespace() && before.last() !in "([\"{") ic.commitText(" ", 1)
         ic.commitText("$emoji ", 1)
@@ -518,7 +547,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             return
         }
         if (isSensitiveInput()) return
-        val before = currentInputConnection?.getTextBeforeCursor(120, 0)?.toString().orEmpty()
+        val before = currentInputConnection?.getTextBeforeCursor(4096, 0)?.toString().orEmpty()
         val match = Regex("[\\p{L}][\\p{L}\\p{M}'’]*$").find(before) ?: return
         val contextBefore = before.dropLast(match.value.length)
         remember(match.value, contextBefore)
@@ -527,10 +556,17 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
 
     private fun contributeCompletedWord(word: String, contextBefore: String) {
         if (isSensitiveInput() || !CommunitySuggestions.sharingEnabled(this)) return
-        val cue = CommunitySuggestions.safeCue(contextBefore, lang, englishCommunityWords) ?: return
-        if (CommunitySuggestions.safeWord(word, lang, englishCommunityWords)) {
-            CommunitySuggestions.enqueue(this, lang, cue, word, englishCommunityWords)
+        val cue = CommunitySuggestions.safeCue(contextBefore, lang, englishCommunityWords, communityPersonNames) ?: return
+        if (CommunitySuggestions.safeWord(word, lang, englishCommunityWords, communityPersonNames)) {
+            CommunitySuggestions.enqueue(this, lang, cue, word, englishCommunityWords, communityPersonNames)
         }
+    }
+
+    private fun actionDismissesArabicPhrases(action: KeyAction): Boolean =
+        action is KeyAction.Text || action == KeyAction.Space || action == KeyAction.Enter
+
+    private fun finishArabicSuggestionAttempt() {
+        if (lang == Lang.AR) arabicSuggestionDismissals.finishAttempt()
     }
 
     private fun isWordBoundary(text: String): Boolean = text.any {
@@ -689,7 +725,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
 
     private fun insertEmojiRepeated(before: String, after: String, count: Int) {
         val ic = currentInputConnection ?: return
-        val textBeforeEmoji = ic.getTextBeforeCursor(120, 0)?.toString().orEmpty()
+        val textBeforeEmoji = ic.getTextBeforeCursor(4096, 0)?.toString().orEmpty()
         if (after.isEmpty() && CommunitySuggestions.safeEmoji(before)) recordEmojiChoice(textBeforeEmoji, before)
         ic.commitText(repeatedEmojiInsertion(before, after, count), 1)
         if (after.isNotEmpty()) {
@@ -720,7 +756,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             persistLearnedEmojiContexts(lang)
         }
         if (CommunitySuggestions.sharingEnabled(this)) {
-            CommunitySuggestions.enqueueEmoji(this, lang, context.mode, context.cue, emoji, englishCommunityWords)
+            CommunitySuggestions.enqueueEmoji(this, lang, context.mode, context.cue, emoji, englishCommunityWords, communityPersonNames)
         }
     }
 
@@ -1115,6 +1151,19 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         loadLearnedData()
         loadLearnedEmojiContexts()
         loadArabicDialectLearning()
+        runCatching {
+            val stored = JSONObject(localPrefs.getString("arabic_phrase_dismissals", "{}") ?: "{}")
+            val restored = buildMap {
+                stored.keys().forEach { key -> put(key, stored.optInt(key, 0)) }
+            }
+            arabicSuggestionDismissals.restore(restored)
+        }
+    }
+
+    private fun persistArabicSuggestionDismissals() {
+        val stored = JSONObject()
+        arabicSuggestionDismissals.dismissalCounts().forEach { (phrase, count) -> stored.put(phrase, count) }
+        localPrefs.edit().putString("arabic_phrase_dismissals", stored.toString()).apply()
     }
 
     private fun persistLearnedEmojiContexts(language: Lang) {

@@ -24,6 +24,8 @@ class SuggestionEngine private constructor(
         personalArabicPhrases: Map<String, Int> = emptyMap(),
         acceptedDialectPrefixes: Set<List<String>> = emptySet(),
         dialectProfile: Map<String, Int> = emptyMap(),
+        dismissedArabicPhraseCounts: Map<String, Int> = emptyMap(),
+        hiddenArabicPhrases: Set<String> = emptySet(),
     ): List<String> {
         val p = prefix.lowercase(Locale.ROOT)
         val words = if (language == Lang.AR) arabicWords else englishWords
@@ -44,14 +46,16 @@ class SuggestionEngine private constructor(
         var learnedPrefixMatch = false
 
         fun add(word: String, score: Double, priority: Int = 1, allowArabicPhrase: Boolean = false) {
-            val candidate = word.trim().lowercase(Locale.ROOT)
+            val candidate = word.trim().lowercase(Locale.ROOT).split(Regex("\\s+")).joinToString(" ")
             val validLongArabicPhrase = allowArabicPhrase && language == Lang.AR &&
                 candidate.split(Regex("\\s+")).filter(String::isNotBlank).let { parts ->
                     parts.size in 1..MAX_ARABIC_PHRASE_WORDS && parts.all { isSuggestionLanguageText(it, Lang.AR) }
                 }
             if (candidate.isBlank() || (!isSuggestionCandidateForLanguage(candidate, language) && !validLongArabicPhrase) ||
                 (p.isNotEmpty() && !candidate.startsWith(p)) ||
-                (p.isEmpty() && candidate == previous)) return
+                (p.isEmpty() && candidate == previous) ||
+                (language == Lang.AR && ' ' in candidate &&
+                    (candidate in hiddenArabicPhrases || (dismissedArabicPhraseCounts[candidate] ?: 0) >= ArabicSuggestionDismissals.DEFAULT_THRESHOLD))) return
             val existingPriority = priorities[candidate]
             when {
                 existingPriority == null || priority > existingPriority -> {

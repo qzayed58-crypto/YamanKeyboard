@@ -238,4 +238,38 @@ class SuggestionEngineTest {
         )
         assertEquals("وش السالفة يا رجال", result.first())
     }
+
+    @Test fun tenDismissalsHidePhraseAndKeepUsefulPersonalThenCommunityAlternatives() {
+        val result = engine.suggest(
+            prefix = "كيف",
+            beforeWord = "",
+            enabled = true,
+            language = Lang.AR,
+            personalArabicPhrases = mapOf("كيف حالك" to 100, "كيف أخبارك" to 20),
+            communityWords = listOf("كيفك"),
+            dismissedArabicPhraseCounts = mapOf("كيف حالك" to 10),
+        )
+
+        assertFalse("كيف حالك" in result)
+        assertEquals("كيف أخبارك", result.first())
+        assertTrue("كيفك" in result)
+        assertTrue(result.size >= 2)
+        assertEquals(result.size, result.distinct().size)
+    }
+
+    @Test fun immediateDismissalHidesOnlyTheCurrentArabicPhraseWithoutRaisingCommunityPriority() {
+        val result = engine.suggest(
+            prefix = "كيف",
+            beforeWord = "",
+            enabled = true,
+            language = Lang.AR,
+            personalArabicPhrases = mapOf("كيف حالك" to 50, "كيف أخبارك" to 5),
+            communityWords = listOf("كيفك"),
+            hiddenArabicPhrases = setOf("كيف حالك"),
+        )
+
+        assertFalse("كيف حالك" in result)
+        assertEquals("كيف أخبارك", result.first())
+        assertTrue(result.indexOf("كيف أخبارك") < result.indexOf("كيفك"))
+    }
 }

@@ -49,7 +49,7 @@ class EmojiContextSuggestionsTest {
         assertTrue(CommunitySuggestions.safeEmojiCue("thank you", EmojiContextMode.NEXT, Lang.EN, english))
         assertFalse(CommunitySuggestions.safeEmojiCue("name@example.com", EmojiContextMode.TRIGGER, Lang.EN, english))
         assertFalse(CommunitySuggestions.safeEmojiCue("123", EmojiContextMode.TRIGGER, Lang.EN, english))
-        assertTrue(CommunitySuggestions.safeEmojiCue("مضحك", EmojiContextMode.NEXT, Lang.AR, emptySet()))
+        assertTrue(CommunitySuggestions.safeEmojiCue("مضحك", EmojiContextMode.NEXT, Lang.AR, emptySet(), setOf("محمد")))
     }
 
     @Test fun validatesOneEmojiOrOneJoinedEmojiAndRejectsPlainTextSymbolsAndSequences() {

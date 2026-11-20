@@ -26,7 +26,7 @@ function request(body) {
   return { method: 'POST', headers: { 'content-type': 'application/json' }, body };
 }
 
-test('filters reject email-like strings, digits, symbols, uppercase English and non-common English words', () => {
+test('filters accept dictionary words only and keep known personal names local', () => {
   assert.equal(handler.validWord('hello', 'en'), true);
   assert.equal(handler.validWord('Hello', 'en'), false);
   assert.equal(handler.validWord('theremin', 'en'), false);
@@ -39,6 +39,10 @@ test('filters reject email-like strings, digits, symbols, uppercase English and 
   assert.equal(handler.validWord('name@example.com', 'en'), false);
   assert.equal(handler.validWord('hello!', 'en'), false);
   assert.equal(handler.validWord('عربي', 'en'), false);
+  assert.equal(handler.validWord('may', 'en'), false);
+  assert.equal(handler.validWord('محمد', 'ar'), false);
+  assert.equal(handler.validWord('احمد', 'ar'), false);
+  assert.equal(handler.isPersonalName('أحمد', 'ar'), true);
 });
 
 test('Arabic accepts Arabic letters only and rejects email, digits, symbols and English', () => {
@@ -50,12 +54,16 @@ test('Arabic accepts Arabic letters only and rejects email, digits, symbols and 
   assert.equal(handler.validWord('hello', 'ar'), false);
 });
 
-test('contexts contain only one or two plain words with no embedded punctuation', () => {
+test('English context has no word-count cap and Arabic context is limited to ten words', () => {
   assert.equal(handler.validContext('thank you', 'en'), true);
   assert.equal(handler.validContext('thank  you', 'en'), false);
-  assert.equal(handler.validContext('thank you now', 'en'), false);
+  assert.equal(handler.validContext('thank you now', 'en'), true);
+  assert.equal(handler.validContext(Array(100).fill('thank').join(' '), 'en'), true);
   assert.equal(handler.validContext('hello, you', 'en'), false);
   assert.equal(handler.validContext('أريد أن', 'ar'), true);
+  assert.equal(handler.validContext(Array(10).fill('أريد').join(' '), 'ar'), true);
+  assert.equal(handler.validContext(Array(11).fill('أريد').join(' '), 'ar'), false);
+  assert.equal(handler.validContext('أنا محمد', 'ar'), false);
 });
 
 test('emoji trigger contexts allow short lowercase prefixes of common English words only', () => {
@@ -78,6 +86,8 @@ test('contribution payload groups normalized pairs and enforces batch limits', (
   assert.equal(grouped.get('hello world').get('today'), 1);
   assert.equal(handler.normalizeItems('en', [{ context: 'hello', next: 'secret123', count: 1 }]), null);
   assert.equal(handler.normalizeItems('en', [{ context: 'Hello', next: 'world', count: 1 }]), null);
+  assert.equal(handler.normalizeItems('en', [{ context: 'thank you now', next: 'world', count: 1 }]).size, 1);
+  assert.equal(handler.normalizeItems('ar', [{ context: Array(11).fill('أريد').join(' '), next: 'مرحبا', count: 1 }]), null);
 });
 
 test('emoji tokens must be one catalog emoji; plain numbers, email, and unrelated symbols are rejected', () => {
@@ -157,6 +167,19 @@ test('missing server token fails closed and never makes an outbound request', as
     env: {}, fetchImpl: async () => { outgoing = true; throw new Error('must not run'); },
   });
   assert.equal(res.statusCode, 503);
+  assert.equal(outgoing, false);
+});
+
+test('transport byte limit rejects oversized payloads without making an outbound request', async () => {
+  const res = makeRes();
+  let outgoing = false;
+  const context = Array(4000).fill('thank').join(' ');
+  await handler(request({ action: 'contribute', language: 'en', items: [{ context, next: 'world', count: 1 }] }), res, {
+    env: { GITHUB_SUGGESTIONS_TOKEN: 'test-token' },
+    fetchImpl: async () => { outgoing = true; throw new Error('must not run'); },
+  });
+  assert.equal(res.statusCode, 413);
+  assert.deepEqual(JSON.parse(res.body), { error: 'payload_too_large' });
   assert.equal(outgoing, false);
 });
 

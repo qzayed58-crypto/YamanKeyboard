@@ -878,7 +878,7 @@ private val specialColor get() = colors.special
             SettingCard("font_weight", "B", label("سمك الأحرف", "Letter weight"), weightLabel(lastPrefs.fontWeight)),
             SettingCard("theme", "◐", label("المظهر", "Theme"), themeLabel(lastPrefs.theme)),
             SettingCard("learn_words", "◉", label("تعلّم الكلمات", "Word learning"), if (lastPrefs.learnWords) label("مفعّل", "On") else label("متوقف", "Off")),
-            SettingCard("community_sharing", "⇧", label("مشاركة السياقات", "Share context counts"), if (lastPrefs.communitySharing) label("مفعّل", "On") else label("متوقف", "Off")),
+            SettingCard("community_sharing", "⇧", label("مشاركة الكلمات والسياقات", "Share words & contexts"), if (lastPrefs.communitySharing) label("مفعّل", "On") else label("متوقف", "Off")),
         )
         items.chunked(2).forEach { pair ->
             val row = LinearLayout(context).apply {
@@ -892,8 +892,8 @@ private val specialColor get() = colors.special
             panel.addView(row, LayoutParams(LayoutParams.MATCH_PARENT, dp(90)))
         }
         panel.addView(title(label(
-            "بعد ظهور إشعار الخصوصية، تبدأ مشاركة العدّادات وارتباطات السياق بالإيموجي المختار افتراضيًا، وقد يُرسل cue قصير لطلب اقتراحات المجتمع. يمكنك إيقافها هنا؛ عند الإيقاف يتوقف الرفع والبحث المشترك. لا تُرسل الجمل أو كلمات المرور أو البريد أو الأرقام العادية أو الرموز الأخرى غير الإيموجي المختار.",
-            "After the first-run privacy notice, aggregate counts and context-to-selected-emoji associations may be shared, and a short cue may be sent for community lookups. Turn it off here to stop uploads and community lookups. No sentences, passwords, email, plain number text, or symbols other than the selected emoji are sent."
+            "بعد إشعار الخصوصية، قد تُرسل عدّادات مجمّعة للكلمات والسياقات المصفّاة. كلمات الإنجليزية من قائمة مفردات موثوقة، دون حدّ ثابت لعدد كلمات السياق؛ والعربية واللهجات بحروف عربية فقط وبحد أقصى 10 كلمات في السياق. تُستبعد الأسماء الشائعة المعروفة بقائمة محلية. لا يُرسل النص كما أُدخل أو سجلّ ضغطات، بل كلمات وسياقات اجتازت الفلاتر؛ وتظل ارتباطات الإيموجي المختار الحالية ضمن المشاركة. يمكنك إيقافها هنا لإيقاف الرفع والبحث المشترك.",
+            "After the privacy notice, aggregate counts for filtered words and contexts may be shared. English words must be in a trusted vocabulary, with no fixed context word-count cap; Arabic and dialect words use Arabic letters only, with at most 10 words per context. Common names on the local blocklist are excluded. Raw input and keystroke logs are not sent; only words and contexts that pass the filters are sent. Existing selected-emoji associations remain part of sharing. Turn it off here to stop uploads and community lookups."
         )).apply {
             textSize = 12f
             setTextColor(mutedColor)
