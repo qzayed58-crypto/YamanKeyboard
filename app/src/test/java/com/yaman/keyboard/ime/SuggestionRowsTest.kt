@@ -4,22 +4,37 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class SuggestionRowsTest {
-    @Test fun splitsTheFirstFourAndNextThreeInOrder() {
+    @Test fun topRowGetsTheNextFourOlderItemsAndMiddleRowGetsThreeNewestItems() {
         val rows = splitSuggestionRows((1..9).map { "word$it" })
-        assertEquals(listOf("word1", "word2", "word3", "word4"), rows.compact)
-        assertEquals(listOf("word5", "word6", "word7"), rows.expanded)
+        assertEquals(listOf("word4", "word5", "word6", "word7"), rows.compact)
+        assertEquals(listOf("word1", "word2", "word3"), rows.expanded)
+        assertEquals((1..7).map { "word$it" }, rows.expanded + rows.compact)
     }
 
     @Test fun shortListsKeepAvailableSuggestionsWithoutPadding() {
         val rows = splitSuggestionRows(listOf("one", "two", "three", "four", "five"))
-        assertEquals(listOf("one", "two", "three", "four"), rows.compact)
-        assertEquals(listOf("five"), rows.expanded)
+        assertEquals(listOf("four", "five"), rows.compact)
+        assertEquals(listOf("one", "two", "three"), rows.expanded)
+    }
+
+    @Test fun topRowShowsEveryCandidateUntilTheSevenItemSplitApplies() {
+        assertEquals(listOf("one", "two", "three", "four"), topSuggestionCandidates(listOf("one", "two", "three", "four"), true, 4))
+        assertEquals(listOf("four", "five"), topSuggestionCandidates(listOf("one", "two", "three", "four", "five"), true, 4))
+        assertEquals(listOf("word4", "word5", "word6", "word7"), topSuggestionCandidates((1..7).map { "word$it" }, true, 4))
+        assertEquals(listOf("one", "two", "three"), topSuggestionCandidates(listOf("one", "two", "three", "four"), false, 3))
     }
 
     @Test fun removesEmptyAndDuplicateSuggestionsAndCapsAtSeven() {
         val rows = splitSuggestionRows(listOf("one", "", "two", "two", "three", "four", "five", "six", "seven", "eight"))
-        assertEquals(listOf("one", "two", "three", "four"), rows.compact)
-        assertEquals(listOf("five", "six", "seven"), rows.expanded)
+        assertEquals(listOf("four", "five", "six", "seven"), rows.compact)
+        assertEquals(listOf("one", "two", "three"), rows.expanded)
+    }
+
+    @Test fun middleRowCentersNewestAndPlacesPreviousRightAndThirdLeft() {
+        val newestFirst = listOf("newest", "previous", "third")
+        // RTL child order is physically right-to-left; LTR child order is physically left-to-right.
+        assertEquals(listOf("previous", "newest", "third"), middleSuggestionChildOrder(newestFirst, rightToLeft = true))
+        assertEquals(listOf("third", "newest", "previous"), middleSuggestionChildOrder(newestFirst, rightToLeft = false))
     }
 
     @Test fun middleRowStaysToolbarUntilInputHasTextAndReturnsWhenItIsEmpty() {

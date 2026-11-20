@@ -14,6 +14,11 @@ on:
         description: APK version code to publish
         required: true
         type: string
+      publish_release:
+        description: Publish the signed APK after independent verification
+        required: false
+        default: false
+        type: boolean
 
 concurrency:
   group: android-ci-${{ github.ref }}
@@ -101,13 +106,13 @@ jobs:
           path: app/build/outputs/apk/release/app-release.apk
 
       - name: Start SSH agent for release repository
-        if: env.HAS_PUBLISH_SECRETS == 'true' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+        if: env.HAS_PUBLISH_SECRETS == 'true' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && github.event.inputs.publish_release == 'true'
         uses: webfactory/ssh-agent@v0.9.0
         with:
           ssh-private-key: ${{ secrets.RELEASE_DEPLOY_KEY }}
 
       - name: Publish signed APK
-        if: env.HAS_PUBLISH_SECRETS == 'true' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+        if: env.HAS_PUBLISH_SECRETS == 'true' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && github.event.inputs.publish_release == 'true'
         env:
           VERSION_CODE: ${{ env.RELEASE_VERSION_CODE }}
           VERSION_NAME: ${{ env.RELEASE_VERSION_NAME }}

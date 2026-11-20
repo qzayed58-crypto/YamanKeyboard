@@ -24,7 +24,6 @@ import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.EditText
 import android.widget.LinearLayout
-import android.widget.PopupMenu
 import android.widget.PopupWindow
 import android.widget.ScrollView
 import android.widget.TextView
@@ -483,7 +482,10 @@ private val specialColor get() = colors.special
         toggle.addView(toggleIcon, FrameLayout.LayoutParams(dp(23), dp(23), Gravity.CENTER))
         toolbar.addView(toggle, LayoutParams(dp(46), dp(46)).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) })
 
-        val middleSuggestions = splitSuggestionRows(suggestionsNow).expanded
+        val middleSuggestions = middleSuggestionChildOrder(
+            splitSuggestionRows(suggestionsNow).expanded,
+            rightToLeft = keyboardLayout.id == "ar",
+        )
         val middle = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER
@@ -533,10 +535,10 @@ private val specialColor get() = colors.special
         if (suggestions.visibility == View.GONE) return
         val arabicSuggestions = keyboardLayout.id == "ar"
         val suggestionCount = if (lastPrefs.sevenSuggestions || arabicSuggestions) 4 else 3
-        suggestions.layoutDirection = if (arabicSuggestions) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_INHERIT
-        val compactSuggestions = if (lastPrefs.sevenSuggestions) splitSuggestionRows(suggestionsNow).compact else suggestionsNow.take(suggestionCount)
+        suggestions.layoutDirection = if (arabicSuggestions || lastPrefs.sevenSuggestions) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_INHERIT
+        val compactSuggestions = topSuggestionCandidates(suggestionsNow, lastPrefs.sevenSuggestions, suggestionCount)
         val displaySuggestions = compactSuggestions.toMutableList()
-        if (arabicSuggestions && displaySuggestions.isNotEmpty()) {
+        if (arabicSuggestions && (!lastPrefs.sevenSuggestions || suggestionsNow.size <= 4) && displaySuggestions.isNotEmpty()) {
             val preferred = displaySuggestions.removeAt(0)
             displaySuggestions.add(minOf(1, displaySuggestions.size), preferred)
         }
@@ -561,13 +563,29 @@ private val specialColor get() = colors.special
 
     private fun showSuggestionDeletePopup(anchor: View, word: String): Boolean {
         if (word.isBlank()) return false
-        PopupMenu(context, anchor).apply {
-            menu.add(label("حذف الاقتراح", "Delete suggestion")).setOnMenuItemClickListener {
-                listener.onUiAction("delete_suggestion", word)
-                true
-            }
-            show()
+        val danger = Color.parseColor("#E5484D")
+        val deleteButton = TextView(context).apply {
+            text = label("حذف الاقتراح", "Delete suggestion")
+            textSize = 14f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setTextColor(danger)
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            background = roundedStroke(keyColor, 8, danger, dp(2))
+            contentDescription = label("حذف هذا الاقتراح", "Delete this suggestion")
+            isClickable = true
+            isFocusable = true
         }
+        val popup = PopupWindow(deleteButton, dp(164), dp(50), true).apply {
+            isOutsideTouchable = true
+            setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+            elevation = dp(8).toFloat()
+        }
+        deleteButton.setOnClickListener {
+            popup.dismiss()
+            listener.onUiAction("delete_suggestion", word)
+        }
+        popup.showAsDropDown(anchor, 0, dp(4))
         return true
     }
 

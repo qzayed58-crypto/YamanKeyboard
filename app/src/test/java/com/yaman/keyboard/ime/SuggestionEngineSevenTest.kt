@@ -37,9 +37,9 @@ class SuggestionEngineSevenTest {
         )
         val rows = splitSuggestionRows(result)
         assertEquals(lastSeven, result)
-        assertEquals(lastSeven.take(4), rows.compact)
-        assertEquals(lastSeven.drop(4), rows.expanded)
-        assertEquals(lastSeven, rows.compact + rows.expanded)
+        assertEquals(lastSeven.drop(3), rows.compact)
+        assertEquals(lastSeven.take(3), rows.expanded)
+        assertEquals(lastSeven, rows.expanded + rows.compact)
     }
 
     @Test fun englishRecentContextAlsoUsesTheSameSevenContinuationHistory() {
@@ -69,5 +69,17 @@ class SuggestionEngineSevenTest {
         )
         assertTrue(hidden !in result)
         assertTrue(result.size >= 4)
+    }
+
+    @Test fun persistedDeletionFiltersBundledDefaultSuggestionsWhenTheyLoadAgain() {
+        val storedSuppression = SuggestionSuppressionState(setOf("the"))
+        val result = engine.suggest(
+            prefix = "t",
+            beforeWord = "",
+            language = Lang.EN,
+            maxSuggestions = 7,
+            suppressedCandidates = storedSuppression.hiddenCandidates(),
+        )
+        assertTrue(result.none { it.equals("the", ignoreCase = true) })
     }
 }

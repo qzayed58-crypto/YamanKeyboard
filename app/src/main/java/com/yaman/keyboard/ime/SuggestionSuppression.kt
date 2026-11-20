@@ -2,45 +2,65 @@ package com.yaman.keyboard.ime
 
 import java.util.Locale
 
-/** Temporary, in-memory hiding of deleted suggestions for the current input context only. */
-internal class SuggestionSuppressionState {
-    private var contextKey: String? = null
+/** Local hidden suggestions remain suppressed until their full text is manually typed. */
+internal class SuggestionSuppressionState(initiallySuppressed: Iterable<String> = emptyList()) {
     private val hidden = linkedSetOf<String>()
+    private val manualInput = StringBuilder()
 
-    fun updateContext(nextContextKey: String) {
-        if (contextKey != nextContextKey) {
-            contextKey = nextContextKey
-            hidden.clear()
-        }
+    init {
+        load(initiallySuppressed)
     }
 
-    fun suppress(candidate: String) {
-        candidate.trim().lowercase(Locale.ROOT).takeIf(String::isNotBlank)?.let(hidden::add)
+    fun load(candidates: Iterable<String>) {
+        hidden.clear()
+        candidates.map(::normalize).filter(String::isNotBlank).forEach(hidden::add)
+        resetManualProgress()
     }
 
-    fun isSuppressed(candidate: String): Boolean = candidate.trim().lowercase(Locale.ROOT) in hidden
+    fun suppress(candidate: String): Boolean {
+        val normalized = normalize(candidate)
+        if (normalized.isBlank()) return false
+        resetManualProgress()
+        return hidden.add(normalized)
+    }
+
+    fun isSuppressed(candidate: String): Boolean = normalize(candidate) in hidden
 
     fun hiddenCandidates(): Set<String> = hidden.toSet()
 
-    /** A manually retyped full word or phrase makes that suggestion eligible again. */
-    fun clearIfWritten(textBeforeCursor: String) {
-        val typed = textBeforeCursor.trimEnd().lowercase(Locale.ROOT)
-        hidden.removeAll { candidate ->
-            typed.endsWith(candidate) &&
-                (typed.length == candidate.length || typed[typed.length - candidate.length - 1].isWhitespace())
+    /** Only text entered through manual key input is recorded; selection, paste and dictation do not count. */
+    fun noteManualInput(text: String): Boolean {
+        var changed = false
+        text.forEach { char ->
+            if (isBoundary(char)) changed = clearCompletedSuggestion() || changed
+            manualInput.append(char)
+            if (manualInput.length > MAX_MANUAL_INPUT) {
+                manualInput.delete(0, manualInput.length - MAX_MANUAL_INPUT)
+            }
         }
+        return changed
     }
-}
 
-/** Mirrors the context window used by the one shared local continuation learner. */
-internal fun suggestionContextKey(text: String, language: Lang): String {
-    val prefix = Regex("[\\p{L}][\\p{L}\\p{M}'’]*$").find(text)?.value.orEmpty()
-    val context = if (prefix.isEmpty()) text else text.dropLast(prefix.length)
-    val maxWords = if (language == Lang.AR) 3 else 2
-    return Regex("[\\p{L}][\\p{L}\\p{M}'’]*").findAll(context)
-        .map { it.value.lowercase(Locale.ROOT) }
-        .filter { isSuggestionLanguageText(it, language) }
-        .toList()
-        .takeLast(maxWords)
-        .joinToString(" ")
+    fun resetManualProgress() {
+        manualInput.setLength(0)
+    }
+
+    private fun clearCompletedSuggestion(): Boolean {
+        val typed = manualInput.toString().trimEnd().lowercase(Locale.ROOT)
+        if (typed.isEmpty()) return false
+        val completed = hidden.filter { candidate ->
+            typed.endsWith(candidate) &&
+                (typed.length == candidate.length || isBoundary(typed[typed.length - candidate.length - 1]))
+        }.toSet()
+        return hidden.removeAll(completed)
+    }
+
+    private fun normalize(candidate: String): String = candidate.trim().lowercase(Locale.ROOT)
+
+    private fun isBoundary(char: Char): Boolean =
+        char.isWhitespace() || char in ".,!?:;،؛؟()[]{}\""
+
+    companion object {
+        private const val MAX_MANUAL_INPUT = 2048
+    }
 }

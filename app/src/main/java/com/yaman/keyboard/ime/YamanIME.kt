@@ -105,6 +105,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         super.onStartInputView(info, restarting)
         val editorIdentity = listOf(info.packageName.orEmpty(), info.fieldId.toString(), info.fieldName.orEmpty(), info.inputType.toString()).joinToString("|")
         if (!restarting || activeEditorIdentity != editorIdentity) clearAcceptedDialectSuggestions()
+        if (!restarting || activeEditorIdentity != editorIdentity) suggestionSuppression.resetManualProgress()
         val keepTranslationPanel = TranslationDraftPolicy.shouldKeepPanelOpen(
             panelOpen = activePanel == "translate",
             restarting = restarting,
@@ -164,6 +165,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         }
         if (activePanel == "translate" && root?.translationInputFocused == true) {
             handleTranslationKey(action)
+            recordManualSuggestionKey(action)
             refresh()
             return
         }
@@ -180,16 +182,25 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 if (t.length == 1 && t in listOf(",", ".", "!", "?", ":", ";", "،", "؛", "؟") &&
                     ic.getTextBeforeCursor(1, 0)?.toString() == " ") ic.deleteSurroundingText(1, 0)
                 ic.commitText(t, 1)
+                recordManualSuggestionKey(action, t)
                 if (shift == ShiftState.ON) shift = ShiftState.OFF
                 autoCap()
             }
             KeyAction.Space -> {
                 learnCompletedWord()
                 ic.commitText(" ", 1)
+                recordManualSuggestionKey(action, " ")
                 autoCap()
             }
-            KeyAction.Backspace -> sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
-            KeyAction.Enter -> { learnCompletedWord(); handleEnter() }
+            KeyAction.Backspace -> {
+                recordManualSuggestionKey(action)
+                sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
+            }
+            KeyAction.Enter -> {
+                learnCompletedWord()
+                recordManualSuggestionKey(action, "\n")
+                handleEnter()
+            }
             KeyAction.Shift -> {
                 val now = SystemClock.uptimeMillis()
                 shift = when {
@@ -215,6 +226,26 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         )
         if (!keepEmojiPanel && !keepTranslationPanelVisible && action != KeyAction.SwitchLanguage && action != KeyAction.SwitchSymbols && action != KeyAction.SwitchHarakat && action != KeyAction.SwitchLetters) activePanel = null
         if (!keepEmojiPanel || keepTranslationPanelVisible) refresh()
+    }
+
+    private fun recordManualSuggestionKey(action: KeyAction, insertedText: String? = null) {
+        val changed = when (action) {
+            is KeyAction.Text -> suggestionSuppression.noteManualInput(insertedText ?: action.text)
+            KeyAction.Space -> suggestionSuppression.noteManualInput(insertedText ?: " ")
+            KeyAction.Enter -> suggestionSuppression.noteManualInput(insertedText ?: "\n")
+            KeyAction.Backspace -> {
+                suggestionSuppression.resetManualProgress()
+                false
+            }
+            else -> false
+        }
+        if (changed) persistSuggestionSuppression()
+    }
+
+    private fun persistSuggestionSuppression() {
+        localPrefs.edit()
+            .putStringSet("suppressed_suggestions", suggestionSuppression.hiddenCandidates())
+            .apply()
     }
 
     override fun onUiAction(action: String, value: String) {
@@ -256,13 +287,17 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             }
             "height_mode" -> activePanel = null
             "toolbar_order" -> KeyboardPreferences.set(this, "toolbar_order", value)
-            "suggest" -> acceptSuggestion(value)
+            "suggest" -> {
+                suggestionSuppression.resetManualProgress()
+                acceptSuggestion(value)
+            }
             "delete_suggestion" -> {
-                suggestionSuppression.suppress(value)
+                if (suggestionSuppression.suppress(value)) persistSuggestionSuppression()
                 refresh()
             }
             "suggestion_toolbar" -> suggestionToolbarDismissed = true
             "letter_shortcut_insert" -> {
+                suggestionSuppression.resetManualProgress()
                 // Insert the selected local shortcut directly; never pass it through word learning or community contribution.
                 if (activePanel == "translate" && root?.translationInputFocused == true) {
                     replaceTranslationSelection(value)
@@ -273,8 +308,12 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                     autoCap()
                 }
             }
-            "translation_clear" -> clearTranslationInput()
+            "translation_clear" -> {
+                suggestionSuppression.resetManualProgress()
+                clearTranslationInput()
+            }
             "clip_paste" -> {
+                suggestionSuppression.resetManualProgress()
                 clipAt(value.toIntOrNull())?.let { currentInputConnection?.commitText(it.text, 1) }
                 activePanel = null
             }
@@ -289,6 +328,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                     val verse = runCatching { QuranCatalog.load(this).verse(value) }.getOrNull()
                     val input = currentInputConnection
                     if (verse != null && input?.commitText(verse.insertionText, 1) == true) {
+                        suggestionSuppression.resetManualProgress()
                         val updatedHistory = QuranSearch.addToHistory(quranHistory, verse.referenceKey)
                         quranHistory.clear()
                         quranHistory.addAll(updatedHistory)
@@ -297,8 +337,12 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                     }
                 }
             }
-            "emoji_insert" -> insertEmoji(value, "")
+            "emoji_insert" -> {
+                suggestionSuppression.resetManualProgress()
+                insertEmoji(value, "")
+            }
             "emoji_repeat" -> {
+                suggestionSuppression.resetManualProgress()
                 val parts = value.split('\u0000', limit = 3)
                 val count = parts.getOrNull(0)?.toIntOrNull()
                 val before = parts.getOrNull(1).orEmpty()
@@ -308,6 +352,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 }
             }
             "emoji_pair" -> {
+                suggestionSuppression.resetManualProgress()
                 val parts = value.split('\u0000', limit = 2)
                 if (parts.size == 2) insertEmoji(parts[0], parts[1])
             }
@@ -395,8 +440,6 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             if (cls != InputType.TYPE_CLASS_TEXT || isSensitiveInput() || ic.getSelectedText(0)?.isNotEmpty() == true) return emptyList()
             ic.getTextBeforeCursor(120, 0)?.toString().orEmpty()
         }
-        suggestionSuppression.updateContext(suggestionContextKey(before, lang))
-        suggestionSuppression.clearIfWritten(before)
         val wordSuggestions = suggestionsForText(before, prefs)
         if (translationInputActive) return wordSuggestions
         val emojiContext = EmojiContextSuggestions.context(before, lang)
@@ -436,6 +479,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     }
 
     private fun acceptSuggestion(word: String) {
+        suggestionSuppression.resetManualProgress()
         if (isSensitiveInput()) return
         if (EmojiContextSuggestions.isEligibleEmoji(word)) {
             acceptEmojiSuggestion(word)
@@ -791,6 +835,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         if (previous.isNotEmpty() && ic.getTextBeforeCursor(previous.length, 0)?.toString() == previous) {
             ic.deleteSurroundingText(previous.length, 0)
         }
+        suggestionSuppression.resetManualProgress()
         ic.commitText(text, 1)
         lastTranslationOutput = text
     }
@@ -952,6 +997,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     }
 
     private fun onSpeechText(text: String) {
+        suggestionSuppression.resetManualProgress()
         if (dictationTarget == TARGET_TRANSLATION) {
             val insertionPoint = minOf(translationSelectionStart, translationSelectionEnd)
                 .coerceIn(0, translationDraft.length)
@@ -1040,6 +1086,10 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     }
 
     private fun loadLocalData() {
+        suggestionSuppression.load(
+            runCatching { localPrefs.getStringSet("suppressed_suggestions", emptySet()).orEmpty() }
+                .getOrDefault(emptySet()),
+        )
         runCatching {
             val a = JSONArray(localPrefs.getString("clipboard_history", "[]"))
             for (i in 0 until a.length()) {
