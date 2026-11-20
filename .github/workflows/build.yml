@@ -5,6 +5,12 @@ on:
       - context-stats
   pull_request:
   workflow_dispatch:
+    inputs:
+      publish_raw_0_1_57:
+        description: 'One-time: publish verified 0.1.57 APK to raw update URL'
+        required: false
+        default: false
+        type: boolean
 
 concurrency:
   group: android-ci-${{ github.ref }}
@@ -12,6 +18,7 @@ concurrency:
 
 jobs:
   build:
+    if: ${{ inputs.publish_raw_0_1_57 != true }}
     runs-on: ubuntu-latest
     env:
       HAS_SIGNING_SECRETS: ${{ secrets.KEYSTORE_BASE64 != '' && secrets.KEYSTORE_PASSWORD != '' && secrets.KEY_ALIAS != '' && secrets.KEY_PASSWORD != '' }}
@@ -101,3 +108,58 @@ jobs:
             git commit -m "Publish YamanKeyboard $VERSION_NAME ($VERSION_CODE)"
             git push origin HEAD:main
           fi
+
+  publish_verified_raw_0_1_57:
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/feature/local-arabic-dialects-20261120' && inputs.publish_raw_0_1_57 == true }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+    steps:
+      - name: Download the independently verified signed build from run 59
+        uses: actions/download-artifact@v4
+        with:
+          name: yaman-keyboard-release
+          path: ${{ runner.temp }}/verified-release
+          github-token: ${{ github.token }}
+          run-id: 44741313398
+      - name: Verify exact APK digest
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/verified-release"
+          echo '6b8a68b1ae9412566504c796f65b09faf731f9264c680f0b9b72d4f610a21435  app-release.apk' | sha256sum -c -
+      - name: Check public repository state before loading the deploy key
+        run: |
+          set -euo pipefail
+          git clone https://github.com/qzayed58-crypto/YamanKeyboard-Releases.git "$RUNNER_TEMP/releases-057"
+          cd "$RUNNER_TEMP/releases-057"
+          test "$(git rev-parse HEAD)" = '100c10231359a383e941cf5333fb5fe6e6457560'
+          tags="$(git ls-remote --tags origin refs/tags/v0.1.57 refs/tags/v0.1.57^{})"
+          test -z "$tags"
+          test "$(tr -d '\r\n\t ' < YamanKeyboard-version.txt)" = '0.1.56'
+      - name: Start SSH agent for release repository
+        uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.RELEASE_DEPLOY_KEY }}
+      - name: Update raw APK only without triggering the old release workflow
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/ssh"
+          chmod 700 "$RUNNER_TEMP/ssh"
+          printf '%s\n' 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl' > "$RUNNER_TEMP/ssh/known_hosts"
+          chmod 600 "$RUNNER_TEMP/ssh/known_hosts"
+          export GIT_SSH_COMMAND="ssh -o UserKnownHostsFile=$RUNNER_TEMP/ssh/known_hosts -o StrictHostKeyChecking=yes"
+          cd "$RUNNER_TEMP/releases-057"
+          remote_head="$(git ls-remote origin refs/heads/main)"
+          test "$remote_head" = $'100c10231359a383e941cf5333fb5fe6e6457560\trefs/heads/main'
+          tags="$(git ls-remote --tags origin refs/tags/v0.1.57 refs/tags/v0.1.57^{})"
+          test -z "$tags"
+          cp "$RUNNER_TEMP/verified-release/app-release.apk" YamanKeyboard-latest.apk
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- YamanKeyboard-latest.apk
+          test "$(git diff --cached --name-only)" = 'YamanKeyboard-latest.apk'
+          git commit -m 'Publish YamanKeyboard 0.1.57 APK [skip ci]'
+          git remote set-url origin git@github.com:qzayed58-crypto/YamanKeyboard-Releases.git
+          git push origin HEAD:main
+          pushed="$(git ls-remote origin refs/heads/main)"
+          test "$pushed" = "$(git rev-parse HEAD)"$'\trefs/heads/main'
