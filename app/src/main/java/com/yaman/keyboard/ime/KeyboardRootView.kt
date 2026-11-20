@@ -43,6 +43,8 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
     private var suppressTranslationSelectionEvents = false
     val translationInputFocused: Boolean
         get() = translationFieldFocused
+    val translationPanelOpen: Boolean
+        get() = selectedPanel == "translate"
     private var translationFieldFocused = false
     private var translationSelectionStart = 0
     private var translationSelectionEnd = 0
@@ -343,7 +345,11 @@ private val specialColor get() = colors.special
                 val tint = if (selected || recording) Color.WHITE else textColor
                 imageTintList = ColorStateList.valueOf(tint)
                 contentDescription = null
-                if (id == "mic") background = oval(if (recording) Color.parseColor("#E5484D") else withAlpha(accent, 64))
+                if (id == "mic") {
+                    background = oval(if (recording) Color.parseColor("#E5484D") else withAlpha(accent, 64))
+                    scaleX = 0.8f
+                    scaleY = 0.8f
+                }
             }
             val iconSize = if (id == "mic") dp(38) else dp(25)
             frame.addView(icon, FrameLayout.LayoutParams(iconSize, iconSize, Gravity.CENTER))
@@ -374,7 +380,7 @@ private val specialColor get() = colors.special
 
     private fun renderSuggestions() {
         suggestions.removeAllViews()
-        suggestions.visibility = if (suggestionsNow.isEmpty() || keyboardLayout.id !in setOf("en", "ar") || selectedPanel != null) View.GONE else View.VISIBLE
+        suggestions.visibility = if (suggestionsNow.isEmpty() || keyboardLayout.id !in setOf("en", "ar") || (selectedPanel != null && selectedPanel != "translate")) View.GONE else View.VISIBLE
         if (suggestions.visibility == View.GONE) return
         val arabicSuggestions = keyboardLayout.id == "ar"
         val suggestionCount = if (arabicSuggestions) 4 else 3

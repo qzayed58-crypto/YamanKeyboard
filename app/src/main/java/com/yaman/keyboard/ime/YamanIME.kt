@@ -309,11 +309,22 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
 
     private fun currentSuggestions(prefs: KeyboardPreferences): List<String> {
         if (symbols || prefs.fontSize < 1) return emptyList()
-        val ic = currentInputConnection ?: return emptyList()
-        val type = currentInputEditorInfo?.inputType ?: 0
-        val cls = type and InputType.TYPE_MASK_CLASS
-        if (cls != InputType.TYPE_CLASS_TEXT || isSensitiveInput() || ic.getSelectedText(0)?.isNotEmpty() == true) return emptyList()
-        val before = ic.getTextBeforeCursor(120, 0)?.toString().orEmpty()
+        val translationInputActive = activePanel == "translate" &&
+            (root?.translationInputFocused == true || root?.translationPanelOpen != true)
+        val before = if (translationInputActive) {
+            if (isSensitiveInput() || translationSelectionStart != translationSelectionEnd) return emptyList()
+            translationDraft
+        } else {
+            val ic = currentInputConnection ?: return emptyList()
+            val type = currentInputEditorInfo?.inputType ?: 0
+            val cls = type and InputType.TYPE_MASK_CLASS
+            if (cls != InputType.TYPE_CLASS_TEXT || isSensitiveInput() || ic.getSelectedText(0)?.isNotEmpty() == true) return emptyList()
+            ic.getTextBeforeCursor(120, 0)?.toString().orEmpty()
+        }
+        return suggestionsForText(before, prefs)
+    }
+
+    private fun suggestionsForText(before: String, prefs: KeyboardPreferences): List<String> {
         val match = Regex("[\\p{L}][\\p{L}\\p{M}'’]*$").find(before)
         val prefix = match?.value.orEmpty()
         val context = if (prefix.isEmpty()) before else before.dropLast(prefix.length)
