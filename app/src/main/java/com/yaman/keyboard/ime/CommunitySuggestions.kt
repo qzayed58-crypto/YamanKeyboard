@@ -32,10 +32,13 @@ object CommunitySuggestions {
     private const val DAILY_WORK = "community_suggestions_daily"
     private val inFlightLookups = mutableSetOf<String>()
 
+    internal fun isSharingActive(communitySharing: Boolean, noticeShown: Boolean): Boolean =
+        communitySharing && noticeShown
+
     /** Boolean distinguishes a successful empty lookup from a network failure. */
     fun sharingEnabled(context: Context): Boolean {
         val prefs = KeyboardPreferences.read(context)
-        return prefs.communityNoticeShown && prefs.communitySharing
+        return isSharingActive(prefs.communitySharing, prefs.communityNoticeShown)
     }
 
     fun safeWord(word: String, language: Lang, vocabulary: Set<String>): Boolean {

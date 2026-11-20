@@ -56,19 +56,23 @@ class MainActivity : AppCompatActivity() {
             if (prefs.getBoolean("community_sharing", true)) CommunitySuggestions.enable(this)
             return
         }
-        AlertDialog.Builder(this)
+        val dialog = AlertDialog.Builder(this)
             .setTitle("اقتراحات المجتمع")
-            .setMessage("لتحسين الاقتراحات، قد يُرسل آخر سياق مكتمل من كلمة أو كلمتين مؤقتًا لطلب اقتراحات المجتمع. يُحفظ في GitHub ضمن خادم المشروع السياق والكلمة التالية مع عدد مرات ارتباطها، لا الجملة الكاملة. تشمل المشاركة الكلمات العربية، ومن الإنجليزية الكلمات الشائعة المكتوبة بحروف صغيرة. لا تُرسل الجمل الكاملة أو سجل الكتابة أو كلمات المرور أو البريد الإلكتروني أو الرموز أو الأرقام، ولا تعمل في الحقول الحساسة. يبقى التعلم الشخصي على جهازك. المشاركة مفعّلة افتراضيًا بعد الإقرار بهذا الإشعار باختيار «متابعة مع التفعيل»، ويمكن اختيار «إيقاف المشاركة» الآن أو إيقافها لاحقًا من إعدادات لوحة المفاتيح. تبقى الإحصاءات المجمّعة التي دُمجت سابقًا ضمن المجموع، وتُحذف العناصر غير المرسلة عند الإيقاف.")
-            .setPositiveButton("متابعة مع التفعيل") { _, _ ->
-                prefs.edit().putBoolean("community_sharing", true).putBoolean("community_notice_shown", true).apply()
-                CommunitySuggestions.enable(this)
-            }
+            .setMessage("لتحسين الاقتراحات، قد تُرسل كلمة أو كلمتان مكتملتان مع الكلمة التالية كإحصاءات مجمّعة لاقتراحات المجتمع. يحفظ خادم المشروع في GitHub السياق والكلمة التالية وعدد مرات ارتباطهما، لا الجملة الكاملة أو سجل الكتابة أو معرّف المستخدم أو الجهاز. تشمل المشاركة كلمات عربية وكلمات إنجليزية شائعة مكتوبة بأحرف صغيرة. تُستبعد كلمات المرور والحقول الحساسة والبريد الإلكتروني والرموز والأرقام، ويبقى التعلم الشخصي على جهازك. في التثبيت الجديد تكون المشاركة مفعّلة تلقائيًا بعد عرض هذا الإشعار؛ وإذا كانت قد أوقفت مسبقًا فتبقى متوقفة. يمكنك إيقافها الآن أو لاحقًا من إعدادات لوحة المفاتيح. عند الإيقاف تُحذف العناصر غير المرسلة، أما الإحصاءات المجمّعة سابقًا فتبقى ضمن المجموع.")
+            .setPositiveButton("حسنًا") { _, _ -> }
             .setNegativeButton("إيقاف المشاركة") { _, _ ->
                 prefs.edit().putBoolean("community_sharing", false).putBoolean("community_notice_shown", true).apply()
                 CommunitySuggestions.clear(this)
             }
             .setCancelable(false)
-            .show()
+            .create()
+        dialog.setOnShowListener {
+            // The notice is now visible; discard any pre-notice queue before default-on sharing.
+            CommunitySuggestions.clear(this)
+            prefs.edit().putBoolean("community_notice_shown", true).apply()
+            if (prefs.getBoolean("community_sharing", true)) CommunitySuggestions.enable(this)
+        }
+        dialog.show()
     }
 
     override fun onNewIntent(intent: Intent) {
