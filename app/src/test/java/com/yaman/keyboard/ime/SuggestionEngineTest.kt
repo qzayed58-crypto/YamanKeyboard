@@ -7,6 +7,15 @@ import org.junit.Test
 
 class SuggestionEngineTest {
     private val engine = SuggestionEngine.defaultForTests()
+    private val dialectCorpus = ArabicDialectSuggestions.fromText(
+        """
+            1. اللهجة السعودية (4 جملة وتعبير)
+            وش السالفة يا رجال بعدين روح البيت قبل المغرب
+            وين رايح الحين
+            والله انك صادق
+            وضعك اليوم جميل
+        """.trimIndent(),
+    )
 
     @Test fun englishPrefixReturnsThreeMatchingSuggestions() {
         val result = engine.suggest("th", "", enabled = false)
@@ -191,5 +200,42 @@ class SuggestionEngineTest {
             language = Lang.AR,
         )
         assertTrue(result.isEmpty())
+    }
+
+    @Test fun dialectSeedsOfferOneWordAtATimeAndOnlyUnlockRemainderAfterTwoAcceptedWords() {
+        val dialectEngine = SuggestionEngine.defaultForTests(dialectCorpus)
+        val firstStep = dialectEngine.suggest("و", "", enabled = true, language = Lang.AR)
+        assertEquals(4, firstStep.size)
+        assertTrue(firstStep.all { ' ' !in it })
+
+        val secondStep = dialectEngine.suggest("", "وش", enabled = true, language = Lang.AR)
+        assertTrue(secondStep.isNotEmpty())
+        assertTrue(secondStep.all { ' ' !in it })
+
+        val beforeSecondTap = dialectEngine.suggest("", "وش السالفة", enabled = true, language = Lang.AR)
+        assertFalse(beforeSecondTap.contains("يا رجال"))
+
+        val afterSecondTap = dialectEngine.suggest(
+            prefix = "",
+            beforeWord = "وش السالفة",
+            enabled = true,
+            language = Lang.AR,
+            acceptedDialectPrefixes = setOf(listOf("وش", "السالفة")),
+        )
+        assertEquals(4, afterSecondTap.size)
+        assertEquals(4, afterSecondTap.toSet().size)
+        assertEquals(1, afterSecondTap.count { ' ' in it })
+        assertEquals("يا رجال بعدين روح البيت قبل المغرب", afterSecondTap.last())
+    }
+
+    @Test fun aUsedArabicPhraseIsPromotedAsAPersonalFavoriteFromItsFirstTypedCharacters() {
+        val result = engine.suggest(
+            prefix = "وش",
+            beforeWord = "",
+            enabled = true,
+            language = Lang.AR,
+            personalArabicPhrases = mapOf("وش السالفة يا رجال" to 5),
+        )
+        assertEquals("وش السالفة يا رجال", result.first())
     }
 }
