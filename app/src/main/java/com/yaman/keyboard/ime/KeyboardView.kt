@@ -45,6 +45,9 @@ class KeyboardView(context: android.content.Context) : View(context) {
         set(v) { field = v; invalidate() }
     var spaceLabel: String = ""
         set(v) { field = v; invalidate() }
+    var nextSpaceLabel: String = ""
+        set(v) { field = v; invalidate() }
+    var languageSwitchEnabled: Boolean = true
     var harakatPopupVisible: Boolean = false
         set(v) { field = v; invalidate() }
     var preferences: KeyboardPreferences = KeyboardPreferences()
@@ -145,7 +148,7 @@ class KeyboardView(context: android.content.Context) : View(context) {
     private fun labelFor(k: Key): String = when (k.action) {
         is KeyAction.Text -> if (shift != ShiftState.OFF && layout.id != "ar" && layout.id != "harakat") k.label.uppercase() else k.label
         KeyAction.Enter -> enterLabel
-        KeyAction.Space -> if (spaceSwitched) "‹ ${if (spaceLabel == "English") "العربية" else "English"} ›" else "‹ $spaceLabel ›"
+        KeyAction.Space -> if (spaceSwitched && languageSwitchEnabled) "‹ $nextSpaceLabel ›" else "‹ $spaceLabel ›"
         KeyAction.Shift -> if (shift == ShiftState.CAPS) "⇪" else "⇧"
         else -> k.label
     }
@@ -343,7 +346,7 @@ class KeyboardView(context: android.content.Context) : View(context) {
                     popupIndex = ((e.x - popupLeft) / popupItemW).toInt().coerceIn(0, popupItems.size - 1)
                     invalidate()
                 } else if (spaceStartX != null) {
-                    val changed = abs(e.x - spaceStartX!!) >= dp(40f)
+                    val changed = KeyboardLanguagePolicy.shouldSwitchOnSpaceSwipe(e.x - spaceStartX!!, dp(40f), languageSwitchEnabled)
                     if (changed != spaceSwitched) { spaceSwitched = changed; invalidate() }
                 } else if (pressed?.key?.action != KeyAction.Backspace && pressed != null && hit(e.x, e.y) !== pressed) {
                     cancelPress()
@@ -360,7 +363,8 @@ class KeyboardView(context: android.content.Context) : View(context) {
                     return true
                 }
                 val p = pressed
-                val switchLanguage = spaceStartX != null && spaceSwitched
+                val switchLanguage = spaceStartX != null &&
+                    KeyboardLanguagePolicy.shouldSwitchOnSpaceSwipe(e.x - spaceStartX!!, dp(40f), languageSwitchEnabled)
                 if (popupItems.isNotEmpty()) listener?.onKey(KeyAction.Text(popupItems[popupIndex]))
                 else if (switchLanguage) listener?.onKey(KeyAction.SwitchLanguage)
                 else if (p != null && !repeating && !longPressHandled) listener?.onKey(p.key.action)

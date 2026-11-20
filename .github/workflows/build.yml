@@ -5,6 +5,15 @@ on:
       - context-stats
   pull_request:
   workflow_dispatch:
+    inputs:
+      release_version_name:
+        description: APK version name to publish
+        required: true
+        type: string
+      release_version_code:
+        description: APK version code to publish
+        required: true
+        type: string
 
 concurrency:
   group: android-ci-${{ github.ref }}
@@ -16,6 +25,8 @@ jobs:
     env:
       HAS_SIGNING_SECRETS: ${{ secrets.KEYSTORE_BASE64 != '' && secrets.KEYSTORE_PASSWORD != '' && secrets.KEY_ALIAS != '' && secrets.KEY_PASSWORD != '' }}
       HAS_PUBLISH_SECRETS: ${{ secrets.KEYSTORE_BASE64 != '' && secrets.KEYSTORE_PASSWORD != '' && secrets.KEY_ALIAS != '' && secrets.KEY_PASSWORD != '' && secrets.RELEASE_DEPLOY_KEY != '' }}
+      RELEASE_VERSION_NAME: ${{ github.event.inputs.release_version_name || format('0.1.{0}', github.run_number) }}
+      RELEASE_VERSION_CODE: ${{ github.event.inputs.release_version_code || github.run_number }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -25,7 +36,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with: { node-version: '20' }
-      - name: Vercel API unit tests
+      - name: API unit tests
         run: node --test api/suggestions.test.js
 
       - name: Unit tests + debug APK
@@ -51,7 +62,25 @@ jobs:
           KEYSTORE_PASSWORD="$KEYSTORE_PASSWORD" \
           KEY_ALIAS="$KEY_ALIAS" \
           KEY_PASSWORD="$KEY_PASSWORD" \
-          gradle assembleRelease -PversionCode="$GITHUB_RUN_NUMBER" -PversionName="0.1.$GITHUB_RUN_NUMBER" --stacktrace
+          [[ "$RELEASE_VERSION_CODE" =~ ^[0-9]+$ ]]
+          [[ "$RELEASE_VERSION_NAME" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          gradle assembleRelease -PversionCode="$RELEASE_VERSION_CODE" -PversionName="$RELEASE_VERSION_NAME" --stacktrace
+
+      - name: Verify signed release APK and upgrade compatibility
+        if: env.HAS_SIGNING_SECRETS == 'true' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+        env:
+          RELEASE_VERSION_CODE: ${{ env.RELEASE_VERSION_CODE }}
+          RELEASE_VERSION_NAME: ${{ env.RELEASE_VERSION_NAME }}
+        run: |
+          set -euo pipefail
+          apk="app/build/outputs/apk/release/app-release.apk"
+          test -s "$apk"
+          build_tools="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+          "$build_tools/apksigner" verify --verbose "$apk"
+          signer_sha256="$("$build_tools/apksigner" verify --print-certs "$apk" | awk '/Signer #1 certificate SHA-256 digest:/ {print $NF}')"
+          test "$signer_sha256" = "8fa371b454ec0edd14639837baf35f726ce43ac4d2d01c3a90a43c5a0be3d5d0"
+          badging="$("$build_tools/aapt" dump badging "$apk")"
+          grep -F "package: name='com.yaman.keyboard' versionCode='${RELEASE_VERSION_CODE}' versionName='${RELEASE_VERSION_NAME}'" <<< "$badging"
 
       - uses: actions/upload-artifact@v4
         if: env.HAS_SIGNING_SECRETS == 'true' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
@@ -68,8 +97,8 @@ jobs:
       - name: Publish signed APK
         if: env.HAS_PUBLISH_SECRETS == 'true' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
         env:
-          VERSION_CODE: ${{ github.run_number }}
-          VERSION_NAME: 0.1.${{ github.run_number }}
+          VERSION_CODE: ${{ env.RELEASE_VERSION_CODE }}
+          VERSION_NAME: ${{ env.RELEASE_VERSION_NAME }}
         run: |
           set -euo pipefail
           apk="app/build/outputs/apk/release/app-release.apk"

@@ -27,6 +27,8 @@ import android.widget.LinearLayout
 import android.widget.PopupWindow
 import android.widget.ScrollView
 import android.widget.TextView
+import androidx.appcompat.widget.AppCompatCheckBox
+import androidx.appcompat.widget.SwitchCompat
 import com.yaman.keyboard.translate.LocalTranslationEngine
 import com.yaman.keyboard.translate.TranslationLanguages
 import java.util.Locale
@@ -83,6 +85,7 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
 
     private var selectedPanel: String? = null
     private var settingsSubpanel: String? = null
+    private var settingsParentSubpanel: String? = null
     private var quranCatalog: QuranCatalog? = null
     private var quranSelectedSurah = 1
     private var quranSearchQuery = ""
@@ -112,6 +115,7 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
     private var micListening = false
     private var dictationTarget = "host"
     private var suggestionsNow: List<String> = emptyList()
+    private var expandedSuggestionMode = false
     private var keyboardLayout: KeyboardLayout = KeyboardLayouts.english
     private var shiftState = ShiftState.OFF
     private var enterText = "⏎"
@@ -266,6 +270,7 @@ private val specialColor get() = colors.special
         harakatPopupOpen: Boolean = false,
     ) {
         lastPrefs = prefs
+        if (!prefs.sevenSuggestions) expandedSuggestionMode = false
         keyboardLayout = layout
         shiftState = shift
         enterText = enterLabel
@@ -293,6 +298,9 @@ private val specialColor get() = colors.special
         keyboard.shift = shift
         keyboard.enterLabel = enterLabel
         keyboard.spaceLabel = lang.displayName
+        val nextKeyboardLanguage = KeyboardLanguagePolicy.nextLanguage(lang.id, prefs.enabledKeyboardLanguages)
+        keyboard.nextSpaceLabel = Lang.values().firstOrNull { it.id == nextKeyboardLanguage }?.displayName.orEmpty()
+        keyboard.languageSwitchEnabled = prefs.enabledKeyboardLanguages.size > 1
         updateTranslationBar()
         renderToolbar()
         renderSuggestions()
@@ -325,11 +333,21 @@ private val specialColor get() = colors.special
         }
         if (panel != "translate") targetPickerOpen = false
         if (panel != null) heightMode = false
-        if (panel != "set") settingsSubpanel = null
+        if (panel != "set") {
+            settingsSubpanel = null
+            settingsParentSubpanel = null
+        }
         updateTranslationBar()
         renderToolbar()
         renderSuggestions()
         renderBody()
+    }
+
+    fun setExpandedSuggestionMode(active: Boolean) {
+        val next = active && lastPrefs.sevenSuggestions
+        if (expandedSuggestionMode == next) return
+        expandedSuggestionMode = next
+        renderToolbar()
     }
 
     fun setTranslationInputFocused(focused: Boolean) {
@@ -369,6 +387,10 @@ private val specialColor get() = colors.special
 
     private fun renderToolbar() {
         toolbar.removeAllViews()
+        if (isExpandedSuggestionToolbarVisible()) {
+            renderExpandedSuggestionToolbar()
+            return
+        }
         val icons = mapOf(
             "set" to com.yaman.keyboard.R.drawable.ic_tool_settings,
             "quran" to com.yaman.keyboard.R.drawable.ic_tool_quran,
@@ -439,14 +461,79 @@ private val specialColor get() = colors.special
         }
     }
 
+    private fun isExpandedSuggestionToolbarVisible(): Boolean =
+        lastPrefs.sevenSuggestions && expandedSuggestionMode && suggestionsNow.size > 4 &&
+            keyboardLayout.id in setOf("ar", "en") && (selectedPanel == null || selectedPanel == "translate")
+
+    private fun renderExpandedSuggestionToolbar() {
+        toolbar.layoutDirection = View.LAYOUT_DIRECTION_LTR
+        val toggle = FrameLayout(context).apply {
+            contentDescription = label("العودة إلى شريط الأدوات", "Return to keyboard toolbar")
+            isClickable = true
+            isFocusable = true
+            background = oval(accent)
+            setOnClickListener { listener.onUiAction("suggestion_toolbar") }
+        }
+        val toggleIcon = ImageView(context).apply {
+            setImageResource(com.yaman.keyboard.R.drawable.ic_tool_three_squares)
+            imageTintList = ColorStateList.valueOf(Color.WHITE)
+            contentDescription = null
+        }
+        toggle.addView(toggleIcon, FrameLayout.LayoutParams(dp(23), dp(23), Gravity.CENTER))
+        toolbar.addView(toggle, LayoutParams(dp(46), dp(46)).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) })
+
+        val middleSuggestions = splitSuggestionRows(suggestionsNow).expanded
+        val middle = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER
+            layoutDirection = if (keyboardLayout.id == "ar") View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+        }
+        repeat(3) { index ->
+            if (index > 0) {
+                middle.addView(View(context).apply { setBackgroundColor(withAlpha(textColor, 48)) }, LayoutParams(dp(1), dp(24)))
+            }
+            val word = middleSuggestions.getOrNull(index).orEmpty()
+            val suggestion = TextView(context).apply {
+                text = word
+                textSize = 17f
+                gravity = Gravity.CENTER
+                setTextColor(textColor)
+                isClickable = word.isNotEmpty()
+                isFocusable = word.isNotEmpty()
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                setOnClickListener { if (word.isNotEmpty()) listener.onUiAction("suggest", word) }
+            }
+            middle.addView(suggestion, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
+        }
+        toolbar.addView(middle, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f).apply { setMargins(dp(2), 0, dp(2), 0) })
+
+        val mic = FrameLayout(context).apply {
+            contentDescription = label("الإملاء الصوتي", "Voice typing")
+            isClickable = true
+            isFocusable = true
+            isSoundEffectsEnabled = false
+            background = oval(if (micListening) Color.parseColor("#E5484D") else withAlpha(accent, 76))
+            setOnClickListener { listener.onUiAction("tool", "mic") }
+        }
+        val micIcon = ImageView(context).apply {
+            setImageResource(com.yaman.keyboard.R.drawable.ic_tool_microphone)
+            imageTintList = ColorStateList.valueOf(Color.WHITE)
+            contentDescription = null
+        }
+        mic.addView(micIcon, FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER))
+        toolbar.addView(mic, LayoutParams(dp(46), dp(46)).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) })
+    }
+
     private fun renderSuggestions() {
         suggestions.removeAllViews()
         suggestions.visibility = if (suggestionsNow.isEmpty() || keyboardLayout.id !in setOf("en", "ar") || (selectedPanel != null && selectedPanel != "translate")) View.GONE else View.VISIBLE
         if (suggestions.visibility == View.GONE) return
         val arabicSuggestions = keyboardLayout.id == "ar"
-        val suggestionCount = if (arabicSuggestions) 4 else 3
+        val suggestionCount = if (lastPrefs.sevenSuggestions || arabicSuggestions) 4 else 3
         suggestions.layoutDirection = if (arabicSuggestions) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_INHERIT
-        val displaySuggestions = suggestionsNow.take(suggestionCount).toMutableList()
+        val compactSuggestions = if (lastPrefs.sevenSuggestions) splitSuggestionRows(suggestionsNow).compact else suggestionsNow.take(suggestionCount)
+        val displaySuggestions = compactSuggestions.toMutableList()
         if (arabicSuggestions && displaySuggestions.isNotEmpty()) {
             val preferred = displaySuggestions.removeAt(0)
             displaySuggestions.add(minOf(1, displaySuggestions.size), preferred)
@@ -865,20 +952,34 @@ private val specialColor get() = colors.special
     private data class SettingCard(val key: String, val icon: String, val title: String, val value: String)
 
     private fun settingsPanel(panel: LinearLayout) {
-        if (settingsSubpanel != null) {
-            settingsChoices(panel, settingsSubpanel!!)
-            return
+        when (settingsSubpanel) {
+            "letters" -> { lettersSettingsPanel(panel); return }
+            "languages" -> { languagesSettingsPanel(panel); return }
+            null -> Unit
+            else -> { settingsChoices(panel, settingsSubpanel!!); return }
         }
+
+        panel.addView(settingsSectionHeading(label("إعدادات لوحة المفاتيح", "Keyboard settings")), LayoutParams(LayoutParams.MATCH_PARENT, dp(34)))
+        panel.addView(
+            settingCard(SettingCard("key_height", "↕", label("ارتفاع المفاتيح", "Key height"), lastPrefs.keyHeight.toString())),
+            LayoutParams(LayoutParams.MATCH_PARENT, dp(82)).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) },
+        )
+        panel.addView(sevenSuggestionsToggleCard(), LayoutParams(LayoutParams.MATCH_PARENT, dp(74)).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) })
+        panel.addView(lettersSectionCard(), LayoutParams(LayoutParams.MATCH_PARENT, dp(74)).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) })
+
+        panel.addView(settingsSectionHeading(label("المظهر", "Appearance")), LayoutParams(LayoutParams.MATCH_PARENT, dp(34)))
+        panel.addView(
+            settingCard(SettingCard("theme", "◐", label("المظهر", "Appearance"), themeLabel(lastPrefs.theme))),
+            LayoutParams(LayoutParams.MATCH_PARENT, dp(82)).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) },
+        )
+
+        panel.addView(settingsSectionHeading(label("اللغات", "Languages")), LayoutParams(LayoutParams.MATCH_PARENT, dp(34)))
+        panel.addView(keyboardLanguagesEntryCard(), LayoutParams(LayoutParams.MATCH_PARENT, dp(82)).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) })
+
+        panel.addView(settingsSectionHeading(label("إعدادات أخرى", "Other settings")), LayoutParams(LayoutParams.MATCH_PARENT, dp(34)))
         val items = listOf(
-            SettingCard("key_height", "↕", label("ارتفاع المفاتيح", "Key height"), lastPrefs.keyHeight.toString()),
-            SettingCard("default_language", "◎", label("اللغة الافتراضية", "Default language"), if (lastPrefs.defaultLanguage == "ar") "العربية" else "English"),
             SettingCard("app_language", "▯", label("لغة التطبيق", "App language"), if (lastPrefs.appLanguage == "system") label("النظام", "System") else if (lastPrefs.appLanguage == "ar") "العربية" else "English"),
-            SettingCard("font_size", "Aa", label("حجم الأحرف", "Letter size"), sizeLabel(lastPrefs.fontSize)),
-            SettingCard("key_gap", "⊞", label("تباعد المفاتيح", "Key spacing"), gapLabel(lastPrefs.keyGap)),
-            SettingCard("font_weight", "B", label("سمك الأحرف", "Letter weight"), weightLabel(lastPrefs.fontWeight)),
-            SettingCard("theme", "◐", label("المظهر", "Theme"), themeLabel(lastPrefs.theme)),
             SettingCard("learn_words", "◉", label("تعلّم الكلمات", "Word learning"), if (lastPrefs.learnWords) label("مفعّل", "On") else label("متوقف", "Off")),
-            SettingCard("community_sharing", "⇧", label("مشاركة السياقات", "Share context counts"), if (lastPrefs.communitySharing) label("مفعّل", "On") else label("متوقف", "Off")),
         )
         items.chunked(2).forEach { pair ->
             val row = LinearLayout(context).apply {
@@ -901,8 +1002,213 @@ private val specialColor get() = colors.special
         }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
     }
 
+    private fun settingsSectionHeading(text: String): TextView = title(text).apply {
+        textSize = 15f
+        typeface = Typeface.DEFAULT_BOLD
+        setPadding(dp(6), dp(4), dp(6), 0)
+    }
+
+    private fun sevenSuggestionsToggleCard(): View {
+        val card = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+            setPadding(dp(10), dp(6), dp(10), dp(6))
+            background = roundedStroke(keyColor, 14, withAlpha(textColor, 20), dp(1))
+            isClickable = true
+            isFocusable = true
+        }
+        val info = LinearLayout(context).apply {
+            orientation = VERTICAL
+            gravity = if (isArabic) Gravity.RIGHT or Gravity.CENTER_VERTICAL else Gravity.LEFT or Gravity.CENTER_VERTICAL
+            layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+        }
+        info.addView(title(label("سبعة اقتراحات", "Seven suggestions")).apply {
+            textSize = 14f
+            typeface = Typeface.create("sans-serif", Typeface.BOLD)
+        }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        info.addView(title(if (lastPrefs.sevenSuggestions) label("مفعّل", "On") else label("متوقف", "Off")).apply {
+            textSize = 12f
+            setTextColor(mutedColor)
+        }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        card.addView(info, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(4), 0, dp(6), 0) })
+
+        val toggle = SwitchCompat(context).apply {
+            isChecked = lastPrefs.sevenSuggestions
+            contentDescription = label("تفعيل سبعة اقتراحات", "Enable seven suggestions")
+            thumbTintList = ColorStateList.valueOf(Color.WHITE)
+            trackTintList = checkedColorList(Color.parseColor("#3D76EE"), Color.parseColor("#9E9EA3"))
+            showText = false
+            setOnCheckedChangeListener { _, checked -> listener.onUiAction("setting", "seven_suggestions|$checked") }
+        }
+        card.addView(toggle, LayoutParams(dp(54), dp(44)))
+        card.setOnClickListener { listener.onUiAction("setting", "seven_suggestions|${!lastPrefs.sevenSuggestions}") }
+        return card
+    }
+
+    private fun lettersSectionCard(): View {
+        val card = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+            setPadding(dp(8), dp(6), dp(8), dp(6))
+            background = roundedStroke(keyColor, 14, withAlpha(textColor, 20), dp(1))
+            isClickable = true
+            isFocusable = true
+            setOnClickListener {
+                settingsParentSubpanel = null
+                settingsSubpanel = "letters"
+                renderBody()
+            }
+        }
+        val icon = TextView(context).apply {
+            text = "Aa"
+            textSize = 17f
+            gravity = Gravity.CENTER
+            setTextColor(textColor)
+            background = rounded(withAlpha(accent, 52), 12)
+        }
+        card.addView(icon, LayoutParams(dp(42), dp(42)).apply { setMargins(dp(3), 0, dp(3), 0) })
+        val info = LinearLayout(context).apply {
+            orientation = VERTICAL
+            gravity = if (isArabic) Gravity.RIGHT or Gravity.CENTER_VERTICAL else Gravity.LEFT or Gravity.CENTER_VERTICAL
+            layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+        }
+        info.addView(title(label("الأحرف", "Letters")).apply {
+            textSize = 14f
+            typeface = Typeface.create("sans-serif", Typeface.BOLD)
+        }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        info.addView(title(label("الحجم، التباعد، السمك", "Size, spacing, weight")).apply {
+            textSize = 12f
+            setTextColor(mutedColor)
+        }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        card.addView(info, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(4), 0, dp(4), 0) })
+        card.addView(title(if (isArabic) "‹" else "›").apply { gravity = Gravity.CENTER; textSize = 20f }, LayoutParams(dp(28), dp(42)))
+        return card
+    }
+
+    private fun keyboardLanguagesEntryCard(): View {
+        val names = lastPrefs.enabledKeyboardLanguages.mapNotNull { id -> Lang.values().firstOrNull { it.id == id }?.displayName }
+        return settingCard(SettingCard("languages", "◎", label("لغات لوحة المفاتيح", "Keyboard languages"), names.joinToString("، ")))
+    }
+
+    private fun lettersSettingsPanel(panel: LinearLayout) {
+        settingsSubpanelHeader(panel, label("الأحرف", "Letters")) {
+            settingsSubpanel = null
+            settingsParentSubpanel = null
+            renderBody()
+        }
+        panel.addView(title(label("كل إعداد داخل إطار مستقل.", "Each control is in its own card.")).apply {
+            textSize = 12f
+            setTextColor(mutedColor)
+        }, LayoutParams(LayoutParams.MATCH_PARENT, dp(30)))
+        val items = listOf(
+            SettingCard("font_size", "Aa", label("حجم الأحرف", "Letter size"), sizeLabel(lastPrefs.fontSize)),
+            SettingCard("key_gap", "⊞", label("تباعد المفاتيح", "Key spacing"), gapLabel(lastPrefs.keyGap)),
+            SettingCard("font_weight", "B", label("سمك الأحرف", "Letter weight"), weightLabel(lastPrefs.fontWeight)),
+        )
+        items.forEach { item ->
+            panel.addView(settingCard(item), LayoutParams(LayoutParams.MATCH_PARENT, dp(82)).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) })
+        }
+    }
+
+    private fun languagesSettingsPanel(panel: LinearLayout) {
+        settingsSubpanelHeader(panel, label("اللغات", "Languages")) {
+            settingsSubpanel = null
+            settingsParentSubpanel = null
+            renderBody()
+        }
+        panel.addView(title(label("اللغة الافتراضية أولاً، ثم اللغات المتاحة للتبديل.", "Choose the default first, then the languages available to switch between.")).apply {
+            textSize = 12f
+            setTextColor(mutedColor)
+        }, LayoutParams(LayoutParams.MATCH_PARENT, dp(38)))
+        val defaultName = Lang.values().firstOrNull { it.id == lastPrefs.defaultLanguage }?.displayName ?: Lang.EN.displayName
+        panel.addView(
+            settingCard(SettingCard("default_language", "◎", label("اللغة الافتراضية", "Default language"), defaultName)),
+            LayoutParams(LayoutParams.MATCH_PARENT, dp(82)).apply { setMargins(dp(4), dp(3), dp(4), dp(6)) },
+        )
+        panel.addView(keyboardLanguageListCard(), LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+            setMargins(dp(4), dp(3), dp(4), dp(4))
+        })
+    }
+
+    private fun settingsSubpanelHeader(panel: LinearLayout, heading: String, onBack: () -> Unit) {
+        val header = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        header.addView(title(heading).apply { textSize = 15f; typeface = Typeface.DEFAULT_BOLD }, LayoutParams(0, dp(42), 1f))
+        header.addView(actionButton(label("› رجوع", "‹ Back"), specialColor, textColor, onBack), LayoutParams(dp(84), dp(34)))
+        panel.addView(header, LayoutParams(LayoutParams.MATCH_PARENT, dp(46)))
+    }
+
+    private fun keyboardLanguageListCard(): View {
+        val card = LinearLayout(context).apply {
+            orientation = VERTICAL
+            layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+            setPadding(dp(8), dp(7), dp(8), dp(8))
+            background = roundedStroke(keyColor, 14, withAlpha(textColor, 20), dp(1))
+        }
+        val heading = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        heading.addView(title(label("لغات لوحة المفاتيح", "Keyboard languages")).apply {
+            textSize = 14f
+            typeface = Typeface.create("sans-serif", Typeface.BOLD)
+        }, LayoutParams(0, dp(34), 1f))
+        heading.addView(title("${lastPrefs.enabledKeyboardLanguages.size}/${KeyboardLanguagePolicy.MAX_ENABLED_LANGUAGES}").apply {
+            textSize = 12f
+            setTextColor(mutedColor)
+            gravity = Gravity.CENTER
+        }, LayoutParams(dp(44), dp(34)))
+        card.addView(heading, LayoutParams(LayoutParams.MATCH_PARENT, dp(36)))
+
+        Lang.values().forEach { language ->
+            val selected = language.id in lastPrefs.enabledKeyboardLanguages
+            val isDefault = language.id == lastPrefs.defaultLanguage
+            val row = LinearLayout(context).apply {
+                orientation = HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+                setPadding(dp(7), dp(2), dp(7), dp(2))
+                background = roundedStroke(keyColor, 10, if (selected) withAlpha(accent, 110) else withAlpha(textColor, 18), dp(1))
+            }
+            row.addView(title(language.displayName + if (isDefault) label(" · افتراضية", " · default") else "").apply {
+                textSize = 14f
+            }, LayoutParams(0, dp(42), 1f))
+            val check = AppCompatCheckBox(context).apply {
+                isChecked = selected
+                isEnabled = !isDefault && (selected || lastPrefs.enabledKeyboardLanguages.size < KeyboardLanguagePolicy.MAX_ENABLED_LANGUAGES)
+                contentDescription = label("تفعيل لغة ${language.displayName}", "Enable ${language.displayName}")
+                buttonTintList = checkedColorList(Color.parseColor("#3D76EE"), Color.parseColor("#9E9EA3"))
+                setOnCheckedChangeListener { _, checked ->
+                    val updated = KeyboardLanguagePolicy.toggleEnabled(
+                        lastPrefs.enabledKeyboardLanguages, language.id, lastPrefs.defaultLanguage,
+                    )
+                    if (updated != lastPrefs.enabledKeyboardLanguages) {
+                        listener.onUiAction("setting", "enabled_keyboard_languages|${updated.joinToString(",")}")
+                    } else if (isChecked != checked) {
+                        isChecked = checked
+                    }
+                }
+            }
+            row.addView(check, LayoutParams(dp(48), dp(44)))
+            row.setOnClickListener { if (check.isEnabled) check.isChecked = !check.isChecked }
+            card.addView(row, LayoutParams(LayoutParams.MATCH_PARENT, dp(48)).apply { setMargins(0, dp(2), 0, dp(2)) })
+        }
+        card.addView(title(label("الحد الأقصى ٧ لغات؛ لا يمكن حذف اللغة الافتراضية.", "Up to 7 languages; the default cannot be removed.")).apply {
+            textSize = 11f
+            setTextColor(mutedColor)
+            setPadding(dp(2), dp(4), dp(2), 0)
+        }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        return card
+    }
+
     private fun settingCard(item: SettingCard): View {
-        val isLearningSelected = (item.key == "learn_words" && lastPrefs.learnWords) || (item.key == "community_sharing" && lastPrefs.communitySharing)
+        val isLearningSelected = item.key == "learn_words" && lastPrefs.learnWords
         val card = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -938,8 +1244,8 @@ private val specialColor get() = colors.special
                     listener.onUiAction("height_mode")
                 }
                 "learn_words" -> listener.onUiAction("setting", "learn_words|${!lastPrefs.learnWords}")
-                "community_sharing" -> listener.onUiAction("setting", "community_sharing|${!lastPrefs.communitySharing}")
                 else -> {
+                    settingsParentSubpanel = settingsSubpanel?.takeIf { it == "letters" || it == "languages" }
                     settingsSubpanel = item.key
                     renderBody()
                 }
@@ -956,7 +1262,8 @@ private val specialColor get() = colors.special
         }
         header.addView(title(settingHeading(key)).apply { textSize = 15f; typeface = Typeface.DEFAULT_BOLD }, LayoutParams(0, dp(42), 1f))
         val back = actionButton(label("› رجوع", "‹ Back"), specialColor, textColor) {
-            settingsSubpanel = null
+            settingsSubpanel = settingsParentSubpanel
+            settingsParentSubpanel = null
             renderBody()
         }
         header.addView(back, LayoutParams(dp(84), dp(34)))
@@ -995,7 +1302,8 @@ private val specialColor get() = colors.special
         tile.addView(text, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
         if (selected) tile.addView(TextView(context).apply { this.text = "✓"; textSize = 18f; typeface = Typeface.DEFAULT_BOLD; setTextColor(accent); gravity = Gravity.CENTER }, LayoutParams(dp(22), LayoutParams.MATCH_PARENT))
         tile.setOnClickListener {
-            settingsSubpanel = null
+            settingsSubpanel = settingsParentSubpanel
+            settingsParentSubpanel = null
             listener.onUiAction("setting", "$key|$value")
         }
         return tile
@@ -1012,7 +1320,9 @@ private val specialColor get() = colors.special
     }
 
     private fun settingOptions(key: String): List<Pair<String, String>> = when (key) {
-        "default_language" -> listOf("ar" to "العربية", "en" to "English")
+        "default_language" -> lastPrefs.enabledKeyboardLanguages.mapNotNull { id ->
+            Lang.values().firstOrNull { it.id == id }?.let { it.id to it.displayName }
+        }
         "app_language" -> listOf("ar" to "العربية", "system" to label("النظام", "System"))
         "font_size" -> listOf("16" to label("صغير", "Small"), "19" to label("متوسط", "Medium"), "22" to label("كبير", "Large"), "25" to label("كبير جداً", "Extra large"))
         "font_weight" -> listOf("300" to label("رفيع", "Thin"), "400" to label("عادي", "Regular"), "700" to label("عريض", "Bold"))
@@ -1993,4 +2303,9 @@ private val specialColor get() = colors.special
     private fun isLightColor(color: Int): Boolean = (0.299 * Color.red(color) + 0.587 * Color.green(color) + 0.114 * Color.blue(color)) / 255.0 > 0.5
 
     private fun withAlpha(color: Int, alpha: Int): Int = (color and 0x00FFFFFF) or ((alpha.coerceIn(0, 255)) shl 24)
+
+    private fun checkedColorList(checked: Int, unchecked: Int) = ColorStateList(
+        arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+        intArrayOf(checked, unchecked),
+    )
 }

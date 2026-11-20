@@ -98,12 +98,11 @@ internal object EmojiContextSuggestions {
         return EmojiContext(mode, normalized)
     }
 
-    /** Learned associations outrank community counts; bundled examples seed useful first-run behavior. */
+    /** Personal learned associations outrank bundled examples; everything is computed on-device. */
     fun suggest(
         context: EmojiContext?,
         language: Lang,
         learned: Map<String, Map<String, Int>>,
-        community: List<String> = emptyList(),
         limit: Int = 2,
     ): List<String> {
         if (context == null) return emptyList()
@@ -135,7 +134,6 @@ internal object EmojiContextSuggestions {
             } else normalizedSavedCue == cue || cue.endsWith(" $normalizedSavedCue")
             if (matches) emojis.forEach { (emoji, count) -> add(emoji, 300.0 + count.coerceAtMost(100), 3) }
         }
-        community.forEachIndexed { index, emoji -> add(emoji, 200.0 - index, 2) }
         return scores.keys.sortedWith(compareByDescending<String> { priorities[it] ?: 0 }.thenByDescending { scores[it] ?: 0.0 }).take(limit)
     }
 }

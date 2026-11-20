@@ -11,9 +11,7 @@ import android.view.View
 import android.view.inputmethod.InputMethodManager
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
-import androidx.appcompat.app.AlertDialog
 import com.yaman.keyboard.ime.CommunitySuggestions
-import com.yaman.keyboard.ime.KeyboardPreferences
 import com.google.android.material.button.MaterialButton
 
 class MainActivity : AppCompatActivity() {
@@ -33,7 +31,7 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
-        showCommunityDisclosureIfNeeded()
+        CommunitySuggestions.disable(this)
         updateStatus = findViewById(R.id.updateStatus)
         installButton = findViewById(R.id.btnInstallUpdate)
         installButton.setOnClickListener { UpdateWorker.install(this, null) }
@@ -48,31 +46,6 @@ class MainActivity : AppCompatActivity() {
         handleInstallIntent(intent)
         findViewById<MaterialButton>(R.id.btnEnable).setOnClickListener { startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)) }
         findViewById<MaterialButton>(R.id.btnSelect).setOnClickListener { imm.showInputMethodPicker() }
-    }
-
-    private fun showCommunityDisclosureIfNeeded() {
-        val prefs = getSharedPreferences(KeyboardPreferences.FILE, MODE_PRIVATE)
-        if (prefs.getBoolean("community_notice_shown", false)) {
-            if (prefs.getBoolean("community_sharing", true)) CommunitySuggestions.enable(this)
-            return
-        }
-        val dialog = AlertDialog.Builder(this)
-            .setTitle("اقتراحات المجتمع")
-            .setMessage("لتحسين الاقتراحات، قد ترسل اللوحة cue قصيرًا لطلب اقتراحات المجتمع. وقد تُرسل كلمة أو كلمتان مكتملتان مع الكلمة التالية كعدّادات مجمّعة، وكذلك ارتباط كلمة أو بادئة مكتوبة بالإيموجي الذي تختاره أو بالإيموجي التالي. يرسل التطبيق رمز الإيموجي المختار من لوحة المفاتيح فقط، ولا يرسل الجملة أو سجل الكتابة أو معرّف مستخدم أو جهاز. تشمل المشاركة كلمات عربية وكلمات إنجليزية شائعة مكتوبة بأحرف صغيرة؛ وتُستبعد كلمات المرور والحقول الحساسة والبريد والأرقام العادية والرموز الأخرى غير الإيموجي المختار. يبقى التعلم الشخصي على جهازك. في التثبيت الجديد تكون المشاركة مفعّلة تلقائيًا بعد ظهور هذا الإشعار؛ وإذا كانت قد أوقفت مسبقًا فتبقى متوقفة. يمكنك إيقافها الآن أو لاحقًا من إعدادات لوحة المفاتيح. عند الإيقاف تُحذف العناصر غير المرسلة وتتوقف الاقتراحات المشتركة، أما العدّادات التي دُمجت سابقًا فتبقى ضمن المجموع.")
-            .setPositiveButton("حسنًا") { _, _ -> }
-            .setNegativeButton("إيقاف المشاركة") { _, _ ->
-                prefs.edit().putBoolean("community_sharing", false).putBoolean("community_notice_shown", true).apply()
-                CommunitySuggestions.clear(this)
-            }
-            .setCancelable(false)
-            .create()
-        dialog.setOnShowListener {
-            // The notice is now visible; discard any pre-notice queue before default-on sharing.
-            CommunitySuggestions.clear(this)
-            prefs.edit().putBoolean("community_notice_shown", true).apply()
-            if (prefs.getBoolean("community_sharing", true)) CommunitySuggestions.enable(this)
-        }
-        dialog.show()
     }
 
     override fun onNewIntent(intent: Intent) {

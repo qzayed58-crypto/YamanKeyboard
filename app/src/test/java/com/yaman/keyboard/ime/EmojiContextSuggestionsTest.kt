@@ -22,12 +22,12 @@ class EmojiContextSuggestionsTest {
         assertEquals(laugh, EmojiContextSuggestions.suggest(EmojiContext(EmojiContextMode.TRIGGER, "ha"), Lang.EN, emptyMap()))
     }
 
-    @Test fun localLearningOutranksCommunityAndBundledExamples() {
+    @Test fun localLearningOutranksBundledExamples() {
         val context = EmojiContext(EmojiContextMode.TRIGGER, "هه")
         val learned = mapOf("trigger|هه" to mapOf("😹" to 4))
-        val result = EmojiContextSuggestions.suggest(context, Lang.AR, learned, listOf("😢"))
+        val result = EmojiContextSuggestions.suggest(context, Lang.AR, learned)
         assertEquals("😹", result.first())
-        assertTrue(result.contains("😢"))
+        assertTrue(result.contains("😂"))
     }
 
     @Test fun learnsPrefixVariantsWithoutShowingBroadOneLetterMatches() {
@@ -39,17 +39,6 @@ class EmojiContextSuggestionsTest {
     @Test fun refusesNumbersEmailSymbolsAndMixedScriptContexts() {
         listOf("hello 123", "name@example.com", "مض2", "hello! ").forEach { assertNull(EmojiContextSuggestions.context(it, if (it.startsWith("م")) Lang.AR else Lang.EN)) }
         assertNull(EmojiContextSuggestions.context("funny عربي ", Lang.EN))
-    }
-
-    @Test fun communityCueGateKeepsOnlyEligibleLanguageWords() {
-        val english = setOf("haha", "thank", "you")
-        assertTrue(CommunitySuggestions.safeEmojiCue("haha", EmojiContextMode.TRIGGER, Lang.EN, english))
-        assertTrue(CommunitySuggestions.safeEmojiCue("ha", EmojiContextMode.TRIGGER, Lang.EN, english))
-        assertFalse(CommunitySuggestions.safeEmojiCue("zz", EmojiContextMode.TRIGGER, Lang.EN, english))
-        assertTrue(CommunitySuggestions.safeEmojiCue("thank you", EmojiContextMode.NEXT, Lang.EN, english))
-        assertFalse(CommunitySuggestions.safeEmojiCue("name@example.com", EmojiContextMode.TRIGGER, Lang.EN, english))
-        assertFalse(CommunitySuggestions.safeEmojiCue("123", EmojiContextMode.TRIGGER, Lang.EN, english))
-        assertTrue(CommunitySuggestions.safeEmojiCue("مضحك", EmojiContextMode.NEXT, Lang.AR, emptySet()))
     }
 
     @Test fun validatesOneEmojiOrOneJoinedEmojiAndRejectsPlainTextSymbolsAndSequences() {

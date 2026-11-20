@@ -47,6 +47,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private var translationStatus = ""
     private var lastTranslationOutput = ""
     private var translationGeneration = 0
+    private var suggestionToolbarDismissed = false
     private var translationRunnable: Runnable? = null
     private var translationEngine: LocalTranslationEngine? = null
     private var speechRecognizer: SpeechRecognizer? = null
@@ -65,17 +66,15 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private val learnedNextWordsByLanguage = Lang.values().associateWith { linkedMapOf<String, LinkedHashMap<String, Int>>() }.toMutableMap()
     private val learnedRecentNextWordsByLanguage = Lang.values().associateWith { linkedMapOf<String, MutableList<String>>() }.toMutableMap()
     private val learnedEmojiContextsByLanguage = Lang.values().associateWith { linkedMapOf<String, LinkedHashMap<String, Int>>() }.toMutableMap()
+    private val arabicDialectProfile = linkedMapOf<String, Int>()
+    private val favoriteArabicPhrases = linkedMapOf<String, Int>()
+    private val acceptedArabicPhrasePrefixes = linkedSetOf<List<String>>()
+    private val acceptedArabicSuggestionTrail = mutableListOf<String>()
     private val learnedWords: LinkedHashMap<String, Int> get() = learnedWordsByLanguage.getValue(lang)
     private val learnedNextWords: LinkedHashMap<String, LinkedHashMap<String, Int>> get() = learnedNextWordsByLanguage.getValue(lang)
     private val learnedRecentNextWords: LinkedHashMap<String, MutableList<String>> get() = learnedRecentNextWordsByLanguage.getValue(lang)
-    private val suggestionEngine by lazy { SuggestionEngine.load(this) }
-    private val englishCommunityWords by lazy { englishVocabulary(this) }
-    private var communityResults = emptyList<String>()
-    private var communityLookupKey = ""
-    private var communityLookupAt = 0L
-    private var communityEmojiResults = emptyList<String>()
-    private var communityEmojiLookupKey = ""
-    private var communityEmojiLookupAt = 0L
+    private val arabicDialectSuggestions by lazy { ArabicDialectSuggestions.load(this) }
+    private val suggestionEngine by lazy { SuggestionEngine.load(this, arabicDialectSuggestions) }
     private var skipNextCompletedWordAfterShortcut = false
     private val prefs get() = KeyboardPreferences.read(this)
     private val localPrefs by lazy { getSharedPreferences(KeyboardPreferences.FILE, Context.MODE_PRIVATE) }
@@ -85,9 +84,9 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     override fun onCreate() {
         super.onCreate()
         clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+        CommunitySuggestions.disable(this)
         lang = Lang.fromId(prefs.defaultLanguage)
         loadLocalData()
-        if (CommunitySuggestions.sharingEnabled(this)) CommunitySuggestions.enable(this)
         targetLanguage = localPrefs.getString("translate_target", "en") ?: "en"
         if (!LocalTranslationEngine.isSupported(targetLanguage)) targetLanguage = "en"
         recentTargetLanguages = localPrefs.getString("recent_translate_targets", "")
@@ -104,6 +103,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
         super.onStartInputView(info, restarting)
         val editorIdentity = listOf(info.packageName.orEmpty(), info.fieldId.toString(), info.fieldName.orEmpty(), info.inputType.toString()).joinToString("|")
+        if (!restarting || activeEditorIdentity != editorIdentity) clearAcceptedDialectSuggestions()
         val keepTranslationPanel = TranslationDraftPolicy.shouldKeepPanelOpen(
             panelOpen = activePanel == "translate",
             restarting = restarting,
@@ -114,6 +114,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             clearTranslationDraftAfterHostSent(selectionCollapsed)
         }
         lang = Lang.fromId(prefs.defaultLanguage)
+        suggestionToolbarDismissed = false
         val cls = info.inputType and InputType.TYPE_MASK_CLASS
         symbols = cls == InputType.TYPE_CLASS_NUMBER || cls == InputType.TYPE_CLASS_PHONE
         harakat = false
@@ -156,12 +157,20 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     }
 
     override fun onKey(action: KeyAction) {
+        if (action is KeyAction.Text || action == KeyAction.Space || action == KeyAction.Backspace || action == KeyAction.Enter) {
+            suggestionToolbarDismissed = false
+        }
         if (activePanel == "translate" && root?.translationInputFocused == true) {
             handleTranslationKey(action)
             refresh()
             return
         }
         val ic = currentInputConnection ?: return
+        if (acceptedArabicPhrasePrefixes.isNotEmpty() &&
+            (action is KeyAction.Text || action == KeyAction.Space || action == KeyAction.Backspace ||
+                action == KeyAction.Enter || action == KeyAction.SwitchLanguage)) {
+            clearAcceptedDialectSuggestions()
+        }
         when (action) {
             is KeyAction.Text -> {
                 val t = if (shift != ShiftState.OFF && lang.latin) action.text.uppercase() else action.text
@@ -192,7 +201,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             KeyAction.SwitchHarakat -> harakat = !harakat
             KeyAction.SwitchLetters -> symbols = false
             KeyAction.SwitchLanguage -> {
-                lang = if (lang == Lang.EN) Lang.AR else Lang.EN
+                lang = Lang.fromId(KeyboardLanguagePolicy.nextLanguage(lang.id, prefs.enabledKeyboardLanguages))
                 symbols = false; shift = ShiftState.OFF
                 autoCap()
             }
@@ -234,21 +243,19 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 val key = value.substringBefore('|')
                 val v = value.substringAfter('|', "")
                 KeyboardPreferences.set(this, key, v)
-                if (key == "community_sharing") {
-                    if (v == "true" && KeyboardPreferences.read(this).communityNoticeShown) CommunitySuggestions.enable(this)
-                    if (v != "true") CommunitySuggestions.clear(this)
-                    communityResults = emptyList()
-                    communityLookupKey = ""
-                    communityLookupAt = 0L
-                    communityEmojiResults = emptyList()
-                    communityEmojiLookupKey = ""
-                    communityEmojiLookupAt = 0L
+                if (key == "seven_suggestions" && v == "true") suggestionToolbarDismissed = false
+                if (key == "default_language") lang = Lang.fromId(prefs.defaultLanguage)
+                if (key == "enabled_keyboard_languages" && lang.id !in prefs.enabledKeyboardLanguages) {
+                    lang = Lang.fromId(prefs.defaultLanguage)
+                    symbols = false
+                    shift = ShiftState.OFF
+                    autoCap()
                 }
-                if (key == "default_language") lang = Lang.fromId(v)
             }
             "height_mode" -> activePanel = null
             "toolbar_order" -> KeyboardPreferences.set(this, "toolbar_order", value)
             "suggest" -> acceptSuggestion(value)
+            "suggestion_toolbar" -> suggestionToolbarDismissed = true
             "letter_shortcut_insert" -> {
                 // Insert the selected local shortcut directly; never pass it through word learning or community contribution.
                 if (activePanel == "translate" && root?.translationInputFocused == true) {
@@ -346,10 +353,15 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         val v = root ?: return
         val current = prefs
         val layout = if (symbols) KeyboardLayouts.symbolsFor(lang) else lang.layout
-        v.render(current, layout, shift, enterLabel(), lang, currentSuggestions(current), visibleClips().map { it.text to it.pinned },
+        val candidates = currentSuggestions(current)
+        v.render(current, layout, shift, enterLabel(), lang, candidates, visibleClips().map { it.text to it.pinned },
             recentEmojis.toList(), quranHistory.toList(), translationDraft, translationSelectionStart, translationSelectionEnd,
             translationStatus, dictationActive, dictationTarget, harakatPopupOpen = harakat)
         v.setPanel(activePanel)
+        v.setExpandedSuggestionMode(
+            active = current.sevenSuggestions && !suggestionToolbarDismissed && candidates.size > 4 &&
+                (activePanel == null || activePanel == "translate"),
+        )
     }
 
     private fun currentSuggestions(prefs: KeyboardPreferences): List<String> {
@@ -366,40 +378,6 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             if (cls != InputType.TYPE_CLASS_TEXT || isSensitiveInput() || ic.getSelectedText(0)?.isNotEmpty() == true) return emptyList()
             ic.getTextBeforeCursor(120, 0)?.toString().orEmpty()
         }
-        if (CommunitySuggestions.sharingEnabled(this) && !translationInputActive && !isSensitiveInput()) {
-            val match = Regex("[\\p{L}][\\p{L}\\p{M}'’]*$").find(before)
-            val contextBeforeWord = if (match == null) before else before.dropLast(match.value.length)
-            val cue = CommunitySuggestions.safeCue(contextBeforeWord, lang, englishCommunityWords)
-            val lookupKey = cue?.let { "${lang.id}|$it" }.orEmpty()
-            if (lookupKey.isNotEmpty()) {
-                val contextChanged = lookupKey != communityLookupKey
-                if (contextChanged) {
-                    communityResults = emptyList()
-                    communityLookupKey = lookupKey
-                }
-                if (contextChanged || SystemClock.elapsedRealtime() - communityLookupAt >= 24L * 60 * 60 * 1000) {
-                    communityLookupAt = SystemClock.elapsedRealtime()
-                    CommunitySuggestions.lookup(this, lang, cue!!, englishCommunityWords) { words, received ->
-                        mainHandler.post {
-                            if (CommunitySuggestions.sharingEnabled(this) && communityLookupKey == lookupKey && !isSensitiveInput()) {
-                                if (received) communityResults = words
-                                else communityLookupAt = SystemClock.elapsedRealtime() - 23L * 60 * 60 * 1000
-                                refresh()
-                            }
-                        }
-                    }
-                }
-            } else {
-                communityResults = emptyList()
-                communityLookupKey = ""
-                communityLookupAt = 0L
-            }
-        } else {
-            communityResults = emptyList()
-            communityLookupKey = ""
-            communityLookupAt = 0L
-        }
-        if (!translationInputActive) updateCommunityEmojiLookup(before)
         val wordSuggestions = suggestionsForText(before, prefs)
         if (translationInputActive) return wordSuggestions
         val emojiContext = EmojiContextSuggestions.context(before, lang)
@@ -407,48 +385,20 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             context = emojiContext,
             language = lang,
             learned = if (prefs.learnWords) learnedEmojiContextsByLanguage.getValue(lang) else emptyMap(),
-            community = communityEmojiResults,
         )
-        return (emojiSuggestions + wordSuggestions).distinct().take(if (lang == Lang.AR) 4 else 3)
-    }
-
-    private fun updateCommunityEmojiLookup(before: String) {
-        val emojiContext = EmojiContextSuggestions.context(before, lang)
-        val cue = emojiContext?.cue
-        val eligible = emojiContext != null && CommunitySuggestions.safeEmojiCue(
-            emojiContext.cue, emojiContext.mode, lang, englishCommunityWords,
+        return (emojiSuggestions + wordSuggestions).distinct().take(
+            if (prefs.sevenSuggestions) 7 else if (lang == Lang.AR) 4 else 3,
         )
-        if (eligible && CommunitySuggestions.sharingEnabled(this) && !isSensitiveInput()) {
-            val context = emojiContext!!
-            val key = "${context.mode.id}|${lang.id}|${context.cue}"
-            val contextChanged = key != communityEmojiLookupKey
-            if (contextChanged) {
-                communityEmojiResults = emptyList()
-                communityEmojiLookupKey = key
-            }
-            if (contextChanged || SystemClock.elapsedRealtime() - communityEmojiLookupAt >= 24L * 60 * 60 * 1000) {
-                communityEmojiLookupAt = SystemClock.elapsedRealtime()
-                CommunitySuggestions.lookupEmoji(this, lang, context.mode, context.cue, englishCommunityWords) { emojis, received ->
-                    mainHandler.post {
-                        if (CommunitySuggestions.sharingEnabled(this) && communityEmojiLookupKey == key && !isSensitiveInput()) {
-                            if (received) communityEmojiResults = emojis
-                            else communityEmojiLookupAt = SystemClock.elapsedRealtime() - 23L * 60 * 60 * 1000
-                            refresh()
-                        }
-                    }
-                }
-            }
-        } else {
-            communityEmojiResults = emptyList()
-            communityEmojiLookupKey = cue.orEmpty()
-            communityEmojiLookupAt = 0L
-        }
     }
 
     private fun suggestionsForText(before: String, prefs: KeyboardPreferences): List<String> {
         val match = Regex("[\\p{L}][\\p{L}\\p{M}'’]*$").find(before)
         val prefix = match?.value.orEmpty()
         val context = if (prefix.isEmpty()) before else before.dropLast(prefix.length)
+        val contextWords = WORD_REGEX.findAll(context).map { it.value.lowercase(Locale.ROOT) }
+            .filter { isSuggestionLanguageText(it, Lang.AR) }.toList()
+        val activePrefixes = activeDialectPrefixes(contextWords, acceptedArabicSuggestionTrail, acceptedArabicPhrasePrefixes)
+        if (acceptedArabicPhrasePrefixes.isNotEmpty() && activePrefixes.isEmpty()) clearAcceptedDialectSuggestions()
         return suggestionEngine.suggest(
             prefix = prefix,
             beforeWord = context,
@@ -457,13 +407,16 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             learnedNextWords = learnedNextWords,
             language = lang,
             learnedRecentNextWords = learnedRecentNextWords,
-            communityWords = communityResults,
+            personalArabicPhrases = if (prefs.learnWords && lang == Lang.AR) favoriteArabicPhrases else emptyMap(),
+            acceptedDialectPrefixes = if (lang == Lang.AR) activePrefixes else emptySet(),
+            dialectProfile = if (prefs.learnWords && lang == Lang.AR) arabicDialectProfile else emptyMap(),
+            maxSuggestions = if (prefs.sevenSuggestions) 7 else if (lang == Lang.AR) 4 else 3,
         )
     }
 
     private fun acceptSuggestion(word: String) {
         if (isSensitiveInput()) return
-        if (CommunitySuggestions.safeEmoji(word)) {
+        if (EmojiContextSuggestions.isEligibleEmoji(word)) {
             acceptEmojiSuggestion(word)
             return
         }
@@ -477,7 +430,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         ic.commitText(word, 1)
         ic.commitText(" ", 1)
         remember(word, contextBefore)
-        contributeCompletedWord(word, contextBefore)
+        noteAcceptedDialectSuggestion(word, contextBefore)
         shift = ShiftState.OFF; autoCap(); activePanel = null
     }
 
@@ -503,15 +456,6 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         val match = Regex("[\\p{L}][\\p{L}\\p{M}'’]*$").find(before) ?: return
         val contextBefore = before.dropLast(match.value.length)
         remember(match.value, contextBefore)
-        contributeCompletedWord(match.value, contextBefore)
-    }
-
-    private fun contributeCompletedWord(word: String, contextBefore: String) {
-        if (isSensitiveInput() || !CommunitySuggestions.sharingEnabled(this)) return
-        val cue = CommunitySuggestions.safeCue(contextBefore, lang, englishCommunityWords) ?: return
-        if (CommunitySuggestions.safeWord(word, lang, englishCommunityWords)) {
-            CommunitySuggestions.enqueue(this, lang, cue, word, englishCommunityWords)
-        }
     }
 
     private fun isWordBoundary(text: String): Boolean = text.any {
@@ -523,8 +467,20 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         val key = word.trim().lowercase(Locale.ROOT)
         val previousRawToken = contextBefore.trimEnd().split(Regex("\\s+")).lastOrNull().orEmpty()
         if (!isPlainLearningText(key, lang) || previousRawToken.contains('@') || previousRawToken.any { it.isDigit() }) return
+        if (lang == Lang.AR) {
+            val favorites = completedDialectFavorites(arabicDialectSuggestions, contextBefore, key)
+            favorites.forEach { phrase ->
+                favoriteArabicPhrases[phrase] = ((favoriteArabicPhrases[phrase] ?: 0) + 1).coerceAtMost(1000)
+            }
+            while (favoriteArabicPhrases.size > MAX_DIALECT_FAVORITES) {
+                favoriteArabicPhrases.minByOrNull { it.value }?.key?.let(favoriteArabicPhrases::remove)
+            }
+            if (favorites.isNotEmpty()) persistArabicDialectLearning(favoritesChanged = true)
+        }
         if (!isSuggestionCandidateForLanguage(key, lang)) return
-        val learnedTokens = key.split(Regex("\\s+")).map { it.lowercase(Locale.ROOT) }.distinct()
+        val candidateTokens = WORD_REGEX.findAll(key).map { it.value.lowercase(Locale.ROOT) }
+            .filter { isSuggestionLanguageText(it, lang) }.toList()
+        val learnedTokens = candidateTokens.distinct()
         if (learnedTokens.isEmpty() || learnedTokens.any { !isLearnableSuggestionWord(it, lang) }) return
         learnedTokens.forEach { token ->
             if (token !in learnedWords && learnedWords.size >= MAX_LEARNED_WORDS) {
@@ -537,6 +493,12 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             .map { it.lowercase(Locale.ROOT) }
             .filter { isSuggestionLanguageText(it, lang) }
             .takeLast(if (lang == Lang.AR) 3 else 2)
+        if (lang == Lang.AR) {
+            arabicDialectSuggestions.evidenceFor(contextWords, candidateTokens).forEach { (dialect, weight) ->
+                arabicDialectProfile[dialect] = ((arabicDialectProfile[dialect] ?: 0) + weight).coerceAtMost(MAX_DIALECT_PROFILE_SCORE)
+            }
+            persistArabicDialectLearning(favoritesChanged = false)
+        }
         if (contextWords.isNotEmpty()) {
             val context = contextWords.joinToString(" ")
             val followers = learnedNextWords.getOrPut(context) { linkedMapOf() }
@@ -548,6 +510,69 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             trimLearnedTransitions()
         }
         persistLearnedWords()
+    }
+
+    private fun noteAcceptedDialectSuggestion(candidate: String, contextBefore: String) {
+        if (lang != Lang.AR) return
+        val selected = WORD_REGEX.findAll(candidate).map { it.value.lowercase(Locale.ROOT) }
+            .filter { isSuggestionLanguageText(it, Lang.AR) }.toList()
+        if (selected.size != 1) {
+            clearAcceptedDialectSuggestions()
+            return
+        }
+        val before = contextBefore.trimEnd()
+        val atSentenceStart = before.isEmpty() || before.last() in ".!?؟۔\n"
+        val contextWords = WORD_REGEX.findAll(before).map { it.value.lowercase(Locale.ROOT) }
+            .filter { isSuggestionLanguageText(it, Lang.AR) }.toList()
+        val continuesAcceptedTrail = !atSentenceStart && acceptedArabicSuggestionTrail.isNotEmpty() &&
+            contextWords.takeLast(acceptedArabicSuggestionTrail.size) == acceptedArabicSuggestionTrail
+        val trail = if (continuesAcceptedTrail) acceptedArabicSuggestionTrail + selected else selected
+        if (!continuesAcceptedTrail) acceptedArabicPhrasePrefixes.clear()
+        acceptedArabicSuggestionTrail.clear()
+        acceptedArabicSuggestionTrail.addAll(trail.takeLast(MAX_TRACKED_DIALECT_PREFIX_WORDS))
+        for (size in 2..minOf(MAX_TRACKED_DIALECT_PREFIX_WORDS, trail.size)) {
+            val prefix = trail.take(size)
+            if (arabicDialectSuggestions.hasPhrasePrefix(prefix)) acceptedArabicPhrasePrefixes.add(prefix)
+        }
+    }
+
+    private fun clearAcceptedDialectSuggestions() {
+        acceptedArabicSuggestionTrail.clear()
+        acceptedArabicPhrasePrefixes.clear()
+    }
+
+    private fun persistArabicDialectLearning(favoritesChanged: Boolean) {
+        val profile = JSONObject()
+        arabicDialectProfile.forEach { (dialect, count) -> profile.put(dialect, count) }
+        val editor = localPrefs.edit().putString("arabic_dialect_profile", profile.toString())
+        if (favoritesChanged) {
+            val favorites = JSONObject()
+            favoriteArabicPhrases.forEach { (phrase, count) -> favorites.put(phrase, count) }
+            editor.putString("favorite_arabic_dialect_phrases", favorites.toString())
+        }
+        editor.apply()
+    }
+
+    private fun loadArabicDialectLearning() {
+        val knownDialects = arabicDialectSuggestions.dialectNames
+        runCatching {
+            val profile = JSONObject(localPrefs.getString("arabic_dialect_profile", "{}") ?: "{}")
+            val keys = profile.keys()
+            while (keys.hasNext()) {
+                val dialect = keys.next()
+                val score = profile.optInt(dialect).coerceIn(0, MAX_DIALECT_PROFILE_SCORE)
+                if (dialect in knownDialects && score > 0) arabicDialectProfile[dialect] = score
+            }
+        }
+        runCatching {
+            val favorites = JSONObject(localPrefs.getString("favorite_arabic_dialect_phrases", "{}") ?: "{}")
+            val keys = favorites.keys()
+            while (keys.hasNext() && favoriteArabicPhrases.size < MAX_DIALECT_FAVORITES) {
+                val phrase = keys.next().trim().lowercase(Locale.ROOT)
+                val count = favorites.optInt(phrase).coerceIn(1, 1000)
+                if (arabicDialectSuggestions.containsPhrase(phrase)) favoriteArabicPhrases[phrase] = count
+            }
+        }
     }
 
     private fun trimLearnedTransitions() {
@@ -590,7 +615,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private fun insertEmojiRepeated(before: String, after: String, count: Int) {
         val ic = currentInputConnection ?: return
         val textBeforeEmoji = ic.getTextBeforeCursor(120, 0)?.toString().orEmpty()
-        if (after.isEmpty() && CommunitySuggestions.safeEmoji(before)) recordEmojiChoice(textBeforeEmoji, before)
+        if (after.isEmpty() && EmojiContextSuggestions.isEligibleEmoji(before)) recordEmojiChoice(textBeforeEmoji, before)
         ic.commitText(repeatedEmojiInsertion(before, after, count), 1)
         if (after.isNotEmpty()) {
             repeat(after.codePointCount(0, after.length)) { sendDownUpKeyEvents(KeyEvent.KEYCODE_DPAD_LEFT) }
@@ -607,7 +632,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     }
 
     private fun recordEmojiChoice(beforeCursor: String, emoji: String) {
-        if (isSensitiveInput() || !CommunitySuggestions.safeEmoji(emoji)) return
+        if (isSensitiveInput() || !EmojiContextSuggestions.isEligibleEmoji(emoji)) return
         val context = EmojiContextSuggestions.context(beforeCursor, lang) ?: return
         if (prefs.learnWords) {
             val key = "${context.mode.id}|${context.cue}"
@@ -618,9 +643,6 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 learnedEmojiContextsByLanguage.getValue(lang).remove(oldest)
             }
             persistLearnedEmojiContexts(lang)
-        }
-        if (CommunitySuggestions.sharingEnabled(this)) {
-            CommunitySuggestions.enqueueEmoji(this, lang, context.mode, context.cue, emoji, englishCommunityWords)
         }
     }
 
@@ -654,7 +676,11 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             KeyAction.SwitchSymbols -> symbols = true
             KeyAction.SwitchHarakat -> harakat = !harakat
             KeyAction.SwitchLetters -> symbols = false
-            KeyAction.SwitchLanguage -> { lang = if (lang == Lang.EN) Lang.AR else Lang.EN; symbols = false; shift = ShiftState.OFF }
+            KeyAction.SwitchLanguage -> {
+                lang = Lang.fromId(KeyboardLanguagePolicy.nextLanguage(lang.id, prefs.enabledKeyboardLanguages))
+                symbols = false
+                shift = ShiftState.OFF
+            }
         }
     }
 
@@ -1014,6 +1040,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         quranHistory.addAll(normalizedQuranHistory)
         loadLearnedData()
         loadLearnedEmojiContexts()
+        loadArabicDialectLearning()
     }
 
     private fun persistLearnedEmojiContexts(language: Lang) {
@@ -1053,7 +1080,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             while (emojiKeys.hasNext() && emojis.size < 12) {
                 val emoji = emojiKeys.next()
                 val count = source.optInt(emoji).coerceIn(1, 1000)
-                if (CommunitySuggestions.safeEmoji(emoji)) emojis[emoji] = count
+                if (EmojiContextSuggestions.isEligibleEmoji(emoji)) emojis[emoji] = count
             }
             if (emojis.isNotEmpty()) target[key] = emojis
         }
@@ -1172,6 +1199,9 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         private const val MAX_LEARNED_WORDS = 1000
         private const val MAX_LEARNED_TRANSITIONS = 2000
         private const val MAX_LEARNED_EMOJI_CONTEXTS = 400
+        private const val MAX_DIALECT_PROFILE_SCORE = 100000
+        private const val MAX_DIALECT_FAVORITES = 120
+        private const val MAX_TRACKED_DIALECT_PREFIX_WORDS = 4
         private const val RECENT_CONTEXT_SUGGESTIONS = 4
         private val WORD_REGEX = Regex("[\\p{L}][\\p{L}\\p{M}'’]*")
         private var active: WeakReference<YamanIME>? = null

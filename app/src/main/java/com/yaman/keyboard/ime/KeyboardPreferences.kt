@@ -4,7 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.graphics.Color
 
-/** Preferences are local; community sharing sends filtered aggregate counts only after disclosure. */
+/** Preferences and personal suggestion learning stay on-device. */
 data class KeyboardPreferences(
     val keyHeight: Int = 46,
     val keyGap: Int = 4,
@@ -12,10 +12,12 @@ data class KeyboardPreferences(
     val fontWeight: Int = 400,
     val theme: String = "",
     val defaultLanguage: String = "en",
+    val enabledKeyboardLanguages: List<String> = listOf(Lang.EN.id, Lang.AR.id),
     val appLanguage: String = "ar",
     val learnWords: Boolean = true,
-    val communitySharing: Boolean = true,
+    val communitySharing: Boolean = false,
     val communityNoticeShown: Boolean = false,
+    val sevenSuggestions: Boolean = false,
     val toolbarOrder: List<String> = DEFAULT_TOOLBAR,
 ) {
     companion object {
@@ -24,33 +26,56 @@ data class KeyboardPreferences(
 
         fun read(context: Context): KeyboardPreferences {
             val p = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+            if (p.getBoolean("community_sharing", false)) {
+                p.edit().putBoolean("community_sharing", false).apply()
+            }
             val order = p.getString("toolbar_order", null)?.split(',')
+            val storedDefaultLanguage = p.getString("default_language", "en") ?: "en"
+            val enabledKeyboardLanguages = KeyboardLanguagePolicy.normalizeEnabled(
+                p.getString("enabled_keyboard_languages", null)?.split(','), storedDefaultLanguage,
+            )
             return KeyboardPreferences(
                 keyHeight = p.getInt("key_height", 46).coerceIn(34, 66),
                 keyGap = p.getInt("key_gap", 4).coerceIn(2, 8),
                 fontSize = p.getInt("font_size", 19).coerceIn(16, 25),
                 fontWeight = p.getInt("font_weight", 400).coerceIn(300, 700),
                 theme = p.getString("theme", "") ?: "",
-                defaultLanguage = p.getString("default_language", "en") ?: "en",
+                defaultLanguage = KeyboardLanguagePolicy.normalizeDefault(storedDefaultLanguage, enabledKeyboardLanguages),
+                enabledKeyboardLanguages = enabledKeyboardLanguages,
                 appLanguage = p.getString("app_language", "ar") ?: "ar",
                 learnWords = p.getBoolean("learn_words", true),
-                communitySharing = p.getBoolean("community_sharing", true),
+                communitySharing = false,
                 communityNoticeShown = p.getBoolean("community_notice_shown", false),
+                sevenSuggestions = p.getBoolean("seven_suggestions", false),
                 toolbarOrder = normalizeToolbarOrder(order),
             )
         }
 
         fun set(context: Context, key: String, value: String) {
-            val e = context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit()
+            val preferences = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+            val e = preferences.edit()
             when (key) {
                 "key_height" -> e.putInt(key, value.toIntOrNull()?.coerceIn(34, 66) ?: 46)
                 "key_gap" -> e.putInt(key, value.toIntOrNull()?.coerceIn(2, 8) ?: 4)
                 "font_size" -> e.putInt(key, value.toIntOrNull()?.coerceIn(16, 25) ?: 19)
                 "font_weight" -> e.putInt(key, value.toIntOrNull()?.coerceIn(300, 700) ?: 400)
                 "learn_words" -> e.putBoolean(key, value == "true")
-                "community_sharing" -> e.putBoolean(key, value == "true")
+                "community_sharing" -> e.putBoolean(key, false)
                 "community_notice_shown" -> e.putBoolean(key, value == "true")
-                "theme", "default_language", "app_language" -> e.putString(key, value)
+                "seven_suggestions" -> e.putBoolean(key, value == "true")
+                "default_language" -> {
+                    val enabled = KeyboardLanguagePolicy.normalizeEnabled(
+                        preferences.getString("enabled_keyboard_languages", null)?.split(','), value,
+                    )
+                    e.putString(key, KeyboardLanguagePolicy.normalizeDefault(value, enabled))
+                    e.putString("enabled_keyboard_languages", enabled.joinToString(","))
+                }
+                "enabled_keyboard_languages" -> {
+                    val defaultLanguage = preferences.getString("default_language", "en") ?: "en"
+                    val enabled = KeyboardLanguagePolicy.normalizeEnabled(value.split(','), defaultLanguage)
+                    e.putString(key, enabled.joinToString(","))
+                }
+                "theme", "app_language" -> e.putString(key, value)
                 "toolbar_order" -> {
                     val order = normalizeToolbarOrder(value.split(','))
                     if (order.size == DEFAULT_TOOLBAR.size) e.putString(key, order.joinToString(","))
