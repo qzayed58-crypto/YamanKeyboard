@@ -2,6 +2,50 @@
 
 const crypto = require('node:crypto');
 const COMMON_ENGLISH_WORDS = new Set(require('../app/src/main/assets/community_english_words.json'));
+const EMOJI_CATALOG = require('../app/src/main/assets/emoji_catalog.json');
+const EMOJI_BASE = /^\p{Extended_Pictographic}$/u;
+const REGIONAL_INDICATOR = /^\p{Regional_Indicator}$/u;
+const EMOJI_MODIFIER = /^\p{Emoji_Modifier}$/u;
+const EMOJI_WHITELIST = new Set();
+function isEmojiToken(value) {
+  if (typeof value !== 'string' || value.length === 0 || Array.from(value).length > 16) return false;
+  if (/^[0-9#*]\ufe0f?\u20e3$/u.test(value)) return true;
+  if (/[\s\p{L}\p{N}@]/u.test(value)) return false;
+  let bases = 0;
+  let joiners = 0;
+  let flags = 0;
+  let previousEmoji = false;
+  let previousJoiner = false;
+  for (const char of Array.from(value)) {
+    if (EMOJI_BASE.test(char)) {
+      bases += 1; previousEmoji = true; previousJoiner = false;
+    } else if (REGIONAL_INDICATOR.test(char)) {
+      flags += 1; previousEmoji = true; previousJoiner = false;
+    } else if (char === '\u200d') {
+      if (!previousEmoji || previousJoiner) return false;
+      joiners += 1; previousEmoji = false; previousJoiner = true;
+    } else if (char === '\ufe0f') {
+      if (!previousEmoji && !previousJoiner) return false;
+      previousJoiner = false;
+    } else if (EMOJI_MODIFIER.test(char) || /[\u{E0020}-\u{E007F}]/u.test(char)) {
+      if (!previousEmoji) return false;
+      previousJoiner = false;
+    } else return false;
+  }
+  if (flags > 0) return flags === 2 && bases === 0 && joiners === 0;
+  if (joiners === 0) return bases === 1;
+  return bases >= 2 && joiners === bases - 1 && !previousJoiner;
+}
+function collectEmojiStrings(value) {
+  if (typeof value === 'string') {
+    if (isEmojiToken(value)) EMOJI_WHITELIST.add(value);
+  } else if (Array.isArray(value)) {
+    for (const child of value) collectEmojiStrings(child);
+  } else if (value && typeof value === 'object') {
+    for (const child of Object.values(value)) collectEmojiStrings(child);
+  }
+}
+collectEmojiStrings(EMOJI_CATALOG);
 
 const OWNER = 'qzayed58-crypto';
 const REPO = 'YamanKeyboard';
@@ -48,12 +92,30 @@ function validContext(context, language) {
   return words.length >= 1 && words.length <= 2 && words.every((word) => validWord(word, language));
 }
 
+function validEmojiContext(context, language, mode) {
+  if (!validMode(mode)) return false;
+  if (mode === 'next') return validContext(context, language);
+  if (typeof context !== 'string' || context.length > 64 || context !== context.trim() || context.includes(' ')) return false;
+  if (language === 'en') {
+    return /^[a-z]{2,24}$/.test(context) && Array.from(COMMON_ENGLISH_WORDS).some((word) => word.startsWith(context));
+  }
+  return validWord(context, language);
+}
+
 function normalizeContext(context, language) {
   return context.split(' ').map((word) => normalizedWord(word, language)).join(' ');
 }
 
 function validCount(count) {
   return Number.isSafeInteger(count) && count >= 1 && count <= MAX_INCREMENT;
+}
+
+function validEmoji(emoji) {
+  return isEmojiToken(emoji) && EMOJI_WHITELIST.has(emoji);
+}
+
+function validMode(mode) {
+  return mode === 'trigger' || mode === 'next';
 }
 
 function contextPath(language, context) {
@@ -141,9 +203,16 @@ async function readContextDocument(token, path, fetchImpl) {
     const file = await githubRequest(token, `contents/${path}?ref=${encodeURIComponent(DATA_BRANCH)}`, {}, fetchImpl);
     if (file.encoding !== 'base64' || typeof file.content !== 'string') throw new Error('invalid stored file');
     const document = JSON.parse(Buffer.from(file.content.replace(/\n/g, ''), 'base64').toString('utf8'));
-    if (!document || document.schemaVersion !== 1 || !['ar', 'en'].includes(document.language) || !document.nextWords || typeof document.nextWords !== 'object') {
+    if (!document || ![1, 2].includes(document.schemaVersion) || !['ar', 'en'].includes(document.language) ||
+        !document.nextWords || typeof document.nextWords !== 'object') {
       throw new Error('invalid stored file');
     }
+    if (document.schemaVersion === 1) {
+      document.emojiSuggestions = {};
+      document.nextEmojis = {};
+    }
+    if (!document.emojiSuggestions || typeof document.emojiSuggestions !== 'object' ||
+        !document.nextEmojis || typeof document.nextEmojis !== 'object') throw new Error('invalid stored file');
     return document;
   } catch (error) {
     if (error instanceof GitHubError && error.status === 404) return null;
@@ -166,7 +235,23 @@ function normalizeItems(language, items) {
   return grouped;
 }
 
-async function createAggregateCommit(token, language, grouped, fetchImpl) {
+function normalizeEmojiItems(language, mode, items) {
+  if (!validMode(mode) || !Array.isArray(items) || items.length < 1 || items.length > MAX_ITEMS) return null;
+  const grouped = new Map();
+  for (const item of items) {
+    if (!item || typeof item !== 'object' || !validEmojiContext(item.context, language, mode) ||
+        !validEmoji(item.emoji) || !validCount(item.count)) return null;
+    const context = normalizeContext(item.context, language);
+    const emoji = item.emoji;
+    const suggestions = grouped.get(context) || new Map();
+    suggestions.set(emoji, Math.min(MAX_INCREMENT * MAX_ITEMS, (suggestions.get(emoji) || 0) + item.count));
+    grouped.set(context, suggestions);
+    if (grouped.size > MAX_CONTEXTS_PER_BATCH) return null;
+  }
+  return grouped;
+}
+
+async function createAggregateCommit(token, language, grouped, fetchImpl, mode = null) {
   // One Git commit contains every updated context file in this batch (atomic, no raw-event files).
   for (let attempt = 0; attempt < 4; attempt += 1) {
     const headSha = await getDataBranchHead(token, fetchImpl);
@@ -180,22 +265,31 @@ async function createAggregateCommit(token, language, grouped, fetchImpl) {
     for (const [context, increments] of grouped) {
       const path = contextPath(language, context);
       const oldDoc = await readContextDocument(token, path, fetchImpl);
-      const nextWords = oldDoc && oldDoc.language === language && oldDoc.context === context
-        ? { ...oldDoc.nextWords }
-        : {};
+      const oldData = oldDoc && oldDoc.language === language && oldDoc.context === context ? oldDoc : {};
+      const nextWords = { ...(oldData.nextWords || {}) };
+      const emojiSuggestions = { ...(oldData.emojiSuggestions || {}) };
+      const nextEmojis = { ...(oldData.nextEmojis || {}) };
+      const field = mode === 'trigger' ? 'emojiSuggestions' : mode === 'next' ? 'nextEmojis' : 'nextWords';
+      const target = field === 'nextWords' ? nextWords : field === 'emojiSuggestions' ? emojiSuggestions : nextEmojis;
       for (const [word, amount] of increments) {
-        const oldCount = Number.isSafeInteger(nextWords[word]) ? nextWords[word] : 0;
-        nextWords[word] = Math.min(1_000_000, oldCount + amount);
+        const key = mode === null ? normalizedWord(word, language) : word;
+        const oldCount = Number.isSafeInteger(target[key]) ? target[key] : 0;
+        target[key] = Math.min(1_000_000, oldCount + amount);
       }
-      const ranked = Object.entries(nextWords)
-        .filter(([word, count]) => validWord(word, language) && Number.isSafeInteger(count) && count > 0)
+      const rankEntries = (source, validator) => Object.entries(source)
+        .filter(([word, count]) => validator(word) && Number.isSafeInteger(count) && count > 0)
         .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
         .slice(0, MAX_FOLLOWERS_PER_CONTEXT);
+      const rankedWords = rankEntries(nextWords, (word) => validWord(word, language));
+      const rankedTriggerEmojis = rankEntries(emojiSuggestions, validEmoji);
+      const rankedNextEmojis = rankEntries(nextEmojis, validEmoji);
       const document = JSON.stringify({
-        schemaVersion: 1,
+        schemaVersion: 2,
         language,
         context,
-        nextWords: Object.fromEntries(ranked),
+        nextWords: Object.fromEntries(rankedWords),
+        emojiSuggestions: Object.fromEntries(rankedTriggerEmojis),
+        nextEmojis: Object.fromEntries(rankedNextEmojis),
       });
       const blob = await githubRequest(token, 'git/blobs', {
         method: 'POST',
@@ -237,14 +331,15 @@ async function createAggregateCommit(token, language, grouped, fetchImpl) {
 async function lookup(token, language, context, fetchImpl) {
   const normalized = normalizeContext(context, language);
   const path = contextPath(language, normalized);
-  const cached = lookupCache.get(path);
+  const cacheKey = `${path}|words`;
+  const cached = lookupCache.get(cacheKey);
   if (cached && Date.now() - cached.at < LOOKUP_CACHE_TTL_MS) return cached.suggestions;
   let head;
   try {
     head = await githubRequest(token, `git/ref/heads/${DATA_BRANCH}`, {}, fetchImpl);
   } catch (error) {
     if (error instanceof GitHubError && error.status === 404) {
-      lookupCache.set(path, { at: Date.now(), suggestions: [] });
+      lookupCache.set(cacheKey, { at: Date.now(), suggestions: [] });
       while (lookupCache.size > LOOKUP_CACHE_MAX) lookupCache.delete(lookupCache.keys().next().value);
       return [];
     }
@@ -252,7 +347,7 @@ async function lookup(token, language, context, fetchImpl) {
   }
   const document = await readContextDocument(token, path, fetchImpl);
   if (!document || document.language !== language || document.context !== normalized) {
-    lookupCache.set(path, { at: Date.now(), suggestions: [] });
+    lookupCache.set(cacheKey, { at: Date.now(), suggestions: [] });
     while (lookupCache.size > LOOKUP_CACHE_MAX) lookupCache.delete(lookupCache.keys().next().value);
     return [];
   }
@@ -261,7 +356,38 @@ async function lookup(token, language, context, fetchImpl) {
     .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
     .slice(0, 8)
     .map(([word, count]) => ({ word, count }));
-  lookupCache.set(path, { at: Date.now(), suggestions });
+  lookupCache.set(cacheKey, { at: Date.now(), suggestions });
+  while (lookupCache.size > LOOKUP_CACHE_MAX) lookupCache.delete(lookupCache.keys().next().value);
+  return suggestions;
+}
+
+async function lookupEmoji(token, language, mode, context, fetchImpl) {
+  const normalized = normalizeContext(context, language);
+  const path = contextPath(language, normalized);
+  const field = mode === 'trigger' ? 'emojiSuggestions' : 'nextEmojis';
+  const cacheKey = `${path}|${field}`;
+  const cached = lookupCache.get(cacheKey);
+  if (cached && Date.now() - cached.at < LOOKUP_CACHE_TTL_MS) return cached.suggestions;
+  let head;
+  try {
+    head = await githubRequest(token, `git/ref/heads/${DATA_BRANCH}`, {}, fetchImpl);
+  } catch (error) {
+    if (error instanceof GitHubError && error.status === 404) {
+      lookupCache.set(cacheKey, { at: Date.now(), suggestions: [] });
+      while (lookupCache.size > LOOKUP_CACHE_MAX) lookupCache.delete(lookupCache.keys().next().value);
+      return [];
+    }
+    throw error;
+  }
+  if (!head) return [];
+  const document = await readContextDocument(token, path, fetchImpl);
+  const values = document && document.language === language && document.context === normalized ? document[field] : {};
+  const suggestions = Object.entries(values)
+    .filter(([emoji, count]) => validEmoji(emoji) && Number.isSafeInteger(count) && count >= MIN_PUBLIC_COUNT)
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .slice(0, 8)
+    .map(([emoji, count]) => ({ emoji, count }));
+  lookupCache.set(cacheKey, { at: Date.now(), suggestions });
   while (lookupCache.size > LOOKUP_CACHE_MAX) lookupCache.delete(lookupCache.keys().next().value);
   return suggestions;
 }
@@ -295,6 +421,15 @@ async function handler(req, res, dependencies = {}) {
       return jsonResponse(res, 503, { error: 'service_unavailable' });
     }
   }
+  if (body.action === 'lookup_emoji') {
+    if (!validEmojiContext(body.context, language, body.mode)) return jsonResponse(res, 400, { error: 'invalid_request' });
+    try {
+      const suggestions = await lookupEmoji(token, language, body.mode, body.context, fetchImpl);
+      return jsonResponse(res, 200, { suggestions });
+    } catch {
+      return jsonResponse(res, 503, { error: 'service_unavailable' });
+    }
+  }
   if (body.action === 'contribute') {
     const grouped = normalizeItems(language, body.items);
     if (!grouped) return jsonResponse(res, 400, { error: 'invalid_request' });
@@ -309,13 +444,33 @@ async function handler(req, res, dependencies = {}) {
       return jsonResponse(res, 503, { error: 'service_unavailable' });
     }
   }
+  if (body.action === 'contribute_emoji') {
+    if (!validMode(body.mode)) return jsonResponse(res, 400, { error: 'invalid_request' });
+    const grouped = normalizeEmojiItems(language, body.mode, body.items);
+    if (!grouped) return jsonResponse(res, 400, { error: 'invalid_request' });
+    try {
+      await createAggregateCommit(token, language, grouped, fetchImpl, body.mode);
+      return jsonResponse(res, 200, { accepted: Array.from(grouped.values()).reduce((sum, emojis) => sum + emojis.size, 0) });
+    } catch (error) {
+      if (error instanceof GitHubError && error.status === 429) {
+        res.setHeader('Retry-After', '30');
+        return jsonResponse(res, 429, { error: 'rate_limited' });
+      }
+      return jsonResponse(res, 503, { error: 'service_unavailable' });
+    }
+  }
   return jsonResponse(res, 400, { error: 'invalid_request' });
 }
 
 module.exports = handler;
 module.exports.validWord = validWord;
 module.exports.validContext = validContext;
+module.exports.validEmojiContext = validEmojiContext;
 module.exports.normalizeContext = normalizeContext;
 module.exports.normalizeItems = normalizeItems;
+module.exports.normalizeEmojiItems = normalizeEmojiItems;
+module.exports.validEmoji = validEmoji;
+module.exports.isEmojiToken = isEmojiToken;
+module.exports.lookupEmoji = lookupEmoji;
 module.exports.contextPath = contextPath;
 module.exports.MIN_PUBLIC_COUNT = MIN_PUBLIC_COUNT;

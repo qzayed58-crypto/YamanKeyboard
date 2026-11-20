@@ -74,6 +74,9 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
     private var selectedPanel: String? = null
     private var settingsSubpanel: String? = null
     private var selectedEmojiCategory = "flowers"
+    private val emojiScrollPositions = mutableMapOf<String, Int>()
+    private var emojiContentScrollView: ScrollView? = null
+    private var displayedEmojiCategory: String? = null
     private var expandedClipIndex: Int? = null
     private var currentTarget = "en"
     private var lastPrefs = KeyboardPreferences()
@@ -252,6 +255,8 @@ private val specialColor get() = colors.special
     }
 
     fun setPanel(panel: String?) {
+        if (panel == "emo" && panel == selectedPanel) return
+        if (selectedPanel == "emo" && panel != "emo") rememberEmojiScrollPosition()
         val enteringTranslation = panel == "translate" && selectedPanel != "translate"
         selectedPanel = panel
         if (panel == "translate") {
@@ -424,6 +429,7 @@ private val specialColor get() = colors.special
             if (selectedPanel == "translate" && targetPickerOpen) renderTargetPickerList()
             return
         }
+        if (selectedPanel == "emo") rememberEmojiScrollPosition()
         body.removeAllViews()
         when {
             heightMode -> renderHeightMode()
@@ -481,8 +487,8 @@ private val specialColor get() = colors.special
             panel.addView(row, LayoutParams(LayoutParams.MATCH_PARENT, dp(90)))
         }
         panel.addView(title(label(
-            "بعد عرض إشعار الخصوصية، تبدأ مشاركة إحصاءات الكلمات العربية والسياقات الإنجليزية الشائعة افتراضيًا. يمكنك إيقافها هنا؛ عند الإيقاف يتوقف الرفع وطلب الاقتراحات المشتركة. لا تُرسل الجمل أو كلمات المرور أو البريد أو الرموز أو الأرقام.",
-            "After the first-run privacy notice, sharing aggregate Arabic and common English context counts starts enabled by default. Turn it off here to stop uploads and community lookups. No sentences, passwords, email, symbols, or digits are sent."
+            "بعد ظهور إشعار الخصوصية، تبدأ مشاركة العدّادات وارتباطات السياق بالإيموجي المختار افتراضيًا، وقد يُرسل cue قصير لطلب اقتراحات المجتمع. يمكنك إيقافها هنا؛ عند الإيقاف يتوقف الرفع والبحث المشترك. لا تُرسل الجمل أو كلمات المرور أو البريد أو الأرقام العادية أو الرموز الأخرى غير الإيموجي المختار.",
+            "After the first-run privacy notice, aggregate counts and context-to-selected-emoji associations may be shared, and a short cue may be sent for community lookups. Turn it off here to stop uploads and community lookups. No sentences, passwords, email, plain number text, or symbols other than the selected emoji are sent."
         )).apply {
             textSize = 12f
             setTextColor(mutedColor)
@@ -755,7 +761,11 @@ private val specialColor get() = colors.special
                 contentDescription = if (isArabic) category.nameAr else category.nameEn
                 isClickable = true
                 isFocusable = true
-                setOnClickListener { selectedEmojiCategory = category.id; renderBody() }
+                setOnClickListener {
+                    rememberEmojiScrollPosition()
+                    selectedEmojiCategory = category.id
+                    renderBody()
+                }
             }
             categories.addView(tab, LayoutParams(dp(44), dp(38)).apply { setMargins(dp(2), 0, dp(2), 0) })
         }
@@ -838,15 +848,26 @@ private val specialColor get() = colors.special
                 }
             }
         }
+        val contentCategory = selectedEmojiCategory
         val contentScroll = ScrollView(context).apply {
             isFillViewport = true
             clipToPadding = false
+            setOnScrollChangeListener { _, _, scrollY, _, _ -> emojiScrollPositions[contentCategory] = scrollY }
             addView(emojiContent, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         }
+        displayedEmojiCategory = contentCategory
+        emojiContentScrollView = contentScroll
         container.addView(contentScroll, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+        contentScroll.post { contentScroll.scrollTo(0, emojiScrollPositions[selectedEmojiCategory] ?: 0) }
         body.addView(container, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         addFloatingKeyboardButton()
         addFloatingEmojiDeleteButton()
+    }
+
+    private fun rememberEmojiScrollPosition() {
+        val category = displayedEmojiCategory ?: return
+        val scroll = emojiContentScrollView ?: return
+        emojiScrollPositions[category] = scroll.scrollY
     }
 
     private fun configureEmojiRepeatPress(cell: TextView, item: EmojiItem) {

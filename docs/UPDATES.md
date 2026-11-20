@@ -110,3 +110,14 @@ The Arabic diacritics control now opens a compact floating palette over the regu
 ## Update 9: one package per emoji row
 
 Flower, romantic, decoration, and other package-style emoji sections now use one full-width item per row in both the Android picker and browser preview. This gives long bouquets and text decorations enough room to remain visible; tapping a package still inserts its original unspaced text. Standard emoji grids keep their existing columns. Longer paired-bracket labels now wrap instead of being cut off, while keeping the existing four-pair layout and insertion behavior.
+
+
+## Update 10: contextual emoji suggestions
+
+While typing, matching partial cues such as `هه` or `مض` can show a relevant emoji. After a completed cue such as `مضحك` and a space, the row can suggest suitable next-token emoji. Small Arabic and English examples work offline from the first use; further associations are learned only when an emoji is selected. Personal cue-to-emoji counts stay in app-private storage and remain subject to the existing word-learning switch.
+
+When the first-run privacy notice has appeared and community sharing remains enabled, the keyboard can batch only aggregate cue-to-selected-emoji or completed-context-to-next-emoji counts. The selected emoji comes from the app catalog. Common lowercase English vocabulary filters and Arabic-script filters still apply; passwords/sensitive fields, email-like text, plain number text, unrelated symbols, sentences, user IDs, and device IDs are excluded. A short lowercase English trigger is eligible only if it prefixes a word in the conservative common-word list. Turning community sharing off clears unsent queues and disables community lookups; previously merged aggregates remain. The disclosure and settings now describe the selected emoji as shared data.
+
+The API stores these counts in the existing `context-stats` branch and hashed per-context files, alongside `nextWords` in schema version 2, under separate `emojiSuggestions` and `nextEmojis` maps. Community results appear only after three aggregate counts. The `context-stats` branch continues to skip production deployments.
+
+The emoji picker also restores the last scroll position independently for each category when the view refreshes or an emoji is inserted. Synthetic API tests cover catalog validation, invalid inputs, aggregation, thresholded lookup, and storage. Android unit tests cover cue extraction, first-run examples, local priority, and unsafe tokens; a real-device check and passing CI are still required before a release.

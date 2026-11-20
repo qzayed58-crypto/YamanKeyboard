@@ -63,6 +63,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private val learnedWordsByLanguage = Lang.values().associateWith { linkedMapOf<String, Int>() }.toMutableMap()
     private val learnedNextWordsByLanguage = Lang.values().associateWith { linkedMapOf<String, LinkedHashMap<String, Int>>() }.toMutableMap()
     private val learnedRecentNextWordsByLanguage = Lang.values().associateWith { linkedMapOf<String, MutableList<String>>() }.toMutableMap()
+    private val learnedEmojiContextsByLanguage = Lang.values().associateWith { linkedMapOf<String, LinkedHashMap<String, Int>>() }.toMutableMap()
     private val learnedWords: LinkedHashMap<String, Int> get() = learnedWordsByLanguage.getValue(lang)
     private val learnedNextWords: LinkedHashMap<String, LinkedHashMap<String, Int>> get() = learnedNextWordsByLanguage.getValue(lang)
     private val learnedRecentNextWords: LinkedHashMap<String, MutableList<String>> get() = learnedRecentNextWordsByLanguage.getValue(lang)
@@ -71,6 +72,9 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private var communityResults = emptyList<String>()
     private var communityLookupKey = ""
     private var communityLookupAt = 0L
+    private var communityEmojiResults = emptyList<String>()
+    private var communityEmojiLookupKey = ""
+    private var communityEmojiLookupAt = 0L
     private val prefs get() = KeyboardPreferences.read(this)
     private val localPrefs by lazy { getSharedPreferences(KeyboardPreferences.FILE, Context.MODE_PRIVATE) }
 
@@ -234,6 +238,9 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                     communityResults = emptyList()
                     communityLookupKey = ""
                     communityLookupAt = 0L
+                    communityEmojiResults = emptyList()
+                    communityEmojiLookupKey = ""
+                    communityEmojiLookupAt = 0L
                 }
                 if (key == "default_language") lang = Lang.fromId(v)
             }
@@ -366,7 +373,50 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             communityLookupKey = ""
             communityLookupAt = 0L
         }
-        return suggestionsForText(before, prefs)
+        if (!translationInputActive) updateCommunityEmojiLookup(before)
+        val wordSuggestions = suggestionsForText(before, prefs)
+        if (translationInputActive) return wordSuggestions
+        val emojiContext = EmojiContextSuggestions.context(before, lang)
+        val emojiSuggestions = EmojiContextSuggestions.suggest(
+            context = emojiContext,
+            language = lang,
+            learned = if (prefs.learnWords) learnedEmojiContextsByLanguage.getValue(lang) else emptyMap(),
+            community = communityEmojiResults,
+        )
+        return (emojiSuggestions + wordSuggestions).distinct().take(if (lang == Lang.AR) 4 else 3)
+    }
+
+    private fun updateCommunityEmojiLookup(before: String) {
+        val emojiContext = EmojiContextSuggestions.context(before, lang)
+        val cue = emojiContext?.cue
+        val eligible = emojiContext != null && CommunitySuggestions.safeEmojiCue(
+            emojiContext.cue, emojiContext.mode, lang, englishCommunityWords,
+        )
+        if (eligible && CommunitySuggestions.sharingEnabled(this) && !isSensitiveInput()) {
+            val context = emojiContext!!
+            val key = "${context.mode.id}|${lang.id}|${context.cue}"
+            val contextChanged = key != communityEmojiLookupKey
+            if (contextChanged) {
+                communityEmojiResults = emptyList()
+                communityEmojiLookupKey = key
+            }
+            if (contextChanged || SystemClock.elapsedRealtime() - communityEmojiLookupAt >= 24L * 60 * 60 * 1000) {
+                communityEmojiLookupAt = SystemClock.elapsedRealtime()
+                CommunitySuggestions.lookupEmoji(this, lang, context.mode, context.cue, englishCommunityWords) { emojis, received ->
+                    mainHandler.post {
+                        if (CommunitySuggestions.sharingEnabled(this) && communityEmojiLookupKey == key && !isSensitiveInput()) {
+                            if (received) communityEmojiResults = emojis
+                            else communityEmojiLookupAt = SystemClock.elapsedRealtime() - 23L * 60 * 60 * 1000
+                            refresh()
+                        }
+                    }
+                }
+            }
+        } else {
+            communityEmojiResults = emptyList()
+            communityEmojiLookupKey = cue.orEmpty()
+            communityEmojiLookupAt = 0L
+        }
     }
 
     private fun suggestionsForText(before: String, prefs: KeyboardPreferences): List<String> {
@@ -387,6 +437,10 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
 
     private fun acceptSuggestion(word: String) {
         if (isSensitiveInput()) return
+        if (CommunitySuggestions.safeEmoji(word)) {
+            acceptEmojiSuggestion(word)
+            return
+        }
         val ic = currentInputConnection ?: return
         val before = ic.getTextBeforeCursor(120, 0)?.toString().orEmpty()
         val m = Regex("[\\p{L}][\\p{L}\\p{M}'’]*$").find(before)
@@ -399,6 +453,18 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         remember(word, contextBefore)
         contributeCompletedWord(word, contextBefore)
         shift = ShiftState.OFF; autoCap(); activePanel = null
+    }
+
+    private fun acceptEmojiSuggestion(emoji: String) {
+        val ic = currentInputConnection ?: return
+        val before = ic.getTextBeforeCursor(120, 0)?.toString().orEmpty()
+        recordEmojiChoice(before, emoji)
+        if (before.isNotEmpty() && !before.last().isWhitespace() && before.last() !in "([\"{") ic.commitText(" ", 1)
+        ic.commitText("$emoji ", 1)
+        rememberRecentEmoji(emoji)
+        shift = ShiftState.OFF
+        autoCap()
+        activePanel = null
     }
 
     private fun learnCompletedWord() {
@@ -493,15 +559,39 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
 
     private fun insertEmojiRepeated(before: String, after: String, count: Int) {
         val ic = currentInputConnection ?: return
+        val textBeforeEmoji = ic.getTextBeforeCursor(120, 0)?.toString().orEmpty()
+        if (after.isEmpty() && CommunitySuggestions.safeEmoji(before)) recordEmojiChoice(textBeforeEmoji, before)
         ic.commitText(repeatedEmojiInsertion(before, after, count), 1)
         if (after.isNotEmpty()) {
             repeat(after.codePointCount(0, after.length)) { sendDownUpKeyEvents(KeyEvent.KEYCODE_DPAD_LEFT) }
         }
-        recentEmojis.remove(before + after)
-        recentEmojis.add(0, before + after)
+        rememberRecentEmoji(before + after)
+        activePanel = "emo"
+    }
+
+    private fun rememberRecentEmoji(value: String) {
+        recentEmojis.remove(value)
+        recentEmojis.add(0, value)
         while (recentEmojis.size > 48) recentEmojis.removeAt(recentEmojis.lastIndex)
         localPrefs.edit().putString("recent_emojis", JSONArray(recentEmojis).toString()).apply()
-        activePanel = "emo"
+    }
+
+    private fun recordEmojiChoice(beforeCursor: String, emoji: String) {
+        if (isSensitiveInput() || !CommunitySuggestions.safeEmoji(emoji)) return
+        val context = EmojiContextSuggestions.context(beforeCursor, lang) ?: return
+        if (prefs.learnWords) {
+            val key = "${context.mode.id}|${context.cue}"
+            val counts = learnedEmojiContextsByLanguage.getValue(lang).getOrPut(key) { linkedMapOf() }
+            counts[emoji] = ((counts[emoji] ?: 0) + 1).coerceAtMost(1000)
+            while (learnedEmojiContextsByLanguage.getValue(lang).size > MAX_LEARNED_EMOJI_CONTEXTS) {
+                val oldest = learnedEmojiContextsByLanguage.getValue(lang).keys.first()
+                learnedEmojiContextsByLanguage.getValue(lang).remove(oldest)
+            }
+            persistLearnedEmojiContexts(lang)
+        }
+        if (CommunitySuggestions.sharingEnabled(this)) {
+            CommunitySuggestions.enqueueEmoji(this, lang, context.mode, context.cue, emoji, englishCommunityWords)
+        }
     }
 
     private fun handleTranslationKey(action: KeyAction) {
@@ -885,6 +975,50 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             for (i in 0 until a.length()) recentEmojis += a.getString(i)
         }
         loadLearnedData()
+        loadLearnedEmojiContexts()
+    }
+
+    private fun persistLearnedEmojiContexts(language: Lang) {
+        val serialized = JSONObject()
+        learnedEmojiContextsByLanguage.getValue(language).forEach { (key, emojis) ->
+            serialized.put(key, JSONObject(emojis as Map<*, *>))
+        }
+        localPrefs.edit().putString("learned_emoji_contexts_${language.id}", serialized.toString()).apply()
+    }
+
+    private fun loadLearnedEmojiContexts() {
+        Lang.values().forEach(::readLearnedEmojiContexts)
+    }
+
+    private fun readLearnedEmojiContexts(language: Lang) {
+        val stored = runCatching {
+            JSONObject(localPrefs.getString("learned_emoji_contexts_${language.id}", "{}") ?: "{}")
+        }.getOrNull() ?: return
+        val target = learnedEmojiContextsByLanguage.getValue(language)
+        val keys = stored.keys()
+        while (keys.hasNext() && target.size < MAX_LEARNED_EMOJI_CONTEXTS) {
+            val key = keys.next()
+            val parts = key.split('|', limit = 2)
+            val mode = when (parts.firstOrNull()) {
+                "trigger" -> EmojiContextMode.TRIGGER
+                "next" -> EmojiContextMode.NEXT
+                else -> null
+            } ?: continue
+            val cue = parts.getOrNull(1)?.let(EmojiContextSuggestions::normalize).orEmpty()
+            val tokens = cue.split(' ')
+            if ((mode == EmojiContextMode.TRIGGER && tokens.size != 1) || (mode == EmojiContextMode.NEXT && tokens.size !in 1..2) ||
+                tokens.any { !isSuggestionLanguageText(it, language) } ||
+                (mode == EmojiContextMode.TRIGGER && cue.codePointCount(0, cue.length) < 2)) continue
+            val source = stored.optJSONObject(key) ?: continue
+            val emojiKeys = source.keys()
+            val emojis = linkedMapOf<String, Int>()
+            while (emojiKeys.hasNext() && emojis.size < 12) {
+                val emoji = emojiKeys.next()
+                val count = source.optInt(emoji).coerceIn(1, 1000)
+                if (CommunitySuggestions.safeEmoji(emoji)) emojis[emoji] = count
+            }
+            if (emojis.isNotEmpty()) target[key] = emojis
+        }
     }
 
     private fun loadLearnedData() {
@@ -999,6 +1133,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         private const val OFFLINE_NOTICE_DURATION_MS = 2_000L
         private const val MAX_LEARNED_WORDS = 1000
         private const val MAX_LEARNED_TRANSITIONS = 2000
+        private const val MAX_LEARNED_EMOJI_CONTEXTS = 400
         private const val RECENT_CONTEXT_SUGGESTIONS = 4
         private val WORD_REGEX = Regex("[\\p{L}][\\p{L}\\p{M}'’]*")
         private var active: WeakReference<YamanIME>? = null

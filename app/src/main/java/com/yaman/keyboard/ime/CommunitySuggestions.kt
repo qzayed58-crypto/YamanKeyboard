@@ -67,6 +67,19 @@ object CommunitySuggestions {
         return tokens.joinToString(" ")
     }
 
+    internal fun safeEmojiCue(cue: String, mode: EmojiContextMode, language: Lang, vocabulary: Set<String>): Boolean {
+        val tokens = cue.trim().split(Regex("\\s+"))
+        if (mode == EmojiContextMode.TRIGGER && language == Lang.EN) {
+            val prefix = tokens.singleOrNull() ?: return false
+            return prefix.matches(Regex("[a-z]{2,24}")) && vocabulary.any { it.startsWith(prefix) }
+        }
+        val count = if (mode == EmojiContextMode.TRIGGER) tokens.size == 1 else tokens.size in 1..2
+        return count && tokens.all { safeWord(it, language, vocabulary) } &&
+            (mode != EmojiContextMode.TRIGGER || cue.codePointCount(0, cue.length) >= 2)
+    }
+
+    fun safeEmoji(value: String): Boolean = EmojiContextSuggestions.isEligibleEmoji(value)
+
     fun enable(context: Context) {
         if (!sharingEnabled(context)) return
         val constraints = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
@@ -74,8 +87,10 @@ object CommunitySuggestions {
             .setConstraints(constraints)
             .build()
         WorkManager.getInstance(context).enqueueUniquePeriodicWork(DAILY_WORK, ExistingPeriodicWorkPolicy.KEEP, periodic)
-        val queued = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("queue", "{}") ?: "{}"
-        if (runCatching { JSONObject(queued).length() }.getOrDefault(0) > 0) {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val hasQueuedWords = runCatching { JSONObject(prefs.getString("queue", "{}") ?: "{}").length() > 0 }.getOrDefault(false)
+        val hasQueuedEmojis = runCatching { JSONObject(prefs.getString("emoji_queue", "{}") ?: "{}").length() > 0 }.getOrDefault(false)
+        if (hasQueuedWords || hasQueuedEmojis) {
             scheduleBatch(context, BATCH_DELAY_MINUTES, ExistingWorkPolicy.KEEP)
         }
     }
@@ -99,6 +114,30 @@ object CommunitySuggestions {
         if (wasEmpty) scheduleBatch(context, BATCH_DELAY_MINUTES, ExistingWorkPolicy.APPEND_OR_REPLACE)
     }
 
+    internal fun enqueueEmoji(
+        context: Context,
+        language: Lang,
+        mode: EmojiContextMode,
+        cue: String,
+        emoji: String,
+        vocabulary: Set<String>,
+    ) {
+        val canonicalCue = cue.trim().split(Regex("\\s+")).joinToString(" ")
+        if (!safeEmojiCue(canonicalCue, mode, language, vocabulary) || !safeEmoji(emoji)) return
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        var wasEmpty = false
+        synchronized(this) {
+            if (!sharingEnabled(context)) return
+            val entries = runCatching { JSONObject(prefs.getString("emoji_queue", "{}") ?: "{}") }.getOrDefault(JSONObject())
+            wasEmpty = entries.length() == 0
+            val key = "${mode.id}|${language.id}|$canonicalCue|$emoji"
+            entries.put(key, (entries.optInt(key, 0) + 1).coerceAtMost(MAX_LOCAL_COUNT))
+            while (entries.length() > MAX_QUEUE) entries.remove(entries.keys().asSequence().first())
+            prefs.edit().putString("emoji_queue", entries.toString()).apply()
+        }
+        if (wasEmpty) scheduleBatch(context, BATCH_DELAY_MINUTES, ExistingWorkPolicy.APPEND_OR_REPLACE)
+    }
+
     private fun scheduleBatch(context: Context, delayMinutes: Long, policy: ExistingWorkPolicy) {
         val request = OneTimeWorkRequestBuilder<CommunityUploadWorker>()
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
@@ -110,7 +149,7 @@ object CommunitySuggestions {
 
     fun clear(context: Context) {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        synchronized(this) { prefs.edit().remove("queue").remove("cache").apply() }
+        synchronized(this) { prefs.edit().remove("queue").remove("cache").remove("emoji_queue").remove("emoji_cache").apply() }
         WorkManager.getInstance(context).cancelUniqueWork(UPLOAD_WORK)
         WorkManager.getInstance(context).cancelUniqueWork(DAILY_WORK)
     }
@@ -169,6 +208,59 @@ object CommunitySuggestions {
         }.start()
     }
 
+    internal fun lookupEmoji(
+        context: Context,
+        language: Lang,
+        mode: EmojiContextMode,
+        cue: String,
+        vocabulary: Set<String>,
+        callback: (List<String>, Boolean) -> Unit,
+    ) {
+        val canonicalCue = cue.trim().split(Regex("\\s+")).joinToString(" ")
+        if (!sharingEnabled(context) || !safeEmojiCue(canonicalCue, mode, language, vocabulary)) {
+            callback(emptyList(), false)
+            return
+        }
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val key = "${mode.id}|${language.id}|$canonicalCue"
+        var cachedEmojis: List<String>? = null
+        var shouldStart = false
+        synchronized(this) {
+            val cache = runCatching { JSONObject(prefs.getString("emoji_cache", "{}") ?: "{}") }.getOrDefault(JSONObject())
+            val cached = cache.optJSONObject(key)
+            if (cached != null && System.currentTimeMillis() - cached.optLong("at", 0L) < CACHE_TTL_MS) {
+                cachedEmojis = runCatching {
+                    val array = cached.getJSONArray("emojis")
+                    (0 until array.length()).map { array.getString(it) }
+                }.getOrDefault(emptyList())
+            } else shouldStart = inFlightLookups.add("emoji|$key")
+        }
+        if (cachedEmojis != null) {
+            callback(cachedEmojis!!, true)
+            return
+        }
+        if (!shouldStart) return
+        Thread {
+            val result = request(JSONObject().put("action", "lookup_emoji").put("language", language.id)
+                .put("mode", mode.id).put("context", canonicalCue))
+            val emojis = runCatching {
+                val array = result?.getJSONArray("suggestions") ?: JSONArray()
+                (0 until array.length()).mapNotNull { array.optJSONObject(it)?.optString("emoji") }
+                    .filter(::safeEmoji).distinct().take(5)
+            }.getOrDefault(emptyList())
+            synchronized(this) {
+                inFlightLookups.remove("emoji|$key")
+                if (result != null && sharingEnabled(context)) {
+                    val cache = runCatching { JSONObject(prefs.getString("emoji_cache", "{}") ?: "{}") }.getOrDefault(JSONObject())
+                    cache.put(key, JSONObject().put("at", System.currentTimeMillis()).put("emojis", JSONArray(emojis)))
+                    while (cache.length() > MAX_CACHE) cache.remove(cache.keys().asSequence().first())
+                    prefs.edit().putString("emoji_cache", cache.toString()).apply()
+                }
+            }
+            if (sharingEnabled(context)) callback(emojis, result != null)
+        }.start()
+    }
+
     internal fun request(payload: JSONObject): JSONObject? = runCatching {
         val connection = (URL(ENDPOINT).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
@@ -199,7 +291,10 @@ class CommunityUploadWorker(context: Context, params: WorkerParameters) : Worker
         val data = synchronized(CommunitySuggestions) {
             runCatching { JSONObject(prefs.getString("queue", "{}") ?: "{}") }.getOrDefault(JSONObject())
         }
-        if (data.length() == 0) return Result.success()
+        val hasQueuedEmojis = synchronized(CommunitySuggestions) {
+            runCatching { JSONObject(prefs.getString("emoji_queue", "{}") ?: "{}").length() > 0 }.getOrDefault(false)
+        }
+        if (data.length() == 0 && !hasQueuedEmojis) return Result.success()
 
         val pendingKeys = data.keys().asSequence().toList()
         val validKeys = linkedMapOf("ar" to mutableListOf<String>(), "en" to mutableListOf<String>())
@@ -258,7 +353,7 @@ class CommunityUploadWorker(context: Context, params: WorkerParameters) : Worker
         var queueRemains = false
         synchronized(CommunitySuggestions) {
             if (!CommunitySuggestions.sharingEnabled(applicationContext)) {
-                prefs.edit().remove("queue").remove("cache").apply()
+                prefs.edit().remove("queue").remove("cache").remove("emoji_queue").remove("emoji_cache").apply()
                 return Result.success()
             }
             val latest = runCatching { JSONObject(prefs.getString("queue", "{}") ?: "{}") }.getOrDefault(JSONObject())
@@ -270,8 +365,76 @@ class CommunityUploadWorker(context: Context, params: WorkerParameters) : Worker
             prefs.edit().putString("queue", latest.toString()).apply()
             queueRemains = latest.length() > 0
         }
-        if (failed || queueRemains) return Result.retry()
+        val emojiQueueNeedsRetry = uploadEmojiQueue()
+        if (failed || queueRemains || emojiQueueNeedsRetry) return Result.retry()
         return Result.success()
+    }
+
+    /** A separate aggregate queue keeps cue-to-emoji data distinct from word transitions. */
+    private fun uploadEmojiQueue(): Boolean {
+        if (!CommunitySuggestions.sharingEnabled(applicationContext)) return false
+        val prefs = applicationContext.getSharedPreferences("yaman_community", Context.MODE_PRIVATE)
+        val data = synchronized(CommunitySuggestions) {
+            runCatching { JSONObject(prefs.getString("emoji_queue", "{}") ?: "{}") }.getOrDefault(JSONObject())
+        }
+        if (data.length() == 0) return false
+        val batchIds = listOf("ar|trigger", "ar|next", "en|trigger", "en|next")
+        val contexts = batchIds.associateWith { mutableSetOf<String>() }
+        val items = batchIds.associateWith { JSONArray() }
+        val keys = batchIds.associateWith { mutableListOf<String>() }
+        val sentCounts = mutableMapOf<String, Int>()
+        val invalidKeys = mutableSetOf<String>()
+        val successfulKeys = mutableSetOf<String>()
+        val english = englishVocabulary(applicationContext)
+
+        data.keys().asSequence().toList().forEach { key ->
+            val parts = key.split('|', limit = 4)
+            if (parts.size != 4 || parts[0] !in setOf("trigger", "next") || parts[1] !in setOf("ar", "en")) {
+                data.remove(key); invalidKeys += key; return@forEach
+            }
+            val mode = if (parts[0] == "trigger") EmojiContextMode.TRIGGER else EmojiContextMode.NEXT
+            val language = if (parts[1] == "ar") Lang.AR else Lang.EN
+            val vocabulary = if (language == Lang.EN) english else emptySet()
+            if (!CommunitySuggestions.safeEmojiCue(parts[2], mode, language, vocabulary) || !CommunitySuggestions.safeEmoji(parts[3])) {
+                data.remove(key); invalidKeys += key; return@forEach
+            }
+            val batchId = "${parts[1]}|${parts[0]}"
+            val batchItems = items.getValue(batchId)
+            val batchContexts = contexts.getValue(batchId)
+            if (batchItems.length() >= 64 || (parts[2] !in batchContexts && batchContexts.size >= 12)) return@forEach
+            batchContexts += parts[2]
+            val count = data.optInt(key, 1).coerceIn(1, 100)
+            batchItems.put(JSONObject().put("context", parts[2]).put("emoji", parts[3]).put("count", count))
+            keys.getValue(batchId) += key
+            sentCounts[key] = count
+        }
+
+        var failed = false
+        for (batchId in batchIds) {
+            val batchItems = items.getValue(batchId)
+            if (batchItems.length() == 0) continue
+            val (language, mode) = batchId.split('|')
+            val result = CommunitySuggestions.request(JSONObject().put("action", "contribute_emoji")
+                .put("language", language).put("mode", mode).put("items", batchItems))
+            if (result == null) failed = true else successfulKeys.addAll(keys.getValue(batchId))
+        }
+
+        var remains: Boolean
+        synchronized(CommunitySuggestions) {
+            if (!CommunitySuggestions.sharingEnabled(applicationContext)) {
+                prefs.edit().remove("queue").remove("cache").remove("emoji_queue").remove("emoji_cache").apply()
+                return false
+            }
+            val latest = runCatching { JSONObject(prefs.getString("emoji_queue", "{}") ?: "{}") }.getOrDefault(JSONObject())
+            invalidKeys.forEach(latest::remove)
+            successfulKeys.forEach { key ->
+                val left = latest.optInt(key, 0) - (sentCounts[key] ?: 0)
+                if (left > 0) latest.put(key, left) else latest.remove(key)
+            }
+            prefs.edit().putString("emoji_queue", latest.toString()).apply()
+            remains = latest.length() > 0
+        }
+        return failed || remains
     }
 }
 
