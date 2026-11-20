@@ -109,7 +109,7 @@ object CommunitySuggestions {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         synchronized(this) { prefs.edit().remove("queue").remove("cache").apply() }
         WorkManager.getInstance(context).cancelUniqueWork(UPLOAD_WORK)
-        WorkManager.getInstance(context).cancelUniquePeriodicWork(DAILY_WORK)
+        WorkManager.getInstance(context).cancelUniqueWork(DAILY_WORK)
     }
 
     fun lookup(
