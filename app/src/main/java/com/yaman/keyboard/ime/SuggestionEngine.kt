@@ -10,6 +10,7 @@ class SuggestionEngine private constructor(
     private val englishNextWords: Map<String, List<String>>,
     private val arabicWords: List<String>,
     private val arabicNextWords: Map<String, List<String>>,
+    private val arabicCorpusNextWords: Map<String, List<String>> = emptyMap(),
     private val arabicDialectSuggestions: ArabicDialectSuggestions = ArabicDialectSuggestions.empty(),
 ) {
     fun suggest(
@@ -29,6 +30,7 @@ class SuggestionEngine private constructor(
         val p = prefix.lowercase(Locale.ROOT)
         val words = if (language == Lang.AR) arabicWords else englishWords
         val nextWords = if (language == Lang.AR) arabicNextWords else englishNextWords
+        val corpusNextWords = if (language == Lang.AR) arabicCorpusNextWords else emptyMap()
         val contextWords = WORD_REGEX.findAll(beforeWord)
             .map { it.value.lowercase(Locale.ROOT) }
             .filter { isSuggestionLanguageText(it, language) }
@@ -43,9 +45,10 @@ class SuggestionEngine private constructor(
         val priorities = linkedMapOf<String, Int>()
         val dialectRemainderKeys = linkedSetOf<String>()
         val recentContextKeys = linkedSetOf<String>()
+        val corpusResultKeys = linkedSetOf<String>()
         var learnedPrefixMatch = false
 
-        fun add(word: String, score: Double, priority: Int = 1, allowArabicPhrase: Boolean = false) {
+        fun add(word: String, score: Double, priority: Int = 1, allowArabicPhrase: Boolean = false, allowRepeat: Boolean = false) {
             val candidate = word.trim().lowercase(Locale.ROOT)
             val validLongArabicPhrase = allowArabicPhrase && language == Lang.AR &&
                 candidate.split(Regex("\\s+")).filter(String::isNotBlank).let { parts ->
@@ -54,7 +57,7 @@ class SuggestionEngine private constructor(
             if (candidate.isBlank() || candidate in suppressedCandidates ||
                 (!isSuggestionCandidateForLanguage(candidate, language) && !validLongArabicPhrase) ||
                 (p.isNotEmpty() && !candidate.startsWith(p)) ||
-                (p.isEmpty() && candidate == previous)) return
+                (p.isEmpty() && candidate == previous && !allowRepeat)) return
             val existingPriority = priorities[candidate]
             when {
                 existingPriority == null || priority > existingPriority -> {
@@ -122,6 +125,23 @@ class SuggestionEngine private constructor(
                         }
                     }
                 }
+            }
+        }
+
+        if (language == Lang.AR && !sentenceStart) {
+            val safeContext = corpusContext(beforeWord)
+            for (n in safeContext.size downTo 1) {
+                val candidates = corpusNextWords[safeContext.takeLast(n).joinToString(" ")] ?: continue
+                candidates.asSequence()
+                    .filterNot { it.trim().lowercase(Locale.ROOT) in suppressedCandidates }
+                    .filter { it.trim().lowercase(Locale.ROOT).startsWith(p) }
+                    .filter { isLearnableSuggestionWord(it, Lang.AR) }
+                    .take(4)
+                    .forEachIndexed { i, word ->
+                        add(word, 1800.0 - i * 12.0, allowRepeat = true)
+                        corpusResultKeys += word.trim().lowercase(Locale.ROOT)
+                    }
+                break
             }
         }
 
@@ -211,7 +231,7 @@ class SuggestionEngine private constructor(
         val result = orderedEntries.map { format(it.key, prefix, sentenceStart) }
         // Keep Arabic's four-slot row; show a one-off learned completion rather than hiding it
         // when the bundled vocabulary has fewer than four matches for a rare prefix.
-        return if (language == Lang.AR && result.size < 4 && !learnedPrefixMatch && maxSuggestions <= 4) emptyList() else result
+        return if (language == Lang.AR && result.size < 4 && !learnedPrefixMatch && corpusResultKeys.isEmpty() && maxSuggestions <= 4) emptyList() else result
     }
 
     private fun format(word: String, prefix: String, sentenceStart: Boolean): String {
@@ -239,7 +259,8 @@ class SuggestionEngine private constructor(
             val arabicWords = readWords(context, "suggestion_words_ar.txt", arabicFallback)
                 .filter { isSuggestionLanguageText(it, Lang.AR) }
             val arabicNext = readNextWords(context, "next_words_ar.json")
-            return SuggestionEngine(englishWords, englishNext, arabicWords, arabicNext, arabicDialectSuggestions)
+            val corpusNext = readNextWords(context, "next_words_ar_corpus.json")
+            return SuggestionEngine(englishWords, englishNext, arabicWords, arabicNext, corpusNext, arabicDialectSuggestions)
         }
 
         private fun readWords(context: Context, asset: String, fallback: List<String>): List<String> = runCatching {
@@ -259,14 +280,27 @@ class SuggestionEngine private constructor(
             }
         }.getOrDefault(emptyMap())
 
-        internal fun defaultForTests(dialectSuggestions: ArabicDialectSuggestions = ArabicDialectSuggestions.empty()) = SuggestionEngine(
+        internal fun defaultForTests(
+            dialectSuggestions: ArabicDialectSuggestions = ArabicDialectSuggestions.empty(),
+            corpusNextWords: Map<String, List<String>> = emptyMap(),
+        ) = SuggestionEngine(
             listOf("the", "to", "there", "their", "then", "this", "thanks", "think", "hello", "help", "world", "work"),
             mapOf("^" to listOf("i", "the", "what"), "i" to listOf("am", "have", "was"), "thank you" to listOf("for", "so", "very")),
             listOf("أنا", "أريد", "أحتاج", "أحب", "أذهب", "أدرس", "أعمل", "بخير", "اليوم", "هذا", "هذه", "كيف", "ماذا", "هل", "نعم", "لا"),
             mapOf("^" to listOf("أنا", "هذا", "هذه", "كيف", "ماذا"), "أنا" to listOf("بخير", "أريد", "أحب", "أحتاج", "أعمل"), "شكرا لك" to listOf("جزيلا", "كثيرا", "على", "يا")),
+            corpusNextWords,
             dialectSuggestions,
         )
     }
+}
+
+internal fun corpusContext(text: String): List<String> {
+    val cleaned = text.replace(Regex("\\[[^]]*]"), " ").replace(Regex("\\([^)]*\\)"), " ")
+        .split(Regex("[.!?؟۔\\n]+" )).lastOrNull().orEmpty()
+    val tokens = Regex("[\\p{L}\\p{M}\\d]+(?:['’][\\p{L}\\p{M}]+)*").findAll(cleaned).map { it.value }.toList()
+    val lastBarrier = tokens.indexOfLast { !isSuggestionLanguageText(it, Lang.AR) }
+    return tokens.drop(lastBarrier + 1).filter { isSuggestionLanguageText(it, Lang.AR) }
+        .map { it.lowercase(Locale.ROOT) }.takeLast(24)
 }
 
 /** True only when every letter in a candidate belongs to the selected language's script. */

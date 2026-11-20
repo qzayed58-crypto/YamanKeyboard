@@ -238,4 +238,77 @@ class SuggestionEngineTest {
         )
         assertEquals("وش السالفة يا رجال", result.first())
     }
+
+    @Test fun corpusUsesTheLongestAvailableContextAndReturnsAtMostFourCorpusWords() {
+        val indexed = SuggestionEngine.defaultForTests(corpusNextWords = mapOf(
+            "أنا" to listOf("عام", "قديم"),
+            "أنا أريد" to listOf("ماء", "قهوة", "عصير", "شاي", "زيادة"),
+        ))
+        val result = indexed.suggest("", "أنا أريد", enabled = false, language = Lang.AR)
+        assertEquals("ماء", result.first())
+        assertEquals(4, result.count { it in setOf("ماء", "قهوة", "عصير", "شاي", "زيادة") })
+        assertFalse(result.contains("عام"))
+    }
+
+    @Test fun personalRecentContextOutranksCorpusAndIsDisabledWithLearningPreference() {
+        val indexed = SuggestionEngine.defaultForTests(corpusNextWords = mapOf("أنا" to listOf("ماء", "قهوة")))
+        val personal = indexed.suggest(
+            "", "أنا", enabled = true, language = Lang.AR,
+            learnedRecentNextWords = mapOf("أنا" to listOf("شاي")),
+        )
+        assertEquals("شاي", personal.first())
+        val disabled = indexed.suggest(
+            "", "أنا", enabled = false, language = Lang.AR,
+            learnedRecentNextWords = mapOf("أنا" to listOf("شاي")),
+        )
+        assertFalse(disabled.contains("شاي"))
+    }
+
+    @Test fun corpusSuggestionsContinueMatchingThePartiallyTypedNextWord() {
+        val indexed = SuggestionEngine.defaultForTests(corpusNextWords = mapOf("أنا" to listOf("ماء", "مدينة", "مفتاح", "مطر")))
+        val result = indexed.suggest("مط", "أنا ", enabled = false, language = Lang.AR)
+        assertTrue(result.contains("مطر"))
+        assertTrue(result.all { it.startsWith("مط") })
+    }
+
+    @Test fun corpusFiltersSuppressedWordsBeforeTakingItsFourChoices() {
+        val candidates = listOf("ماء", "مدينة", "مفتاح", "مطر", "موز", "مريض")
+        val indexed = SuggestionEngine.defaultForTests(corpusNextWords = mapOf("أنا" to candidates))
+        val result = indexed.suggest(
+            "م", "أنا ", enabled = false, language = Lang.AR,
+            suppressedCandidates = setOf("ماء", "مدينة", "مفتاح", "مطر"),
+        )
+        assertTrue(result.contains("موز"))
+        assertTrue(result.contains("مريض"))
+        assertFalse(result.any { it in setOf("ماء", "مدينة", "مفتاح", "مطر") })
+        assertTrue(result.size <= 4)
+    }
+
+    @Test fun corpusCanUseCandidatesBeyondTheFirstSevenWithoutCrossLanguageLeakage() {
+        val candidates = listOf("كتاب", "قلم", "باب", "بيت", "ماء", "ورد", "شمس", "قمر", "نجمة", "hello")
+        val indexed = SuggestionEngine.defaultForTests(corpusNextWords = mapOf("أنا" to candidates))
+        val result = indexed.suggest(
+            "ق", "أنا ", enabled = false, language = Lang.AR,
+            suppressedCandidates = candidates.take(7).toSet(),
+        )
+        assertTrue(result.contains("قمر"))
+        assertTrue(result.all { isSuggestionLanguageText(it, Lang.AR) })
+        assertFalse(result.contains("hello"))
+    }
+
+    @Test fun corpusAllowsRepeatedWordsButNeverWholePhrases() {
+        val indexed = SuggestionEngine.defaultForTests(corpusNextWords = mapOf("نعم" to listOf("نعم", "هذه عبارة")))
+        val result = indexed.suggest("", "نعم ", enabled = false, language = Lang.AR, maxSuggestions = 7)
+        assertTrue(result.contains("نعم"))
+        assertFalse(result.contains("هذه عبارة"))
+    }
+
+    @Test fun corpusContextDoesNotJoinLanguagesCrossSentencesOrBracketContents() {
+        assertTrue(corpusContext("أنا hello أريد").isEmpty() || corpusContext("أنا hello أريد") == listOf("أريد"))
+        assertEquals(listOf("أنا", "أريد"), corpusContext("أنا [وسم مخفي] أريد"))
+        assertEquals(listOf("أنا", "أريد"), corpusContext("أنا (كلام مستبعد) أريد"))
+        assertEquals(listOf("أريد"), corpusContext("سياق سابق. أريد"))
+        val indexed = SuggestionEngine.defaultForTests(corpusNextWords = mapOf("أريد" to listOf("ماء"), "أنا" to listOf("قديم")))
+        assertFalse(indexed.suggest("", "أنا.", enabled = false, language = Lang.AR).contains("قديم"))
+    }
 }
