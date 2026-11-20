@@ -10,6 +10,7 @@ class SuggestionEngine private constructor(
     private val englishNextWords: Map<String, List<String>>,
     private val arabicWords: List<String>,
     private val arabicNextWords: Map<String, List<String>>,
+    private val arabicDialectSuggestions: ArabicDialectSuggestions = ArabicDialectSuggestions.empty(),
 ) {
     fun suggest(
         prefix: String,
@@ -20,6 +21,9 @@ class SuggestionEngine private constructor(
         language: Lang = Lang.EN,
         learnedRecentNextWords: Map<String, List<String>> = emptyMap(),
         communityWords: List<String> = emptyList(),
+        personalArabicPhrases: Map<String, Int> = emptyMap(),
+        acceptedDialectPrefixes: Set<List<String>> = emptySet(),
+        dialectProfile: Map<String, Int> = emptyMap(),
     ): List<String> {
         val p = prefix.lowercase(Locale.ROOT)
         val words = if (language == Lang.AR) arabicWords else englishWords
@@ -36,11 +40,16 @@ class SuggestionEngine private constructor(
             sentence.endsWith('?') || sentence.endsWith('؟') || sentence.endsWith('۔') || sentence.endsWith('\n')
         val scores = linkedMapOf<String, Double>()
         val priorities = linkedMapOf<String, Int>()
+        val dialectRemainderKeys = linkedSetOf<String>()
         var learnedPrefixMatch = false
 
-        fun add(word: String, score: Double, priority: Int = 1) {
+        fun add(word: String, score: Double, priority: Int = 1, allowArabicPhrase: Boolean = false) {
             val candidate = word.trim().lowercase(Locale.ROOT)
-            if (candidate.isBlank() || !isSuggestionCandidateForLanguage(candidate, language) ||
+            val validLongArabicPhrase = allowArabicPhrase && language == Lang.AR &&
+                candidate.split(Regex("\\s+")).filter(String::isNotBlank).let { parts ->
+                    parts.size in 1..MAX_ARABIC_PHRASE_WORDS && parts.all { isSuggestionLanguageText(it, Lang.AR) }
+                }
+            if (candidate.isBlank() || (!isSuggestionCandidateForLanguage(candidate, language) && !validLongArabicPhrase) ||
                 (p.isNotEmpty() && !candidate.startsWith(p)) ||
                 (p.isEmpty() && candidate == previous)) return
             val existingPriority = priorities[candidate]
@@ -143,6 +152,20 @@ class SuggestionEngine private constructor(
             }
         }
 
+        if (language == Lang.AR) {
+            arabicDialectSuggestions.nextWords(contextWords, p, sentenceStart, dialectProfile).forEachIndexed { index, candidate ->
+                add(candidate.text, 850.0 + candidate.score - index * 2.0)
+            }
+            if (!sentenceStart) {
+                arabicDialectSuggestions.remainingPhrases(contextWords, acceptedDialectPrefixes, dialectProfile)
+                    .forEach { candidate ->
+                        val normalized = candidate.text.trim().lowercase(Locale.ROOT)
+                        add(normalized, 3600.0 + candidate.score, priority = 2, allowArabicPhrase = true)
+                        dialectRemainderKeys += normalized
+                    }
+            }
+        }
+
         if (enabled) learned.forEach { (word, count) ->
             val normalized = word.lowercase(Locale.ROOT)
             if (normalized.startsWith(p) && (p.isNotEmpty() || count >= 2)) {
@@ -152,16 +175,39 @@ class SuggestionEngine private constructor(
             }
         }
 
+        if (enabled && language == Lang.AR && p.isNotEmpty() && sentenceStart) {
+            personalArabicPhrases.entries.sortedByDescending { it.value }.forEach { (phrase, count) ->
+                add(phrase, 6000.0 + count.coerceAtMost(100) * 40.0, priority = 4, allowArabicPhrase = true)
+                if (phrase.trim().lowercase(Locale.ROOT).startsWith(p)) learnedPrefixMatch = true
+            }
+        }
+
         // Community completions are below the user's own transitions/words, but above the bundled dictionary.
         val communityBase = if (language == Lang.AR) 901.0 else 170.0
         communityWords.forEachIndexed { index, word -> add(word, communityBase - index * 10.0, priority = 2) }
 
         val limit = if (language == Lang.AR) 4 else 3
-        val result = scores.entries.sortedWith(
+        val sortedEntries = scores.entries.sortedWith(
             compareByDescending<Map.Entry<String, Double>> { priorities[it.key] ?: 0 }
                 .thenByDescending { it.value },
-        ).take(limit)
-            .map { format(it.key, prefix, sentenceStart) }
+        )
+        val orderedEntries = (if (language == Lang.AR) {
+            val favorites = personalArabicPhrases.keys.map { it.trim().lowercase(Locale.ROOT) }.toSet()
+            val favoriteEntries = sortedEntries.filter { it.key in favorites }
+            val ordinaryEntries = sortedEntries.filter { it.key !in favorites }
+            val dialectRemainders = ordinaryEntries.filter { it.key in dialectRemainderKeys }
+            if (dialectRemainders.isEmpty()) {
+                favoriteEntries + ordinaryEntries
+            } else {
+                val alternatives = ordinaryEntries.filter { it.key !in dialectRemainderKeys }
+                val alternativeSlots = (limit - favoriteEntries.size - 1).coerceAtLeast(0)
+                val alternativeWords = alternatives.filter { ' ' !in it.key }.take(alternativeSlots)
+                val remainingSlots = alternativeSlots - alternativeWords.size
+                val alternativePhrases = alternatives.filter { ' ' in it.key }.take(remainingSlots)
+                favoriteEntries + alternativeWords + alternativePhrases + dialectRemainders.take(1)
+            }
+        } else sortedEntries).take(limit)
+        val result = orderedEntries.map { format(it.key, prefix, sentenceStart) }
         // Keep Arabic's four-slot row; show a one-off learned completion rather than hiding it
         // when the bundled vocabulary has fewer than four matches for a rare prefix.
         return if (language == Lang.AR && result.size < 4 && !learnedPrefixMatch) emptyList() else result
@@ -178,15 +224,21 @@ class SuggestionEngine private constructor(
 
     companion object {
         private val WORD_REGEX = Regex("[\\p{L}][\\p{L}\\p{M}'’]*")
+        private const val MAX_ARABIC_PHRASE_WORDS = 9
 
-        fun load(context: Context): SuggestionEngine {
+        fun load(context: Context): SuggestionEngine = load(context, ArabicDialectSuggestions.load(context))
+
+        internal fun load(
+            context: Context,
+            arabicDialectSuggestions: ArabicDialectSuggestions,
+        ): SuggestionEngine {
             val englishWords = readWords(context, "suggestion_words.txt", listOf("the", "to", "and", "of", "a", "in", "i", "is", "for", "that", "you", "it"))
             val englishNext = readNextWords(context, "next_words.json")
             val arabicFallback = listOf("أنا", "هو", "هي", "نحن", "هذا", "هذه", "كيف", "ماذا", "هل", "من", "نعم", "لا")
             val arabicWords = readWords(context, "suggestion_words_ar.txt", arabicFallback)
                 .filter { isSuggestionLanguageText(it, Lang.AR) }
             val arabicNext = readNextWords(context, "next_words_ar.json")
-            return SuggestionEngine(englishWords, englishNext, arabicWords, arabicNext)
+            return SuggestionEngine(englishWords, englishNext, arabicWords, arabicNext, arabicDialectSuggestions)
         }
 
         private fun readWords(context: Context, asset: String, fallback: List<String>): List<String> = runCatching {
@@ -206,11 +258,12 @@ class SuggestionEngine private constructor(
             }
         }.getOrDefault(emptyMap())
 
-        fun defaultForTests() = SuggestionEngine(
+        internal fun defaultForTests(dialectSuggestions: ArabicDialectSuggestions = ArabicDialectSuggestions.empty()) = SuggestionEngine(
             listOf("the", "to", "there", "their", "then", "this", "thanks", "think", "hello", "help", "world", "work"),
             mapOf("^" to listOf("i", "the", "what"), "i" to listOf("am", "have", "was"), "thank you" to listOf("for", "so", "very")),
             listOf("أنا", "أريد", "أحتاج", "أحب", "أذهب", "أدرس", "أعمل", "بخير", "اليوم", "هذا", "هذه", "كيف", "ماذا", "هل", "نعم", "لا"),
             mapOf("^" to listOf("أنا", "هذا", "هذه", "كيف", "ماذا"), "أنا" to listOf("بخير", "أريد", "أحب", "أحتاج", "أعمل"), "شكرا لك" to listOf("جزيلا", "كثيرا", "على", "يا")),
+            dialectSuggestions,
         )
     }
 }
