@@ -19,6 +19,7 @@ data class QuranVerse(
     val text: String,
 ) {
     val referenceKey: String get() = "$surahNumber:$ayahNumber"
+    val insertionText: String get() = "{ $text } 【$surahName/الآية«$ayahNumber»】"
     val searchableText: String by lazy(LazyThreadSafetyMode.NONE) { QuranSearch.normalizeArabic(text) }
     val searchableSurahName: String by lazy(LazyThreadSafetyMode.NONE) { QuranSearch.normalizeArabic(surahName) }
 }
@@ -125,21 +126,29 @@ object QuranSearch {
         resultLimit: Int = RESULT_LIMIT,
     ): List<QuranVerse> {
         val normalizedQuery = normalizeArabic(query)
-        val historyVerses = if (historyMode) {
-            val byReference = verses.associateBy { it.referenceKey }
-            history.mapNotNull(byReference::get)
-        } else null
-        val source = historyVerses ?: if (normalizedQuery.isBlank()) {
-            verses.filter { it.surahNumber == selectedSurah }
-        } else {
-            verses
+        val byReference = verses.associateBy { it.referenceKey }
+        if (normalizedQuery.isBlank()) {
+            val source = if (historyMode) {
+                history.mapNotNull(byReference::get)
+            } else {
+                verses.filter { it.surahNumber == selectedSurah }
+            }
+            return source.take(resultLimit)
         }
-        if (normalizedQuery.isBlank()) return source.take(resultLimit)
 
+        val matches = matchingVerses(verses, query, normalizedQuery)
+        val matchingRecent = history.mapNotNull(byReference::get)
+            .filter { verse -> matches.any { it.referenceKey == verse.referenceKey } }
+        val recentReferences = matchingRecent.mapTo(mutableSetOf()) { it.referenceKey }
+        return (matchingRecent + matches.filterNot { it.referenceKey in recentReferences })
+            .take(resultLimit)
+    }
+
+    private fun matchingVerses(verses: List<QuranVerse>, query: String, normalizedQuery: String): List<QuranVerse> {
         val numericReference = referencePattern.matchEntire(normalizeDigits(query))
         if (numericReference != null) {
             val key = "${numericReference.groupValues[1].toInt()}:${numericReference.groupValues[2].toInt()}"
-            return source.filter { it.referenceKey == key }.take(resultLimit)
+            return verses.filter { it.referenceKey == key }
         }
 
         val surahAndNumber = trailingVerseNumberPattern.matchEntire(normalizeDigits(normalizedQuery))
@@ -147,16 +156,16 @@ object QuranSearch {
             val surahQuery = normalizeArabic(surahAndNumber.groupValues[1])
             val ayahNumber = surahAndNumber.groupValues[2].toIntOrNull()
             if (ayahNumber != null) {
-                val namedMatches = source.filter {
+                val namedMatches = verses.filter {
                     it.ayahNumber == ayahNumber && it.searchableSurahName.contains(surahQuery)
                 }
-                if (namedMatches.isNotEmpty()) return namedMatches.take(resultLimit)
+                if (namedMatches.isNotEmpty()) return namedMatches
             }
         }
 
-        return source.filter { verse ->
+        return verses.filter { verse ->
             verse.searchableText.contains(normalizedQuery) || verse.searchableSurahName.contains(normalizedQuery)
-        }.take(resultLimit)
+        }
     }
 
     fun addToHistory(history: List<String>, referenceKey: String): List<String> {

@@ -275,7 +275,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 if (!isSensitiveInput()) {
                     val verse = runCatching { QuranCatalog.load(this).verse(value) }.getOrNull()
                     val input = currentInputConnection
-                    if (verse != null && input?.commitText("${verse.text} ", 1) == true) {
+                    if (verse != null && input?.commitText(verse.insertionText, 1) == true) {
                         val updatedHistory = QuranSearch.addToHistory(quranHistory, verse.referenceKey)
                         quranHistory.clear()
                         quranHistory.addAll(updatedHistory)

@@ -90,6 +90,8 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
     private var quranHistoryMode = false
     private var quranSearchFocused = false
     private var quranSearchInput: EditText? = null
+    private var quranHistoryButton: FrameLayout? = null
+    private var quranHistoryIcon: ImageView? = null
     private var quranResults: LinearLayout? = null
     private var quranContentArea: LinearLayout? = null
     private var quranOuter: LinearLayout? = null
@@ -499,6 +501,8 @@ private val specialColor get() = colors.special
 
     private fun quranPanel(baseHeight: Int) {
         quranSearchInput = null
+        quranHistoryButton = null
+        quranHistoryIcon = null
         quranResults = null
         quranContentArea = null
         quranOuter = null
@@ -531,19 +535,21 @@ private val specialColor get() = colors.special
             contentDescription = label("آخر 20 آية مستخدمة", "Last 20 verses used")
             isClickable = true
             isFocusable = true
-            background = rounded(if (quranHistoryMode) accent else withAlpha(accent, 70), 12)
+            background = rounded(withAlpha(accent, 70), 12)
         }
+        quranHistoryButton = historyButton
         val historyIcon = ImageView(context).apply {
             setImageResource(com.yaman.keyboard.R.drawable.ic_tool_history)
-            imageTintList = ColorStateList.valueOf(if (quranHistoryMode) Color.WHITE else textColor)
+            imageTintList = ColorStateList.valueOf(textColor)
             contentDescription = null
         }
+        quranHistoryIcon = historyIcon
+        updateQuranHistoryButton()
         historyButton.addView(historyIcon, FrameLayout.LayoutParams(dp(25), dp(25), Gravity.CENTER))
         historyButton.setOnClickListener {
-            quranHistoryMode = !quranHistoryMode
+            quranHistoryMode = if (quranSearchQuery.isBlank()) !quranHistoryMode else false
             collapseQuranSearch()
-            historyButton.background = rounded(if (quranHistoryMode) accent else withAlpha(accent, 70), 12)
-            historyIcon.imageTintList = ColorStateList.valueOf(if (quranHistoryMode) Color.WHITE else textColor)
+            updateQuranHistoryButton()
             renderQuranResults(catalog)
         }
         controls.addView(historyButton, LayoutParams(dp(44), dp(42)).apply { setMargins(dp(2), 0, dp(4), 0) })
@@ -577,6 +583,7 @@ private val specialColor get() = colors.special
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
                 override fun afterTextChanged(s: android.text.Editable?) {
                     quranSearchQuery = s?.toString().orEmpty()
+                    updateQuranHistoryButton()
                     renderQuranResults(catalog)
                 }
             })
@@ -600,6 +607,7 @@ private val specialColor get() = colors.special
         surahButton.setOnClickListener {
             collapseQuranSearch()
             quranHistoryMode = false
+            updateQuranHistoryButton()
             if (catalog != null) showQuranSurahPopup(surahButton, catalog)
         }
         controls.addView(surahButton, LayoutParams(dp(44), dp(42)).apply { setMargins(dp(2), 0, dp(2), 0) })
@@ -639,6 +647,9 @@ private val specialColor get() = colors.special
     private fun activateQuranSearch() {
         if (selectedPanel != "quran" || quranSearchFocused) return
         quranSearchFocused = true
+        quranHistoryMode = false
+        updateQuranHistoryButton()
+        renderQuranResults(quranCatalog)
         val baseHeight = dp(lastPrefs.keyHeight * keyboardLayout.rows.size + lastPrefs.keyGap * (keyboardLayout.rows.size - 1) + 8)
         body.layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, baseHeight * 2)
         quranContentArea?.layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, baseHeight)
@@ -654,6 +665,15 @@ private val specialColor get() = colors.special
         body.requestLayout()
     }
 
+    private fun isShowingQuranHistory(): Boolean =
+        quranHistoryMode && quranSearchQuery.isBlank() && !quranSearchFocused
+
+    private fun updateQuranHistoryButton() {
+        val selected = isShowingQuranHistory()
+        quranHistoryButton?.background = rounded(if (selected) accent else withAlpha(accent, 70), 12)
+        quranHistoryIcon?.imageTintList = ColorStateList.valueOf(if (selected) Color.WHITE else textColor)
+    }
+
     private fun collapseQuranSearch() {
         if (!quranSearchFocused) return
         quranSearchFocused = false
@@ -665,6 +685,7 @@ private val specialColor get() = colors.special
         val baseHeight = dp(lastPrefs.keyHeight * keyboardLayout.rows.size + lastPrefs.keyGap * (keyboardLayout.rows.size - 1) + 8)
         body.layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, baseHeight)
         quranContentArea?.layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f)
+        updateQuranHistoryButton()
         body.requestLayout()
     }
 
@@ -697,11 +718,11 @@ private val specialColor get() = colors.special
             container.addView(quranMessage(label("تعذر تحميل نص القرآن الكريم.", "Could not load Qur'an text.")))
             return
         }
-        if (quranHistoryMode && quranHistory.isEmpty()) {
+        if (isShowingQuranHistory() && quranHistory.isEmpty()) {
             container.addView(quranMessage(label("لا توجد آيات مستخدمة بعد.", "No verses have been used yet.")))
             return
         }
-        if (!quranHistoryMode && quranSearchQuery.isBlank()) {
+        if (!isShowingQuranHistory() && quranSearchQuery.isBlank()) {
             catalog.surahs.firstOrNull { it.number == quranSelectedSurah }?.let { surah ->
                 container.addView(title(label("سورة ${surah.name}", "Surah ${surah.name}")).apply {
                     textSize = 16f
@@ -710,7 +731,7 @@ private val specialColor get() = colors.special
                 }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
             }
         }
-        val displayLimit = if (quranSearchQuery.isBlank() && !quranHistoryMode) 300 else QuranSearch.RESULT_LIMIT
+        val displayLimit = if (quranSearchQuery.isBlank() && !isShowingQuranHistory()) 300 else QuranSearch.RESULT_LIMIT
         val matches = QuranSearch.filter(
             catalog.verses,
             quranSearchQuery,
