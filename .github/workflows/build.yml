@@ -58,10 +58,7 @@ jobs:
           set -euo pipefail
           printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
           chmod 600 "$RUNNER_TEMP/release.jks"
-          KEYSTORE_PATH="$RUNNER_TEMP/release.jks" \
-          KEYSTORE_PASSWORD="$KEYSTORE_PASSWORD" \
-          KEY_ALIAS="$KEY_ALIAS" \
-          KEY_PASSWORD="$KEY_PASSWORD" \
+          export KEYSTORE_PATH="$RUNNER_TEMP/release.jks"
           [[ "$RELEASE_VERSION_CODE" =~ ^[0-9]+$ ]]
           [[ "$RELEASE_VERSION_NAME" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           gradle assembleRelease -PversionCode="$RELEASE_VERSION_CODE" -PversionName="$RELEASE_VERSION_NAME" --stacktrace
