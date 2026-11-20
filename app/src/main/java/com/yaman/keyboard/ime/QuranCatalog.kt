@@ -1,0 +1,167 @@
+package com.yaman.keyboard.ime
+
+import android.content.Context
+import android.util.Xml
+import org.xmlpull.v1.XmlPullParser
+import java.util.Locale
+
+/** Quran text copied verbatim from the Tanzil Uthmani XML asset. */
+data class QuranSurah(
+    val number: Int,
+    val name: String,
+    val verseCount: Int,
+)
+
+data class QuranVerse(
+    val surahNumber: Int,
+    val surahName: String,
+    val ayahNumber: Int,
+    val text: String,
+) {
+    val referenceKey: String get() = "$surahNumber:$ayahNumber"
+    val searchableText: String by lazy(LazyThreadSafetyMode.NONE) { QuranSearch.normalizeArabic(text) }
+    val searchableSurahName: String by lazy(LazyThreadSafetyMode.NONE) { QuranSearch.normalizeArabic(surahName) }
+}
+
+class QuranCatalog private constructor(
+    val surahs: List<QuranSurah>,
+    val verses: List<QuranVerse>,
+) {
+    private val byReference = verses.associateBy { it.referenceKey }
+
+    fun verse(referenceKey: String): QuranVerse? = byReference[referenceKey]
+
+    companion object {
+        @Volatile private var cached: QuranCatalog? = null
+
+        fun load(context: Context): QuranCatalog {
+            cached?.let { return it }
+            return synchronized(this) {
+                cached ?: parse(context).also { cached = it }
+            }
+        }
+
+        private fun parse(context: Context): QuranCatalog {
+            val parser = Xml.newPullParser()
+            parser.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, false)
+            val surahs = mutableListOf<QuranSurah>()
+            val verses = mutableListOf<QuranVerse>()
+            var currentSurahNumber = 0
+            var currentSurahName = ""
+            context.assets.open("tanzil_quran_uthmani.xml").use { input ->
+                parser.setInput(input, "UTF-8")
+                while (parser.eventType != XmlPullParser.END_DOCUMENT) {
+                    if (parser.eventType == XmlPullParser.START_TAG) {
+                        when (parser.name) {
+                            "sura" -> {
+                                currentSurahNumber = parser.getAttributeValue(null, "index")?.toIntOrNull() ?: 0
+                                currentSurahName = parser.getAttributeValue(null, "name").orEmpty()
+                                if (currentSurahNumber > 0 && currentSurahName.isNotBlank()) {
+                                    surahs += QuranSurah(currentSurahNumber, currentSurahName, 0)
+                                }
+                            }
+                            "aya" -> {
+                                val ayahNumber = parser.getAttributeValue(null, "index")?.toIntOrNull() ?: 0
+                                val text = parser.getAttributeValue(null, "text").orEmpty()
+                                if (currentSurahNumber > 0 && ayahNumber > 0 && text.isNotBlank()) {
+                                    verses += QuranVerse(currentSurahNumber, currentSurahName, ayahNumber, text)
+                                }
+                            }
+                        }
+                    }
+                    parser.next()
+                }
+            }
+            val counts = verses.groupingBy { it.surahNumber }.eachCount()
+            val completedSurahs = surahs.map { it.copy(verseCount = counts[it.number] ?: 0) }
+            require(completedSurahs.size == 114 && verses.size == 6236) { "Unexpected Tanzil Quran asset" }
+            return QuranCatalog(completedSurahs, verses)
+        }
+    }
+}
+
+object QuranSearch {
+    const val HISTORY_LIMIT = 20
+    const val RESULT_LIMIT = 100
+
+    private val referencePattern = Regex("^\\s*([0-9٠-٩۰-۹]{1,3})\\s*[:：/]\\s*([0-9٠-٩۰-۹]{1,3})\\s*$")
+    private val trailingVerseNumberPattern = Regex("^(.+?)\\s+([0-9٠-٩۰-۹]{1,3})$")
+
+    fun normalizeArabic(value: String): String = buildString(value.length) {
+        value.lowercase(Locale.ROOT).forEach { char ->
+            if (char == '\u0640') return@forEach // tatweel
+            when (Character.getType(char)) {
+                Character.NON_SPACING_MARK.toInt(),
+                Character.COMBINING_SPACING_MARK.toInt(),
+                Character.ENCLOSING_MARK.toInt() -> return@forEach
+            }
+            append(
+                when (char) {
+                    'أ', 'إ', 'آ', 'ٱ' -> 'ا'
+                    'ى' -> 'ي'
+                    else -> char
+                },
+            )
+        }
+    }.trim().replace(Regex("\\s+"), " ")
+
+    fun normalizeDigits(value: String): String = buildString(value.length) {
+        value.forEach { char ->
+            val western = when (char) {
+                in '٠'..'٩' -> '0' + (char - '٠')
+                in '۰'..'۹' -> '0' + (char - '۰')
+                else -> char
+            }
+            append(western)
+        }
+    }
+
+    fun filter(
+        verses: List<QuranVerse>,
+        query: String,
+        selectedSurah: Int,
+        history: List<String> = emptyList(),
+        historyMode: Boolean = false,
+        resultLimit: Int = RESULT_LIMIT,
+    ): List<QuranVerse> {
+        val normalizedQuery = normalizeArabic(query)
+        val historyVerses = if (historyMode) {
+            val byReference = verses.associateBy { it.referenceKey }
+            history.mapNotNull(byReference::get)
+        } else null
+        val source = historyVerses ?: if (normalizedQuery.isBlank()) {
+            verses.filter { it.surahNumber == selectedSurah }
+        } else {
+            verses
+        }
+        if (normalizedQuery.isBlank()) return source.take(resultLimit)
+
+        val numericReference = referencePattern.matchEntire(normalizeDigits(query))
+        if (numericReference != null) {
+            val key = "${numericReference.groupValues[1].toInt()}:${numericReference.groupValues[2].toInt()}"
+            return source.filter { it.referenceKey == key }.take(resultLimit)
+        }
+
+        val surahAndNumber = trailingVerseNumberPattern.matchEntire(normalizeDigits(normalizedQuery))
+        if (surahAndNumber != null) {
+            val surahQuery = normalizeArabic(surahAndNumber.groupValues[1])
+            val ayahNumber = surahAndNumber.groupValues[2].toIntOrNull()
+            if (ayahNumber != null) {
+                val namedMatches = source.filter {
+                    it.ayahNumber == ayahNumber && it.searchableSurahName.contains(surahQuery)
+                }
+                if (namedMatches.isNotEmpty()) return namedMatches.take(resultLimit)
+            }
+        }
+
+        return source.filter { verse ->
+            verse.searchableText.contains(normalizedQuery) || verse.searchableSurahName.contains(normalizedQuery)
+        }.take(resultLimit)
+    }
+
+    fun addToHistory(history: List<String>, referenceKey: String): List<String> {
+        val validKey = Regex("^[1-9][0-9]{0,2}:[1-9][0-9]{0,2}$")
+        if (!validKey.matches(referenceKey)) return history.distinct().take(HISTORY_LIMIT)
+        return (listOf(referenceKey) + history.filterNot { it == referenceKey }).distinct().take(HISTORY_LIMIT)
+    }
+}
