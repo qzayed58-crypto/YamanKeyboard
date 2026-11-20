@@ -19,6 +19,7 @@ class SuggestionEngine private constructor(
         learnedNextWords: Map<String, Map<String, Int>> = emptyMap(),
         language: Lang = Lang.EN,
         learnedRecentNextWords: Map<String, List<String>> = emptyMap(),
+        communityWords: List<String> = emptyList(),
     ): List<String> {
         val p = prefix.lowercase(Locale.ROOT)
         val words = if (language == Lang.AR) arabicWords else englishWords
@@ -34,14 +35,22 @@ class SuggestionEngine private constructor(
         val sentenceStart = sentence.isEmpty() || sentence.endsWith('.') || sentence.endsWith('!') ||
             sentence.endsWith('?') || sentence.endsWith('؟') || sentence.endsWith('۔') || sentence.endsWith('\n')
         val scores = linkedMapOf<String, Double>()
+        val priorities = linkedMapOf<String, Int>()
         var learnedPrefixMatch = false
 
-        fun add(word: String, score: Double) {
+        fun add(word: String, score: Double, priority: Int = 1) {
             val candidate = word.trim().lowercase(Locale.ROOT)
             if (candidate.isBlank() || !isSuggestionCandidateForLanguage(candidate, language) ||
                 (p.isNotEmpty() && !candidate.startsWith(p)) ||
                 (p.isEmpty() && candidate == previous)) return
-            scores[candidate] = (scores[candidate] ?: 0.0) + score
+            val existingPriority = priorities[candidate]
+            when {
+                existingPriority == null || priority > existingPriority -> {
+                    priorities[candidate] = priority
+                    scores[candidate] = score
+                }
+                priority == existingPriority -> scores[candidate] = (scores[candidate] ?: 0.0) + score
+            }
         }
 
         fun addRecentContext(context: String, firstScore: Double): Boolean {
@@ -50,7 +59,7 @@ class SuggestionEngine private constructor(
             if (recent.isEmpty()) return false
             recent.forEachIndexed { index, word ->
                 val candidate = word.trim().lowercase(Locale.ROOT)
-                add(candidate, firstScore - index * 20.0)
+                add(candidate, firstScore - index * 20.0, priority = 3)
                 if (p.isNotEmpty() && candidate.startsWith(p) && isSuggestionLanguageCandidate(candidate, language)) {
                     learnedPrefixMatch = true
                 }
@@ -63,21 +72,21 @@ class SuggestionEngine private constructor(
                 if (previousThree.isNotEmpty() && previousThree != previousTwo) {
                     if (!addRecentContext(previousThree, 2600.0)) {
                         learnedNextWords[previousThree].orEmpty().forEach { (word, count) ->
-                            add(word, 1200.0 + count.coerceAtMost(50) * 22.0)
+                            add(word, 1200.0 + count.coerceAtMost(50) * 22.0, priority = 3)
                         }
                     }
                 }
                 if (previousTwo.isNotEmpty()) {
                     if (!addRecentContext(previousTwo, 2400.0)) {
                         learnedNextWords[previousTwo].orEmpty().forEach { (word, count) ->
-                            add(word, if (language == Lang.AR) 1000.0 + count.coerceAtMost(50) * 20.0 else 280.0 + count.coerceAtMost(50) * 8.0)
+                            add(word, if (language == Lang.AR) 1000.0 + count.coerceAtMost(50) * 20.0 else 280.0 + count.coerceAtMost(50) * 8.0, priority = 3)
                         }
                     }
                 }
                 if (previous.isNotEmpty() && previous != previousTwo) {
                     if (!addRecentContext(previous, 2200.0)) {
                         learnedNextWords[previous].orEmpty().forEach { (word, count) ->
-                            add(word, if (language == Lang.AR) 850.0 + count.coerceAtMost(50) * 16.0 else 220.0 + count.coerceAtMost(50) * 6.0)
+                            add(word, if (language == Lang.AR) 950.0 + count.coerceAtMost(50) * 16.0 else 220.0 + count.coerceAtMost(50) * 6.0, priority = 3)
                         }
                     }
                 }
@@ -85,19 +94,19 @@ class SuggestionEngine private constructor(
                 if (previousThree.isNotEmpty() && previousThree != previousTwo) {
                     if (!addRecentContext(previousThree, 4400.0)) {
                         learnedNextWords[previousThree].orEmpty().forEach { (word, count) ->
-                            add(word, 1000.0 + count.coerceAtMost(50) * 20.0)
+                            add(word, 1000.0 + count.coerceAtMost(50) * 20.0, priority = 3)
                         }
                     }
                 }
                 if (!addRecentContext(previousTwo, 4200.0)) {
                     learnedNextWords[previousTwo].orEmpty().forEach { (word, count) ->
-                        add(word, if (language == Lang.AR) 850.0 + count.coerceAtMost(50) * 18.0 else 70.0 + count.coerceAtMost(50) * 5.0)
+                        add(word, if (language == Lang.AR) 850.0 + count.coerceAtMost(50) * 18.0 else 70.0 + count.coerceAtMost(50) * 5.0, priority = 3)
                     }
                 }
                 if (previous.isNotEmpty() && previous != previousTwo) {
                     if (!addRecentContext(previous, 4000.0)) {
                         learnedNextWords[previous].orEmpty().forEach { (word, count) ->
-                            add(word, if (language == Lang.AR) 700.0 + count.coerceAtMost(50) * 14.0 else 50.0 + count.coerceAtMost(50) * 4.0)
+                            add(word, if (language == Lang.AR) 1100.0 + count.coerceAtMost(50) * 14.0 else 50.0 + count.coerceAtMost(50) * 4.0, priority = 3)
                         }
                     }
                 }
@@ -138,13 +147,20 @@ class SuggestionEngine private constructor(
             val normalized = word.lowercase(Locale.ROOT)
             if (normalized.startsWith(p) && (p.isNotEmpty() || count >= 2)) {
                 val prefixScore = if (language == Lang.AR) 2500.0 else 2500.0 + count.coerceAtMost(100) * 6.0
-                add(normalized, if (p.isNotEmpty()) prefixScore else 36.0 + count.coerceAtMost(100) * 6.0)
+                add(normalized, if (p.isNotEmpty()) prefixScore else 1000.0 + count.coerceAtMost(100) * 6.0, priority = 3)
                 if (p.isNotEmpty() && isSuggestionLanguageText(normalized, language)) learnedPrefixMatch = true
             }
         }
 
+        // Community completions are below the user's own transitions/words, but above the bundled dictionary.
+        val communityBase = if (language == Lang.AR) 901.0 else 170.0
+        communityWords.forEachIndexed { index, word -> add(word, communityBase - index * 10.0, priority = 2) }
+
         val limit = if (language == Lang.AR) 4 else 3
-        val result = scores.entries.sortedByDescending { it.value }.take(limit)
+        val result = scores.entries.sortedWith(
+            compareByDescending<Map.Entry<String, Double>> { priorities[it.key] ?: 0 }
+                .thenByDescending { it.value },
+        ).take(limit)
             .map { format(it.key, prefix, sentenceStart) }
         // Keep Arabic's four-slot row; show a one-off learned completion rather than hiding it
         // when the bundled vocabulary has fewer than four matches for a rare prefix.

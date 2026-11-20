@@ -2,7 +2,7 @@ package com.yaman.keyboard.ime
 
 import android.text.InputType
 
-/** True for Android password editor types; callers must not learn or suggest text there. */
+/** True for password, email, or URL editor types; callers must not learn or suggest text there. */
 fun isSensitiveInputType(inputType: Int): Boolean {
     val inputClass = inputType and InputType.TYPE_MASK_CLASS
     val variation = inputType and InputType.TYPE_MASK_VARIATION
@@ -10,5 +10,19 @@ fun isSensitiveInputType(inputType: Int): Boolean {
         InputType.TYPE_TEXT_VARIATION_PASSWORD,
         InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD,
         InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD,
+        InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS,
+        InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS,
+        InputType.TYPE_TEXT_VARIATION_URI,
     )) || (inputClass == InputType.TYPE_CLASS_NUMBER && variation == InputType.TYPE_NUMBER_VARIATION_PASSWORD)
+}
+
+/** Local learning also stores only plain letter tokens; digits and punctuation are rejected. */
+fun isPlainLearningText(text: String, language: Lang): Boolean {
+    if (text.isBlank()) return false
+    val tokenPattern = if (language == Lang.EN) {
+        Regex("[A-Za-z]+")
+    } else {
+        Regex("[\\u0621-\\u063A\\u0641-\\u064A\\u066E-\\u06D3\\u06FA-\\u06FC\\u0750-\\u077F\\u08A0-\\u08FF][\\u0621-\\u063A\\u0641-\\u064A\\u066E-\\u06D3\\u06FA-\\u06FC\\u0750-\\u077F\\u08A0-\\u08FF\\u064B-\\u065F\\u0670\\u06D6-\\u06ED]*")
+    }
+    return text.split(Regex("\\s+")).all { tokenPattern.matches(it) }
 }

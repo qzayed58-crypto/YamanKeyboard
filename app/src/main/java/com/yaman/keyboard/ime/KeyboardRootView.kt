@@ -467,6 +467,7 @@ private val specialColor get() = colors.special
             SettingCard("font_weight", "B", label("سمك الأحرف", "Letter weight"), weightLabel(lastPrefs.fontWeight)),
             SettingCard("theme", "◐", label("المظهر", "Theme"), themeLabel(lastPrefs.theme)),
             SettingCard("learn_words", "◉", label("تعلّم الكلمات", "Word learning"), if (lastPrefs.learnWords) label("مفعّل", "On") else label("متوقف", "Off")),
+            SettingCard("community_sharing", "⇧", label("مشاركة السياقات", "Share context counts"), if (lastPrefs.communitySharing) label("مفعّل", "On") else label("متوقف", "Off")),
         )
         items.chunked(2).forEach { pair ->
             val row = LinearLayout(context).apply {
@@ -479,10 +480,18 @@ private val specialColor get() = colors.special
             if (pair.size == 1) row.addView(View(context), LayoutParams(0, dp(82), 1f))
             panel.addView(row, LayoutParams(LayoutParams.MATCH_PARENT, dp(90)))
         }
+        panel.addView(title(label(
+            "تُشارك كلمات عربية وسياقات إنجليزية شائعة كأعداد مجمّعة فقط. لا تُرسل الجمل أو كلمات المرور أو البريد أو الرموز أو الأرقام. إيقاف المشاركة يوقف الإرسال وطلبات الاقتراحات المشتركة.",
+            "Only aggregate counts for Arabic words and common English contexts are shared. No sentences, passwords, email, symbols or numbers. Turning this off stops uploads and community lookups."
+        )).apply {
+            textSize = 12f
+            setTextColor(mutedColor)
+            setPadding(dp(8), dp(6), dp(8), dp(8))
+        }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
     }
 
     private fun settingCard(item: SettingCard): View {
-        val isLearningSelected = item.key == "learn_words" && lastPrefs.learnWords
+        val isLearningSelected = (item.key == "learn_words" && lastPrefs.learnWords) || (item.key == "community_sharing" && lastPrefs.communitySharing)
         val card = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -518,6 +527,7 @@ private val specialColor get() = colors.special
                     listener.onUiAction("height_mode")
                 }
                 "learn_words" -> listener.onUiAction("setting", "learn_words|${!lastPrefs.learnWords}")
+                "community_sharing" -> listener.onUiAction("setting", "community_sharing|${!lastPrefs.communitySharing}")
                 else -> {
                     settingsSubpanel = item.key
                     renderBody()

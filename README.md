@@ -4,7 +4,7 @@ Native Android IME (Kotlin). Personal-use keyboard, built phase by phase.
 
 ## Automatic builds
 
-The **Android CI** GitHub Actions workflow runs tests and builds a debug APK on every push and pull request. On pushes to `main` (or manual runs on `main`), it also builds a signed release and publishes only `YamanKeyboard-latest.apk` to the public `qzayed58-crypto/YamanKeyboard-Releases` repository. The source remains in the private repository. The debug artifact is for testing, not for distribution or in-place updating of release installs.
+The **Android CI** GitHub Actions workflow runs tests and builds a debug APK on pushes and pull requests, except commits to the `context-stats` data branch. On pushes to `main` (or manual runs on `main`), it also builds a signed release and publishes only `YamanKeyboard-latest.apk` to the public `qzayed58-crypto/YamanKeyboard-Releases` repository. The source remains in the private repository. The debug artifact is for testing, not for distribution or in-place updating of release installs.
 
 The project has no Gradle wrapper JAR; CI installs Gradle 8.9. Android Studio users can open this folder and let Android Studio generate a wrapper.
 
@@ -13,6 +13,12 @@ The project has no Gradle wrapper JAR; CI installs Gradle 8.9. Android Studio us
 The app checks the public APK on launch, periodically in the background when connected, and when the user taps **التحقق من التحديثات**. If a newer signed version is found, it downloads the APK, displays its status, and offers **تحديث الآن** in the app and, if notification permission is enabled, in a notification. The Android installer requires user confirmation. Background timing is controlled by Android and cannot be guaranteed to run immediately when the connection returns. Android may ask the user to allow this app to install packages from this source.
 
 The release workflow uses the private repository secrets `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`, and `RELEASE_DEPLOY_KEY`. The deploy key grants write access only to the public APK repository. The signing secret must be preserved: future release APKs must use the same signing key, otherwise Android will not install them as updates. GitHub secret values cannot be recovered after deletion. A secure independent backup of the signing keystore and its passwords should be maintained. CI assigns an increasing version code from the workflow run number.
+
+## Community context suggestions
+
+Community suggestions start enabled only if the user chooses “Continue with sharing” in the first-run disclosure; the user can turn sharing and lookups off in keyboard settings. Completed Arabic words and conservative common lowercase English words may be used as short context-to-next-word counts. Password/sensitive fields, digits, symbols, email-like text, full sentences, and per-device identifiers are excluded. Personal English learning remains local. Previously merged aggregate counts remain after opt-out, while unsent local items are cleared. The storage and filtering details are in [the context-sharing note](docs/community-context-sharing.md).
+
+Statistics are written in atomic batches to the private `context-stats` branch under `community/context-stats/`. Both GitHub Actions and Vercel automatic deployments are disabled for that branch, so data contributions do not rebuild or deploy the Android app or Vercel service.
 
 ## Status
 
@@ -23,7 +29,7 @@ The release workflow uses the private repository secrets `KEYSTORE_BASE64`, `KEY
 | 3 | Indonesian, emoji, toolbar, themes | Not started |
 | 4 | Voice, translation | Not started |
 | 5 | AI assistant, knowledge base | Not started |
-| 6 | Suggestions, shortcuts, GIF/stickers | Not started |
+| 6 | Suggestions, shortcuts, GIF/stickers | Community context suggestions implemented; other items not started |
 
 ## Preview
 
@@ -31,6 +37,6 @@ The release workflow uses the private repository secrets `KEYSTORE_BASE64`, `KEY
 
 ## Known Phase 1 limits
 
-- Single-touch only; no gesture typing; no suggestions.
+- Single-touch only; no gesture typing.
 - Preferences use SharedPreferences for now; DataStore/Room arrive with later phases.
 - Android 10+ only lets the foreground app or the active keyboard read the clipboard, so the Phase 2 clipboard captures copies while the keyboard is active, not in the background.

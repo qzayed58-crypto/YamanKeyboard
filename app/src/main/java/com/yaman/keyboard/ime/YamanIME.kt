@@ -67,6 +67,10 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private val learnedNextWords: LinkedHashMap<String, LinkedHashMap<String, Int>> get() = learnedNextWordsByLanguage.getValue(lang)
     private val learnedRecentNextWords: LinkedHashMap<String, MutableList<String>> get() = learnedRecentNextWordsByLanguage.getValue(lang)
     private val suggestionEngine by lazy { SuggestionEngine.load(this) }
+    private val englishCommunityWords by lazy { englishVocabulary(this) }
+    private var communityResults = emptyList<String>()
+    private var communityLookupKey = ""
+    private var communityLookupAt = 0L
     private val prefs get() = KeyboardPreferences.read(this)
     private val localPrefs by lazy { getSharedPreferences(KeyboardPreferences.FILE, Context.MODE_PRIVATE) }
 
@@ -77,6 +81,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
         lang = Lang.fromId(prefs.defaultLanguage)
         loadLocalData()
+        if (CommunitySuggestions.sharingEnabled(this)) CommunitySuggestions.enable(this)
         targetLanguage = localPrefs.getString("translate_target", "en") ?: "en"
         if (!LocalTranslationEngine.isSupported(targetLanguage)) targetLanguage = "en"
         recentTargetLanguages = localPrefs.getString("recent_translate_targets", "")
@@ -223,6 +228,13 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 val key = value.substringBefore('|')
                 val v = value.substringAfter('|', "")
                 KeyboardPreferences.set(this, key, v)
+                if (key == "community_sharing") {
+                    if (v == "true" && KeyboardPreferences.read(this).communityNoticeShown) CommunitySuggestions.enable(this)
+                    if (v != "true") CommunitySuggestions.clear(this)
+                    communityResults = emptyList()
+                    communityLookupKey = ""
+                    communityLookupAt = 0L
+                }
                 if (key == "default_language") lang = Lang.fromId(v)
             }
             "height_mode" -> activePanel = null
@@ -321,6 +333,39 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             if (cls != InputType.TYPE_CLASS_TEXT || isSensitiveInput() || ic.getSelectedText(0)?.isNotEmpty() == true) return emptyList()
             ic.getTextBeforeCursor(120, 0)?.toString().orEmpty()
         }
+        if (CommunitySuggestions.sharingEnabled(this) && !translationInputActive && !isSensitiveInput()) {
+            val match = Regex("[\\p{L}][\\p{L}\\p{M}'’]*$").find(before)
+            val contextBeforeWord = if (match == null) before else before.dropLast(match.value.length)
+            val cue = CommunitySuggestions.safeCue(contextBeforeWord, lang, englishCommunityWords)
+            val lookupKey = cue?.let { "${lang.id}|$it" }.orEmpty()
+            if (lookupKey.isNotEmpty()) {
+                val contextChanged = lookupKey != communityLookupKey
+                if (contextChanged) {
+                    communityResults = emptyList()
+                    communityLookupKey = lookupKey
+                }
+                if (contextChanged || SystemClock.elapsedRealtime() - communityLookupAt >= 24L * 60 * 60 * 1000) {
+                    communityLookupAt = SystemClock.elapsedRealtime()
+                    CommunitySuggestions.lookup(this, lang, cue!!, englishCommunityWords) { words, received ->
+                        mainHandler.post {
+                            if (CommunitySuggestions.sharingEnabled(this) && communityLookupKey == lookupKey && !isSensitiveInput()) {
+                                if (received) communityResults = words
+                                else communityLookupAt = SystemClock.elapsedRealtime() - 23L * 60 * 60 * 1000
+                                refresh()
+                            }
+                        }
+                    }
+                }
+            } else {
+                communityResults = emptyList()
+                communityLookupKey = ""
+                communityLookupAt = 0L
+            }
+        } else {
+            communityResults = emptyList()
+            communityLookupKey = ""
+            communityLookupAt = 0L
+        }
         return suggestionsForText(before, prefs)
     }
 
@@ -336,6 +381,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             learnedNextWords = learnedNextWords,
             language = lang,
             learnedRecentNextWords = learnedRecentNextWords,
+            communityWords = communityResults,
         )
     }
 
@@ -351,14 +397,25 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         ic.commitText(word, 1)
         ic.commitText(" ", 1)
         remember(word, contextBefore)
+        contributeCompletedWord(word, contextBefore)
         shift = ShiftState.OFF; autoCap(); activePanel = null
     }
 
     private fun learnCompletedWord() {
-        if (!prefs.learnWords || isSensitiveInput()) return
+        if (isSensitiveInput()) return
         val before = currentInputConnection?.getTextBeforeCursor(120, 0)?.toString().orEmpty()
         val match = Regex("[\\p{L}][\\p{L}\\p{M}'’]*$").find(before) ?: return
-        remember(match.value, before.dropLast(match.value.length))
+        val contextBefore = before.dropLast(match.value.length)
+        remember(match.value, contextBefore)
+        contributeCompletedWord(match.value, contextBefore)
+    }
+
+    private fun contributeCompletedWord(word: String, contextBefore: String) {
+        if (isSensitiveInput() || !CommunitySuggestions.sharingEnabled(this)) return
+        val cue = CommunitySuggestions.safeCue(contextBefore, lang, englishCommunityWords) ?: return
+        if (CommunitySuggestions.safeWord(word, lang, englishCommunityWords)) {
+            CommunitySuggestions.enqueue(this, lang, cue, word, englishCommunityWords)
+        }
     }
 
     private fun isWordBoundary(text: String): Boolean = text.any {
@@ -368,8 +425,10 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private fun remember(word: String, contextBefore: String = "") {
         if (!prefs.learnWords || isSensitiveInput()) return
         val key = word.trim().lowercase(Locale.ROOT)
+        val previousRawToken = contextBefore.trimEnd().split(Regex("\\s+")).lastOrNull().orEmpty()
+        if (!isPlainLearningText(key, lang) || previousRawToken.contains('@') || previousRawToken.any { it.isDigit() }) return
         if (!isSuggestionCandidateForLanguage(key, lang)) return
-        val learnedTokens = WORD_REGEX.findAll(key).map { it.value.lowercase(Locale.ROOT) }.distinct().toList()
+        val learnedTokens = key.split(Regex("\\s+")).map { it.lowercase(Locale.ROOT) }.distinct()
         if (learnedTokens.isEmpty() || learnedTokens.any { !isLearnableSuggestionWord(it, lang) }) return
         learnedTokens.forEach { token ->
             if (token !in learnedWords && learnedWords.size >= MAX_LEARNED_WORDS) {
@@ -377,8 +436,11 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             }
             learnedWords[token] = ((learnedWords[token] ?: 0) + 1).coerceAtMost(1000)
         }
-        val contextWords = WORD_REGEX.findAll(contextBefore).map { it.value.lowercase(Locale.ROOT) }
-            .filter { isSuggestionLanguageText(it, lang) }.toList().takeLast(if (lang == Lang.AR) 3 else 2)
+        val contextWords = contextBefore.trim().split(Regex("\\s+"))
+            .filter { isPlainLearningText(it, lang) }
+            .map { it.lowercase(Locale.ROOT) }
+            .filter { isSuggestionLanguageText(it, lang) }
+            .takeLast(if (lang == Lang.AR) 3 else 2)
         if (contextWords.isNotEmpty()) {
             val context = contextWords.joinToString(" ")
             val followers = learnedNextWords.getOrPut(context) { linkedMapOf() }
