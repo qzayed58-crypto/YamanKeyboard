@@ -1358,7 +1358,9 @@ private val specialColor get() = colors.special
         letterShortcutPopupContainer = content
         renderLetterShortcutPopup()
         val popupHeight = shortcutPopupHeight()
-        val popup = PopupWindow(content, letterShortcutPopupWidth, popupHeight, true).apply {
+        // This chooser overlays the keyboard; it must not take focus from the host editor,
+        // because a focusable popup can dismiss the system IME when the chooser is closed.
+        val popup = PopupWindow(content, letterShortcutPopupWidth, popupHeight, false).apply {
             setBackgroundDrawable(rounded(panelColor, 11))
             isOutsideTouchable = true
             elevation = dp(8).toFloat()
