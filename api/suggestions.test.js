@@ -32,6 +32,9 @@ test('filters reject email-like strings, digits, symbols, uppercase English and 
   assert.equal(handler.validWord('theremin', 'en'), false);
   assert.equal(handler.validWord('john', 'en'), false);
   assert.equal(handler.validWord('london', 'en'), false);
+  for (const properName of ['bruce', 'kate', 'maria', 'peter', 'seattle', 'disney']) {
+    assert.equal(handler.validWord(properName, 'en'), false);
+  }
   assert.equal(handler.validWord('hello2', 'en'), false);
   assert.equal(handler.validWord('name@example.com', 'en'), false);
   assert.equal(handler.validWord('hello!', 'en'), false);
