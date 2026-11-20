@@ -1,9 +1,19 @@
 package com.yaman.keyboard.ime
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class KeyboardPreferencesTest {
+    @Test fun cleanInstallDefaultsUseTheRequestedKeyboardSettings() {
+        val defaults = KeyboardPreferences()
+        assertEquals(54, defaults.keyHeight)
+        assertEquals(6, defaults.keyGap)
+        assertEquals(17, defaults.fontSize)
+        assertEquals(300, defaults.fontWeight)
+        assertTrue(defaults.sevenSuggestions)
+    }
+
     @Test fun addingQuranPreservesAnExistingToolbarOrderAndPlacesItBySettings() {
         val oldOrder = listOf("clip", "set", "emo", "tr", "mic")
         assertEquals(

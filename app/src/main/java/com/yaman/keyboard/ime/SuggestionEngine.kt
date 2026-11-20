@@ -24,6 +24,7 @@ class SuggestionEngine private constructor(
         acceptedDialectPrefixes: Set<List<String>> = emptySet(),
         dialectProfile: Map<String, Int> = emptyMap(),
         maxSuggestions: Int = if (language == Lang.AR) 4 else 3,
+        suppressedCandidates: Set<String> = emptySet(),
     ): List<String> {
         val p = prefix.lowercase(Locale.ROOT)
         val words = if (language == Lang.AR) arabicWords else englishWords
@@ -41,6 +42,7 @@ class SuggestionEngine private constructor(
         val scores = linkedMapOf<String, Double>()
         val priorities = linkedMapOf<String, Int>()
         val dialectRemainderKeys = linkedSetOf<String>()
+        val recentContextKeys = linkedSetOf<String>()
         var learnedPrefixMatch = false
 
         fun add(word: String, score: Double, priority: Int = 1, allowArabicPhrase: Boolean = false) {
@@ -49,7 +51,8 @@ class SuggestionEngine private constructor(
                 candidate.split(Regex("\\s+")).filter(String::isNotBlank).let { parts ->
                     parts.size in 1..MAX_ARABIC_PHRASE_WORDS && parts.all { isSuggestionLanguageText(it, Lang.AR) }
                 }
-            if (candidate.isBlank() || (!isSuggestionCandidateForLanguage(candidate, language) && !validLongArabicPhrase) ||
+            if (candidate.isBlank() || candidate in suppressedCandidates ||
+                (!isSuggestionCandidateForLanguage(candidate, language) && !validLongArabicPhrase) ||
                 (p.isNotEmpty() && !candidate.startsWith(p)) ||
                 (p.isEmpty() && candidate == previous)) return
             val existingPriority = priorities[candidate]
@@ -63,12 +66,12 @@ class SuggestionEngine private constructor(
         }
 
         fun addRecentContext(context: String, firstScore: Double): Boolean {
-            if (language != Lang.AR) return false
-            val recent = learnedRecentNextWords[context].orEmpty().take(4)
+            val recent = learnedRecentNextWords[context].orEmpty().take(7)
             if (recent.isEmpty()) return false
             recent.forEachIndexed { index, word ->
                 val candidate = word.trim().lowercase(Locale.ROOT)
-                add(candidate, firstScore - index * 20.0, priority = 3)
+                add(candidate, firstScore - index * 20.0, priority = 5, allowArabicPhrase = language == Lang.AR)
+                if (priorities[candidate] == 5) recentContextKeys += candidate
                 if (p.isNotEmpty() && candidate.startsWith(p) && isSuggestionLanguageCandidate(candidate, language)) {
                     learnedPrefixMatch = true
                 }
@@ -188,19 +191,21 @@ class SuggestionEngine private constructor(
                 .thenByDescending { it.value },
         )
         val orderedEntries = (if (language == Lang.AR) {
+            val recentEntries = sortedEntries.filter { it.key in recentContextKeys }
+            val nonRecentEntries = sortedEntries.filter { it.key !in recentContextKeys }
             val favorites = personalArabicPhrases.keys.map { it.trim().lowercase(Locale.ROOT) }.toSet()
-            val favoriteEntries = sortedEntries.filter { it.key in favorites }
-            val ordinaryEntries = sortedEntries.filter { it.key !in favorites }
+            val favoriteEntries = nonRecentEntries.filter { it.key in favorites }
+            val ordinaryEntries = nonRecentEntries.filter { it.key !in favorites }
             val dialectRemainders = ordinaryEntries.filter { it.key in dialectRemainderKeys }
             if (dialectRemainders.isEmpty()) {
-                favoriteEntries + ordinaryEntries
+                recentEntries + favoriteEntries + ordinaryEntries
             } else {
                 val alternatives = ordinaryEntries.filter { it.key !in dialectRemainderKeys }
-                val alternativeSlots = (limit - favoriteEntries.size - 1).coerceAtLeast(0)
+                val alternativeSlots = (limit - recentEntries.size - favoriteEntries.size - 1).coerceAtLeast(0)
                 val alternativeWords = alternatives.filter { ' ' !in it.key }.take(alternativeSlots)
                 val remainingSlots = alternativeSlots - alternativeWords.size
                 val alternativePhrases = alternatives.filter { ' ' in it.key }.take(remainingSlots)
-                favoriteEntries + alternativeWords + alternativePhrases + dialectRemainders.take(1)
+                recentEntries + favoriteEntries + alternativeWords + alternativePhrases + dialectRemainders.take(1)
             }
         } else sortedEntries).take(limit)
         val result = orderedEntries.map { format(it.key, prefix, sentenceStart) }

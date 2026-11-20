@@ -66,6 +66,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private val learnedNextWordsByLanguage = Lang.values().associateWith { linkedMapOf<String, LinkedHashMap<String, Int>>() }.toMutableMap()
     private val learnedRecentNextWordsByLanguage = Lang.values().associateWith { linkedMapOf<String, MutableList<String>>() }.toMutableMap()
     private val learnedEmojiContextsByLanguage = Lang.values().associateWith { linkedMapOf<String, LinkedHashMap<String, Int>>() }.toMutableMap()
+    private val suggestionSuppression = SuggestionSuppressionState()
     private val arabicDialectProfile = linkedMapOf<String, Int>()
     private val favoriteArabicPhrases = linkedMapOf<String, Int>()
     private val acceptedArabicPhrasePrefixes = linkedSetOf<List<String>>()
@@ -139,6 +140,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         // Keep translation open; if the host cleared a sent message, clear its source for the next one.
         if (activePanel == "translate" && root?.translationInputFocused == true) root?.setTranslationInputFocused(false)
         clearTranslationDraftAfterHostSent(newSelStart == newSelEnd)
+        refresh()
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
@@ -255,6 +257,10 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             "height_mode" -> activePanel = null
             "toolbar_order" -> KeyboardPreferences.set(this, "toolbar_order", value)
             "suggest" -> acceptSuggestion(value)
+            "delete_suggestion" -> {
+                suggestionSuppression.suppress(value)
+                refresh()
+            }
             "suggestion_toolbar" -> suggestionToolbarDismissed = true
             "letter_shortcut_insert" -> {
                 // Insert the selected local shortcut directly; never pass it through word learning or community contribution.
@@ -359,9 +365,20 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             translationStatus, dictationActive, dictationTarget, harakatPopupOpen = harakat)
         v.setPanel(activePanel)
         v.setExpandedSuggestionMode(
-            active = current.sevenSuggestions && !suggestionToolbarDismissed && candidates.size > 4 &&
+            active = shouldShowExpandedSuggestionToolbar(
+                sevenSuggestions = current.sevenSuggestions,
+                hasInputText = hasNonEmptyActiveInput(),
+                candidateCount = candidates.size,
+            ) && !suggestionToolbarDismissed &&
                 (activePanel == null || activePanel == "translate"),
         )
+    }
+
+    private fun hasNonEmptyActiveInput(): Boolean {
+        if (activePanel == "translate" && root?.translationInputFocused == true) return translationDraft.isNotBlank()
+        val ic = currentInputConnection ?: return false
+        return ic.getTextBeforeCursor(120, 0)?.toString().orEmpty().isNotBlank() ||
+            ic.getTextAfterCursor(120, 0)?.toString().orEmpty().isNotBlank()
     }
 
     private fun currentSuggestions(prefs: KeyboardPreferences): List<String> {
@@ -378,6 +395,8 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             if (cls != InputType.TYPE_CLASS_TEXT || isSensitiveInput() || ic.getSelectedText(0)?.isNotEmpty() == true) return emptyList()
             ic.getTextBeforeCursor(120, 0)?.toString().orEmpty()
         }
+        suggestionSuppression.updateContext(suggestionContextKey(before, lang))
+        suggestionSuppression.clearIfWritten(before)
         val wordSuggestions = suggestionsForText(before, prefs)
         if (translationInputActive) return wordSuggestions
         val emojiContext = EmojiContextSuggestions.context(before, lang)
@@ -386,7 +405,8 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             language = lang,
             learned = if (prefs.learnWords) learnedEmojiContextsByLanguage.getValue(lang) else emptyMap(),
         )
-        return (emojiSuggestions + wordSuggestions).distinct().take(
+        return (wordSuggestions + emojiSuggestions).distinct()
+            .filterNot(suggestionSuppression::isSuppressed).take(
             if (prefs.sevenSuggestions) 7 else if (lang == Lang.AR) 4 else 3,
         )
     }
@@ -411,6 +431,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             acceptedDialectPrefixes = if (lang == Lang.AR) activePrefixes else emptySet(),
             dialectProfile = if (prefs.learnWords && lang == Lang.AR) arabicDialectProfile else emptyMap(),
             maxSuggestions = if (prefs.sevenSuggestions) 7 else if (lang == Lang.AR) 4 else 3,
+            suppressedCandidates = suggestionSuppression.hiddenCandidates(),
         )
     }
 
@@ -1106,19 +1127,28 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             Lang.values().forEach { language -> writeLearnedData(language, editor) }
             editor.remove("learned_words").remove("learned_next_words").apply()
         } else {
-            Lang.values().forEach { restoreRecentNextWordsFromCounts(it) }
+            val expanded = Lang.values().map { restoreRecentNextWordsFromCounts(it) }.any { it }
+            if (expanded) {
+                val editor = localPrefs.edit()
+                Lang.values().forEach { language -> writeLearnedData(language, editor) }
+                editor.apply()
+            }
         }
     }
 
-    private fun restoreRecentNextWordsFromCounts(language: Lang) {
+    private fun restoreRecentNextWordsFromCounts(language: Lang): Boolean {
+        var changed = false
         val recent = learnedRecentNextWordsByLanguage.getValue(language)
         learnedNextWordsByLanguage.getValue(language).forEach { (context, followers) ->
-            if (context !in recent) {
-                val mostUsed = followers.entries.sortedByDescending { it.value }
-                    .take(RECENT_CONTEXT_SUGGESTIONS).map { it.key }.toMutableList()
-                if (mostUsed.isNotEmpty()) recent[context] = mostUsed
+            val history = recent.getOrPut(context) { mutableListOf() }
+            val expanded = expandRecentSuggestionHistory(history, followers, RECENT_CONTEXT_SUGGESTIONS)
+            if (expanded != history) {
+                history.clear()
+                history.addAll(expanded)
+                changed = true
             }
         }
+        return changed
     }
 
     private fun readLearnedWords(serialized: String?, language: Lang) {
@@ -1202,7 +1232,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         private const val MAX_DIALECT_PROFILE_SCORE = 100000
         private const val MAX_DIALECT_FAVORITES = 120
         private const val MAX_TRACKED_DIALECT_PREFIX_WORDS = 4
-        private const val RECENT_CONTEXT_SUGGESTIONS = 4
+        private const val RECENT_CONTEXT_SUGGESTIONS = 7
         private val WORD_REGEX = Regex("[\\p{L}][\\p{L}\\p{M}'’]*")
         private var active: WeakReference<YamanIME>? = null
         fun onMicPermissionResult(granted: Boolean) { active?.get()?.translationPermissionResult(granted) }

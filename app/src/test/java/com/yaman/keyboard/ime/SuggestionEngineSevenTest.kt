@@ -23,4 +23,51 @@ class SuggestionEngineSevenTest {
         assertEquals(7, result.size)
         assertTrue(result.all { isSuggestionLanguageText(it, Lang.AR) })
     }
+
+    @Test fun typingSevenDifferentContinuationsAfterKayfFeedsBothRowsFromOneHistory() {
+        val lastSeven = listOf("اليوم", "المدرسة", "العمل", "بخير", "جيد", "البيت", "غدا")
+        val result = engine.suggest(
+            prefix = "",
+            beforeWord = "كيف",
+            language = Lang.AR,
+            learnedNextWords = mapOf("كيف" to lastSeven.associateWith { 1 }),
+            learnedRecentNextWords = mapOf("كيف" to lastSeven),
+            personalArabicPhrases = mapOf(lastSeven[2] to 25),
+            maxSuggestions = 7,
+        )
+        val rows = splitSuggestionRows(result)
+        assertEquals(lastSeven, result)
+        assertEquals(lastSeven.take(4), rows.compact)
+        assertEquals(lastSeven.drop(4), rows.expanded)
+        assertEquals(lastSeven, rows.compact + rows.expanded)
+    }
+
+    @Test fun englishRecentContextAlsoUsesTheSameSevenContinuationHistory() {
+        val lastSeven = listOf("doing", "today", "there", "are", "you", "feeling", "fine")
+        val result = engine.suggest(
+            prefix = "",
+            beforeWord = "how",
+            language = Lang.EN,
+            learnedNextWords = mapOf("how" to lastSeven.associateWith { 1 }),
+            learnedRecentNextWords = mapOf("how" to lastSeven),
+            maxSuggestions = 7,
+        )
+        assertEquals(lastSeven, result)
+    }
+
+    @Test fun hiddenRecentCandidateIsNotReintroducedFromFrequencyOrBundledSources() {
+        val lastSeven = listOf("اليوم", "المدرسة", "العمل", "بخير", "جيد", "البيت", "غدا")
+        val hidden = "العمل"
+        val result = engine.suggest(
+            prefix = "",
+            beforeWord = "كيف",
+            language = Lang.AR,
+            learnedNextWords = mapOf("كيف" to lastSeven.associateWith { 10 }),
+            learnedRecentNextWords = mapOf("كيف" to lastSeven),
+            maxSuggestions = 7,
+            suppressedCandidates = setOf(hidden),
+        )
+        assertTrue(hidden !in result)
+        assertTrue(result.size >= 4)
+    }
 }

@@ -103,7 +103,7 @@ object KeyboardLayouts {
     )
 
     val english = KeyboardLayout("en", listOf(
-        numberRow(false),
+        numberRow(true),
         letters("qwertyuiop", latinPopups),
         letters("asdfghjkl", latinPopups),
         listOf(Key("⇧", KeyAction.Shift, 1.5f, special = true)) + letters("zxcvbnm", latinPopups) + back,

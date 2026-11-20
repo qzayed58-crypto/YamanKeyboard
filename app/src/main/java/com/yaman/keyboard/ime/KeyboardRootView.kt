@@ -24,6 +24,7 @@ import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.PopupMenu
 import android.widget.PopupWindow
 import android.widget.ScrollView
 import android.widget.TextView
@@ -121,8 +122,8 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
     private var enterText = "⏎"
     private var spaceText = "English"
     private var heightMode = false
-    private var heightPreview = 46
-    private var heightStartValue = 46
+    private var heightPreview = 54
+    private var heightStartValue = 54
     private var heightStartY = 0f
     private var targetPickerOpen = false
     private var targetPickerView: View? = null
@@ -503,6 +504,7 @@ private val specialColor get() = colors.special
                 maxLines = 1
                 ellipsize = android.text.TextUtils.TruncateAt.END
                 setOnClickListener { if (word.isNotEmpty()) listener.onUiAction("suggest", word) }
+                setOnLongClickListener { showSuggestionDeletePopup(this, word) }
             }
             middle.addView(suggestion, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
         }
@@ -549,6 +551,7 @@ private val specialColor get() = colors.special
                 maxLines = 1
                 ellipsize = android.text.TextUtils.TruncateAt.END
                 setOnClickListener { if (word.isNotEmpty()) listener.onUiAction("suggest", word) }
+                setOnLongClickListener { showSuggestionDeletePopup(this, word) }
                 if (index == 1) background = rounded(withAlpha(specialColor, 80), 8)
             }
             val horizontalMargin = if (arabicSuggestions) dp(1) else dp(3)
@@ -556,11 +559,23 @@ private val specialColor get() = colors.special
         }
     }
 
+    private fun showSuggestionDeletePopup(anchor: View, word: String): Boolean {
+        if (word.isBlank()) return false
+        PopupMenu(context, anchor).apply {
+            menu.add(label("حذف الاقتراح", "Delete suggestion")).setOnMenuItemClickListener {
+                listener.onUiAction("delete_suggestion", word)
+                true
+            }
+            show()
+        }
+        return true
+    }
+
     private fun renderBody() {
         translationBar.visibility = if (selectedPanel == "translate") View.VISIBLE else View.GONE
         translationStatusView.visibility = if (selectedPanel == "translate" && translationStatus.isNotBlank()) View.VISIBLE else View.GONE
         val baseHeight = dp(lastPrefs.keyHeight * keyboardLayout.rows.size + lastPrefs.keyGap * (keyboardLayout.rows.size - 1) + 8)
-        val extraHeight = (if (heightMode) dp(80) else 0) +
+        val extraHeight = (if (heightMode) dp(96) else 0) +
             (if (!heightMode && selectedPanel == "quran" && quranSearchFocused) baseHeight else 0)
         body.layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, baseHeight + extraHeight)
         val keepPicker = selectedPanel == "translate" && targetPickerOpen &&
@@ -993,8 +1008,8 @@ private val specialColor get() = colors.special
             panel.addView(row, LayoutParams(LayoutParams.MATCH_PARENT, dp(90)))
         }
         panel.addView(title(label(
-            "بعد ظهور إشعار الخصوصية، تبدأ مشاركة العدّادات وارتباطات السياق بالإيموجي المختار افتراضيًا، وقد يُرسل cue قصير لطلب اقتراحات المجتمع. يمكنك إيقافها هنا؛ عند الإيقاف يتوقف الرفع والبحث المشترك. لا تُرسل الجمل أو كلمات المرور أو البريد أو الأرقام العادية أو الرموز الأخرى غير الإيموجي المختار.",
-            "After the first-run privacy notice, aggregate counts and context-to-selected-emoji associations may be shared, and a short cue may be sent for community lookups. Turn it off here to stop uploads and community lookups. No sentences, passwords, email, plain number text, or symbols other than the selected emoji are sent."
+            "تعلّم الكلمات وسجلّ الاقتراحات محفوظان على هذا الجهاز فقط. لا تُرفع كتاباتك أو اقتراحاتك ولا تتم مزامنتها مع أي خادم.",
+            "Word learning and suggestion history stay on this device only. Your typing and suggestions are not uploaded or synced to any server."
         )).apply {
             textSize = 12f
             setTextColor(mutedColor)
@@ -1397,7 +1412,7 @@ private val specialColor get() = colors.special
                             heightPreview = next
                             text = "━   ⇅  $heightPreview"
                             keyboard.preferences = lastPrefs.copy(keyHeight = heightPreview)
-                            body.layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, dp(heightPreview * keyboardLayout.rows.size + lastPrefs.keyGap * (keyboardLayout.rows.size - 1) + 8 + 80))
+                            body.layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, dp(heightPreview * keyboardLayout.rows.size + lastPrefs.keyGap * (keyboardLayout.rows.size - 1) + 8 + 96))
                             requestLayout()
                         }
                         true

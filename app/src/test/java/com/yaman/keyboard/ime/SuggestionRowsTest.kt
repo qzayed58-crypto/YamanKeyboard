@@ -21,4 +21,11 @@ class SuggestionRowsTest {
         assertEquals(listOf("one", "two", "three", "four"), rows.compact)
         assertEquals(listOf("five", "six", "seven"), rows.expanded)
     }
+
+    @Test fun middleRowStaysToolbarUntilInputHasTextAndReturnsWhenItIsEmpty() {
+        assertEquals(false, shouldShowExpandedSuggestionToolbar(true, hasInputText = false, candidateCount = 7))
+        assertEquals(true, shouldShowExpandedSuggestionToolbar(true, hasInputText = true, candidateCount = 7))
+        assertEquals(false, shouldShowExpandedSuggestionToolbar(false, hasInputText = true, candidateCount = 7))
+        assertEquals(false, shouldShowExpandedSuggestionToolbar(true, hasInputText = true, candidateCount = 4))
+    }
 }

@@ -6,10 +6,10 @@ import android.graphics.Color
 
 /** Preferences and personal suggestion learning stay on-device. */
 data class KeyboardPreferences(
-    val keyHeight: Int = 46,
-    val keyGap: Int = 4,
-    val fontSize: Int = 19,
-    val fontWeight: Int = 400,
+    val keyHeight: Int = 54,
+    val keyGap: Int = 6,
+    val fontSize: Int = 17,
+    val fontWeight: Int = 300,
     val theme: String = "",
     val defaultLanguage: String = "en",
     val enabledKeyboardLanguages: List<String> = listOf(Lang.EN.id, Lang.AR.id),
@@ -17,7 +17,7 @@ data class KeyboardPreferences(
     val learnWords: Boolean = true,
     val communitySharing: Boolean = false,
     val communityNoticeShown: Boolean = false,
-    val sevenSuggestions: Boolean = false,
+    val sevenSuggestions: Boolean = true,
     val toolbarOrder: List<String> = DEFAULT_TOOLBAR,
 ) {
     companion object {
@@ -35,10 +35,10 @@ data class KeyboardPreferences(
                 p.getString("enabled_keyboard_languages", null)?.split(','), storedDefaultLanguage,
             )
             return KeyboardPreferences(
-                keyHeight = p.getInt("key_height", 46).coerceIn(34, 66),
-                keyGap = p.getInt("key_gap", 4).coerceIn(2, 8),
-                fontSize = p.getInt("font_size", 19).coerceIn(16, 25),
-                fontWeight = p.getInt("font_weight", 400).coerceIn(300, 700),
+                keyHeight = p.getInt("key_height", 54).coerceIn(34, 66),
+                keyGap = p.getInt("key_gap", 6).coerceIn(2, 8),
+                fontSize = p.getInt("font_size", 17).coerceIn(16, 25),
+                fontWeight = p.getInt("font_weight", 300).coerceIn(300, 700),
                 theme = p.getString("theme", "") ?: "",
                 defaultLanguage = KeyboardLanguagePolicy.normalizeDefault(storedDefaultLanguage, enabledKeyboardLanguages),
                 enabledKeyboardLanguages = enabledKeyboardLanguages,
@@ -46,7 +46,7 @@ data class KeyboardPreferences(
                 learnWords = p.getBoolean("learn_words", true),
                 communitySharing = false,
                 communityNoticeShown = p.getBoolean("community_notice_shown", false),
-                sevenSuggestions = p.getBoolean("seven_suggestions", false),
+                sevenSuggestions = p.getBoolean("seven_suggestions", true),
                 toolbarOrder = normalizeToolbarOrder(order),
             )
         }
@@ -55,10 +55,10 @@ data class KeyboardPreferences(
             val preferences = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
             val e = preferences.edit()
             when (key) {
-                "key_height" -> e.putInt(key, value.toIntOrNull()?.coerceIn(34, 66) ?: 46)
-                "key_gap" -> e.putInt(key, value.toIntOrNull()?.coerceIn(2, 8) ?: 4)
-                "font_size" -> e.putInt(key, value.toIntOrNull()?.coerceIn(16, 25) ?: 19)
-                "font_weight" -> e.putInt(key, value.toIntOrNull()?.coerceIn(300, 700) ?: 400)
+                "key_height" -> e.putInt(key, value.toIntOrNull()?.coerceIn(34, 66) ?: 54)
+                "key_gap" -> e.putInt(key, value.toIntOrNull()?.coerceIn(2, 8) ?: 6)
+                "font_size" -> e.putInt(key, value.toIntOrNull()?.coerceIn(16, 25) ?: 17)
+                "font_weight" -> e.putInt(key, value.toIntOrNull()?.coerceIn(300, 700) ?: 300)
                 "learn_words" -> e.putBoolean(key, value == "true")
                 "community_sharing" -> e.putBoolean(key, false)
                 "community_notice_shown" -> e.putBoolean(key, value == "true")

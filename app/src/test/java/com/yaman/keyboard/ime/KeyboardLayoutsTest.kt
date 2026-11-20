@@ -38,6 +38,12 @@ class KeyboardLayoutsTest {
         assertEquals(listOf("١"), one.popup)
     }
 
+    @Test fun englishNumberRowOffersArabicIndicDigitsOnLongPress() {
+        val row = KeyboardLayouts.english.rows[0]
+        assertEquals("1234567890", row.map { (it.action as KeyAction.Text).text }.joinToString(""))
+        assertEquals("١٢٣٤٥٦٧٨٩٠", row.map { it.popup.single() }.joinToString(""))
+    }
+
     @Test fun symbolsLayoutShowsArabicIndicDigitsUnderWesternDigits() {
         assertEquals("1234567890", KeyboardLayouts.symbols.rows[0].map { (it.action as KeyAction.Text).text }.joinToString(""))
         assertEquals("٠١٢٣٤٥٦٧٨٩", KeyboardLayouts.symbols.rows[1].map { (it.action as KeyAction.Text).text }.joinToString(""))
