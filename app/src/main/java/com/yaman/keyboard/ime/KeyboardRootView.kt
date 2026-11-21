@@ -18,6 +18,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewConfiguration
+import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.FrameLayout
 import android.widget.GridLayout
 import android.widget.HorizontalScrollView
@@ -27,7 +28,6 @@ import android.widget.LinearLayout
 import android.widget.PopupWindow
 import android.widget.ScrollView
 import android.widget.TextView
-import androidx.appcompat.widget.SwitchCompat
 import androidx.core.view.doOnNextLayout
 import com.yaman.keyboard.translate.LocalTranslationEngine
 import com.yaman.keyboard.translate.TranslationLanguages
@@ -1084,21 +1084,14 @@ private val specialColor get() = colors.special
         panel.addView(keyboardLanguagesEntryCard(), LayoutParams(LayoutParams.MATCH_PARENT, dp(82)).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) })
 
         panel.addView(settingsSectionHeading(label("إعدادات أخرى", "Other settings")), LayoutParams(LayoutParams.MATCH_PARENT, dp(34)))
-        val items = listOf(
-            SettingCard("app_language", "▯", label("لغة التطبيق", "App language"), if (lastPrefs.appLanguage == "system") label("النظام", "System") else if (lastPrefs.appLanguage == "ar") "العربية" else "English"),
-            SettingCard("learn_words", "◉", label("تعلّم الكلمات", "Word learning"), if (lastPrefs.learnWords) label("مفعّل", "On") else label("متوقف", "Off")),
+        panel.addView(
+            settingCard(SettingCard("app_language", "▯", label("لغة التطبيق", "App language"), if (lastPrefs.appLanguage == "system") label("النظام", "System") else if (lastPrefs.appLanguage == "ar") "العربية" else "English")),
+            LayoutParams(LayoutParams.MATCH_PARENT, dp(82)).apply { setMargins(dp(4), dp(4), dp(4), dp(4)) },
         )
-        items.chunked(2).forEach { pair ->
-            val row = LinearLayout(context).apply {
-                orientation = HORIZONTAL
-                layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
-            }
-            pair.forEach { item ->
-                row.addView(settingCard(item), LayoutParams(0, dp(82), 1f).apply { setMargins(dp(4), dp(4), dp(4), dp(4)) })
-            }
-            if (pair.size == 1) row.addView(View(context), LayoutParams(0, dp(82), 1f))
-            panel.addView(row, LayoutParams(LayoutParams.MATCH_PARENT, dp(90)))
-        }
+        panel.addView(
+            learningWordsToggleCard(),
+            LayoutParams(LayoutParams.MATCH_PARENT, dp(74)).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) },
+        )
         panel.addView(title(label(
             "تعلّم الكلمات وسجلّ الاقتراحات محفوظان على هذا الجهاز فقط. لا تُرفع كتاباتك أو اقتراحاتك ولا تتم مزامنتها مع أي خادم.",
             "Word learning and suggestion history stay on this device only. Your typing and suggestions are not uploaded or synced to any server."
@@ -1133,21 +1126,53 @@ private val specialColor get() = colors.special
         info.addView(title(label("سبعة اقتراحات", "Seven suggestions")).apply {
             textSize = 14f
             typeface = Typeface.create("sans-serif", Typeface.BOLD)
-        }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-        info.addView(title(if (lastPrefs.sevenSuggestions) label("مفعّل", "On") else label("متوقف", "Off")).apply {
-            textSize = 12f
-            setTextColor(mutedColor)
+            gravity = if (isArabic) Gravity.RIGHT or Gravity.CENTER_VERTICAL else Gravity.LEFT or Gravity.CENTER_VERTICAL
+            textAlignment = if (isArabic) View.TEXT_ALIGNMENT_VIEW_END else View.TEXT_ALIGNMENT_VIEW_START
         }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         card.addView(info, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(4), 0, dp(6), 0) })
 
-        val toggle = SwitchCompat(context).apply {
-            isChecked = lastPrefs.sevenSuggestions
-            contentDescription = label("تفعيل سبعة اقتراحات", "Enable seven suggestions")
-            styleSettingsSwitch(this)
-            setOnCheckedChangeListener { _, checked -> listener.onUiAction("setting", "seven_suggestions|$checked") }
+        val toggle = SettingsToggleView(
+            initialChecked = lastPrefs.sevenSuggestions,
+            contentDescriptionText = label("سبعة اقتراحات", "Seven suggestions"),
+            onCheckedChange = { checked -> listener.onUiAction("setting", "seven_suggestions|$checked") },
+        )
+        card.addView(toggle, LayoutParams(dp(72), dp(48)))
+        card.setOnClickListener { toggle.performClick() }
+        return card
+    }
+
+    private fun learningWordsToggleCard(): View {
+        val card = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+            setPadding(dp(10), dp(6), dp(10), dp(6))
+            background = roundedStroke(
+                keyColor,
+                14,
+                if (lastPrefs.learnWords) accent else withAlpha(textColor, 20),
+                dp(if (lastPrefs.learnWords) 2 else 1),
+            )
+            isClickable = true
+            isFocusable = true
         }
-        card.addView(toggle, LayoutParams(dp(54), dp(44)))
-        card.setOnClickListener { listener.onUiAction("setting", "seven_suggestions|${!lastPrefs.sevenSuggestions}") }
+        val heading = title(label("تعلّم الكلمات", "Word learning")).apply {
+            textSize = 14f
+            typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            gravity = if (isArabic) Gravity.RIGHT or Gravity.CENTER_VERTICAL else Gravity.LEFT or Gravity.CENTER_VERTICAL
+            textAlignment = if (isArabic) View.TEXT_ALIGNMENT_VIEW_END else View.TEXT_ALIGNMENT_VIEW_START
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        }
+        card.addView(heading, LayoutParams(0, dp(48), 1f).apply { setMargins(dp(8), 0, dp(8), 0) })
+
+        val toggle = SettingsToggleView(
+            initialChecked = lastPrefs.learnWords,
+            contentDescriptionText = label("تعلّم الكلمات", "Word learning"),
+            onCheckedChange = { checked -> listener.onUiAction("setting", "learn_words|$checked") },
+        )
+        card.addView(toggle, LayoutParams(dp(72), dp(48)))
+        card.setOnClickListener { toggle.performClick() }
         return card
     }
 
@@ -1284,25 +1309,27 @@ private val specialColor get() = colors.special
             row.addView(title(language.displayName + if (isDefault) label(" · افتراضية", " · default") else "").apply {
                 textSize = 14f
             }, LayoutParams(0, dp(42), 1f))
-            val toggle = SwitchCompat(context).apply {
-                isChecked = selected
-                isEnabled = !isDefault && (selected || lastPrefs.enabledKeyboardLanguages.size < KeyboardLanguagePolicy.MAX_ENABLED_LANGUAGES)
-                contentDescription = label("تفعيل لغة ${language.displayName}", "Enable ${language.displayName}")
-                styleSettingsSwitch(this)
-                setOnCheckedChangeListener { _, checked ->
+            lateinit var toggle: SettingsToggleView
+            toggle = SettingsToggleView(
+                initialChecked = selected,
+                contentDescriptionText = label("لغة ${language.displayName}", "${language.displayName} language"),
+                onCheckedChange = { _ ->
                     val updated = KeyboardLanguagePolicy.toggleEnabled(
                         lastPrefs.enabledKeyboardLanguages, language.id, lastPrefs.defaultLanguage,
                     )
                     if (updated != lastPrefs.enabledKeyboardLanguages) {
                         listener.onUiAction("setting", "enabled_keyboard_languages|${updated.joinToString(",")}")
-                    } else if (isChecked != checked) {
-                        isChecked = checked
+                    } else {
+                        toggle.setCheckedSilently(selected)
                     }
-                }
+                },
+            ).apply {
+                isEnabled = !isDefault && (selected || lastPrefs.enabledKeyboardLanguages.size < KeyboardLanguagePolicy.MAX_ENABLED_LANGUAGES)
+                if (!isEnabled) alpha = 0.55f
             }
-            row.addView(toggle, LayoutParams(dp(54), dp(44)))
-            row.setOnClickListener { if (toggle.isEnabled) toggle.isChecked = !toggle.isChecked }
-            card.addView(row, LayoutParams(LayoutParams.MATCH_PARENT, dp(48)).apply { setMargins(0, dp(2), 0, dp(2)) })
+            row.addView(toggle, LayoutParams(dp(72), dp(48)))
+            row.setOnClickListener { if (toggle.isEnabled) toggle.performClick() }
+            card.addView(row, LayoutParams(LayoutParams.MATCH_PARENT, dp(56)).apply { setMargins(0, dp(2), 0, dp(2)) })
         }
         card.addView(title(label("الحد الأقصى ٧ لغات؛ لا يمكن حذف اللغة الافتراضية.", "Up to 7 languages; the default cannot be removed.")).apply {
             textSize = 11f
@@ -1313,13 +1340,12 @@ private val specialColor get() = colors.special
     }
 
     private fun settingCard(item: SettingCard): View {
-        val isLearningSelected = item.key == "learn_words" && lastPrefs.learnWords
         val card = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
             setPadding(dp(8), dp(6), dp(8), dp(6))
-            background = roundedStroke(keyColor, 14, if (isLearningSelected) accent else withAlpha(textColor, 20), dp(if (isLearningSelected) 2 else 1))
+            background = roundedStroke(keyColor, 14, withAlpha(textColor, 20), dp(1))
             isClickable = true
             isFocusable = true
         }
@@ -1338,22 +1364,9 @@ private val specialColor get() = colors.special
         }
         val heading = title(item.title).apply { textSize = 14f; typeface = Typeface.create("sans-serif", Typeface.BOLD); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
         info.addView(heading, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-        if (item.key != "learn_words") {
-            val value = title(item.value).apply { textSize = 12f; setTextColor(mutedColor); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
-            info.addView(value, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-        } else {
-            val value = title(item.value).apply { textSize = 12f; setTextColor(mutedColor); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
-            info.addView(value, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-            card.addView(info, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(4), 0, dp(4), 0) })
-            val toggle = SwitchCompat(context).apply {
-                isChecked = lastPrefs.learnWords
-                contentDescription = label("تفعيل تعلّم الكلمات", "Enable word learning")
-                styleSettingsSwitch(this)
-                setOnCheckedChangeListener { _, checked -> listener.onUiAction("setting", "learn_words|$checked") }
-            }
-            card.addView(toggle, LayoutParams(dp(54), dp(44)))
-        }
-        if (item.key != "learn_words") card.addView(info, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(4), 0, dp(4), 0) })
+        val value = title(item.value).apply { textSize = 12f; setTextColor(mutedColor); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
+        info.addView(value, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        card.addView(info, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(4), 0, dp(4), 0) })
         card.setOnClickListener {
             when (item.key) {
                 "key_height" -> {
@@ -1361,7 +1374,6 @@ private val specialColor get() = colors.special
                     heightPreview = lastPrefs.keyHeight
                     listener.onUiAction("height_mode")
                 }
-                "learn_words" -> listener.onUiAction("setting", "learn_words|${!lastPrefs.learnWords}")
                 else -> {
                     settingsParentSubpanel = settingsSubpanel?.takeIf { it == "letters" || it == "languages" }
                     settingsSubpanel = item.key
@@ -1372,10 +1384,66 @@ private val specialColor get() = colors.special
         return card
     }
 
-    private fun styleSettingsSwitch(switch: SwitchCompat) {
-        switch.thumbTintList = ColorStateList.valueOf(Color.WHITE)
-        switch.trackTintList = checkedColorList(Color.parseColor("#3D76EE"), Color.parseColor("#9E9EA3"))
-        switch.showText = false
+    private inner class SettingsToggleView(
+        initialChecked: Boolean,
+        contentDescriptionText: String,
+        private val onCheckedChange: (Boolean) -> Unit,
+    ) : FrameLayout(context) {
+        private val trackView = View(context)
+        private val thumbView = View(context)
+        var isChecked: Boolean = initialChecked
+            private set
+
+        init {
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            minimumWidth = dp(68)
+            minimumHeight = dp(48)
+            isClickable = true
+            isFocusable = true
+            contentDescription = contentDescriptionText
+            addView(trackView, FrameLayout.LayoutParams(dp(48), dp(28), Gravity.CENTER))
+            addView(thumbView, FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER))
+            setOnClickListener {
+                if (isEnabled) setChecked(!isChecked, notifyListener = true)
+            }
+            renderToggle()
+        }
+
+        fun setCheckedSilently(value: Boolean) {
+            setChecked(value, notifyListener = false)
+        }
+
+        private fun setChecked(value: Boolean, notifyListener: Boolean) {
+            if (isChecked == value) return
+            isChecked = value
+            renderToggle()
+            if (notifyListener) onCheckedChange(value)
+        }
+
+        private fun renderToggle() {
+            trackView.background = rounded(
+                if (isChecked) Color.parseColor("#3D76EE") else Color.parseColor("#9E9EA3"),
+                15,
+            )
+            thumbView.background = oval(Color.WHITE)
+            thumbView.elevation = dp(1).toFloat()
+            val thumbGravity = if (isChecked) Gravity.RIGHT else Gravity.LEFT
+            thumbView.layoutParams = FrameLayout.LayoutParams(dp(22), dp(22), thumbGravity or Gravity.CENTER_VERTICAL).apply {
+                setMargins(dp(3), 0, dp(3), 0)
+            }
+            isSelected = isChecked
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                stateDescription = label(if (isChecked) "مفعّل" else "متوقف", if (isChecked) "On" else "Off")
+            }
+            refreshDrawableState()
+        }
+
+        override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
+            super.onInitializeAccessibilityNodeInfo(info)
+            info.className = "android.widget.Switch"
+            info.isCheckable = true
+            info.isChecked = isChecked
+        }
     }
 
     private fun settingsChoices(panel: LinearLayout, key: String) {
