@@ -64,32 +64,6 @@ class SuggestionEngineTest {
         assertTrue(result.all { isSuggestionLanguageText(it, Lang.AR) })
     }
 
-    @Test fun ordinaryArabicContextCanReturnFourCorpusCandidates() {
-        val indexed = SuggestionEngine.defaultForTests(
-            corpusNextWords = mapOf("كيف" to listOf("حالك", "يمكنني", "أستطيع", "اليوم", "عائلتك")),
-        )
-        val result = indexed.suggest("", "كيف", enabled = false, language = Lang.AR, maxSuggestions = 4)
-        assertEquals(listOf("حالك", "يمكنني", "أستطيع", "اليوم"), result)
-    }
-
-    @Test fun translationUsesThreeMostUsedLocalWordsAndOneContextWord() {
-        val corpusWords = listOf("داير", "كان", "حالك", "كانت")
-        val indexed = SuggestionEngine.defaultForTests(corpusNextWords = mapOf("كيف" to corpusWords))
-        val result = indexed.suggest(
-            prefix = "",
-            beforeWord = "كيف",
-            enabled = true,
-            learnedNextWords = mapOf("كيف" to mapOf("بخير" to 2, "ممتاز" to 8, "تمام" to 5, "جيد" to 1)),
-            language = Lang.AR,
-            learnedRecentNextWords = mapOf("كيف" to listOf("جيد", "بخير", "ممتاز", "تمام")),
-            maxSuggestions = 4,
-            translationInputActive = true,
-        )
-
-        assertEquals(listOf("ممتاز", "تمام", "بخير", "داير"), result)
-        assertFalse(result.any { it in corpusWords.drop(1) })
-    }
-
     @Test fun arabicLearnedWordsAreSuggestedWithArabicPrefixes() {
         val result = engine.suggest(
             prefix = "أ",

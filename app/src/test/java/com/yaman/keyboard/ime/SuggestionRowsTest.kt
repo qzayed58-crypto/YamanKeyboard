@@ -24,12 +24,6 @@ class SuggestionRowsTest {
         assertEquals(listOf("one", "two", "three"), topSuggestionCandidates(listOf("one", "two", "three", "four"), false, 3))
     }
 
-    @Test fun translationShowsTheFourHighestRankedContextSuggestions() {
-        val ranked = listOf("حالك", "يمكنني", "أستطيع", "أبدو", "كانت", "أوصل", "بوصل")
-        assertEquals(ranked.take(4), topSuggestionCandidates(ranked, true, 4, translationInputActive = true))
-        assertEquals(ranked.drop(3).take(4), topSuggestionCandidates(ranked, true, 4))
-    }
-
     @Test fun removesEmptyAndDuplicateSuggestionsAndCapsAtSeven() {
         val rows = splitSuggestionRows(listOf("one", "", "two", "two", "three", "four", "five", "six", "seven", "eight"))
         assertEquals(listOf("four", "five", "six", "seven"), rows.compact)

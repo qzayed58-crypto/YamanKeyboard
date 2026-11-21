@@ -481,7 +481,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             if (cls != InputType.TYPE_CLASS_TEXT || isSensitiveInput() || ic.getSelectedText(0)?.isNotEmpty() == true) return emptyList()
             suggestionTextBeforeCursor(ic)
         }
-        val wordSuggestions = suggestionsForText(before, prefs, translationInputActive)
+        val wordSuggestions = suggestionsForText(before, prefs)
         if (translationInputActive) return wordSuggestions
         val emojiContext = EmojiContextSuggestions.context(before, lang)
         val emojiSuggestions = EmojiContextSuggestions.suggest(
@@ -495,11 +495,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         )
     }
 
-    private fun suggestionsForText(
-        before: String,
-        prefs: KeyboardPreferences,
-        translationInputActive: Boolean = false,
-    ): List<String> {
+    private fun suggestionsForText(before: String, prefs: KeyboardPreferences): List<String> {
         val prefix = suggestionPrefix(before)
         val context = if (prefix.isEmpty()) before else before.dropLast(prefix.length)
         val contextWords = WORD_REGEX.findAll(context).map { it.value.lowercase(Locale.ROOT) }
@@ -517,8 +513,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             personalArabicPhrases = if (prefs.learnWords && lang == Lang.AR) favoriteArabicPhrases else emptyMap(),
             acceptedDialectPrefixes = if (lang == Lang.AR) activePrefixes else emptySet(),
             dialectProfile = if (prefs.learnWords && lang == Lang.AR) arabicDialectProfile else emptyMap(),
-            maxSuggestions = if (translationInputActive) 4 else if (prefs.sevenSuggestions) 7 else if (lang == Lang.AR) 4 else 3,
-            translationInputActive = translationInputActive,
+            maxSuggestions = if (prefs.sevenSuggestions) 7 else if (lang == Lang.AR) 4 else 3,
             suppressedCandidates = suggestionSuppression.hiddenCandidates(),
         )
     }
@@ -857,7 +852,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             if (showOfflineToast) showOfflineTranslationNotice()
             return
         }
-        translationStatus = ""
+        translationStatus = if (prefs.appLanguage == "ar") "جارٍ تحديد اللغة…" else "Detecting language…"
         val work = Runnable {
             if (generation != translationGeneration || activePanel != "translate") return@Runnable
             ensureTranslationEngine().translate(text, targetLanguage,
@@ -1000,7 +995,11 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         refresh()
     }
 
-    private fun translationStatusText(state: String): String = translationProgressStatusForDisplay(state)
+    private fun translationStatusText(state: String): String = when (state) {
+        "detecting" -> if (prefs.appLanguage == "ar") "جارٍ تحديد اللغة…" else "Detecting language…"
+        "translating" -> if (prefs.appLanguage == "ar") "جارٍ الترجمة…" else "Translating…"
+        else -> state
+    }
 
     private fun translationErrorText(error: String): String = when (error) {
         "unknown_source" -> if (prefs.appLanguage == "ar") "تعذّر تحديد لغة النص." else "Could not identify the text language."
