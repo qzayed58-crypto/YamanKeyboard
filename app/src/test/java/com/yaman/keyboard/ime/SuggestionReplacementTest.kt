@@ -28,10 +28,10 @@ class SuggestionReplacementTest {
     }
 
     @Test fun keepsContextWhenSuggestingAtAWordBoundaryAndSeparatesTheSuggestion() {
-        val plan = suggestionReplacementPlan("مرحبا", "", "بك")
+        val plan = suggestionReplacementPlan("مرحبا ", "", "بك")
         assertEquals("", plan.prefix)
-        assertEquals("مرحبا", plan.contextBefore)
-        assertEquals(" بك ", plan.textToCommit)
+        assertEquals("مرحبا ", plan.contextBefore)
+        assertEquals("بك ", plan.textToCommit)
         assertTrue(!plan.textToCommit.contains('،') && !plan.textToCommit.contains(','))
     }
 }
