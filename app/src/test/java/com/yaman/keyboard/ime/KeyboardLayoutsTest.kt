@@ -28,6 +28,22 @@ class KeyboardLayoutsTest {
         "ابتثجحخدذرزسشصضطظعغفقكلمنهوي".forEach { assertTrue("missing $it", it.toString() in present) }
     }
 
+    @Test fun arabicWawShowsPlainWawAndOffersHamzaOnLongPress() {
+        val waw = KeyboardLayouts.arabic.keys().single { (it.action as? KeyAction.Text)?.text == "و" }
+        val alif = KeyboardLayouts.arabic.keys().single { (it.action as? KeyAction.Text)?.text == "ا" }
+        assertEquals(listOf("ؤ"), waw.popup)
+        assertFalse("ؤ must not remain a separate primary key", "ؤ" in KeyboardLayouts.arabic.texts())
+        assertFalse("ؤ belongs under waw, not alif", "ؤ" in alif.popup)
+    }
+
+    @Test fun arabicLetterRowDeleteUsesTheFreedWawVariantSlot() {
+        val row = KeyboardLayouts.arabic.rows[3]
+        val backspace = row.last()
+        assertEquals(KeyAction.Backspace, backspace.action)
+        assertEquals(2.5f, backspace.weight)
+        assertEquals(12.5f, row.sumOf { it.weight.toDouble() }.toFloat())
+    }
+
     @Test fun englishHasAll26Letters() {
         val present = KeyboardLayouts.english.texts().toSet()
         ('a'..'z').forEach { assertTrue("missing $it", it.toString() in present) }

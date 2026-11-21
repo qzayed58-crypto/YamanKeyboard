@@ -44,6 +44,9 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private var translationDraft = ""
     private var translationSelectionStart = 0
     private var translationSelectionEnd = 0
+    private var hostSelectionStart = -1
+    private var hostSelectionEnd = -1
+    private val translationSelectionFocusGuard = TranslationSelectionFocusGuard()
     private var translationStatus = ""
     private var lastTranslationOutput = ""
     private var translationGeneration = 0
@@ -103,6 +106,9 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
 
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
         super.onStartInputView(info, restarting)
+        hostSelectionStart = info.initialSelStart
+        hostSelectionEnd = info.initialSelEnd
+        translationSelectionFocusGuard.clear()
         val editorIdentity = listOf(info.packageName.orEmpty(), info.fieldId.toString(), info.fieldName.orEmpty(), info.inputType.toString()).joinToString("|")
         if (!restarting || activeEditorIdentity != editorIdentity) clearAcceptedDialectSuggestions()
         if (!restarting || activeEditorIdentity != editorIdentity) suggestionSuppression.resetManualProgress()
@@ -138,8 +144,17 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         candidatesEnd: Int,
     ) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
+        val generatedByTranslation = translationSelectionFocusGuard.consumeIfExpected(
+            newSelStart,
+            newSelEnd,
+            SystemClock.uptimeMillis(),
+        )
+        hostSelectionStart = newSelStart
+        hostSelectionEnd = newSelEnd
         // Keep translation open; if the host cleared a sent message, clear its source for the next one.
-        if (activePanel == "translate" && root?.translationInputFocused == true) root?.setTranslationInputFocused(false)
+        if (!generatedByTranslation && activePanel == "translate" && root?.translationInputFocused == true) {
+            root?.setTranslationInputFocused(false)
+        }
         clearTranslationDraftAfterHostSent(newSelStart == newSelEnd)
         refresh()
     }
@@ -769,6 +784,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             val previous = lastTranslationOutput
             val ic = currentInputConnection
             if (previous.isNotEmpty() && ic?.getTextBeforeCursor(previous.length, 0)?.toString() == previous) {
+                expectHostSelectionAfterDelete(previous.length)
                 ic.deleteSurroundingText(previous.length, 0)
             }
             lastTranslationOutput = ""
@@ -832,12 +848,34 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             return
         }
         val previous = lastTranslationOutput
+        var insertionSelectionStart = hostSelectionStart
+        var insertionSelectionEnd = hostSelectionEnd
         if (previous.isNotEmpty() && ic.getTextBeforeCursor(previous.length, 0)?.toString() == previous) {
+            if (insertionSelectionStart == insertionSelectionEnd && insertionSelectionStart >= previous.length) {
+                insertionSelectionStart -= previous.length
+                insertionSelectionEnd = insertionSelectionStart
+                translationSelectionFocusGuard.expect(
+                    insertionSelectionStart,
+                    insertionSelectionEnd,
+                    SystemClock.uptimeMillis(),
+                )
+            }
             ic.deleteSurroundingText(previous.length, 0)
+        }
+        if (insertionSelectionStart >= 0 && insertionSelectionEnd >= 0) {
+            val expectedCursor = minOf(insertionSelectionStart, insertionSelectionEnd) + text.length
+            translationSelectionFocusGuard.expect(expectedCursor, expectedCursor, SystemClock.uptimeMillis())
         }
         suggestionSuppression.resetManualProgress()
         ic.commitText(text, 1)
         lastTranslationOutput = text
+    }
+
+    private fun expectHostSelectionAfterDelete(deletedLength: Int) {
+        if (hostSelectionStart == hostSelectionEnd && hostSelectionStart >= deletedLength) {
+            val expectedCursor = hostSelectionStart - deletedLength
+            translationSelectionFocusGuard.expect(expectedCursor, expectedCursor, SystemClock.uptimeMillis())
+        }
     }
 
     private fun clearTranslationDraftAfterHostSent(selectionCollapsed: Boolean) {

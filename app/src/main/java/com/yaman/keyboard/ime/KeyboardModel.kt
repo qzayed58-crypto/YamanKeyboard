@@ -88,6 +88,7 @@ object KeyboardLayouts {
     private fun arabicDigitRow() = ARABIC_DIGITS.map { ch(it.toString()) }
 
     private val back = Key("⌫", KeyAction.Backspace, 1.5f, special = true)
+    private val arabicLetterRowBack = Key("⌫", KeyAction.Backspace, 2.5f, special = true)
 
     private fun bottomRow(
         comma: String, commaPopup: List<String>, dotPopup: List<String>, toSymbols: Boolean = true,
@@ -114,7 +115,7 @@ object KeyboardLayouts {
         numberRow(true),
         letters("ضصثقفغعهخحج", arabicPopups),
         letters("شسيبلاتنمكط", arabicPopups),
-        letters("ظزرذدءؤئىةو", arabicPopups) + back,
+        letters("ظزرذدءئىةو", arabicPopups) + arabicLetterRowBack,
         bottomRow("،", listOf("؛", "\"", ".", "؟", "!", ":", "…"), emptyList(), harakat = true),
     ))
 

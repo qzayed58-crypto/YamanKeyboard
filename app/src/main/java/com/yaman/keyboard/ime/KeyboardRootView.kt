@@ -205,6 +205,11 @@ private val specialColor get() = colors.special
             setTextColor(textColor)
             background = roundedStroke(panelColor, 8, specialColor, dp(2))
             contentDescription = label("اكتب النص المراد ترجمته", "Type text to translate")
+            setOnFocusChangeListener { _, hasFocus ->
+                translationFieldFocused = hasFocus
+                isCursorVisible = hasFocus
+                updateTranslationBar()
+            }
             setOnClickListener {
                 translationFieldFocused = true
                 requestFocus()
@@ -340,6 +345,7 @@ private val specialColor get() = colors.special
         } else {
             translationFieldFocused = false
             translationInput.isCursorVisible = false
+            translationInput.clearFocus()
         }
         if (panel != "translate") targetPickerOpen = false
         if (panel != null) heightMode = false
@@ -362,8 +368,11 @@ private val specialColor get() = colors.special
 
     fun setTranslationInputFocused(focused: Boolean) {
         if (selectedPanel != "translate") return
-        translationFieldFocused = focused
-        if (focused) translationInput.requestFocus() else {
+        if (focused) {
+            translationFieldFocused = true
+            if (!translationInput.hasFocus()) translationInput.requestFocus()
+        } else {
+            translationFieldFocused = false
             translationInput.isCursorVisible = false
             translationInput.clearFocus()
         }
