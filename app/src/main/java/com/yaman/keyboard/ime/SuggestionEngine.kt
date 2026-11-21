@@ -26,6 +26,7 @@ class SuggestionEngine private constructor(
         acceptedDialectPrefixes: Set<List<String>> = emptySet(),
         dialectProfile: Map<String, Int> = emptyMap(),
         maxSuggestions: Int = if (language == Lang.AR) 4 else 3,
+        translationInputActive: Boolean = false,
         suppressedCandidates: Set<String> = emptySet(),
     ): List<String> {
         val p = prefix.lowercase(Locale.ROOT)
@@ -79,7 +80,19 @@ class SuggestionEngine private constructor(
         }
 
         fun addRecentContext(context: String, firstScore: Double): Boolean {
-            val recent = learnedRecentNextWords[context].orEmpty().take(7)
+            val recentHistory = learnedRecentNextWords[context].orEmpty()
+            val recent = if (translationInputActive) {
+                val recentRank = recentHistory.withIndex().associate { it.value to it.index }
+                val frequencyRanked = learnedNextWords[context].orEmpty().entries
+                    .sortedWith(
+                        compareByDescending<Map.Entry<String, Int>> { it.value }
+                            .thenBy { recentRank[it.key] ?: Int.MAX_VALUE },
+                    )
+                    .map { it.key }
+                (frequencyRanked + recentHistory).distinct().take(7)
+            } else {
+                recentHistory.take(7)
+            }
             if (recent.isEmpty()) return false
             var matched = false
             recent.forEachIndexed { index, word ->
@@ -241,15 +254,16 @@ class SuggestionEngine private constructor(
             }
         } else sortedEntries)
         val orderedEntries = if (language == Lang.AR && corpusResultKeys.isNotEmpty()) {
-            val personalSlots = if (limit >= 7) 3 else if (limit >= 4) 2 else 1
+            val personalSlots = if (translationInputActive && limit >= 4) 3 else if (limit >= 7) 3 else if (limit >= 4) 2 else 1
             val personalEntries = rankedEntries.filter { (priorities[it.key] ?: 0) >= 3 }.take(personalSlots)
             val selectedPersonal = personalEntries.mapTo(linkedSetOf()) { it.key }
             val corpusEntries = rankedEntries
                 .filter { it.key in corpusResultKeys && it.key !in selectedPersonal }
-                .take(MAX_ARABIC_CORPUS_SUGGESTIONS)
+                .take(if (translationInputActive) 1 else MAX_ARABIC_CORPUS_SUGGESTIONS)
             val selectedCorpus = corpusEntries.mapTo(linkedSetOf()) { it.key }
             personalEntries + corpusEntries + rankedEntries.filter {
-                it.key !in selectedPersonal && it.key !in selectedCorpus
+                it.key !in selectedPersonal && it.key !in selectedCorpus &&
+                    (!translationInputActive || it.key !in corpusResultKeys)
             }
         } else rankedEntries
         return orderedEntries.take(limit).map { format(it.key, prefix, sentenceStart) }

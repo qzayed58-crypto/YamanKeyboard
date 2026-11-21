@@ -518,6 +518,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             acceptedDialectPrefixes = if (lang == Lang.AR) activePrefixes else emptySet(),
             dialectProfile = if (prefs.learnWords && lang == Lang.AR) arabicDialectProfile else emptyMap(),
             maxSuggestions = if (translationInputActive) 4 else if (prefs.sevenSuggestions) 7 else if (lang == Lang.AR) 4 else 3,
+            translationInputActive = translationInputActive,
             suppressedCandidates = suggestionSuppression.hiddenCandidates(),
         )
     }
