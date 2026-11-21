@@ -1,6 +1,6 @@
 package com.yaman.keyboard.ime
 
-/** Keeps picker scroll offsets across the view rebuilds used after selecting an item or section. */
+/** Keeps picker offsets for panel reopenings and layout restoration. */
 internal class PickerScrollPositionState {
     private val emojiContentScrollYByCategory = mutableMapOf<String, Int>()
 
@@ -24,3 +24,12 @@ internal class PickerScrollPositionState {
         quranListScrollY = scrollY.coerceAtLeast(0)
     }
 }
+
+/** Reuse the current grid after item insertion; rebuild only for a category or recent-items change. */
+internal fun shouldRebuildEmojiGrid(
+    displayedCategory: String?,
+    selectedCategory: String,
+    renderedRecentItems: List<String>,
+    currentRecentItems: List<String>,
+): Boolean = displayedCategory != selectedCategory ||
+    (selectedCategory == "recent" && renderedRecentItems != currentRecentItems)

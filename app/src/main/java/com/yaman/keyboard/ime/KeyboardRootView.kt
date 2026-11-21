@@ -29,6 +29,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import androidx.appcompat.widget.AppCompatCheckBox
 import androidx.appcompat.widget.SwitchCompat
+import androidx.core.view.doOnNextLayout
 import com.yaman.keyboard.translate.LocalTranslationEngine
 import com.yaman.keyboard.translate.TranslationLanguages
 import java.util.Locale
@@ -105,6 +106,11 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
     private val pickerScrollPositions = PickerScrollPositionState()
     private var emojiCategoryScrollView: HorizontalScrollView? = null
     private var emojiContentScrollView: ScrollView? = null
+    private var emojiPanelRoot: LinearLayout? = null
+    private val emojiCategoryTabs = linkedMapOf<String, TextView>()
+    private var emojiRenderedRecentItems: List<String> = emptyList()
+    private var emojiCategoryScrollListener: View.OnScrollChangeListener? = null
+    private var emojiContentScrollListener: View.OnScrollChangeListener? = null
     private var displayedEmojiCategory: String? = null
     private var expandedClipIndex: Int? = null
     private var currentTarget = "en"
@@ -608,6 +614,20 @@ private val specialColor get() = colors.special
             if (selectedPanel == "translate" && targetPickerOpen) renderTargetPickerList()
             return
         }
+        if (selectedPanel == "emo" && emojiPanelRoot?.parent === body) {
+            rememberEmojiScrollPosition()
+            updateEmojiCategoryTabStyles()
+            if (shouldRebuildEmojiGrid(displayedEmojiCategory, selectedEmojiCategory, emojiRenderedRecentItems, lastRecents)) {
+                updateEmojiContentInPlace()
+            }
+            return
+        }
+        if (selectedPanel == "quran" && quranOuter?.parent === body) {
+            rememberQuranScrollPosition()
+            updateQuranHistoryButton()
+            renderQuranResults(quranCatalog, preserveScroll = true)
+            return
+        }
         if (selectedPanel == "emo") rememberEmojiScrollPosition()
         if (selectedPanel == "quran") rememberQuranScrollPosition()
         body.removeAllViews()
@@ -750,7 +770,10 @@ private val specialColor get() = colors.special
         quranResultsScrollView = scroll
         scroll.addView(results, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         contentArea.addView(scroll, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
-        scroll.post { scroll.scrollTo(0, pickerScrollPositions.quranListScrollY) }
+        scroll.doOnNextLayout {
+            it.scrollTo(0, pickerScrollPositions.quranListScrollY)
+            pickerScrollPositions.rememberQuranListScrollY(it.scrollY)
+        }
 
         if (quranSearchFocused) {
             detachKeyboardFromParent()
@@ -836,9 +859,17 @@ private val specialColor get() = colors.special
         }
     }
 
-    private fun renderQuranResults(catalog: QuranCatalog?) {
+    private fun renderQuranResults(catalog: QuranCatalog?, preserveScroll: Boolean = false) {
         val container = quranResults ?: return
+        val resultsScroll = quranResultsScrollView
+        val previousY = if (preserveScroll) resultsScroll?.scrollY ?: pickerScrollPositions.quranListScrollY else 0
         container.removeAllViews()
+        if (preserveScroll) {
+            resultsScroll?.doOnNextLayout { scroll ->
+                scroll.scrollTo(0, previousY)
+                pickerScrollPositions.rememberQuranListScrollY(scroll.scrollY)
+            }
+        }
         container.addView(quranSourceLink(), LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         if (catalog == null) {
             container.addView(quranMessage(label("تعذر تحميل نص القرآن الكريم.", "Could not load Qur'an text.")))
@@ -1499,14 +1530,15 @@ private val specialColor get() = colors.special
     /** Category tabs remain fixed while only the reference-style emoji content scrolls. */
     private fun emojiPanel() {
         val container = LinearLayout(context).apply { orientation = VERTICAL; setBackgroundColor(panelColor) }
+        emojiPanelRoot = container
         val categoriesScroll = HorizontalScrollView(context).apply {
             isHorizontalScrollBarEnabled = false
             isFillViewport = false
             setBackgroundColor(panelColor)
-            setOnScrollChangeListener { _, scrollX, _, _, _ -> pickerScrollPositions.rememberEmojiCategoryStripScrollX(scrollX) }
         }
         emojiCategoryScrollView = categoriesScroll
         val categories = LinearLayout(context).apply { orientation = HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_LTR; gravity = Gravity.CENTER_VERTICAL }
+        emojiCategoryTabs.clear()
         EmojiCatalog.categories.forEach { category ->
             val tab = TextView(context).apply {
                 text = category.icon
@@ -1518,24 +1550,53 @@ private val specialColor get() = colors.special
                 isClickable = true
                 isFocusable = true
                 setOnClickListener {
-                    rememberEmojiScrollPosition()
-                    selectedEmojiCategory = category.id
-                    renderBody()
+                    if (selectedEmojiCategory != category.id) {
+                        rememberEmojiScrollPosition()
+                        selectedEmojiCategory = category.id
+                        renderBody()
+                    }
                 }
             }
+            emojiCategoryTabs[category.id] = tab
             categories.addView(tab, LayoutParams(dp(44), dp(38)).apply { setMargins(dp(2), 0, dp(2), 0) })
         }
         categoriesScroll.addView(categories, ViewGroup.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT))
         container.addView(categoriesScroll, LayoutParams(LayoutParams.MATCH_PARENT, dp(42)))
 
+        val contentCategory = selectedEmojiCategory
+        val contentScroll = ScrollView(context).apply {
+            isFillViewport = true
+            clipToPadding = false
+        }
+        displayedEmojiCategory = contentCategory
+        emojiContentScrollView = contentScroll
+        emojiRenderedRecentItems = if (contentCategory == "recent") lastRecents.toList() else emptyList()
+        contentScroll.addView(buildEmojiContent(contentCategory), LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        container.addView(contentScroll, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+
+        emojiCategoryScrollListener = View.OnScrollChangeListener { _, scrollX, _, _, _ ->
+            pickerScrollPositions.rememberEmojiCategoryStripScrollX(scrollX)
+        }
+        emojiContentScrollListener = View.OnScrollChangeListener { _, _, scrollY, _, _ ->
+            displayedEmojiCategory?.let { pickerScrollPositions.rememberEmojiContentScrollY(it, scrollY) }
+        }
+        categoriesScroll.setOnScrollChangeListener(null)
+        contentScroll.setOnScrollChangeListener(null)
+        body.addView(container, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        restoreEmojiScrollPositionsAfterLayout(categoriesScroll, contentScroll, contentCategory)
+        addFloatingKeyboardButton()
+        addFloatingEmojiDeleteButton()
+    }
+
+    private fun buildEmojiContent(category: String): LinearLayout {
         val emojiContent = LinearLayout(context).apply {
             orientation = VERTICAL
             layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
             setPadding(dp(4), dp(2), dp(4), dp(58))
         }
-        val sections = if (selectedEmojiCategory == "recent") {
+        val sections = if (category == "recent") {
             if (lastRecents.isEmpty()) emptyList() else listOf(EmojiSection("", EmojiGridStyle.STANDARD, lastRecents.take(40).map { EmojiItem(it, it) }))
-        } else emojiCatalog.sections(selectedEmojiCategory)
+        } else emojiCatalog.sections(category)
 
         if (sections.isEmpty() || sections.all { it.items.isEmpty() }) {
             val message = title(label("لا توجد رموز مستخدمة حديثاً.", "No recently used symbols yet.")).apply { setTextColor(mutedColor); gravity = Gravity.CENTER }
@@ -1604,21 +1665,50 @@ private val specialColor get() = colors.special
                 }
             }
         }
-        val contentCategory = selectedEmojiCategory
-        val contentScroll = ScrollView(context).apply {
-            isFillViewport = true
-            clipToPadding = false
-            setOnScrollChangeListener { _, _, scrollY, _, _ -> pickerScrollPositions.rememberEmojiContentScrollY(contentCategory, scrollY) }
-            addView(emojiContent, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        return emojiContent
+    }
+
+    private fun updateEmojiContentInPlace() {
+        val scroll = emojiContentScrollView ?: return
+        val category = selectedEmojiCategory
+        val restoreY = pickerScrollPositions.emojiContentScrollY(category)
+        scroll.setOnScrollChangeListener(null)
+        scroll.removeAllViews()
+        scroll.addView(buildEmojiContent(category), LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        displayedEmojiCategory = category
+        emojiRenderedRecentItems = if (category == "recent") lastRecents.toList() else emptyList()
+        scroll.doOnNextLayout {
+            it.scrollTo(0, restoreY)
+            pickerScrollPositions.rememberEmojiContentScrollY(category, it.scrollY)
+            it.setOnScrollChangeListener(emojiContentScrollListener)
         }
-        displayedEmojiCategory = contentCategory
-        emojiContentScrollView = contentScroll
-        container.addView(contentScroll, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
-        categoriesScroll.post { categoriesScroll.scrollTo(pickerScrollPositions.emojiCategoryStripScrollX, 0) }
-        contentScroll.post { contentScroll.scrollTo(0, pickerScrollPositions.emojiContentScrollY(selectedEmojiCategory)) }
-        body.addView(container, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-        addFloatingKeyboardButton()
-        addFloatingEmojiDeleteButton()
+    }
+
+    private fun updateEmojiCategoryTabStyles() {
+        emojiCategoryTabs.forEach { (category, tab) ->
+            val selected = category == selectedEmojiCategory
+            tab.setTextColor(if (selected) Color.WHITE else textColor)
+            tab.background = rounded(if (selected) accent else Color.TRANSPARENT, 9)
+        }
+    }
+
+    private fun restoreEmojiScrollPositionsAfterLayout(
+        categoriesScroll: HorizontalScrollView,
+        contentScroll: ScrollView,
+        category: String,
+    ) {
+        val categoryX = pickerScrollPositions.emojiCategoryStripScrollX
+        val contentY = pickerScrollPositions.emojiContentScrollY(category)
+        categoriesScroll.doOnNextLayout {
+            it.scrollTo(categoryX, 0)
+            pickerScrollPositions.rememberEmojiCategoryStripScrollX(it.scrollX)
+            it.setOnScrollChangeListener(emojiCategoryScrollListener)
+        }
+        contentScroll.doOnNextLayout {
+            it.scrollTo(0, contentY)
+            pickerScrollPositions.rememberEmojiContentScrollY(category, it.scrollY)
+            it.setOnScrollChangeListener(emojiContentScrollListener)
+        }
     }
 
     private fun rememberEmojiScrollPosition() {

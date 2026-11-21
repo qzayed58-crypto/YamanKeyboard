@@ -48,4 +48,32 @@ class PickerScrollPositionStateTest {
         assertEquals(0, state.emojiCategoryStripScrollX)
         assertEquals(0, state.quranListScrollY)
     }
+
+    @Test
+    fun emojiGridIsNotRebuiltForInsertionInTheSameCategory() {
+        assertEquals(
+            false,
+            shouldRebuildEmojiGrid("animals", "animals", emptyList(), listOf("😀")),
+        )
+    }
+
+    @Test
+    fun emojiGridIsRebuiltWhenCategoryChanges() {
+        assertEquals(
+            true,
+            shouldRebuildEmojiGrid("animals", "symbols", emptyList(), emptyList()),
+        )
+    }
+
+    @Test
+    fun recentEmojiGridIsRebuiltOnlyWhenItsItemsChange() {
+        assertEquals(
+            false,
+            shouldRebuildEmojiGrid("recent", "recent", listOf("😀"), listOf("😀")),
+        )
+        assertEquals(
+            true,
+            shouldRebuildEmojiGrid("recent", "recent", listOf("😀"), listOf("😃")),
+        )
+    }
 }
