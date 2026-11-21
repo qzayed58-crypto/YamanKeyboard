@@ -125,6 +125,8 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
     private var translationStatus = ""
     private var micListening = false
     private var dictationTarget = "host"
+    private var calculatorExpression = ""
+    private var calculatorShowSteps = false
     private var suggestionsNow: List<String> = emptyList()
     private var expandedSuggestionMode = false
     private var keyboardLayout: KeyboardLayout = KeyboardLayouts.english
@@ -628,7 +630,8 @@ private val specialColor get() = colors.special
         translationStatusView.visibility = if (selectedPanel == "translate" && translationStatus.isNotBlank()) View.VISIBLE else View.GONE
         val baseHeight = dp(lastPrefs.keyHeight * keyboardLayout.rows.size + lastPrefs.keyGap * (keyboardLayout.rows.size - 1) + 8)
         val extraHeight = (if (heightMode) dp(96) else 0) +
-            (if (!heightMode && selectedPanel == "quran" && quranSearchFocused) baseHeight else 0)
+            (if (!heightMode && selectedPanel == "quran" && quranSearchFocused) baseHeight else 0) +
+            (if (!heightMode && selectedPanel == "calculator") dp(24) else 0)
         body.layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, baseHeight + extraHeight)
         val keepPicker = selectedPanel == "translate" && targetPickerOpen &&
             targetPickerView != null && body.childCount == 2 && body.getChildAt(1) === targetPickerView
@@ -668,6 +671,7 @@ private val specialColor get() = colors.special
         when {
             heightMode -> renderHeightMode()
             selectedPanel == "set" -> renderScrollPanel(::settingsPanel, isSettings = true)
+            selectedPanel == "calculator" -> calculatorPanel()
             selectedPanel == "clip" -> renderScrollPanel(::clipboardPanel)
             selectedPanel == "emo" -> emojiPanel()
             selectedPanel == "quran" -> quranPanel(baseHeight)
@@ -1112,6 +1116,10 @@ private val specialColor get() = colors.special
             LayoutParams(LayoutParams.MATCH_PARENT, dp(82)).apply { setMargins(dp(4), dp(4), dp(4), dp(4)) },
         )
         panel.addView(
+            settingCard(SettingCard("calculator", "÷", label("الحاسبة", "Calculator"), label("إدراج العملية وخطواتها والناتج", "Insert the operation, steps, and result"))),
+            LayoutParams(LayoutParams.MATCH_PARENT, dp(82)).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) },
+        )
+        panel.addView(
             learningWordsToggleCard(),
             LayoutParams(LayoutParams.MATCH_PARENT, dp(74)).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) },
         )
@@ -1397,6 +1405,7 @@ private val specialColor get() = colors.special
                     heightPreview = lastPrefs.keyHeight
                     listener.onUiAction("height_mode")
                 }
+                "calculator" -> listener.onUiAction("tool", "calculator")
                 else -> {
                     settingsParentSubpanel = settingsSubpanel?.takeIf { it == "letters" || it == "languages" }
                     settingsSubpanel = item.key
@@ -2442,6 +2451,252 @@ private val specialColor get() = colors.special
     private fun targetChip(code: String): String {
         val short = code.substringBefore('-').take(2)
         return short.replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.ROOT) else it.toString() }
+    }
+
+    private fun calculatorPanel() {
+        val panel = LinearLayout(context).apply {
+            orientation = VERTICAL
+            setPadding(dp(5), dp(2), dp(5), dp(4))
+            setBackgroundColor(panelColor)
+        }
+        panel.addView(title(label("الحاسبة", "Calculator")).apply {
+            textSize = 15f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+        }, LayoutParams(LayoutParams.MATCH_PARENT, dp(28)))
+
+        val calculation = CalculatorEngine.calculate(calculatorExpression)
+        val display = LinearLayout(context).apply {
+            orientation = VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(9), dp(2), dp(9), dp(2))
+            background = roundedStroke(keyColor, 9, withAlpha(textColor, 20), dp(1))
+        }
+        val expressionView = TextView(context).apply {
+            text = calculatorExpression.ifBlank { label("أدخل عملية حسابية", "Enter a calculation") }
+            textSize = 17f
+            gravity = Gravity.RIGHT or Gravity.CENTER_VERTICAL
+            textDirection = View.TEXT_DIRECTION_LTR
+            textAlignment = View.TEXT_ALIGNMENT_VIEW_END
+            setTextColor(if (calculatorExpression.isBlank()) mutedColor else textColor)
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.START
+        }
+        display.addView(expressionView, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+        val previewView = TextView(context).apply {
+            text = calculation?.let {
+                if (calculatorShowSteps) it.steps.joinToString(" = ").ifBlank { it.result }
+                else "= ${it.result}"
+            }.orEmpty()
+            textSize = if (calculatorShowSteps) 12f else 14f
+            gravity = Gravity.RIGHT or Gravity.CENTER_VERTICAL
+            textDirection = View.TEXT_DIRECTION_LTR
+            textAlignment = View.TEXT_ALIGNMENT_VIEW_END
+            setTextColor(accent)
+            maxLines = 1
+        }
+        display.addView(previewView, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+        panel.addView(display, LayoutParams(LayoutParams.MATCH_PARENT, dp(48)).apply {
+            setMargins(dp(1), dp(2), dp(1), dp(3))
+        })
+
+        val rows = listOf(
+            listOf("AC", "⌫", "()", "÷"),
+            listOf("7", "8", "9", "×"),
+            listOf("4", "5", "6", "−"),
+            listOf("1", "2", "3", "+"),
+            listOf("±", "0", ".", "="),
+        )
+        val keypad = LinearLayout(context).apply { orientation = VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_LTR }
+        rows.forEach { keys ->
+            val row = LinearLayout(context).apply { orientation = HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_LTR }
+            keys.forEach { key ->
+                row.addView(calculatorKey(key), LinearLayout.LayoutParams(0, LayoutParams.MATCH_PARENT, 1f).apply {
+                    setMargins(dp(2), dp(2), dp(2), dp(2))
+                })
+            }
+            keypad.addView(row, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+        }
+        panel.addView(keypad, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f).apply {
+            setMargins(0, dp(1), 0, dp(2))
+        })
+
+        val footer = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+        }
+        val returnButton = TextView(context).apply {
+            text = "⌨"
+            textSize = 22f
+            gravity = Gravity.CENTER
+            setTextColor(textColor)
+            background = roundedStroke(keyColor, 9, withAlpha(textColor, 24), dp(1))
+            contentDescription = label("العودة إلى لوحة المفاتيح", "Return to keyboard")
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { listener.onUiAction("close_panel") }
+        }
+        footer.addView(returnButton, LinearLayout.LayoutParams(dp(54), dp(36)))
+        footer.addView(View(context), LinearLayout.LayoutParams(0, dp(1), 1f))
+        val doneButton = TextView(context).apply {
+            text = label("تم", "Done")
+            textSize = 14f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            background = rounded(accent, 9)
+            isClickable = true
+            isFocusable = true
+            setOnClickListener {
+                val completed = CalculatorEngine.calculate(calculatorExpression)
+                if (completed == null) listener.onUiAction("calculator_error")
+                else listener.onUiAction("calculator_insert", completed.insertionText)
+            }
+        }
+        footer.addView(doneButton, LinearLayout.LayoutParams(dp(76), dp(36)))
+        panel.addView(footer, LayoutParams(LayoutParams.MATCH_PARENT, dp(38)).apply {
+            setMargins(dp(2), dp(1), dp(2), 0)
+        })
+        body.addView(panel, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+    }
+
+    private fun calculatorKey(key: String): TextView = TextView(context).apply {
+        text = key
+        textSize = if (key.length > 2) 14f else 18f
+        gravity = Gravity.CENTER
+        typeface = if (key in setOf("÷", "×", "−", "+", "=")) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+        val isOperator = key in setOf("÷", "×", "−", "+", "=")
+        setTextColor(if (key == "=") Color.WHITE else if (isOperator) Color.WHITE else textColor)
+        background = when {
+            key == "=" -> rounded(accent, 8)
+            isOperator -> rounded(withAlpha(accent, 210), 8)
+            key == "AC" || key == "⌫" || key == "()" -> rounded(specialColor, 8)
+            else -> rounded(keyColor, 8)
+        }
+        contentDescription = when (key) {
+            "⌫" -> label("حذف آخر خانة", "Delete last digit")
+            "()" -> label("قوس", "Parenthesis")
+            "=" -> label("حساب الناتج", "Calculate result")
+            else -> key
+        }
+        isClickable = true
+        isFocusable = true
+        setOnClickListener {
+            appendCalculatorKey(key)
+            renderBody()
+        }
+    }
+
+    private fun appendCalculatorKey(key: String) {
+        calculatorShowSteps = key == "="
+        if (key == "=") return
+        when (key) {
+            "AC" -> calculatorExpression = ""
+            "⌫" -> if (calculatorExpression.isNotEmpty()) calculatorExpression = calculatorExpression.dropLast(1)
+            "()" -> appendCalculatorParenthesis()
+            "±" -> toggleCalculatorSign()
+            "." -> appendCalculatorDecimal()
+            "÷", "×", "−", "+" -> appendCalculatorOperator(key)
+            else -> {
+                if (calculatorExpression.length >= 96) return
+                val last = calculatorExpression.lastOrNull()
+                if (last == ')' || last == '%') calculatorExpression += "×"
+                calculatorExpression += key
+            }
+        }
+    }
+
+    private fun appendCalculatorOperator(operator: String) {
+        val last = calculatorExpression.lastOrNull()
+        if (calculatorExpression.isEmpty()) {
+            if (operator == "−") calculatorExpression = operator
+            return
+        }
+        if (last == '(') {
+            if (operator == "−") calculatorExpression += operator
+            return
+        }
+        if (last in setOf('÷', '×', '+', '−')) {
+            if (operator == "−" && last != '−') calculatorExpression += operator
+            else calculatorExpression = calculatorExpression.dropLast(1) + operator
+            return
+        }
+        calculatorExpression += operator
+    }
+
+    private fun toggleCalculatorSign() {
+        val last = calculatorExpression.lastOrNull()
+        if (last == null) {
+            calculatorExpression = "−"
+            return
+        }
+        if (last in setOf('÷', '×', '+', '−', '(')) {
+            if (last == '−') calculatorExpression = calculatorExpression.dropLast(1)
+            else calculatorExpression += "−"
+            return
+        }
+        if (last == ')') {
+            var depth = 0
+            var openIndex = -1
+            for (index in calculatorExpression.lastIndex downTo 0) {
+                when (calculatorExpression[index]) {
+                    ')' -> depth++
+                    '(' -> {
+                        depth--
+                        if (depth == 0) {
+                            openIndex = index
+                            break
+                        }
+                    }
+                }
+            }
+            if (openIndex >= 0) {
+                val signIndex = openIndex - 1
+                if (signIndex >= 0 && calculatorExpression[signIndex] == '−' &&
+                    (signIndex == 0 || calculatorExpression[signIndex - 1] in setOf('÷', '×', '+', '−', '('))) {
+                    calculatorExpression = calculatorExpression.removeRange(signIndex, signIndex + 1)
+                } else {
+                    calculatorExpression = calculatorExpression.substring(0, openIndex) + "−" + calculatorExpression.substring(openIndex)
+                }
+            }
+            return
+        }
+        var numberStart = calculatorExpression.length - 1
+        while (numberStart >= 0 && (calculatorExpression[numberStart].isDigit() || calculatorExpression[numberStart] == '.')) numberStart--
+        if (numberStart >= 0 && calculatorExpression[numberStart] == '−' &&
+            (numberStart == 0 || calculatorExpression[numberStart - 1] in setOf('÷', '×', '+', '−', '('))) {
+            calculatorExpression = calculatorExpression.removeRange(numberStart, numberStart + 1)
+        } else {
+            calculatorExpression = calculatorExpression.substring(0, numberStart + 1) + "−" + calculatorExpression.substring(numberStart + 1)
+        }
+    }
+
+    private fun appendCalculatorDecimal() {
+        if (calculatorExpression.length >= 96) return
+        val last = calculatorExpression.lastOrNull()
+        if (last == ')' || last == '%') {
+            calculatorExpression += "×0."
+            return
+        }
+        val currentNumber = calculatorExpression.takeLastWhile { it.isDigit() || it == '.' }
+        if ('.' in currentNumber) return
+        if (last == null || last in setOf('÷', '×', '+', '−', '(')) calculatorExpression += "0."
+        else calculatorExpression += "."
+    }
+
+    private fun appendCalculatorParenthesis() {
+        if (calculatorExpression.length >= 96) return
+        val last = calculatorExpression.lastOrNull()
+        val openCount = calculatorExpression.count { it == '(' }
+        val closeCount = calculatorExpression.count { it == ')' }
+        val canClose = openCount > closeCount && (last?.isDigit() == true || last == ')' || last == '%')
+        if (canClose) {
+            calculatorExpression += ")"
+        } else {
+            if (last?.isDigit() == true || last == ')' || last == '%') calculatorExpression += "×"
+            calculatorExpression += "("
+        }
     }
 
     private fun addFloatingKeyboardButton() {

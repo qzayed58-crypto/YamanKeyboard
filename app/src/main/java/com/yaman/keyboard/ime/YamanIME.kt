@@ -392,6 +392,16 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                     .apply()
                 if (translationDraft.isNotBlank()) scheduleTranslation(immediate = true)
             }
+            "calculator_insert" -> {
+                if (value.isNotBlank() && currentInputConnection?.commitText(value, 1) == true) {
+                    activePanel = null
+                }
+            }
+            "calculator_error" -> Toast.makeText(
+                this,
+                if (prefs.appLanguage == "ar") "أكمل العملية الحسابية أولاً." else "Complete the calculation first.",
+                Toast.LENGTH_SHORT,
+            ).show()
             "dictate_translation" -> toggleDictation(TARGET_TRANSLATION)
             "close_panel" -> activePanel = null
         }
