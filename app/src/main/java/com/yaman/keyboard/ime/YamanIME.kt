@@ -481,7 +481,11 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             if (cls != InputType.TYPE_CLASS_TEXT || isSensitiveInput() || ic.getSelectedText(0)?.isNotEmpty() == true) return emptyList()
             suggestionTextBeforeCursor(ic)
         }
-        val wordSuggestions = suggestionsForText(before, prefs)
+        val wordSuggestions = suggestionsForText(
+            before,
+            prefs,
+            maxSuggestions = if (translationInputActive) 4 else null,
+        )
         if (translationInputActive) return wordSuggestions
         val emojiContext = EmojiContextSuggestions.context(before, lang)
         val emojiSuggestions = EmojiContextSuggestions.suggest(
@@ -495,7 +499,11 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         )
     }
 
-    private fun suggestionsForText(before: String, prefs: KeyboardPreferences): List<String> {
+    private fun suggestionsForText(
+        before: String,
+        prefs: KeyboardPreferences,
+        maxSuggestions: Int? = null,
+    ): List<String> {
         val prefix = suggestionPrefix(before)
         val context = if (prefix.isEmpty()) before else before.dropLast(prefix.length)
         val contextWords = WORD_REGEX.findAll(context).map { it.value.lowercase(Locale.ROOT) }
@@ -513,7 +521,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             personalArabicPhrases = if (prefs.learnWords && lang == Lang.AR) favoriteArabicPhrases else emptyMap(),
             acceptedDialectPrefixes = if (lang == Lang.AR) activePrefixes else emptySet(),
             dialectProfile = if (prefs.learnWords && lang == Lang.AR) arabicDialectProfile else emptyMap(),
-            maxSuggestions = if (prefs.sevenSuggestions) 7 else if (lang == Lang.AR) 4 else 3,
+            maxSuggestions = maxSuggestions ?: if (prefs.sevenSuggestions) 7 else if (lang == Lang.AR) 4 else 3,
             suppressedCandidates = suggestionSuppression.hiddenCandidates(),
         )
     }
@@ -566,6 +574,16 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         }
         if (isSensitiveInput()) return
         val before = currentInputConnection?.getTextBeforeCursor(120, 0)?.toString().orEmpty()
+        rememberLastWordBeforeCursor(before)
+    }
+
+    private fun learnCompletedTranslationWord() {
+        if (translationSelectionStart != translationSelectionEnd || isSensitiveInput()) return
+        val cursor = translationSelectionStart.coerceIn(0, translationDraft.length)
+        rememberLastWordBeforeCursor(translationDraft.substring(0, cursor))
+    }
+
+    private fun rememberLastWordBeforeCursor(before: String) {
         val match = Regex("[\\p{L}][\\p{L}\\p{M}'’]*$").find(before) ?: return
         val contextBefore = before.dropLast(match.value.length)
         remember(match.value, contextBefore)
@@ -763,10 +781,14 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         when (action) {
             is KeyAction.Text -> {
                 val value = if (shift != ShiftState.OFF && lang.latin) action.text.uppercase() else action.text
+                if (isWordBoundary(value)) learnCompletedTranslationWord()
                 replaceTranslationSelection(value)
                 if (shift == ShiftState.ON) shift = ShiftState.OFF
             }
-            KeyAction.Space -> replaceTranslationSelection(" ")
+            KeyAction.Space -> {
+                learnCompletedTranslationWord()
+                replaceTranslationSelection(" ")
+            }
             KeyAction.Backspace -> {
                 val start = minOf(translationSelectionStart, translationSelectionEnd).coerceIn(0, translationDraft.length)
                 val end = maxOf(translationSelectionStart, translationSelectionEnd).coerceIn(0, translationDraft.length)
@@ -780,7 +802,10 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                     scheduleTranslation()
                 }
             }
-            KeyAction.Enter -> scheduleTranslation(immediate = true, showOfflineToast = true, finishAfterTranslation = true)
+            KeyAction.Enter -> {
+                learnCompletedTranslationWord()
+                scheduleTranslation(immediate = true, showOfflineToast = true, finishAfterTranslation = true)
+            }
             KeyAction.Shift -> {
                 val now = SystemClock.uptimeMillis()
                 shift = when { now - lastShiftTap < 350 -> ShiftState.CAPS; shift == ShiftState.OFF -> ShiftState.ON; else -> ShiftState.OFF }
@@ -818,6 +843,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             selectionEnd = translationSelectionEnd,
             suggestion = suggestion,
         )
+        remember(suggestion, plan.contextBefore)
         translationDraft = plan.text
         translationSelectionStart = plan.cursorPosition
         translationSelectionEnd = plan.cursorPosition

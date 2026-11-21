@@ -13,6 +13,10 @@ internal fun topSuggestionCandidates(candidates: List<String>, sevenSuggestions:
     return if (sevenSuggestions && unique.size > 4) splitSuggestionRows(unique).compact else unique.take(visibleSlots)
 }
 
+/** Translation shows the leading four ranked candidates without applying the seven-item row split. */
+internal fun translationSuggestionCandidates(candidates: List<String>): List<String> =
+    candidates.asSequence().filter { it.isNotBlank() }.distinct().take(4).toList()
+
 /** Child order for a horizontal row: newest stays centered; previous is physically right, third is left. */
 internal fun middleSuggestionChildOrder(newestFirst: List<String>, rightToLeft: Boolean): List<String> {
     val newest = newestFirst.getOrNull(0)
@@ -27,7 +31,7 @@ internal fun middleSuggestionChildOrder(newestFirst: List<String>, rightToLeft: 
 }
 
 internal fun suggestionActionForRow(isTopRow: Boolean, translationInputActive: Boolean = false): String =
-    if (isTopRow && translationInputActive) "suggest_translation" else "suggest"
+    if (translationInputActive) "suggest_translation" else "suggest"
 
 internal fun shouldShowExpandedSuggestionToolbar(
     sevenSuggestions: Boolean,

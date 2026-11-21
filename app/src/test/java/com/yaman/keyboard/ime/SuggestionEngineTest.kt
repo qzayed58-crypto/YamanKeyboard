@@ -76,6 +76,30 @@ class SuggestionEngineTest {
         assertTrue(result.all { isSuggestionLanguageText(it, Lang.AR) })
     }
 
+    @Test fun fourTranslationSuggestionsFollowTheSameSavedArabicContextChain() {
+        val recent = mapOf(
+            "السلام" to listOf("عليكم", "ورحمة", "الله", "وبركاته"),
+            "السلام عليكم" to listOf("ورحمة", "الله", "وبركاته"),
+            "السلام عليكم ورحمة" to listOf("الله", "وبركاته"),
+            "السلام عليكم ورحمة الله" to listOf("وبركاته"),
+        )
+        val contexts = listOf("السلام", "السلام عليكم", "السلام عليكم ورحمة", "السلام عليكم ورحمة الله")
+        val expectedNext = listOf("عليكم", "ورحمة", "الله", "وبركاته")
+
+        contexts.zip(expectedNext).forEach { (context, expected) ->
+            val result = engine.suggest(
+                prefix = "",
+                beforeWord = context,
+                enabled = true,
+                language = Lang.AR,
+                learnedRecentNextWords = recent,
+                maxSuggestions = 4,
+            )
+            assertEquals(expected, result.first())
+            assertTrue(result.size <= 4)
+        }
+    }
+
     @Test fun arabicContextSuggestionsKeepTheLatestFourCompletionsInOrder() {
         val latest = listOf("قلت", "عملت", "فعلت", "فهمت")
         val result = engine.suggest(

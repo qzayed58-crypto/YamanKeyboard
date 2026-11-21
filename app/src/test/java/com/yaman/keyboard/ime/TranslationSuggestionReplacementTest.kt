@@ -14,6 +14,7 @@ class TranslationSuggestionReplacementTest {
         )
 
         assertEquals("على ", plan.text)
+        assertEquals("", plan.contextBefore)
         assertEquals(plan.text.length, plan.cursorPosition)
         assertFalse(plan.text.contains('،') || plan.text.contains(','))
     }
@@ -28,6 +29,7 @@ class TranslationSuggestionReplacementTest {
         )
 
         assertEquals("مرحبا على ", plan.text)
+        assertEquals("مرحبا ", plan.contextBefore)
         assertEquals(plan.text.length, plan.cursorPosition)
     }
 
@@ -43,5 +45,16 @@ class TranslationSuggestionReplacementTest {
 
         assertEquals("مرحبا على rest", plan.text)
         assertEquals("مرحبا على ".length, plan.cursorPosition)
+    }
+
+    @Test fun sequentialContextSuggestionsPreserveEarlierWordsForTheNextLookup() {
+        val first = translationSuggestionReplacementPlan("الل", 3, 3, "السلام")
+        val second = translationSuggestionReplacementPlan(first.text, first.cursorPosition, first.cursorPosition, "عليكم")
+        val third = translationSuggestionReplacementPlan(second.text, second.cursorPosition, second.cursorPosition, "ورحمة")
+
+        assertEquals("", first.contextBefore)
+        assertEquals("السلام ", second.contextBefore)
+        assertEquals("السلام عليكم ", third.contextBefore)
+        assertEquals("السلام عليكم ورحمة ", third.text)
     }
 }

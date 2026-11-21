@@ -24,16 +24,25 @@ class SuggestionRowsTest {
         assertEquals(listOf("one", "two", "three"), topSuggestionCandidates(listOf("one", "two", "three", "four"), false, 3))
     }
 
+    @Test fun translationAlwaysShowsTheLeadingFourRankedSuggestionsWithoutTheSevenItemSplit() {
+        assertEquals(
+            listOf("word1", "word2", "word3", "word4"),
+            translationSuggestionCandidates((1..7).map { "word$it" }),
+        )
+        assertEquals(listOf("one", "two"), translationSuggestionCandidates(listOf("one", "", "two", "two")))
+    }
+
     @Test fun removesEmptyAndDuplicateSuggestionsAndCapsAtSeven() {
         val rows = splitSuggestionRows(listOf("one", "", "two", "two", "three", "four", "five", "six", "seven", "eight"))
         assertEquals(listOf("four", "five", "six", "seven"), rows.compact)
         assertEquals(listOf("one", "two", "three"), rows.expanded)
     }
 
-    @Test fun topRowSelectionsGoToTranslationOnlyWhileTranslationInputIsActive() {
+    @Test fun selectionsFromEitherSuggestionRowGoToTranslationOnlyWhileTranslationInputIsActive() {
         assertEquals("suggest", suggestionActionForRow(isTopRow = true, translationInputActive = false))
         assertEquals("suggest_translation", suggestionActionForRow(isTopRow = true, translationInputActive = true))
         assertEquals("suggest", suggestionActionForRow(isTopRow = false))
+        assertEquals("suggest_translation", suggestionActionForRow(isTopRow = false, translationInputActive = true))
     }
 
     @Test fun middleRowCentersNewestAndPlacesPreviousRightAndThirdLeft() {

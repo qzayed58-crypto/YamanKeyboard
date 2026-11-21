@@ -4,6 +4,7 @@ package com.yaman.keyboard.ime
 internal data class TranslationSuggestionReplacementPlan(
     val text: String,
     val cursorPosition: Int,
+    val contextBefore: String,
 )
 
 internal fun translationSuggestionReplacementPlan(
@@ -18,7 +19,8 @@ internal fun translationSuggestionReplacementPlan(
     val replaceStart = start - typedPrefix.length
     val afterCursor = draft.substring(end)
     val chosen = suggestion.trimEnd()
-    if (chosen.isEmpty()) return TranslationSuggestionReplacementPlan(draft, end)
+    val contextBefore = draft.substring(0, replaceStart)
+    if (chosen.isEmpty()) return TranslationSuggestionReplacementPlan(draft, end, contextBefore)
 
     val trailingSpace = if (afterCursor.firstOrNull() == ' ') "" else " "
     val inserted = chosen + trailingSpace
@@ -27,5 +29,6 @@ internal fun translationSuggestionReplacementPlan(
     return TranslationSuggestionReplacementPlan(
         text = updatedText,
         cursorPosition = replaceStart + chosen.length + 1,
+        contextBefore = contextBefore,
     )
 }

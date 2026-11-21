@@ -557,11 +557,16 @@ private val specialColor get() = colors.special
         suggestions.visibility = if (suggestionsNow.isEmpty() || keyboardLayout.id !in setOf("en", "ar") || (selectedPanel != null && selectedPanel != "translate")) View.GONE else View.VISIBLE
         if (suggestions.visibility == View.GONE) return
         val arabicSuggestions = keyboardLayout.id == "ar"
-        val suggestionCount = if (lastPrefs.sevenSuggestions || arabicSuggestions) 4 else 3
+        val translationSuggestionsActive = selectedPanel == "translate" && translationFieldFocused
+        val suggestionCount = if (translationSuggestionsActive || lastPrefs.sevenSuggestions || arabicSuggestions) 4 else 3
         suggestions.layoutDirection = if (arabicSuggestions || lastPrefs.sevenSuggestions) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_INHERIT
-        val compactSuggestions = topSuggestionCandidates(suggestionsNow, lastPrefs.sevenSuggestions, suggestionCount)
+        val compactSuggestions = if (translationSuggestionsActive) {
+            translationSuggestionCandidates(suggestionsNow)
+        } else {
+            topSuggestionCandidates(suggestionsNow, lastPrefs.sevenSuggestions, suggestionCount)
+        }
         val displaySuggestions = compactSuggestions.toMutableList()
-        if (arabicSuggestions && (!lastPrefs.sevenSuggestions || suggestionsNow.size <= 4) && displaySuggestions.isNotEmpty()) {
+        if (!translationSuggestionsActive && arabicSuggestions && (!lastPrefs.sevenSuggestions || suggestionsNow.size <= 4) && displaySuggestions.isNotEmpty()) {
             val preferred = displaySuggestions.removeAt(0)
             displaySuggestions.add(minOf(1, displaySuggestions.size), preferred)
         }
@@ -577,7 +582,7 @@ private val specialColor get() = colors.special
                 ellipsize = android.text.TextUtils.TruncateAt.END
                 setOnClickListener {
                     if (word.isNotEmpty()) listener.onUiAction(
-                        suggestionActionForRow(isTopRow = true, translationInputActive = selectedPanel == "translate" && translationFieldFocused),
+                        suggestionActionForRow(isTopRow = true, translationInputActive = translationSuggestionsActive),
                         word,
                     )
                 }
