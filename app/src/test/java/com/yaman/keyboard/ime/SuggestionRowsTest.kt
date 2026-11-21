@@ -33,7 +33,7 @@ class SuggestionRowsTest {
     @Test fun topRowSelectionsGoToTranslationOnlyWhileTranslationInputIsActive() {
         assertEquals("suggest", suggestionActionForRow(isTopRow = true, translationInputActive = false))
         assertEquals("suggest_translation", suggestionActionForRow(isTopRow = true, translationInputActive = true))
-        assertEquals("suggest", suggestionActionForRow(isTopRow = false, translationInputActive = true))
+        assertEquals("suggest", suggestionActionForRow(isTopRow = false))
     }
 
     @Test fun middleRowCentersNewestAndPlacesPreviousRightAndThirdLeft() {

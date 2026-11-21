@@ -26,7 +26,7 @@ internal fun middleSuggestionChildOrder(newestFirst: List<String>, rightToLeft: 
     return childOrder.filterNotNull()
 }
 
-internal fun suggestionActionForRow(isTopRow: Boolean, translationInputActive: Boolean): String =
+internal fun suggestionActionForRow(isTopRow: Boolean, translationInputActive: Boolean = false): String =
     if (isTopRow && translationInputActive) "suggest_translation" else "suggest"
 
 internal fun shouldShowExpandedSuggestionToolbar(
