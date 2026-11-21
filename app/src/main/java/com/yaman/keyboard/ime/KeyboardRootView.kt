@@ -27,7 +27,6 @@ import android.widget.LinearLayout
 import android.widget.PopupWindow
 import android.widget.ScrollView
 import android.widget.TextView
-import androidx.appcompat.widget.AppCompatCheckBox
 import androidx.appcompat.widget.SwitchCompat
 import androidx.core.view.doOnNextLayout
 import com.yaman.keyboard.translate.LocalTranslationEngine
@@ -87,6 +86,10 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
     private var selectedPanel: String? = null
     private var settingsSubpanel: String? = null
     private var settingsParentSubpanel: String? = null
+    private val settingsScrollPositions = SettingsPanelScrollPositionState()
+    private var settingsScrollView: ScrollView? = null
+    private var settingsPanelContent: LinearLayout? = null
+    private var renderedSettingsPage: String? = null
     private var quranCatalog: QuranCatalog? = null
     private var quranSelectedSurah = 1
     private var quranSearchQuery = ""
@@ -597,6 +600,7 @@ private val specialColor get() = colors.special
     }
 
     private fun renderBody() {
+        rememberSettingsScrollPosition()
         translationBar.visibility = if (selectedPanel == "translate") View.VISIBLE else View.GONE
         translationStatusView.visibility = if (selectedPanel == "translate" && translationStatus.isNotBlank()) View.VISIBLE else View.GONE
         val baseHeight = dp(lastPrefs.keyHeight * keyboardLayout.rows.size + lastPrefs.keyGap * (keyboardLayout.rows.size - 1) + 8)
@@ -628,12 +632,19 @@ private val specialColor get() = colors.special
             renderQuranResults(quranCatalog, preserveScroll = true)
             return
         }
+        if (selectedPanel == "set" && !heightMode && settingsScrollView?.parent === body) {
+            renderScrollPanel(::settingsPanel, isSettings = true)
+            return
+        }
         if (selectedPanel == "emo") rememberEmojiScrollPosition()
         if (selectedPanel == "quran") rememberQuranScrollPosition()
+        settingsScrollView = null
+        settingsPanelContent = null
+        renderedSettingsPage = null
         body.removeAllViews()
         when {
             heightMode -> renderHeightMode()
-            selectedPanel == "set" -> renderScrollPanel(::settingsPanel)
+            selectedPanel == "set" -> renderScrollPanel(::settingsPanel, isSettings = true)
             selectedPanel == "clip" -> renderScrollPanel(::clipboardPanel)
             selectedPanel == "emo" -> emojiPanel()
             selectedPanel == "quran" -> quranPanel(baseHeight)
@@ -1001,21 +1012,48 @@ private val specialColor get() = colors.special
         }
     }
 
-    private fun renderScrollPanel(populate: (LinearLayout) -> Unit) {
-        val panel = LinearLayout(context).apply {
-            orientation = VERTICAL
-            layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
-            setBackgroundColor(panelColor)
-            setPadding(dp(6), dp(4), dp(6), dp(8))
+    private fun renderScrollPanel(populate: (LinearLayout) -> Unit, isSettings: Boolean = false) {
+        val pageKey = if (isSettings) settingsPageKey() else null
+        val reuseSettingsPanel = isSettings && settingsScrollView?.parent === body && settingsPanelContent != null
+        val panel: LinearLayout
+        val scroll: ScrollView
+        if (reuseSettingsPanel) {
+            panel = settingsPanelContent!!
+            scroll = settingsScrollView!!
+            panel.removeAllViews()
+        } else {
+            panel = LinearLayout(context).apply {
+                orientation = VERTICAL
+                layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+                setBackgroundColor(panelColor)
+                setPadding(dp(6), dp(4), dp(6), dp(8))
+            }
+            scroll = ScrollView(context).apply {
+                isFillViewport = true
+                clipToPadding = false
+                addView(panel, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+            }
+            body.addView(scroll, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         }
-        val scroll = ScrollView(context).apply {
-            isFillViewport = true
-            clipToPadding = false
-            addView(panel, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        if (isSettings) {
+            settingsScrollView = scroll
+            settingsPanelContent = panel
+            renderedSettingsPage = pageKey
         }
-        body.addView(scroll, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         populate(panel)
-        addFloatingKeyboardButton()
+        if (isSettings) {
+            val restoreY = settingsScrollPositions.scrollY(pageKey!!)
+            scroll.doOnNextLayout { scroll.scrollTo(0, restoreY) }
+        }
+        if (!reuseSettingsPanel) addFloatingKeyboardButton()
+    }
+
+    private fun settingsPageKey(): String = settingsSubpanel?.let { "$it|${settingsParentSubpanel.orEmpty()}" } ?: "root"
+
+    private fun rememberSettingsScrollPosition() {
+        val scroll = settingsScrollView ?: return
+        val page = renderedSettingsPage ?: return
+        if (scroll.parent === body) settingsScrollPositions.remember(page, scroll.scrollY)
     }
 
     private data class SettingCard(val key: String, val icon: String, val title: String, val value: String)
@@ -1105,9 +1143,7 @@ private val specialColor get() = colors.special
         val toggle = SwitchCompat(context).apply {
             isChecked = lastPrefs.sevenSuggestions
             contentDescription = label("تفعيل سبعة اقتراحات", "Enable seven suggestions")
-            thumbTintList = ColorStateList.valueOf(Color.WHITE)
-            trackTintList = checkedColorList(Color.parseColor("#3D76EE"), Color.parseColor("#9E9EA3"))
-            showText = false
+            styleSettingsSwitch(this)
             setOnCheckedChangeListener { _, checked -> listener.onUiAction("setting", "seven_suggestions|$checked") }
         }
         card.addView(toggle, LayoutParams(dp(54), dp(44)))
@@ -1248,11 +1284,11 @@ private val specialColor get() = colors.special
             row.addView(title(language.displayName + if (isDefault) label(" · افتراضية", " · default") else "").apply {
                 textSize = 14f
             }, LayoutParams(0, dp(42), 1f))
-            val check = AppCompatCheckBox(context).apply {
+            val toggle = SwitchCompat(context).apply {
                 isChecked = selected
                 isEnabled = !isDefault && (selected || lastPrefs.enabledKeyboardLanguages.size < KeyboardLanguagePolicy.MAX_ENABLED_LANGUAGES)
                 contentDescription = label("تفعيل لغة ${language.displayName}", "Enable ${language.displayName}")
-                buttonTintList = checkedColorList(Color.parseColor("#3D76EE"), Color.parseColor("#9E9EA3"))
+                styleSettingsSwitch(this)
                 setOnCheckedChangeListener { _, checked ->
                     val updated = KeyboardLanguagePolicy.toggleEnabled(
                         lastPrefs.enabledKeyboardLanguages, language.id, lastPrefs.defaultLanguage,
@@ -1264,8 +1300,8 @@ private val specialColor get() = colors.special
                     }
                 }
             }
-            row.addView(check, LayoutParams(dp(48), dp(44)))
-            row.setOnClickListener { if (check.isEnabled) check.isChecked = !check.isChecked }
+            row.addView(toggle, LayoutParams(dp(54), dp(44)))
+            row.setOnClickListener { if (toggle.isEnabled) toggle.isChecked = !toggle.isChecked }
             card.addView(row, LayoutParams(LayoutParams.MATCH_PARENT, dp(48)).apply { setMargins(0, dp(2), 0, dp(2)) })
         }
         card.addView(title(label("الحد الأقصى ٧ لغات؛ لا يمكن حذف اللغة الافتراضية.", "Up to 7 languages; the default cannot be removed.")).apply {
@@ -1301,10 +1337,23 @@ private val specialColor get() = colors.special
             layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
         }
         val heading = title(item.title).apply { textSize = 14f; typeface = Typeface.create("sans-serif", Typeface.BOLD); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
-        val value = title(item.value).apply { textSize = 12f; setTextColor(mutedColor); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
         info.addView(heading, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-        info.addView(value, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-        card.addView(info, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(4), 0, dp(4), 0) })
+        if (item.key != "learn_words") {
+            val value = title(item.value).apply { textSize = 12f; setTextColor(mutedColor); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
+            info.addView(value, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        } else {
+            val value = title(item.value).apply { textSize = 12f; setTextColor(mutedColor); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
+            info.addView(value, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+            card.addView(info, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(4), 0, dp(4), 0) })
+            val toggle = SwitchCompat(context).apply {
+                isChecked = lastPrefs.learnWords
+                contentDescription = label("تفعيل تعلّم الكلمات", "Enable word learning")
+                styleSettingsSwitch(this)
+                setOnCheckedChangeListener { _, checked -> listener.onUiAction("setting", "learn_words|$checked") }
+            }
+            card.addView(toggle, LayoutParams(dp(54), dp(44)))
+        }
+        if (item.key != "learn_words") card.addView(info, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(4), 0, dp(4), 0) })
         card.setOnClickListener {
             when (item.key) {
                 "key_height" -> {
@@ -1321,6 +1370,12 @@ private val specialColor get() = colors.special
             }
         }
         return card
+    }
+
+    private fun styleSettingsSwitch(switch: SwitchCompat) {
+        switch.thumbTintList = ColorStateList.valueOf(Color.WHITE)
+        switch.trackTintList = checkedColorList(Color.parseColor("#3D76EE"), Color.parseColor("#9E9EA3"))
+        switch.showText = false
     }
 
     private fun settingsChoices(panel: LinearLayout, key: String) {
