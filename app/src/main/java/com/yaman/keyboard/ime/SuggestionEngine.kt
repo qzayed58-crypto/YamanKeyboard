@@ -222,7 +222,7 @@ class SuggestionEngine private constructor(
             compareByDescending<Map.Entry<String, Double>> { priorities[it.key] ?: 0 }
                 .thenByDescending { it.value },
         )
-        val orderedEntries = (if (language == Lang.AR) {
+        val rankedEntries = (if (language == Lang.AR) {
             val recentEntries = sortedEntries.filter { it.key in recentContextKeys }
             val nonRecentEntries = sortedEntries.filter { it.key !in recentContextKeys }
             val favorites = personalArabicPhrases.keys.map { it.trim().lowercase(Locale.ROOT) }.toSet()
@@ -239,8 +239,20 @@ class SuggestionEngine private constructor(
                 val alternativePhrases = alternatives.filter { ' ' in it.key }.take(remainingSlots)
                 recentEntries + favoriteEntries + alternativeWords + alternativePhrases + dialectRemainders.take(1)
             }
-        } else sortedEntries).take(limit)
-        return orderedEntries.map { format(it.key, prefix, sentenceStart) }
+        } else sortedEntries)
+        val orderedEntries = if (language == Lang.AR && corpusResultKeys.isNotEmpty()) {
+            val personalSlots = if (limit >= 7) 3 else if (limit >= 4) 2 else 1
+            val personalEntries = rankedEntries.filter { (priorities[it.key] ?: 0) >= 3 }.take(personalSlots)
+            val selectedPersonal = personalEntries.mapTo(linkedSetOf()) { it.key }
+            val corpusEntries = rankedEntries
+                .filter { it.key in corpusResultKeys && it.key !in selectedPersonal }
+                .take(MAX_ARABIC_CORPUS_SUGGESTIONS)
+            val selectedCorpus = corpusEntries.mapTo(linkedSetOf()) { it.key }
+            personalEntries + corpusEntries + rankedEntries.filter {
+                it.key !in selectedPersonal && it.key !in selectedCorpus
+            }
+        } else rankedEntries
+        return orderedEntries.take(limit).map { format(it.key, prefix, sentenceStart) }
     }
 
     private fun format(word: String, prefix: String, sentenceStart: Boolean): String {

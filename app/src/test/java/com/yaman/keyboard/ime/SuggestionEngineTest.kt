@@ -328,6 +328,7 @@ class SuggestionEngineTest {
         val indexed = SuggestionEngine.defaultForTests(arabicCorpusWords = listOf("بقالنا"))
         val result = indexed.suggest("بق", "", enabled = false, language = Lang.AR)
         assertEquals(listOf("بقالنا"), result)
+        assertTrue(indexed.suggest("ب", "", enabled = false, language = Lang.AR).contains("بقالنا"))
     }
 
     @Test fun realCorpusWordsCompleteAfterTwoLettersWithAlefHamzaVariants() {
@@ -339,11 +340,16 @@ class SuggestionEngineTest {
     }
 
     @Test fun actualCorpusContextSuggestsItsFollowingWordAndPartialCompletion() {
-        val indexed = SuggestionEngine.defaultForTests(corpusNextWords = mapOf("كيف حالك" to listOf("اليوم")))
+        val indexed = SuggestionEngine.defaultForTests(corpusNextWords = mapOf(
+            "كيف حالك" to listOf("اليوم"),
+            "بقالنا" to listOf("كتير", "فترة"),
+        ))
         val full = indexed.suggest("", "كيف حالك ", enabled = false, language = Lang.AR, maxSuggestions = 7)
         val partial = indexed.suggest("ال", "كيف حالك ", enabled = false, language = Lang.AR, maxSuggestions = 7)
+        val multiple = indexed.suggest("", "بقالنا ", enabled = false, language = Lang.AR, maxSuggestions = 7)
         assertEquals("اليوم", full.first())
         assertTrue(partial.contains("اليوم"))
+        assertTrue(multiple.containsAll(listOf("كتير", "فترة")))
     }
 
     @Test fun corpusFallsBackToShorterSuffixContextWhenLongerContextHasNoTypedMatch() {
