@@ -19,6 +19,7 @@ import android.net.NetworkCapabilities
 import android.view.KeyEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
 import android.widget.Toast
 import androidx.core.content.ContextCompat
 import com.google.android.material.snackbar.Snackbar
@@ -452,6 +453,20 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             ic.getTextAfterCursor(120, 0)?.toString().orEmpty().isNotBlank()
     }
 
+    private fun suggestionTextBeforeCursor(ic: InputConnection): String {
+        var requestedLength = 120
+        var before = ic.getTextBeforeCursor(requestedLength, 0)?.toString() ?: return ""
+        while (before.length >= requestedLength && suggestionContextMayContinueWord(before)) {
+            if (requestedLength >= MAX_SUGGESTION_CONTEXT_LENGTH) break
+            val nextLength = minOf(requestedLength * 2, MAX_SUGGESTION_CONTEXT_LENGTH)
+            val expanded = ic.getTextBeforeCursor(nextLength, 0)?.toString() ?: break
+            if (expanded.length <= before.length) break
+            before = expanded
+            requestedLength = nextLength
+        }
+        return before
+    }
+
     private fun currentSuggestions(prefs: KeyboardPreferences): List<String> {
         if (symbols || prefs.fontSize < 1 || activePanel == "quran") return emptyList()
         val translationInputActive = activePanel == "translate" &&
@@ -464,7 +479,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             val type = currentInputEditorInfo?.inputType ?: 0
             val cls = type and InputType.TYPE_MASK_CLASS
             if (cls != InputType.TYPE_CLASS_TEXT || isSensitiveInput() || ic.getSelectedText(0)?.isNotEmpty() == true) return emptyList()
-            ic.getTextBeforeCursor(120, 0)?.toString().orEmpty()
+            suggestionTextBeforeCursor(ic)
         }
         val wordSuggestions = suggestionsForText(before, prefs)
         if (translationInputActive) return wordSuggestions
@@ -481,8 +496,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     }
 
     private fun suggestionsForText(before: String, prefs: KeyboardPreferences): List<String> {
-        val match = Regex("[\\p{L}][\\p{L}\\p{M}'’]*$").find(before)
-        val prefix = match?.value.orEmpty()
+        val prefix = suggestionPrefix(before)
         val context = if (prefix.isEmpty()) before else before.dropLast(prefix.length)
         val contextWords = WORD_REGEX.findAll(context).map { it.value.lowercase(Locale.ROOT) }
             .filter { isSuggestionLanguageText(it, Lang.AR) }.toList()
@@ -512,16 +526,24 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             return
         }
         val ic = currentInputConnection ?: return
-        val before = ic.getTextBeforeCursor(120, 0)?.toString().orEmpty()
-        val m = Regex("[\\p{L}][\\p{L}\\p{M}'’]*$").find(before)
-        val prefixLength = m?.value?.length ?: 0
-        val contextBefore = before.dropLast(prefixLength)
-        ic.deleteSurroundingText(prefixLength, 0)
-        if (prefixLength == 0 && before.isNotEmpty() && !before.last().isWhitespace() && before.last() !in "([{\"") ic.commitText(" ", 1)
-        ic.commitText(word, 1)
-        ic.commitText(" ", 1)
-        remember(word, contextBefore)
-        noteAcceptedDialectSuggestion(word, contextBefore)
+        if (ic.getSelectedText(0)?.isNotEmpty() == true) return
+        val before = suggestionTextBeforeCursor(ic)
+        val after = ic.getTextAfterCursor(1, 0)?.toString().orEmpty()
+        val plan = suggestionReplacementPlan(before, after, word)
+        ic.beginBatchEdit()
+        try {
+            val cursor = hostSelectionStart
+            val replacedComposingRegion = plan.prefixLength > 0 &&
+                hostSelectionStart == hostSelectionEnd && cursor >= plan.prefixLength &&
+                ic.setComposingRegion(cursor - plan.prefixLength, cursor)
+            if (plan.prefixLength > 0 && !replacedComposingRegion &&
+                !ic.deleteSurroundingText(plan.prefixLength, 0)) return
+            if (!ic.commitText(plan.textToCommit, 1)) return
+        } finally {
+            ic.endBatchEdit()
+        }
+        remember(word, plan.contextBefore)
+        noteAcceptedDialectSuggestion(word, plan.contextBefore)
         shift = ShiftState.OFF; autoCap(); activePanel = null
     }
 
