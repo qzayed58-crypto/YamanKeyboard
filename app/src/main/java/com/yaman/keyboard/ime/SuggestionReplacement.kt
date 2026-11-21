@@ -17,9 +17,9 @@ internal fun suggestionContextMayContinueWord(text: String): Boolean {
     val first = text.firstOrNull() ?: return false
     val category = Character.getType(first)
     return first.isLetter() ||
-        category == Character.NON_SPACING_MARK ||
-        category == Character.COMBINING_SPACING_MARK ||
-        category == Character.ENCLOSING_MARK ||
+        category == Character.NON_SPACING_MARK.toInt() ||
+        category == Character.COMBINING_SPACING_MARK.toInt() ||
+        category == Character.ENCLOSING_MARK.toInt() ||
         first == '\'' || first == '’'
 }
 

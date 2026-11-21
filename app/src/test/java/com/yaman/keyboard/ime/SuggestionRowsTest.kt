@@ -30,9 +30,10 @@ class SuggestionRowsTest {
         assertEquals(listOf("one", "two", "three"), rows.expanded)
     }
 
-    @Test fun topRowSelectionsGoToTranslationButMiddleRowSelectionsKeepTheirExistingDestination() {
-        assertEquals("suggest_translation", suggestionActionForRow(isTopRow = true))
-        assertEquals("suggest", suggestionActionForRow(isTopRow = false))
+    @Test fun topRowSelectionsGoToTranslationOnlyWhileTranslationInputIsActive() {
+        assertEquals("suggest", suggestionActionForRow(isTopRow = true, translationInputActive = false))
+        assertEquals("suggest_translation", suggestionActionForRow(isTopRow = true, translationInputActive = true))
+        assertEquals("suggest", suggestionActionForRow(isTopRow = false, translationInputActive = true))
     }
 
     @Test fun middleRowCentersNewestAndPlacesPreviousRightAndThirdLeft() {

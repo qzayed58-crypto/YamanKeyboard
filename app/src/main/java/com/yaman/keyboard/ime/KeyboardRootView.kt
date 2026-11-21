@@ -575,7 +575,12 @@ private val specialColor get() = colors.special
                 isClickable = word.isNotEmpty()
                 maxLines = 1
                 ellipsize = android.text.TextUtils.TruncateAt.END
-                setOnClickListener { if (word.isNotEmpty()) listener.onUiAction(suggestionActionForRow(isTopRow = true), word) }
+                setOnClickListener {
+                    if (word.isNotEmpty()) listener.onUiAction(
+                        suggestionActionForRow(isTopRow = true, translationInputActive = selectedPanel == "translate" && translationFieldFocused),
+                        word,
+                    )
+                }
                 setOnLongClickListener { showSuggestionDeletePopup(this, word) }
                 if (index == 1) background = rounded(withAlpha(specialColor, 80), 8)
             }
