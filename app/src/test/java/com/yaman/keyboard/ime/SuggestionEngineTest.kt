@@ -64,6 +64,14 @@ class SuggestionEngineTest {
         assertTrue(result.all { isSuggestionLanguageText(it, Lang.AR) })
     }
 
+    @Test fun commonContextWordRemainsWithinTheFourTranslationSuggestions() {
+        val indexed = SuggestionEngine.defaultForTests(
+            corpusNextWords = mapOf("كيف" to listOf("حالك", "يمكنني", "أستطيع", "اليوم", "عائلتك")),
+        )
+        val result = indexed.suggest("", "كيف", enabled = false, language = Lang.AR, maxSuggestions = 4)
+        assertEquals(listOf("حالك", "يمكنني", "أستطيع", "اليوم"), result)
+    }
+
     @Test fun arabicLearnedWordsAreSuggestedWithArabicPrefixes() {
         val result = engine.suggest(
             prefix = "أ",

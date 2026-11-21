@@ -8,8 +8,14 @@ fun splitSuggestionRows(candidates: List<String>): SuggestionRows {
     return SuggestionRows(compact = newestFirst.drop(3).take(4), expanded = newestFirst.take(3))
 }
 
-internal fun topSuggestionCandidates(candidates: List<String>, sevenSuggestions: Boolean, visibleSlots: Int): List<String> {
+internal fun topSuggestionCandidates(
+    candidates: List<String>,
+    sevenSuggestions: Boolean,
+    visibleSlots: Int,
+    translationInputActive: Boolean = false,
+): List<String> {
     val unique = candidates.asSequence().filter { it.isNotBlank() }.distinct().toList()
+    if (translationInputActive) return unique.take(visibleSlots)
     return if (sevenSuggestions && unique.size > 4) splitSuggestionRows(unique).compact else unique.take(visibleSlots)
 }
 
