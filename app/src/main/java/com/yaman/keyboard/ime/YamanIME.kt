@@ -753,7 +753,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                     scheduleTranslation()
                 }
             }
-            KeyAction.Enter -> scheduleTranslation(immediate = true, showOfflineToast = true)
+            KeyAction.Enter -> scheduleTranslation(immediate = true, showOfflineToast = true, finishAfterTranslation = true)
             KeyAction.Shift -> {
                 val now = SystemClock.uptimeMillis()
                 shift = when { now - lastShiftTap < 350 -> ShiftState.CAPS; shift == ShiftState.OFF -> ShiftState.ON; else -> ShiftState.OFF }
@@ -783,7 +783,11 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         scheduleTranslation()
     }
 
-    private fun scheduleTranslation(immediate: Boolean = false, showOfflineToast: Boolean = false) {
+    private fun scheduleTranslation(
+        immediate: Boolean = false,
+        showOfflineToast: Boolean = false,
+        finishAfterTranslation: Boolean = false,
+    ) {
         translationGeneration++
         val generation = translationGeneration
         translationEngine?.cancel()
@@ -824,8 +828,13 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                         if (generation != translationGeneration || activePanel != "translate") return@post
                         var showOfflineNotice = false
                         if (translated != null) {
-                            applyTranslationToHost(translated)
-                            translationStatus = ""
+                            val applied = applyTranslationToHost(translated)
+                            if (applied) {
+                                translationStatus = ""
+                                if (finishAfterTranslation && TranslationDraftPolicy.shouldFinishAfterDone(activePanel == "translate", translated)) {
+                                    finishTranslationDraft()
+                                }
+                            }
                         } else if (error == "network_unavailable") {
                             translationStatus = ""
                             showOfflineNotice = showOfflineToast
@@ -851,11 +860,20 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         translationEngine?.cancel()
     }
 
-    private fun applyTranslationToHost(text: String) {
+    private fun finishTranslationDraft() {
+        cancelTranslation()
+        lastTranslationOutput = ""
+        translationDraft = ""
+        translationSelectionStart = 0
+        translationSelectionEnd = 0
+        translationStatus = ""
+    }
+
+    private fun applyTranslationToHost(text: String): Boolean {
         val ic = currentInputConnection
         if (ic == null) {
             translationStatus = if (prefs.appLanguage == "ar") "افتح حقل كتابة أولاً." else "Open a text field first."
-            return
+            return false
         }
         val previous = lastTranslationOutput
         var insertionSelectionStart = hostSelectionStart
@@ -877,8 +895,12 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             translationSelectionFocusGuard.expect(expectedCursor, expectedCursor, SystemClock.uptimeMillis())
         }
         suggestionSuppression.resetManualProgress()
-        ic.commitText(text, 1)
+        if (!ic.commitText(text, 1)) {
+            translationStatus = if (prefs.appLanguage == "ar") "تعذّر إدراج الترجمة." else "Could not insert translation."
+            return false
+        }
         lastTranslationOutput = text
+        return true
     }
 
     private fun expectHostSelectionAfterDelete(deletedLength: Int) {

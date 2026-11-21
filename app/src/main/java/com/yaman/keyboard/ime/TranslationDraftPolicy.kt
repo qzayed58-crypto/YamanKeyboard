@@ -1,6 +1,6 @@
 package com.yaman.keyboard.ime
 
-/** Resets only after the translated output was present and the host cleared its message field. */
+/** Keeps translation input until a successful send or the host clears its sent message. */
 internal object TranslationDraftPolicy {
     fun shouldKeepPanelOpen(panelOpen: Boolean, restarting: Boolean, sameEditor: Boolean): Boolean =
         panelOpen && (restarting || sameEditor)
@@ -14,4 +14,7 @@ internal object TranslationDraftPolicy {
         hostText: String?,
         selectionCollapsed: Boolean,
     ): Boolean = panelOpen && translatedOutput.isNotBlank() && selectionCollapsed && hostText != null && hostText.isEmpty()
+
+    fun shouldFinishAfterDone(panelOpen: Boolean, translatedOutput: String?): Boolean =
+        panelOpen && !translatedOutput.isNullOrBlank()
 }

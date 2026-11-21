@@ -53,6 +53,19 @@ class TranslationDraftPolicyTest {
         assertFalse(TranslationDraftPolicy.shouldClearAfterSend(true, "", "", true))
     }
 
+    @Test fun finishesTranslationDraftAfterDoneHasTranslatedOutput() {
+        assertTrue(TranslationDraftPolicy.shouldFinishAfterDone(true, "Hello"))
+    }
+
+    @Test fun keepsTranslationDraftWhenDoneHasNoTranslatedOutput() {
+        assertFalse(TranslationDraftPolicy.shouldFinishAfterDone(true, " "))
+        assertFalse(TranslationDraftPolicy.shouldFinishAfterDone(true, null))
+    }
+
+    @Test fun doesNotFinishTranslationDraftWhenPanelIsClosed() {
+        assertFalse(TranslationDraftPolicy.shouldFinishAfterDone(false, "Hello"))
+    }
+
     @Test fun doesNotClearWhenHostTextCannotBeRead() {
         assertFalse(TranslationDraftPolicy.shouldClearAfterSend(true, "Hello", null, true))
     }
