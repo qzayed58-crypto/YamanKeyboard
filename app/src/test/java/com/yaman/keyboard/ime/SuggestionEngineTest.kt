@@ -102,6 +102,18 @@ class SuggestionEngineTest {
         assertEquals(latest, result)
     }
 
+    @Test fun nonmatchingRecentContextDoesNotHideAUserLearnedContextCompletion() {
+        val result = engine.suggest(
+            prefix = "ز",
+            beforeWord = "أيش ",
+            enabled = true,
+            learnedNextWords = mapOf("أيش" to mapOf("زبدة" to 3)),
+            learnedRecentNextWords = mapOf("أيش" to listOf("ماء", "بيت")),
+            language = Lang.AR,
+        )
+        assertEquals(listOf("زبدة"), result)
+    }
+
     @Test fun oneLetterArabicPrefixCanMatchARecentlyUsedContextWord() {
         val result = engine.suggest(
             prefix = "ق",
@@ -310,5 +322,53 @@ class SuggestionEngineTest {
         assertEquals(listOf("أريد"), corpusContext("سياق سابق. أريد"))
         val indexed = SuggestionEngine.defaultForTests(corpusNextWords = mapOf("أريد" to listOf("ماء"), "أنا" to listOf("قديم")))
         assertFalse(indexed.suggest("", "أنا.", enabled = false, language = Lang.AR).contains("قديم"))
+    }
+
+    @Test fun realCorpusSentenceInitialWordCompletesFromTwoTypedLettersEvenWithOneMatch() {
+        val indexed = SuggestionEngine.defaultForTests(arabicCorpusWords = listOf("بقالنا"))
+        val result = indexed.suggest("بق", "", enabled = false, language = Lang.AR)
+        assertEquals(listOf("بقالنا"), result)
+    }
+
+    @Test fun realCorpusWordsCompleteAfterTwoLettersWithAlefHamzaVariants() {
+        val indexed = SuggestionEngine.defaultForTests(arabicCorpusWords = listOf("إزيك", "إزاي", "إزيكم"))
+        val result = indexed.suggest("از", "", enabled = false, language = Lang.AR, maxSuggestions = 7)
+        assertEquals(3, result.size)
+        assertTrue(result.containsAll(listOf("إزيك", "إزاي", "إزيكم")))
+        assertTrue(result.all { ' ' !in it })
+    }
+
+    @Test fun actualCorpusContextSuggestsItsFollowingWordAndPartialCompletion() {
+        val indexed = SuggestionEngine.defaultForTests(corpusNextWords = mapOf("كيف حالك" to listOf("اليوم")))
+        val full = indexed.suggest("", "كيف حالك ", enabled = false, language = Lang.AR, maxSuggestions = 7)
+        val partial = indexed.suggest("ال", "كيف حالك ", enabled = false, language = Lang.AR, maxSuggestions = 7)
+        assertEquals("اليوم", full.first())
+        assertTrue(partial.contains("اليوم"))
+    }
+
+    @Test fun corpusFallsBackToShorterSuffixContextWhenLongerContextHasNoTypedMatch() {
+        val indexed = SuggestionEngine.defaultForTests(corpusNextWords = mapOf(
+            "أنا" to listOf("قديم"),
+            "أريد" to listOf("ماء"),
+            "أنا أريد" to listOf("قهوة"),
+        ))
+        val result = indexed.suggest("م", "أنا أريد ", enabled = false, language = Lang.AR, maxSuggestions = 7)
+        assertTrue(result.contains("ماء"))
+        assertFalse(result.contains("قهوة"))
+    }
+
+    @Test fun learnedWordsRemainAheadOfCorpusCompletionsAndCorpusUsesAtMostFourSlots() {
+        val corpusWords = listOf("ماء", "مدينة", "مفتاح", "مطر", "موز", "مريض", "مكتبة")
+        val indexed = SuggestionEngine.defaultForTests(
+            corpusNextWords = mapOf("أنا" to corpusWords.take(5)),
+            arabicCorpusWords = corpusWords,
+        )
+        val result = indexed.suggest(
+            "م", "أنا ", learned = mapOf("مريم" to 1), enabled = true, language = Lang.AR,
+            maxSuggestions = 7,
+        )
+        assertEquals("مريم", result.first())
+        assertTrue(result.count { it in corpusWords } <= 4)
+        assertTrue(result.none { ' ' in it })
     }
 }
