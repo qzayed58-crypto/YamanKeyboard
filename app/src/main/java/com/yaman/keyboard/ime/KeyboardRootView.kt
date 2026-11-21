@@ -524,7 +524,7 @@ private val specialColor get() = colors.special
                 isFocusable = word.isNotEmpty()
                 maxLines = 1
                 ellipsize = android.text.TextUtils.TruncateAt.END
-                setOnClickListener { if (word.isNotEmpty()) listener.onUiAction("suggest", word) }
+                setOnClickListener { if (word.isNotEmpty()) listener.onUiAction(suggestionActionForRow(isTopRow = false), word) }
                 setOnLongClickListener { showSuggestionDeletePopup(this, word) }
             }
             middle.addView(suggestion, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
@@ -571,7 +571,7 @@ private val specialColor get() = colors.special
                 isClickable = word.isNotEmpty()
                 maxLines = 1
                 ellipsize = android.text.TextUtils.TruncateAt.END
-                setOnClickListener { if (word.isNotEmpty()) listener.onUiAction("suggest", word) }
+                setOnClickListener { if (word.isNotEmpty()) listener.onUiAction(suggestionActionForRow(isTopRow = true), word) }
                 setOnLongClickListener { showSuggestionDeletePopup(this, word) }
                 if (index == 1) background = rounded(withAlpha(specialColor, 80), 8)
             }

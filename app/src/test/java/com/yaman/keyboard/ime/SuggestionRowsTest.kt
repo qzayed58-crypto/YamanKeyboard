@@ -30,6 +30,11 @@ class SuggestionRowsTest {
         assertEquals(listOf("one", "two", "three"), rows.expanded)
     }
 
+    @Test fun topRowSelectionsGoToTranslationButMiddleRowSelectionsKeepTheirExistingDestination() {
+        assertEquals("suggest_translation", suggestionActionForRow(isTopRow = true))
+        assertEquals("suggest", suggestionActionForRow(isTopRow = false))
+    }
+
     @Test fun middleRowCentersNewestAndPlacesPreviousRightAndThirdLeft() {
         val newestFirst = listOf("newest", "previous", "third")
         // RTL child order is physically right-to-left; LTR child order is physically left-to-right.

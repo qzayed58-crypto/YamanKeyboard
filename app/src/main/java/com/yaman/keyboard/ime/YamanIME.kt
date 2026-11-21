@@ -312,6 +312,11 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 suggestionSuppression.resetManualProgress()
                 acceptSuggestion(value)
             }
+            "suggest_translation" -> {
+                suggestionSuppression.resetManualProgress()
+                activePanel = "translate"
+                replaceTranslationSelection(value)
+            }
             "delete_suggestion" -> {
                 if (suggestionSuppression.suppress(value)) persistSuggestionSuppression()
                 refresh()
