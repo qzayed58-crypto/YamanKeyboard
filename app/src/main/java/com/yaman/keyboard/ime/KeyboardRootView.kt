@@ -30,6 +30,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import androidx.core.view.doOnNextLayout
 import com.yaman.keyboard.translate.LocalTranslationEngine
+import com.yaman.keyboard.translate.TranslationApiKeySummary
 import com.yaman.keyboard.translate.TranslationLanguages
 import java.util.Locale
 import kotlin.math.abs
@@ -49,6 +50,8 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
         get() = translationFieldFocused
     val translationPanelOpen: Boolean
         get() = selectedPanel == "translate"
+    val translationKeyInputFocused: Boolean
+        get() = translationApiKeyInputFocused
     private var translationFieldFocused = false
     private var translationSelectionStart = 0
     private var translationSelectionEnd = 0
@@ -128,6 +131,16 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
     private var calculatorExpression = ""
     private var calculatorShowSteps = false
     private var calculatorTextDirection = CalculatorTextDirection.LTR
+    private var translationApiKeys: List<TranslationApiKeySummary> = emptyList()
+    private var translationApiKeyStatus = ""
+    private var translationApiFreeTierAcknowledged = false
+    private var translationKeysPopup: PopupWindow? = null
+    private var translationKeysPopupContent: LinearLayout? = null
+    private var translationKeysPopupRequested = false
+    private var translationKeyEntryPopup: PopupWindow? = null
+    private var translationApiKeyInput: EditText? = null
+    private var translationApiKeyDoneButton: View? = null
+    private var translationApiKeyInputFocused = false
     private var suggestionsNow: List<String> = emptyList()
     private var expandedSuggestionMode = false
     private var keyboardLayout: KeyboardLayout = KeyboardLayouts.english
@@ -287,6 +300,9 @@ private val specialColor get() = colors.special
         listening: Boolean,
         listeningTarget: String,
         harakatPopupOpen: Boolean = false,
+        apiKeys: List<TranslationApiKeySummary> = emptyList(),
+        apiKeyStatus: String = "",
+        apiFreeTierAcknowledged: Boolean = false,
     ) {
         lastPrefs = prefs
         if (!prefs.sevenSuggestions) expandedSuggestionMode = false
@@ -303,6 +319,9 @@ private val specialColor get() = colors.special
         translationSelectionStart = selectionStart.coerceIn(0, draft.length)
         translationSelectionEnd = selectionEnd.coerceIn(0, draft.length)
         translationStatus = translateStatus
+        translationApiKeys = apiKeys
+        translationApiKeyStatus = apiKeyStatus
+        translationApiFreeTierAcknowledged = apiFreeTierAcknowledged
         micListening = listening
         dictationTarget = listeningTarget
         if (!heightMode) heightPreview = prefs.keyHeight
@@ -325,10 +344,22 @@ private val specialColor get() = colors.special
         renderToolbar()
         renderSuggestions()
         renderBody()
+        if (translationKeysPopup?.isShowing == true) renderTranslationKeysPopupContent()
     }
 
     fun setPanel(panel: String?) {
         if (panel == selectedPanel) return
+        translationKeysPopupRequested = panel == "translation_keys"
+        if (panel != "translation_keys") {
+            translationKeysPopup?.dismiss()
+            translationKeysPopup = null
+            translationKeysPopupContent = null
+            translationKeyEntryPopup?.dismiss()
+            translationKeyEntryPopup = null
+            translationApiKeyInput = null
+            translationApiKeyDoneButton = null
+            translationApiKeyInputFocused = false
+        }
         if (panel != "quran") {
             quranSearchFocused = false
             quranSearchInput?.isCursorVisible = false
@@ -643,12 +674,16 @@ private val specialColor get() = colors.special
         val keepPicker = selectedPanel == "translate" && targetPickerOpen &&
             targetPickerView != null && body.childCount == 2 && body.getChildAt(1) === targetPickerView
         if (keepPicker) return
-        val keepKeyboard = !heightMode && (selectedPanel == null || selectedPanel == "translate")
+        val keepKeyboard = !heightMode && (selectedPanel == null || selectedPanel == "translate" || selectedPanel == "translation_keys")
         targetPickerView = null
         if (keepKeyboard) {
             // Detaching this View during a key callback cancels ACTION_DOWN and breaks held-key repeat.
             showKeyboard()
             if (selectedPanel == "translate" && targetPickerOpen) renderTargetPickerList()
+            if (selectedPanel == "translation_keys" && translationKeysPopupRequested && translationKeysPopup?.isShowing != true) {
+                translationKeysPopupRequested = false
+                post { if (selectedPanel == "translation_keys") showTranslationKeysPopup() }
+            }
             return
         }
         if (selectedPanel == "emo" && emojiPanelRoot?.parent === body) {
@@ -1104,6 +1139,10 @@ private val specialColor get() = colors.special
             settingCard(SettingCard("calculator", "÷", label("الحاسبة", "Calculator"), label("إدراج العملية وخطواتها والناتج", "Insert the operation, steps, and result"))),
             LayoutParams(LayoutParams.MATCH_PARENT, dp(82)).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) },
         )
+        panel.addView(
+            settingCard(SettingCard("translation_keys", "文", label("الترجمة", "Translation"), label("إدارة مفاتيح API", "Manage API keys"))),
+            LayoutParams(LayoutParams.MATCH_PARENT, dp(82)).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) },
+        )
         panel.addView(settingsSectionHeading(label("إعدادات لوحة المفاتيح", "Keyboard settings")), LayoutParams(LayoutParams.MATCH_PARENT, dp(34)))
         panel.addView(
             settingCard(SettingCard("key_height", "↕", label("ارتفاع المفاتيح", "Key height"), lastPrefs.keyHeight.toString())),
@@ -1413,6 +1452,7 @@ private val specialColor get() = colors.special
                     listener.onUiAction("height_mode")
                 }
                 "calculator" -> listener.onUiAction("tool", "calculator")
+                "translation_keys" -> listener.onUiAction("translation_keys_open")
                 else -> {
                     settingsParentSubpanel = settingsSubpanel?.takeIf { it == "letters" || it == "languages" }
                     settingsSubpanel = item.key
@@ -1607,6 +1647,315 @@ private val specialColor get() = colors.special
         return GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(pair.first, pair.second)).apply {
             shape = GradientDrawable.OVAL
             if (selected) setStroke(dp(2), accent) else setStroke(dp(1), withAlpha(textColor, 48))
+        }
+    }
+
+    private fun showTranslationKeysPopup() {
+        if (translationKeysPopup?.isShowing == true) return
+        translationKeysPopupRequested = false
+        val content = LinearLayout(context).apply {
+            orientation = VERTICAL
+            layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = roundedStroke(panelColor, 18, withAlpha(textColor, 60), dp(1))
+        }
+        val width = minOf(dp(340), resources.displayMetrics.widthPixels - dp(28)).coerceAtLeast(dp(220))
+        val popup = PopupWindow(content, width, LayoutParams.WRAP_CONTENT, true).apply {
+            isOutsideTouchable = true
+            setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+            elevation = dp(12).toFloat()
+        }
+        popup.setOnDismissListener {
+            if (translationKeysPopup === popup) {
+                translationKeysPopup = null
+                translationKeysPopupContent = null
+            }
+            post {
+                if (selectedPanel == "translation_keys" && translationKeyEntryPopup?.isShowing != true) {
+                    listener.onUiAction("translation_keys_close")
+                }
+            }
+        }
+        translationKeysPopup = popup
+        translationKeysPopupContent = content
+        renderTranslationKeysPopupContent()
+        popup.showAtLocation(this, Gravity.CENTER, 0, 0)
+    }
+
+    private fun renderTranslationKeysPopupContent() {
+        val content = translationKeysPopupContent ?: return
+        if (translationKeysPopup?.isShowing != true && selectedPanel != "translation_keys") return
+        content.removeAllViews()
+        val heading = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+        }
+        heading.addView(title(label("الترجمة", "Translation")).apply {
+            textSize = 16f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+        }, LayoutParams(0, dp(42), 1f))
+        heading.addView(actionButton("+", accent, Color.WHITE) {
+            showTranslationApiKeyEntryPopup()
+        }, LayoutParams(dp(42), dp(38)).apply { setMargins(dp(3), 0, dp(3), 0) })
+        heading.addView(actionButton("×", specialColor, textColor) {
+            translationKeysPopup?.dismiss()
+            translationKeysPopup = null
+            translationKeysPopupContent = null
+            listener.onUiAction("translation_keys_close")
+        }, LayoutParams(dp(42), dp(38)))
+        content.addView(heading, LayoutParams(LayoutParams.MATCH_PARENT, dp(44)))
+
+        if (translationApiKeyStatus.isNotBlank()) {
+            content.addView(TextView(context).apply {
+                text = translationApiKeyStatus
+                textSize = 12f
+                gravity = Gravity.CENTER
+                setTextColor(mutedColor)
+                setPadding(dp(4), dp(3), dp(4), dp(5))
+            }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        }
+        content.addView(TextView(context).apply {
+            text = label(
+                "يُتحقّق من المفتاح دون إرسال نص ترجمة. لا يُرسل النص إلا عند ضغط «تم» في لوحة الترجمة.",
+                "Keys are checked without translation text. Text is sent only after you press Done in the translation panel.",
+            )
+            textSize = 11f
+            gravity = Gravity.CENTER
+            setTextColor(mutedColor)
+            setPadding(dp(4), 0, dp(4), dp(6))
+        }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        content.addView(TextView(context).apply {
+            text = label(
+                "للاستخدام المجاني فقط، يجب أن يكون المشروع المرتبط بالمفتاح على الخطة المجانية. لا يستطيع التطبيق قراءة مستوى الفوترة أو التحقق من أهلية المشروع؛ ويتوقف عند أخطاء الرفض أو نفاد الحصة دون التحويل إلى نموذج مدفوع. وقد تستخدم Google طلبات الخطة المجانية لتحسين منتجاتها.",
+                "Free use only: the key's linked project must be on the Free tier. The app cannot read the billing tier or verify project eligibility; it stops on access/quota errors and never switches to a paid model. Google may use free-tier requests to improve its products.",
+            )
+            textSize = 10f
+            gravity = Gravity.CENTER
+            setTextColor(mutedColor)
+            setPadding(dp(4), 0, dp(4), dp(6))
+        }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        content.addView(TextView(context).apply {
+            text = label(
+                "مهم: حد الإنفاق الشهري للمشروع في AI Studio تجريبي ومدفوع، وليس ضمانًا لمنع الرسوم. قد يتأخر تطبيقه نحو 10 دقائق وقد تتجاوزه الطلبات الجارية أو المصروفات أثناء التأخير. لا يستطيع التطبيق تعيين الحد أو قراءته لهذا المفتاح.",
+                "Important: AI Studio's monthly project spend cap is experimental and paid; it does not guarantee that charges will be prevented. Enforcement may lag by about 10 minutes, and in-flight requests or usage during that delay can exceed it. The app cannot set or read this cap for your key.",
+            )
+            textSize = 11f
+            gravity = Gravity.CENTER
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(textColor)
+            background = roundedStroke(keyColor, 8, accent, dp(1))
+            setPadding(dp(7), dp(6), dp(7), dp(6))
+        }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        content.addView(TextView(context).apply {
+            text = label(
+                "إرشادات Google: افتح AI Studio ← Spend ← Monthly spend cap ← Edit spend cap",
+                "Google guide: AI Studio → Spend → Monthly spend cap → Edit spend cap",
+            )
+            textSize = 11f
+            gravity = Gravity.CENTER
+            setTextColor(accent)
+            paintFlags = paintFlags or android.graphics.Paint.UNDERLINE_TEXT_FLAG
+            isClickable = true
+            isFocusable = true
+            contentDescription = label("فتح صفحة الإنفاق وإرشادات Google في AI Studio", "Open AI Studio spend page and Google guidance")
+            setOnClickListener {
+                runCatching {
+                    context.startActivity(
+                        Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://aistudio.google.com/docs/billing"))
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                    )
+                }
+            }
+        }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+
+        val acknowledgement = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+            isClickable = true
+            isFocusable = true
+            background = roundedStroke(
+                keyColor,
+                8,
+                if (translationApiFreeTierAcknowledged) accent else withAlpha(textColor, 32),
+                dp(if (translationApiFreeTierAcknowledged) 2 else 1),
+            )
+            setPadding(dp(7), dp(5), dp(7), dp(5))
+            setOnClickListener {
+                listener.onUiAction("translation_api_ack", (!translationApiFreeTierAcknowledged).toString())
+            }
+        }
+        acknowledgement.addView(TextView(context).apply {
+            text = if (translationApiFreeTierAcknowledged) "✓" else "□"
+            textSize = 19f
+            gravity = Gravity.CENTER
+            setTextColor(if (translationApiFreeTierAcknowledged) accent else mutedColor)
+        }, LayoutParams(dp(32), dp(34)))
+        acknowledgement.addView(TextView(context).apply {
+            text = label(
+                "أقرّ بأن المشروع المرتبط بالمفتاح على الخطة المجانية، وأن حد الإنفاق التجريبي لا يضمن منع الرسوم.",
+                "I confirm the key's project is on the Free tier and that the experimental spend cap does not guarantee charges will be prevented.",
+            )
+            textSize = 11f
+            gravity = if (isArabic) Gravity.RIGHT or Gravity.CENTER_VERTICAL else Gravity.LEFT or Gravity.CENTER_VERTICAL
+            setTextColor(textColor)
+        }, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+        content.addView(acknowledgement, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+            topMargin = dp(6)
+            bottomMargin = dp(5)
+        })
+
+        if (translationApiKeys.isEmpty()) {
+            content.addView(TextView(context).apply {
+                text = label("لم تتم إضافة مفاتيح بعد.", "No keys added yet.")
+                textSize = 13f
+                gravity = Gravity.CENTER
+                setTextColor(mutedColor)
+                setPadding(dp(4), dp(12), dp(4), dp(12))
+            }, LayoutParams(LayoutParams.MATCH_PARENT, dp(54)))
+        } else {
+            val list = LinearLayout(context).apply { orientation = VERTICAL }
+            translationApiKeys.forEach { item ->
+                val row = LinearLayout(context).apply {
+                    orientation = HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+                    setPadding(dp(5), dp(3), dp(5), dp(3))
+                    background = roundedStroke(
+                        keyColor,
+                        10,
+                        if (item.selected) accent else withAlpha(textColor, 24),
+                        dp(if (item.selected) 2 else 1),
+                    )
+                    isClickable = true
+                    isFocusable = true
+                    setOnClickListener { listener.onUiAction("translation_key_select", item.id) }
+                }
+                row.addView(TextView(context).apply {
+                    text = if (item.selected) "✓" else "○"
+                    textSize = 18f
+                    gravity = Gravity.CENTER
+                    setTextColor(if (item.selected) accent else mutedColor)
+                }, LayoutParams(dp(30), dp(42)))
+                row.addView(TextView(context).apply {
+                    text = item.maskedKey
+                    textSize = 14f
+                    gravity = Gravity.CENTER
+                    setTextColor(textColor)
+                    typeface = Typeface.MONOSPACE
+                }, LayoutParams(0, dp(42), 1f))
+                row.addView(actionButton("×", Color.TRANSPARENT, Color.parseColor("#E5484D")) {
+                    listener.onUiAction("translation_key_delete", item.id)
+                }, LayoutParams(dp(38), dp(38)))
+                list.addView(row, LayoutParams(LayoutParams.MATCH_PARENT, dp(48)).apply {
+                    setMargins(0, dp(2), 0, dp(2))
+                })
+            }
+            val scroll = ScrollView(context).apply {
+                isFillViewport = false
+                isVerticalScrollBarEnabled = true
+                addView(list, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+            }
+            content.addView(scroll, LayoutParams(LayoutParams.MATCH_PARENT, dp(minOf(translationApiKeys.size * 50, 220))))
+        }
+        translationKeysPopup?.takeIf { it.isShowing }?.update()
+    }
+
+    private fun showTranslationApiKeyEntryPopup() {
+        val content = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            setPadding(dp(7), dp(6), dp(7), dp(6))
+            background = roundedStroke(panelColor, 14, accent, dp(2))
+        }
+        val width = minOf(dp(330), resources.displayMetrics.widthPixels - dp(28)).coerceAtLeast(dp(220))
+        val input = EditText(context).apply {
+            textSize = 15f
+            gravity = Gravity.CENTER
+            setTextColor(textColor)
+            setHintTextColor(mutedColor)
+            hint = label("مفتاح API", "API key")
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or
+                android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD or
+                android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_DONE
+            setSingleLine(true)
+            showSoftInputOnFocus = false
+            isFocusable = true
+            isFocusableInTouchMode = true
+            isCursorVisible = true
+            background = roundedStroke(keyColor, 10, specialColor, dp(1))
+            setPadding(dp(8), 0, dp(8), 0)
+            contentDescription = label("مفتاح API", "API key")
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
+            }
+            setOnFocusChangeListener { _, focused -> translationApiKeyInputFocused = focused }
+        }
+        translationApiKeyInput = input
+        content.addView(input, LayoutParams(0, dp(44), 1f).apply { setMargins(dp(2), 0, dp(5), 0) })
+        val done = actionButton(label("تم", "Done"), accent, Color.WHITE) {
+            val entered = input.text?.toString().orEmpty()
+            input.text?.clear()
+            translationApiKeyInputFocused = false
+            translationKeyEntryPopup?.dismiss()
+            translationKeyEntryPopup = null
+            translationApiKeyInput = null
+            translationApiKeyDoneButton = null
+            if (entered.isNotBlank()) listener.onUiAction("translation_key_add", entered)
+            post { if (selectedPanel == "translation_keys") showTranslationKeysPopup() }
+        }
+        translationApiKeyDoneButton = done
+        content.addView(done, LayoutParams(dp(64), dp(40)))
+        val popup = PopupWindow(content, width, LayoutParams.WRAP_CONTENT, true).apply {
+            isOutsideTouchable = true
+            setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+            elevation = dp(12).toFloat()
+        }
+        translationKeyEntryPopup = popup
+        popup.setOnDismissListener {
+            translationApiKeyInputFocused = false
+            translationApiKeyInput?.text?.clear()
+            translationApiKeyInput = null
+            translationApiKeyDoneButton = null
+            translationKeyEntryPopup = null
+            if (selectedPanel == "translation_keys" && translationKeysPopup?.isShowing != true) {
+                post { if (selectedPanel == "translation_keys") showTranslationKeysPopup() }
+            }
+        }
+        popup.showAtLocation(this, Gravity.CENTER, 0, 0)
+        input.requestFocus()
+        translationApiKeyInputFocused = true
+        input.setSelection(input.text.length)
+    }
+
+    /** Routes custom-keyboard input into the password field while the add-key popup is open. */
+    fun handleTranslationApiKeyInput(action: KeyAction) {
+        val input = translationApiKeyInput ?: return
+        val editable = input.text ?: return
+        val start = minOf(input.selectionStart.coerceAtLeast(0), input.selectionEnd.coerceAtLeast(0)).coerceAtMost(editable.length)
+        val end = maxOf(input.selectionStart.coerceAtLeast(0), input.selectionEnd.coerceAtLeast(0)).coerceAtMost(editable.length)
+        when (action) {
+            is KeyAction.Text -> {
+                editable.replace(start, end, action.text)
+                input.setSelection(start + action.text.length)
+            }
+            KeyAction.Space -> {
+                editable.replace(start, end, " ")
+                input.setSelection(start + 1)
+            }
+            KeyAction.Backspace -> {
+                val deleteStart = if (start != end) start else if (start > 0) Character.offsetByCodePoints(editable, start, -1) else start
+                if (deleteStart < end || start == end && deleteStart < start) {
+                    editable.delete(deleteStart, end)
+                    input.setSelection(deleteStart)
+                }
+            }
+            KeyAction.Enter -> translationApiKeyDoneButton?.performClick()
+            else -> Unit
         }
     }
 
@@ -2812,8 +3161,19 @@ private val specialColor get() = colors.special
 
     override fun onDetachedFromWindow() {
         dismissLetterShortcutPopup()
+        selectedPanel = null
+        translationKeysPopupRequested = false
         quranSurahPopup?.dismiss()
         quranSurahPopup = null
+        translationApiKeyInput?.text?.clear()
+        translationKeyEntryPopup?.dismiss()
+        translationKeyEntryPopup = null
+        translationKeysPopup?.dismiss()
+        translationKeysPopup = null
+        translationKeysPopupContent = null
+        translationApiKeyInput = null
+        translationApiKeyDoneButton = null
+        translationApiKeyInputFocused = false
         super.onDetachedFromWindow()
     }
 

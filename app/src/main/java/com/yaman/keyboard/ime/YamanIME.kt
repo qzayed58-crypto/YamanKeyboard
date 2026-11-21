@@ -23,8 +23,12 @@ import android.view.inputmethod.InputConnection
 import android.widget.Toast
 import androidx.core.content.ContextCompat
 import com.google.android.material.snackbar.Snackbar
+import com.yaman.keyboard.translate.GeminiTranslationClient
 import com.yaman.keyboard.translate.LocalTranslationEngine
+import com.yaman.keyboard.translate.TranslationApiKeyStore
 import com.yaman.keyboard.translate.TranslationLanguages
+import com.yaman.keyboard.translate.TranslationProvider
+import com.yaman.keyboard.translate.TranslationProviderPolicy
 import org.json.JSONArray
 import org.json.JSONObject
 import java.lang.ref.WeakReference
@@ -51,11 +55,14 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private var hostSelectionEnd = -1
     private val translationSelectionFocusGuard = TranslationSelectionFocusGuard()
     private var translationStatus = ""
+    private var translationApiKeyStatus = ""
+    private var translationKeyManagerGeneration = 0
     private var lastTranslationOutput = ""
     private var translationGeneration = 0
     private var suggestionToolbarDismissed = false
-    private var translationRunnable: Runnable? = null
     private var translationEngine: LocalTranslationEngine? = null
+    private var geminiTranslationClient: GeminiTranslationClient? = null
+    private val translationApiKeyStore by lazy { TranslationApiKeyStore(this) }
     private var speechRecognizer: SpeechRecognizer? = null
     private var dictationActive = false
     private var offlineNotice: Snackbar? = null
@@ -171,15 +178,42 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
 
     override fun onDestroy() {
         stopDictation(refreshUi = false)
+        translationKeyManagerGeneration++
         cancelTranslation()
         clearOfflineTranslationNotice()
         translationEngine?.close()
         translationEngine = null
+        geminiTranslationClient?.close()
+        geminiTranslationClient = null
         if (active?.get() === this) active = null
         super.onDestroy()
     }
 
     override fun onKey(action: KeyAction) {
+        if (root?.translationKeyInputFocused == true) {
+            when (action) {
+                KeyAction.Shift -> {
+                    val now = SystemClock.uptimeMillis()
+                    shift = when { now - lastShiftTap < 350 -> ShiftState.CAPS; shift == ShiftState.OFF -> ShiftState.ON; else -> ShiftState.OFF }
+                    lastShiftTap = now
+                }
+                KeyAction.SwitchSymbols -> { symbols = true; symbolPage = 0; symbolShifted = false }
+                KeyAction.SwitchHarakat -> harakat = !harakat
+                KeyAction.SwitchLetters -> { symbols = false; symbolPage = 0; symbolShifted = false }
+                KeyAction.ToggleSymbolPage -> { symbolPage = 1 - symbolPage; symbolShifted = false }
+                KeyAction.ToggleSymbolShift -> symbolShifted = !symbolShifted
+                KeyAction.SwitchLanguage -> {
+                    lang = Lang.fromId(KeyboardLanguagePolicy.nextLanguage(lang.id, prefs.enabledKeyboardLanguages))
+                    symbols = false
+                    symbolPage = 0
+                    symbolShifted = false
+                    shift = ShiftState.OFF
+                }
+                else -> root?.handleTranslationApiKeyInput(action)
+            }
+            refresh()
+            return
+        }
         if (action is KeyAction.Text || action == KeyAction.Space || action == KeyAction.Backspace || action == KeyAction.Enter) {
             suggestionToolbarDismissed = false
         }
@@ -272,6 +306,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
 
     override fun onUiAction(action: String, value: String) {
         var showOfflineNotice = false
+        val panelWhenActionBegan = activePanel
         when (action) {
             "translation_selection" -> {
                 val parts = value.split('|', limit = 2)
@@ -292,6 +327,61 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                     if (activePanel == "translate" && nextPanel != "translate") cancelTranslation()
                     activePanel = nextPanel
                     if (id == "clip") savePrimaryClip()
+                }
+            }
+            "translation_keys_open" -> {
+                cancelTranslation()
+                activePanel = "translation_keys"
+                translationApiKeyStatus = ""
+            }
+            "translation_keys_close" -> {
+                activePanel = "set"
+            }
+            "translation_api_ack" -> {
+                localPrefs.edit()
+                    .putBoolean("translation_api_free_tier_ack_v1", value == "true")
+                    .apply()
+            }
+            "translation_key_add" -> {
+                val enteredKey = value.trim()
+                if (enteredKey.isEmpty()) {
+                    translationApiKeyStatus = if (prefs.appLanguage == "ar") "أدخل مفتاح API أولاً." else "Enter an API key first."
+                } else {
+                    translationApiKeyStatus = if (prefs.appLanguage == "ar") "جارٍ التحقق من المفتاح…" else "Validating key…"
+                    val managerGeneration = translationKeyManagerGeneration
+                    ensureGeminiTranslationClient().validateKey(enteredKey) { valid, error ->
+                        mainHandler.post {
+                            if (managerGeneration != translationKeyManagerGeneration || activePanel != "translation_keys") return@post
+                            if (valid) {
+                                runCatching { translationApiKeyStore.addVerifiedKey(enteredKey) }
+                                    .onSuccess {
+                                        translationApiKeyStatus = if (prefs.appLanguage == "ar") "تم التحقق واختيار المفتاح." else "Key validated and selected."
+                                    }
+                                    .onFailure {
+                                        translationApiKeyStatus = if (prefs.appLanguage == "ar") "تعذّر حفظ المفتاح المحمي." else "Could not save the protected key."
+                                    }
+                            } else {
+                                translationApiKeyStatus = translationApiKeyErrorText(error ?: "validation_failed")
+                            }
+                            refresh()
+                        }
+                    }
+                }
+            }
+            "translation_key_select" -> {
+                val selected = runCatching { translationApiKeyStore.select(value) }.getOrDefault(false)
+                translationApiKeyStatus = if (selected) {
+                    if (prefs.appLanguage == "ar") "تم اختيار المفتاح." else "Key selected."
+                } else {
+                    if (prefs.appLanguage == "ar") "تعذّر اختيار المفتاح." else "Could not select that key."
+                }
+            }
+            "translation_key_delete" -> {
+                val deleted = runCatching { translationApiKeyStore.delete(value) }.getOrDefault(false)
+                translationApiKeyStatus = if (deleted) {
+                    if (prefs.appLanguage == "ar") "تم حذف المفتاح." else "Key deleted."
+                } else {
+                    if (prefs.appLanguage == "ar") "تعذّر حذف المفتاح." else "Could not delete that key."
                 }
             }
             "setting" -> {
@@ -390,7 +480,8 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                     .putString("translate_target", value)
                     .putString("recent_translate_targets", recentTargetLanguages.joinToString(","))
                     .apply()
-                if (translationDraft.isNotBlank()) scheduleTranslation(immediate = true)
+                cancelTranslation()
+                translationStatus = ""
             }
             "calculator_insert" -> {
                 if (value.isNotBlank() && currentInputConnection?.commitText(value, 1) == true) {
@@ -405,6 +496,9 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             ).show()
             "dictate_translation" -> toggleDictation(TARGET_TRANSLATION)
             "close_panel" -> activePanel = null
+        }
+        if (panelWhenActionBegan == "translation_keys" && activePanel != "translation_keys") {
+            translationKeyManagerGeneration++
         }
         refresh()
         if (showOfflineNotice) showOfflineTranslationNotice()
@@ -447,7 +541,10 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         val candidates = currentSuggestions(current)
         v.render(current, layout, shift, enterLabel(), lang, candidates, visibleClips().map { it.text to it.pinned },
             recentEmojis.toList(), quranHistory.toList(), translationDraft, translationSelectionStart, translationSelectionEnd,
-            translationStatus, dictationActive, dictationTarget, harakatPopupOpen = harakat)
+            translationStatus, dictationActive, dictationTarget, harakatPopupOpen = harakat,
+            apiKeys = runCatching { translationApiKeyStore.summaries() }.getOrDefault(emptyList()),
+            apiKeyStatus = translationApiKeyStatus,
+            apiFreeTierAcknowledged = localPrefs.getBoolean("translation_api_free_tier_ack_v1", false))
         v.setPanel(activePanel)
         v.setExpandedSuggestionMode(
             active = shouldShowExpandedSuggestionToolbar(
@@ -812,12 +909,12 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                     translationDraft = translationDraft.removeRange(previous, start)
                     translationSelectionStart = previous
                     translationSelectionEnd = previous
-                    scheduleTranslation()
+                    translationDraftChanged()
                 }
             }
             KeyAction.Enter -> {
                 learnCompletedTranslationWord()
-                scheduleTranslation(immediate = true, showOfflineToast = true, finishAfterTranslation = true)
+                submitTranslation(showOfflineToast = true, finishAfterTranslation = true)
             }
             KeyAction.Shift -> {
                 val now = SystemClock.uptimeMillis()
@@ -845,7 +942,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         translationDraft = translationDraft.substring(0, start) + inserted + translationDraft.substring(end)
         translationSelectionStart = start + inserted.length
         translationSelectionEnd = translationSelectionStart
-        scheduleTranslation()
+        translationDraftChanged()
     }
 
     private fun replaceTranslationSuggestion(suggestion: String) {
@@ -860,28 +957,22 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         translationDraft = plan.text
         translationSelectionStart = plan.cursorPosition
         translationSelectionEnd = plan.cursorPosition
-        scheduleTranslation()
+        translationDraftChanged()
     }
 
-    private fun scheduleTranslation(
-        immediate: Boolean = false,
-        showOfflineToast: Boolean = false,
-        finishAfterTranslation: Boolean = false,
-    ) {
-        translationGeneration++
+    private fun translationDraftChanged() {
+        cancelTranslation()
+        translationStatus = ""
+        refresh()
+    }
+
+    /** The only translation submission path; called by the user pressing Done in the translation panel. */
+    private fun submitTranslation(showOfflineToast: Boolean, finishAfterTranslation: Boolean) {
+        cancelTranslation()
         val generation = translationGeneration
-        translationEngine?.cancel()
-        translationRunnable?.let(mainHandler::removeCallbacks)
         val text = translationDraft.trim()
         if (text.isBlank()) {
-            translationStatus = ""
-            val previous = lastTranslationOutput
-            val ic = currentInputConnection
-            if (previous.isNotEmpty() && ic?.getTextBeforeCursor(previous.length, 0)?.toString() == previous) {
-                expectHostSelectionAfterDelete(previous.length)
-                ic.deleteSurroundingText(previous.length, 0)
-            }
-            lastTranslationOutput = ""
+            translationStatus = if (prefs.appLanguage == "ar") "أدخل النص المراد ترجمته." else "Enter text to translate."
             refresh()
             return
         }
@@ -891,53 +982,96 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             if (showOfflineToast) showOfflineTranslationNotice()
             return
         }
-        translationStatus = if (prefs.appLanguage == "ar") "جارٍ تحديد اللغة…" else "Detecting language…"
-        val work = Runnable {
-            if (generation != translationGeneration || activePanel != "translate") return@Runnable
-            ensureTranslationEngine().translate(text, targetLanguage,
-                onStatus = { state ->
-                    mainHandler.post {
-                        if (generation == translationGeneration && activePanel == "translate") {
-                            translationStatus = translationStatusText(state)
-                            refresh()
-                        }
-                    }
-                },
-                onComplete = { translated, error ->
-                    mainHandler.post {
-                        if (generation != translationGeneration || activePanel != "translate") return@post
-                        var showOfflineNotice = false
-                        if (translated != null) {
-                            val applied = applyTranslationToHost(translated)
-                            if (applied) {
-                                translationStatus = ""
-                                if (finishAfterTranslation && TranslationDraftPolicy.shouldFinishAfterDone(activePanel == "translate", translated)) {
-                                    finishTranslationDraft()
-                                }
-                            }
-                        } else if (error == "network_unavailable") {
-                            translationStatus = ""
-                            showOfflineNotice = showOfflineToast
-                        } else {
-                            translationStatus = translationErrorText(error ?: "translation_failed")
-                        }
-                        refresh()
-                        if (showOfflineNotice) showOfflineTranslationNotice()
-                    }
-                })
+        val selectedKey = try {
+            translationApiKeyStore.selectedKey()
+        } catch (_: Exception) {
+            translationStatus = if (prefs.appLanguage == "ar") "تعذّر فتح مخزن مفاتيح الترجمة." else "Could not open the protected translation-key store."
+            refresh()
+            return
         }
-        translationRunnable = work
-        mainHandler.postDelayed(work, if (immediate) 0 else 650)
+        val targetName = TranslationLanguages.all.firstOrNull { it.code.equals(targetLanguage, ignoreCase = true) }
+            ?.name ?: targetLanguage
+        val provider = TranslationProviderPolicy.provider(
+            hasSelectedValidatedKey = selectedKey != null,
+            hasAcknowledgedFreeTier = localPrefs.getBoolean("translation_api_free_tier_ack_v1", false),
+        )
+        if (provider == TranslationProvider.ACKNOWLEDGEMENT_REQUIRED) {
+            translationStatus = if (prefs.appLanguage == "ar") {
+                "أكّد أن المشروع المرتبط على الخطة المجانية قبل استخدام المفتاح."
+            } else {
+                "Confirm that the linked project is on the Free tier before using this key."
+            }
+            refresh()
+            return
+        }
+        translationStatus = when (provider) {
+            TranslationProvider.USER_API -> if (prefs.appLanguage == "ar") "جارٍ الترجمة…" else "Translating…"
+            TranslationProvider.ACKNOWLEDGEMENT_REQUIRED -> error("Handled above")
+            TranslationProvider.MYMEMORY -> if (prefs.appLanguage == "ar") "جارٍ تحديد اللغة…" else "Detecting language…"
+        }
+        val complete: (String?, String?) -> Unit = { translated, error ->
+            mainHandler.post {
+                if (generation != translationGeneration || activePanel != "translate") return@post
+                var showOfflineNotice = false
+                if (translated != null) {
+                    val applied = applyTranslationToHost(translated)
+                    if (applied) {
+                        translationStatus = ""
+                        if (finishAfterTranslation && TranslationDraftPolicy.shouldFinishAfterDone(activePanel == "translate", translated)) {
+                            finishTranslationDraft()
+                        }
+                    }
+                } else if (error == "network_unavailable") {
+                    translationStatus = ""
+                    showOfflineNotice = showOfflineToast
+                } else {
+                    translationStatus = translationErrorText(error ?: "translation_failed")
+                }
+                refresh()
+                if (showOfflineNotice) showOfflineTranslationNotice()
+            }
+        }
+        when (provider) {
+            TranslationProvider.USER_API -> {
+            ensureGeminiTranslationClient().translate(
+                key = selectedKey!!,
+                text = text,
+                targetLanguage = targetName,
+                onStatus = { state -> mainHandler.post {
+                    if (generation == translationGeneration && activePanel == "translate") {
+                        translationStatus = translationStatusText(state)
+                        refresh()
+                    }
+                } },
+                onComplete = complete,
+            )
+            }
+            TranslationProvider.MYMEMORY -> {
+            ensureTranslationEngine().translate(
+                text = text,
+                targetTag = targetLanguage,
+                onStatus = { state -> mainHandler.post {
+                    if (generation == translationGeneration && activePanel == "translate") {
+                        translationStatus = translationStatusText(state)
+                        refresh()
+                    }
+                } },
+                onComplete = complete,
+            )
+            }
+            TranslationProvider.ACKNOWLEDGEMENT_REQUIRED -> return
+        }
         refresh()
     }
 
     private fun ensureTranslationEngine(): LocalTranslationEngine = translationEngine ?: LocalTranslationEngine(this).also { translationEngine = it }
+    private fun ensureGeminiTranslationClient(): GeminiTranslationClient =
+        geminiTranslationClient ?: GeminiTranslationClient().also { geminiTranslationClient = it }
 
     private fun cancelTranslation() {
         translationGeneration++
-        translationRunnable?.let(mainHandler::removeCallbacks)
-        translationRunnable = null
         translationEngine?.cancel()
+        geminiTranslationClient?.cancel()
     }
 
     private fun finishTranslationDraft() {
@@ -1043,8 +1177,19 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private fun translationErrorText(error: String): String = when (error) {
         "unknown_source" -> if (prefs.appLanguage == "ar") "تعذّر تحديد لغة النص." else "Could not identify the text language."
         "unsupported_target" -> if (prefs.appLanguage == "ar") "هذه اللغة غير مدعومة." else "This language is not supported."
+        "quota_exhausted" -> if (prefs.appLanguage == "ar") "تم بلوغ حد الاستخدام المتاح. توقفت الترجمة؛ أعد المحاولة بعد تجدد الحصة." else "The available quota was reached. Translation has stopped; try again after the quota resets."
+        "api_access_denied" -> if (prefs.appLanguage == "ar") "رفضت Google الطلب. تحقّق من صلاحية المفتاح وإعدادات مشروعك." else "Google rejected the request. Check the key and project access settings."
+        "request_rejected" -> if (prefs.appLanguage == "ar") "تعذّر قبول طلب الترجمة." else "The translation request was rejected."
         "network_unavailable" -> ""
         else -> if (prefs.appLanguage == "ar") "تعذّرت الترجمة. أعد المحاولة." else "Translation failed. Please retry."
+    }
+
+    private fun translationApiKeyErrorText(error: String): String = when (error) {
+        "invalid_key" -> if (prefs.appLanguage == "ar") "المفتاح غير صالح أو لا يملك صلاحية الوصول." else "The key is invalid or lacks access."
+        "model_unavailable" -> if (prefs.appLanguage == "ar") "النموذج المجاني المحدد غير متاح لهذا المفتاح." else "The selected free-tier model is unavailable for this key."
+        "quota_exhausted" -> if (prefs.appLanguage == "ar") "تم بلوغ حد الاستخدام. لم يُحفظ المفتاح." else "The usage quota was reached. The key was not saved."
+        "network_unavailable" -> if (prefs.appLanguage == "ar") "تعذّر الاتصال للتحقق من المفتاح." else "Could not connect to validate the key."
+        else -> if (prefs.appLanguage == "ar") "تعذّر التحقق من المفتاح." else "Could not validate the key."
     }
 
     private fun toggleDictation(target: String) {
