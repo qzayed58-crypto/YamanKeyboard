@@ -17,4 +17,15 @@ internal object TranslationDraftPolicy {
 
     fun shouldFinishAfterDone(panelOpen: Boolean, translatedOutput: String?): Boolean =
         panelOpen && !translatedOutput.isNullOrBlank()
+
+    /** Delete only the known translated text immediately before a collapsed host cursor. */
+    fun translationOutputClearLength(
+        translationInput: String,
+        translatedOutput: String,
+        textBeforeCursor: String?,
+        hostSelectionCollapsed: Boolean,
+    ): Int = if (
+        translationInput.isNotEmpty() && translatedOutput.isNotEmpty() &&
+        hostSelectionCollapsed && textBeforeCursor == translatedOutput
+    ) translatedOutput.length else 0
 }

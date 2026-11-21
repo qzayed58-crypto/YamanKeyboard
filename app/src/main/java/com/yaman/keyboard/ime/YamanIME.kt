@@ -933,6 +933,25 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
 
     private fun clearTranslationInput() {
         cancelTranslation()
+        if (translationDraft.isNotEmpty()) {
+            val previous = lastTranslationOutput
+            val ic = currentInputConnection
+            if (previous.isNotEmpty()) {
+                val textBeforeCursor = ic?.getTextBeforeCursor(previous.length, 0)?.toString()
+                val hostSelectionCollapsed = ic?.getSelectedText(0)?.toString() == ""
+                val deleteLength = TranslationDraftPolicy.translationOutputClearLength(
+                    translationInput = translationDraft,
+                    translatedOutput = previous,
+                    textBeforeCursor = textBeforeCursor,
+                    hostSelectionCollapsed = hostSelectionCollapsed,
+                )
+                if (deleteLength > 0) {
+                    expectHostSelectionAfterDelete(deleteLength)
+                    ic?.deleteSurroundingText(deleteLength, 0)
+                }
+            }
+            lastTranslationOutput = ""
+        }
         translationDraft = ""
         translationSelectionStart = 0
         translationSelectionEnd = 0

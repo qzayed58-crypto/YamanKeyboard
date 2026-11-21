@@ -45,6 +45,7 @@ class SuggestionRowsTest {
     @Test fun middleRowStaysToolbarUntilInputHasTextAndReturnsWhenItIsEmpty() {
         assertEquals(false, shouldShowExpandedSuggestionToolbar(true, hasInputText = false, candidateCount = 7))
         assertEquals(true, shouldShowExpandedSuggestionToolbar(true, hasInputText = true, candidateCount = 7))
+        assertEquals(false, shouldShowExpandedSuggestionToolbar(true, hasInputText = true, candidateCount = 7, translationPanelOpen = true))
         assertEquals(false, shouldShowExpandedSuggestionToolbar(false, hasInputText = true, candidateCount = 7))
         assertEquals(false, shouldShowExpandedSuggestionToolbar(true, hasInputText = true, candidateCount = 4))
     }

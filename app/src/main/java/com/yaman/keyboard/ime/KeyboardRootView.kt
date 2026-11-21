@@ -481,8 +481,12 @@ private val specialColor get() = colors.special
     }
 
     private fun isExpandedSuggestionToolbarVisible(): Boolean =
-        lastPrefs.sevenSuggestions && expandedSuggestionMode && suggestionsNow.size > 4 &&
-            keyboardLayout.id in setOf("ar", "en") && (selectedPanel == null || selectedPanel == "translate")
+        shouldShowExpandedSuggestionToolbar(
+            sevenSuggestions = lastPrefs.sevenSuggestions && expandedSuggestionMode,
+            hasInputText = suggestionsNow.isNotEmpty(),
+            candidateCount = suggestionsNow.size,
+            translationPanelOpen = selectedPanel == "translate",
+        ) && keyboardLayout.id in setOf("ar", "en") && (selectedPanel == null || selectedPanel == "translate")
 
     private fun renderExpandedSuggestionToolbar() {
         toolbar.layoutDirection = View.LAYOUT_DIRECTION_LTR

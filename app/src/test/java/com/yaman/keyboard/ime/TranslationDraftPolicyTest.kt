@@ -1,6 +1,7 @@
 package com.yaman.keyboard.ime
 
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -64,6 +65,20 @@ class TranslationDraftPolicyTest {
 
     @Test fun doesNotFinishTranslationDraftWhenPanelIsClosed() {
         assertFalse(TranslationDraftPolicy.shouldFinishAfterDone(false, "Hello"))
+    }
+
+    @Test fun clearDeletesOnlyTheExactTranslatedOutputBeforeTheCollapsedCursor() {
+        val translated = "ترجمة"
+        assertEquals(
+            translated.length,
+            TranslationDraftPolicy.translationOutputClearLength("source text", translated, translated, hostSelectionCollapsed = true),
+        )
+    }
+
+    @Test fun clearDoesNotDeleteWhenDraftIsEmptyOutputDoesNotMatchOrHostSelectionIsOpen() {
+        assertEquals(0, TranslationDraftPolicy.translationOutputClearLength("", "ترجمة", "ترجمة", hostSelectionCollapsed = true))
+        assertEquals(0, TranslationDraftPolicy.translationOutputClearLength("source", "ترجمة", "نص آخر", hostSelectionCollapsed = true))
+        assertEquals(0, TranslationDraftPolicy.translationOutputClearLength("source", "ترجمة", "ترجمة", hostSelectionCollapsed = false))
     }
 
     @Test fun doesNotClearWhenHostTextCannotBeRead() {
