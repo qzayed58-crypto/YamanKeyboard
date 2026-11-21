@@ -316,7 +316,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             "suggest_translation" -> {
                 suggestionSuppression.resetManualProgress()
                 activePanel = "translate"
-                replaceTranslationSelection(value)
+                replaceTranslationSuggestion(value)
             }
             "delete_suggestion" -> {
                 if (suggestionSuppression.suppress(value)) persistSuggestionSuppression()
@@ -473,7 +473,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             (root?.translationInputFocused == true || root?.translationPanelOpen != true)
         val before = if (translationInputActive) {
             if (isSensitiveInput() || translationSelectionStart != translationSelectionEnd) return emptyList()
-            translationDraft
+            translationDraft.substring(0, translationSelectionStart.coerceIn(0, translationDraft.length))
         } else {
             val ic = currentInputConnection ?: return emptyList()
             val type = currentInputEditorInfo?.inputType ?: 0
@@ -807,6 +807,20 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         translationDraft = translationDraft.substring(0, start) + inserted + translationDraft.substring(end)
         translationSelectionStart = start + inserted.length
         translationSelectionEnd = translationSelectionStart
+        scheduleTranslation()
+    }
+
+    private fun replaceTranslationSuggestion(suggestion: String) {
+        if (suggestion.isBlank()) return
+        val plan = translationSuggestionReplacementPlan(
+            draft = translationDraft,
+            selectionStart = translationSelectionStart,
+            selectionEnd = translationSelectionEnd,
+            suggestion = suggestion,
+        )
+        translationDraft = plan.text
+        translationSelectionStart = plan.cursorPosition
+        translationSelectionEnd = plan.cursorPosition
         scheduleTranslation()
     }
 
