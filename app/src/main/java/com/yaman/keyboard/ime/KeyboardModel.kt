@@ -9,6 +9,8 @@ sealed class KeyAction {
     object Space : KeyAction()
     object SwitchSymbols : KeyAction()
     object SwitchLetters : KeyAction()
+    object ToggleSymbolPage : KeyAction()
+    object ToggleSymbolShift : KeyAction()
     object SwitchLanguage : KeyAction()
     object SwitchHarakat : KeyAction()
 }
@@ -119,24 +121,69 @@ object KeyboardLayouts {
         bottomRow("،", listOf("؛", "\"", ".", "؟", "!", ":", "…"), emptyList(), harakat = true),
     ))
 
-    val symbols = symbolsLayout(arabic = false)
-    private val arabicSymbols = symbolsLayout(arabic = true)
-    fun symbolsFor(language: Lang): KeyboardLayout = if (language.isRtl) arabicSymbols else symbols
+    val symbols = symbolsLayout(arabic = false, page = 0, shifted = false)
+    private val arabicSymbols = symbolsLayout(arabic = true, page = 0, shifted = false)
+    fun symbolsFor(language: Lang, page: Int = 0, shifted: Boolean = false): KeyboardLayout =
+        if (page.coerceIn(0, 1) == 0 && !shifted) {
+            if (language.isRtl) arabicSymbols else symbols
+        } else {
+            symbolsLayout(arabic = language.isRtl, page = page, shifted = shifted)
+        }
 
-    private fun symbolsLayout(arabic: Boolean) = KeyboardLayout("symbols", listOf(
-        numberRow(false),
-        arabicDigitRow(),
-        listOf(
-            ch("@"), ch("#"), ch("$", listOf("€", "£", "¥", "₹")), ch("%"), ch("&"),
-            ch("-", listOf("_", "–", "—")), ch("+"), ch("(", listOf("[", "{", "<", "«", "【", "「", "❨", "﴾")),
-            ch(")", listOf("]", "}", ">", "»", "】", "」", "❩", "﴿")), ch("/"),
-        ),
-        listOf(
-            ch("*"), ch("\""), ch("'"), ch(":"), ch(";", listOf("؛")), ch("!"),
-            ch(if (arabic) "؟" else "?", listOf(if (arabic) "?" else "؟")), back,
-        ),
-        bottomRow(",", listOf("،"), listOf("…"), toSymbols = false),
-    ))
+    private fun symbolsBottomRow(arabic: Boolean) = if (arabic) listOf(
+        Key("ABC", KeyAction.SwitchLetters, 1.5f, special = true),
+        Key("🌐", KeyAction.SwitchLanguage, 1.2f, special = true),
+        Key(" ", KeyAction.Space, 4f),
+        ch("،", listOf(",")),
+        ch("."),
+        Key("⏎", KeyAction.Enter, 1.5f, special = true),
+    ) else listOf(
+        Key("ABC", KeyAction.SwitchLetters, 1.5f, special = true),
+        Key("🌐", KeyAction.SwitchLanguage, 1.2f, special = true),
+        ch(",", listOf("،")),
+        Key(" ", KeyAction.Space, 4f),
+        ch("."),
+        Key("⏎", KeyAction.Enter, 1.5f, special = true),
+    )
+
+    private fun symbolsLayout(arabic: Boolean, page: Int, shifted: Boolean): KeyboardLayout {
+        val symbolPage = page.coerceIn(0, 1)
+        val punctuation = if (symbolPage == 0) {
+            listOf(
+                ch(if (shifted) if (arabic) "?" else "¿" else if (arabic) "؟" else "?", listOf(if (arabic) "?" else "؟")),
+                ch(if (shifted) "¡" else "!"),
+                ch(if (shifted) "…" else ":"),
+                ch(if (shifted) if (arabic) ";" else "؛" else if (arabic) "؛" else ";"),
+                ch(if (shifted) "‘" else "'"),
+                ch(if (shifted) "”" else "\""),
+                ch(if (shifted) if (arabic) "٬" else "٫" else "٫"),
+                ch(if (shifted) "\\" else "/"),
+                ch(if (shifted) "{" else "(", listOf("[", "{", "<", "«", "【", "「", "❨", "﴾")),
+                ch(if (shifted) "}" else ")", listOf("]", "}", ">", "»", "】", "」", "❩", "﴿")),
+            )
+        } else if (shifted) {
+            listOf(ch("【"), ch("】"), ch("「"), ch("」"), ch("‹"), ch("›"), ch("↖"), ch("↗"), ch("↙"), ch("↘"))
+        } else {
+            listOf(ch("["), ch("]"), ch("{"), ch("}"), ch("<"), ch(">"), ch("←"), ch("↑"), ch("↓"), ch("→"))
+        }
+        val operators = if (symbolPage == 0) {
+            if (shifted) listOf(ch("_"), ch("−"), ch("≠"), ch("±"), ch("•"), ch("‰"), ch("©"))
+            else listOf(ch("+"), ch("-"), ch("="), ch("÷"), ch("×"), ch("%"), ch("@"))
+        } else {
+            if (shifted) listOf(ch("€"), ch("£"), ch("¥"), ch("₹"), ch("©"), ch("™"), ch("°"))
+            else listOf(ch("#"), ch("$"), ch("&"), ch("*"), ch("\\"), ch("|"), ch("~"))
+        }
+        val arrowKey = Key("⇧", KeyAction.ToggleSymbolShift, 1.35f, special = true)
+        val pageKey = Key(if (symbolPage == 0) "=\\<" else "123", KeyAction.ToggleSymbolPage, 1.35f, special = true)
+        val rowId = if (symbolPage == 1) "symbols-2" else "symbols"
+        return KeyboardLayout(if (shifted) "$rowId-shifted" else rowId, listOf(
+            numberRow(true),
+            arabicDigitRow(),
+            if (arabic) punctuation.reversed() else punctuation,
+            listOf(pageKey) + (if (arabic) operators.reversed() else operators) + arrowKey + back,
+            symbolsBottomRow(arabic),
+        ))
+    }
 
     /** Direct Arabic diacritics, ordered right-to-left; the shorter third row is centered. */
     val harakatRows: List<List<String>> = listOf(

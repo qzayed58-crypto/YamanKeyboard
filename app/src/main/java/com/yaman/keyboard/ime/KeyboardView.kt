@@ -4,6 +4,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
@@ -163,10 +164,15 @@ class KeyboardView(context: android.content.Context) : View(context) {
             keyPaint.color = when {
                 kr === pressed -> colors.accent
                 kr.key.action == KeyAction.Shift && shift != ShiftState.OFF -> colors.accent
+                kr.key.action == KeyAction.ToggleSymbolShift && layout.id.endsWith("-shifted") -> colors.accent
                 kr.key.special -> colors.special
                 else -> colors.key
             }
             canvas.drawRoundRect(kr.rect, radius, radius, keyPaint)
+            if (kr.key.action == KeyAction.Shift || kr.key.action == KeyAction.ToggleSymbolShift) {
+                drawShiftGlyph(canvas, kr.rect, colors.text, kr.key.action == KeyAction.Shift && shift == ShiftState.CAPS)
+                continue
+            }
             val label = labelFor(kr.key)
             textPaint.color = colors.text
             val diacriticLabel = isHarakatLabel(label)
@@ -256,6 +262,36 @@ class KeyboardView(context: android.content.Context) : View(context) {
         textPaint.textSize = dp(size)
         val fm = textPaint.fontMetrics
         canvas.drawText(mark, centerX, centerY - (fm.ascent + fm.descent) / 2, textPaint)
+    }
+
+    private fun drawShiftGlyph(canvas: Canvas, rect: RectF, color: Int, caps: Boolean) {
+        val glyphWidth = minOf(dp(27f), rect.width() * 0.62f)
+        val glyphHeight = minOf(dp(23f), rect.height() * 0.58f)
+        val left = rect.centerX() - glyphWidth / 2f
+        val top = rect.centerY() - glyphHeight / 2f
+        val right = left + glyphWidth
+        val center = rect.centerX()
+        val path = Path().apply {
+            moveTo(center, top)
+            lineTo(left, top + glyphHeight * 0.42f)
+            lineTo(left + glyphWidth * 0.28f, top + glyphHeight * 0.42f)
+            lineTo(left + glyphWidth * 0.28f, top + glyphHeight * 0.74f)
+            lineTo(right - glyphWidth * 0.28f, top + glyphHeight * 0.74f)
+            lineTo(right - glyphWidth * 0.28f, top + glyphHeight * 0.42f)
+            lineTo(right, top + glyphHeight * 0.42f)
+            close()
+        }
+        keyPaint.style = Paint.Style.FILL
+        keyPaint.shader = null
+        keyPaint.color = color
+        canvas.drawPath(path, keyPaint)
+        val barTop = top + glyphHeight * 0.83f
+        val barBottom = top + glyphHeight * 0.94f
+        canvas.drawRoundRect(left + glyphWidth * 0.08f, barTop, right - glyphWidth * 0.08f, barBottom, dp(2f), dp(2f), keyPaint)
+        if (caps) {
+            val secondTop = top + glyphHeight * 1.01f
+            canvas.drawRoundRect(left + glyphWidth * 0.08f, secondTop, right - glyphWidth * 0.08f, secondTop + dp(2f), dp(1f), dp(1f), keyPaint)
+        }
     }
 
     private fun harakatPalette(): HarakatPalette? {

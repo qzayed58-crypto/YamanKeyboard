@@ -34,6 +34,8 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private var root: KeyboardRootView? = null
     private var lang = Lang.EN
     private var symbols = false
+    private var symbolPage = 0
+    private var symbolShifted = false
     private var harakat = false
     private var activeEditorIdentity: String? = null
     private var shift = ShiftState.OFF
@@ -125,6 +127,8 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         suggestionToolbarDismissed = false
         val cls = info.inputType and InputType.TYPE_MASK_CLASS
         symbols = cls == InputType.TYPE_CLASS_NUMBER || cls == InputType.TYPE_CLASS_PHONE
+        symbolPage = 0
+        symbolShifted = false
         harakat = false
         if (!permissionRequestInProgress && !dictationActive) {
             if (!keepTranslationPanel) activePanel = null
@@ -225,12 +229,14 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 }
                 lastShiftTap = now
             }
-            KeyAction.SwitchSymbols -> symbols = true
+            KeyAction.SwitchSymbols -> { symbols = true; symbolPage = 0; symbolShifted = false }
             KeyAction.SwitchHarakat -> harakat = !harakat
-            KeyAction.SwitchLetters -> symbols = false
+            KeyAction.SwitchLetters -> { symbols = false; symbolPage = 0; symbolShifted = false }
+            KeyAction.ToggleSymbolPage -> { symbolPage = 1 - symbolPage; symbolShifted = false }
+            KeyAction.ToggleSymbolShift -> symbolShifted = !symbolShifted
             KeyAction.SwitchLanguage -> {
                 lang = Lang.fromId(KeyboardLanguagePolicy.nextLanguage(lang.id, prefs.enabledKeyboardLanguages))
-                symbols = false; shift = ShiftState.OFF
+                symbols = false; symbolPage = 0; symbolShifted = false; shift = ShiftState.OFF
                 autoCap()
             }
         }
@@ -239,7 +245,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             panelOpen = activePanel == "translate",
             translationInputFocused = root?.translationInputFocused == true,
         )
-        if (!keepEmojiPanel && !keepTranslationPanelVisible && action != KeyAction.SwitchLanguage && action != KeyAction.SwitchSymbols && action != KeyAction.SwitchHarakat && action != KeyAction.SwitchLetters) activePanel = null
+        if (!keepEmojiPanel && !keepTranslationPanelVisible && action != KeyAction.SwitchLanguage && action != KeyAction.SwitchSymbols && action != KeyAction.SwitchHarakat && action != KeyAction.SwitchLetters && action != KeyAction.ToggleSymbolPage && action != KeyAction.ToggleSymbolShift) activePanel = null
         if (!keepEmojiPanel || keepTranslationPanelVisible) refresh()
     }
 
@@ -418,7 +424,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private fun refresh() {
         val v = root ?: return
         val current = prefs
-        val layout = if (symbols) KeyboardLayouts.symbolsFor(lang) else lang.layout
+        val layout = if (symbols) KeyboardLayouts.symbolsFor(lang, symbolPage, symbolShifted) else lang.layout
         val candidates = currentSuggestions(current)
         v.render(current, layout, shift, enterLabel(), lang, candidates, visibleClips().map { it.text to it.pinned },
             recentEmojis.toList(), quranHistory.toList(), translationDraft, translationSelectionStart, translationSelectionEnd,
@@ -753,12 +759,16 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 shift = when { now - lastShiftTap < 350 -> ShiftState.CAPS; shift == ShiftState.OFF -> ShiftState.ON; else -> ShiftState.OFF }
                 lastShiftTap = now
             }
-            KeyAction.SwitchSymbols -> symbols = true
+            KeyAction.SwitchSymbols -> { symbols = true; symbolPage = 0; symbolShifted = false }
             KeyAction.SwitchHarakat -> harakat = !harakat
-            KeyAction.SwitchLetters -> symbols = false
+            KeyAction.SwitchLetters -> { symbols = false; symbolPage = 0; symbolShifted = false }
+            KeyAction.ToggleSymbolPage -> { symbolPage = 1 - symbolPage; symbolShifted = false }
+            KeyAction.ToggleSymbolShift -> symbolShifted = !symbolShifted
             KeyAction.SwitchLanguage -> {
                 lang = Lang.fromId(KeyboardLanguagePolicy.nextLanguage(lang.id, prefs.enabledKeyboardLanguages))
                 symbols = false
+                symbolPage = 0
+                symbolShifted = false
                 shift = ShiftState.OFF
             }
         }

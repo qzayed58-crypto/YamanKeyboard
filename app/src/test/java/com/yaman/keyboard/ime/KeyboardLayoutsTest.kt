@@ -4,7 +4,10 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class KeyboardLayoutsTest {
-    private val all = listOf(KeyboardLayouts.english, KeyboardLayouts.arabic, KeyboardLayouts.symbols, KeyboardLayouts.symbolsFor(Lang.AR))
+    private val all = listOf(KeyboardLayouts.english, KeyboardLayouts.arabic) +
+        listOf(Lang.EN, Lang.AR).flatMap { language ->
+            (0..1).flatMap { page -> listOf(false, true).map { shifted -> KeyboardLayouts.symbolsFor(language, page, shifted) } }
+        }
     private fun KeyboardLayout.keys() = rows.flatten()
     private fun KeyboardLayout.texts() =
         keys().map { it.action }.filterIsInstance<KeyAction.Text>().map { it.text }
@@ -102,6 +105,37 @@ class KeyboardLayoutsTest {
         val englishQuestion = KeyboardLayouts.symbolsFor(Lang.EN).keys().first { (it.action as? KeyAction.Text)?.text == "?" }
         assertEquals("?", (englishQuestion.action as KeyAction.Text).text)
         assertEquals(listOf("؟"), englishQuestion.popup)
+    }
+
+    @Test fun primarySymbolsIncludeRequestedMarksAndPlacePunctuationByLanguageDirection() {
+        val english = KeyboardLayouts.symbolsFor(Lang.EN)
+        val arabic = KeyboardLayouts.symbolsFor(Lang.AR)
+        val englishSymbols = english.texts().toSet()
+        val arabicSymbols = arabic.texts().toSet()
+        listOf("?", "!", ":", ";", "'", "\"", "٫", "/", "(", ")", "+", "-", "=", "÷", "×", "%", "@", ",").forEach {
+            assertTrue("English symbol missing: $it", it in englishSymbols)
+        }
+        listOf("؟", "!", ":", "؛", "'", "\"", "٫", "/", "(", ")", "+", "-", "=", "÷", "×", "%", "@", "،").forEach {
+            assertTrue("Arabic symbol missing: $it", it in arabicSymbols)
+        }
+        assertEquals("?", (english.rows[2].first().action as KeyAction.Text).text)
+        assertEquals("؟", (arabic.rows[2].last().action as KeyAction.Text).text)
+        assertEquals(",", (english.rows.last()[2].action as KeyAction.Text).text)
+        assertEquals("،", (arabic.rows.last()[3].action as KeyAction.Text).text)
+        assertEquals(KeyAction.Space, arabic.rows.last()[2].action)
+    }
+
+    @Test fun symbolControlsSwitchPagesAndShiftAlternateMarks() {
+        val main = KeyboardLayouts.symbolsFor(Lang.EN)
+        val other = KeyboardLayouts.symbolsFor(Lang.EN, page = 1)
+        val shifted = KeyboardLayouts.symbolsFor(Lang.EN, page = 0, shifted = true)
+        assertEquals(KeyAction.ToggleSymbolPage, main.rows[3].first().action)
+        assertEquals("=\\<", main.rows[3].first().label)
+        assertEquals(KeyAction.ToggleSymbolPage, other.rows[3].first().action)
+        assertEquals("123", other.rows[3].first().label)
+        assertTrue(other.texts().containsAll(listOf("[", "]", "{", "}", "←", "↑", "↓", "→")))
+        assertTrue(shifted.texts().containsAll(listOf("¿", "¡", "≠", "±")))
+        assertTrue(main.rows[3].any { it.action == KeyAction.ToggleSymbolShift })
     }
 
     @Test fun harakatPaletteRowsMatchTheApprovedRightToLeftOrder() {
