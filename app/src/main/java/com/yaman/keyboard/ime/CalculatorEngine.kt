@@ -4,6 +4,15 @@ import java.math.BigDecimal
 import java.math.MathContext
 import java.math.RoundingMode
 
+internal enum class CalculatorTextDirection(val boundaryMark: Char) {
+    RTL('\u200F'),
+    LTR('\u200E');
+
+    companion object {
+        fun fromKeyboardLanguage(lang: Lang) = if (lang.isRtl) RTL else LTR
+    }
+}
+
 /** Evaluates calculator expressions locally and retains the reduction steps for insertion. */
 internal object CalculatorEngine {
     data class Calculation(
@@ -18,6 +27,11 @@ internal object CalculatorEngine {
                     acc
                 }
                 .joinToString(" = ")
+
+        fun directionalInsertionText(direction: CalculatorTextDirection): String {
+            val oneLine = insertionText.replace("\r", " ").replace("\n", " ")
+            return "${direction.boundaryMark}$oneLine${direction.boundaryMark}"
+        }
     }
 
     private val divisionContext = MathContext(16, RoundingMode.HALF_UP)

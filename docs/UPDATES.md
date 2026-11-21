@@ -124,3 +124,10 @@ The emoji picker also restores the last scroll position independently for each c
 
 ## Update 11: calculator panel with worked steps
 The Android keyboard settings now include a Calculator option. The calculator provides arithmetic operators, parentheses, decimal input, sign toggle, clear, and backspace; calculations are evaluated locally with normal precedence. Tapping `=` previews the reduction, and `Done` inserts the full expression, intermediate reductions, and final result at the active cursor (for example, `12 + 3 × 4 = 12 + 12 = 24`). A fixed keyboard-pictogram button in the calculator footer returns to the regular keyboard; it is part of the panel rather than a floating overlay. Calculator expressions are transient in-memory UI state and are not uploaded or added to learning/history. Unit tests cover precedence, parentheses, decimals, negative and Arabic digits, percentages, and invalid expressions.
+
+
+## Update 12: centered, direction-aware calculator output
+
+The calculator display is centered and follows the active keyboard language: RTL for Arabic and LTR for English. Pressing `Done` inserts the complete expression, worked reductions, and final answer on one line, with direction marks preserving the layout in the host text field. The calculator tile now appears first at the top of Settings; the fixed keyboard-return button remains in the calculator footer.
+
+After `Done`, the calculator stays open and its expression field is cleared for the next problem. The complete calculation is committed at the current cursor; existing text in the host field is not cleared.

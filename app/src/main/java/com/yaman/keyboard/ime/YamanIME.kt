@@ -394,7 +394,8 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             }
             "calculator_insert" -> {
                 if (value.isNotBlank() && currentInputConnection?.commitText(value, 1) == true) {
-                    activePanel = null
+                    root?.clearCalculatorInput()
+                    activePanel = "calculator"
                 }
             }
             "calculator_error" -> Toast.makeText(

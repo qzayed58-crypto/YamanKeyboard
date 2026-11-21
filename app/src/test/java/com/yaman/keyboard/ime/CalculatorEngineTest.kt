@@ -1,8 +1,10 @@
 package com.yaman.keyboard.ime
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CalculatorEngineTest {
@@ -67,6 +69,36 @@ class CalculatorEngineTest {
         assertNotNull(result)
         assertEquals("10", result!!.result)
         assertEquals("200 × 10% ÷ 2 = 200 × 0.1 ÷ 2 = 20 ÷ 2 = 10", result.insertionText)
+    }
+
+    @Test
+    fun arabicKeyboardOutputIsRtlAndKeepsTheFinalAnswerOnOneLine() {
+        val result = CalculatorEngine.calculate("12 + 3 × 4")!!
+        val output = result.directionalInsertionText(CalculatorTextDirection.fromKeyboardLanguage(Lang.AR))
+
+        assertEquals(CalculatorTextDirection.RTL, CalculatorTextDirection.fromKeyboardLanguage(Lang.AR))
+        assertEquals('\u200F', output.first())
+        assertEquals('\u200F', output.last())
+        val line = output.removeSurrounding("\u200F")
+        assertFalse(line.contains('\n'))
+        assertFalse(line.contains('\r'))
+        assertEquals("12 + 3 × 4 = 12 + 12 = 24", line)
+        assertEquals("24", line.substringAfterLast(" = "))
+    }
+
+    @Test
+    fun englishKeyboardOutputIsLtrAndKeepsTheFinalAnswerOnOneLine() {
+        val result = CalculatorEngine.calculate("12 + 3 × 4")!!
+        val output = result.directionalInsertionText(CalculatorTextDirection.fromKeyboardLanguage(Lang.EN))
+
+        assertEquals(CalculatorTextDirection.LTR, CalculatorTextDirection.fromKeyboardLanguage(Lang.EN))
+        assertEquals('\u200E', output.first())
+        assertEquals('\u200E', output.last())
+        val line = output.removeSurrounding("\u200E")
+        assertFalse(line.contains('\n'))
+        assertFalse(line.contains('\r'))
+        assertEquals("12 + 3 × 4 = 12 + 12 = 24", line)
+        assertEquals("24", line.substringAfterLast(" = "))
     }
 
     @Test

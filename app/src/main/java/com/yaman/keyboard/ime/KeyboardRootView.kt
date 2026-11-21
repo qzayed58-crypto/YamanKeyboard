@@ -127,6 +127,7 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
     private var dictationTarget = "host"
     private var calculatorExpression = ""
     private var calculatorShowSteps = false
+    private var calculatorTextDirection = CalculatorTextDirection.LTR
     private var suggestionsNow: List<String> = emptyList()
     private var expandedSuggestionMode = false
     private var keyboardLayout: KeyboardLayout = KeyboardLayouts.english
@@ -290,6 +291,7 @@ private val specialColor get() = colors.special
         lastPrefs = prefs
         if (!prefs.sevenSuggestions) expandedSuggestionMode = false
         keyboardLayout = layout
+        calculatorTextDirection = CalculatorTextDirection.fromKeyboardLanguage(lang)
         shiftState = shift
         enterText = enterLabel
         spaceText = lang.displayName
@@ -359,6 +361,11 @@ private val specialColor get() = colors.special
         renderToolbar()
         renderSuggestions()
         renderBody()
+    }
+
+    fun clearCalculatorInput() {
+        calculatorExpression = ""
+        calculatorShowSteps = false
     }
 
     fun setExpandedSuggestionMode(active: Boolean) {
@@ -1093,6 +1100,10 @@ private val specialColor get() = colors.special
             else -> { settingsChoices(panel, settingsSubpanel!!); return }
         }
 
+        panel.addView(
+            settingCard(SettingCard("calculator", "÷", label("الحاسبة", "Calculator"), label("إدراج العملية وخطواتها والناتج", "Insert the operation, steps, and result"))),
+            LayoutParams(LayoutParams.MATCH_PARENT, dp(82)).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) },
+        )
         panel.addView(settingsSectionHeading(label("إعدادات لوحة المفاتيح", "Keyboard settings")), LayoutParams(LayoutParams.MATCH_PARENT, dp(34)))
         panel.addView(
             settingCard(SettingCard("key_height", "↕", label("ارتفاع المفاتيح", "Key height"), lastPrefs.keyHeight.toString())),
@@ -1114,10 +1125,6 @@ private val specialColor get() = colors.special
         panel.addView(
             settingCard(SettingCard("app_language", "▯", label("لغة التطبيق", "App language"), if (lastPrefs.appLanguage == "system") label("النظام", "System") else if (lastPrefs.appLanguage == "ar") "العربية" else "English")),
             LayoutParams(LayoutParams.MATCH_PARENT, dp(82)).apply { setMargins(dp(4), dp(4), dp(4), dp(4)) },
-        )
-        panel.addView(
-            settingCard(SettingCard("calculator", "÷", label("الحاسبة", "Calculator"), label("إدراج العملية وخطواتها والناتج", "Insert the operation, steps, and result"))),
-            LayoutParams(LayoutParams.MATCH_PARENT, dp(82)).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) },
         )
         panel.addView(
             learningWordsToggleCard(),
@@ -2466,6 +2473,9 @@ private val specialColor get() = colors.special
         }, LayoutParams(LayoutParams.MATCH_PARENT, dp(28)))
 
         val calculation = CalculatorEngine.calculate(calculatorExpression)
+        val calculatorIsRtl = calculatorTextDirection == CalculatorTextDirection.RTL
+        val calculatorViewDirection = if (calculatorIsRtl) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+        val calculatorTextDirectionFlag = if (calculatorIsRtl) View.TEXT_DIRECTION_RTL else View.TEXT_DIRECTION_LTR
         val display = LinearLayout(context).apply {
             orientation = VERTICAL
             gravity = Gravity.CENTER_VERTICAL
@@ -2475,9 +2485,10 @@ private val specialColor get() = colors.special
         val expressionView = TextView(context).apply {
             text = calculatorExpression.ifBlank { label("أدخل عملية حسابية", "Enter a calculation") }
             textSize = 17f
-            gravity = Gravity.RIGHT or Gravity.CENTER_VERTICAL
-            textDirection = View.TEXT_DIRECTION_LTR
-            textAlignment = View.TEXT_ALIGNMENT_VIEW_END
+            gravity = Gravity.CENTER
+            textDirection = calculatorTextDirectionFlag
+            textAlignment = View.TEXT_ALIGNMENT_CENTER
+            layoutDirection = calculatorViewDirection
             setTextColor(if (calculatorExpression.isBlank()) mutedColor else textColor)
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.START
@@ -2489,9 +2500,10 @@ private val specialColor get() = colors.special
                 else "= ${it.result}"
             }.orEmpty()
             textSize = if (calculatorShowSteps) 12f else 14f
-            gravity = Gravity.RIGHT or Gravity.CENTER_VERTICAL
-            textDirection = View.TEXT_DIRECTION_LTR
-            textAlignment = View.TEXT_ALIGNMENT_VIEW_END
+            gravity = Gravity.CENTER
+            textDirection = calculatorTextDirectionFlag
+            textAlignment = View.TEXT_ALIGNMENT_CENTER
+            layoutDirection = calculatorViewDirection
             setTextColor(accent)
             maxLines = 1
         }
@@ -2551,7 +2563,7 @@ private val specialColor get() = colors.special
             setOnClickListener {
                 val completed = CalculatorEngine.calculate(calculatorExpression)
                 if (completed == null) listener.onUiAction("calculator_error")
-                else listener.onUiAction("calculator_insert", completed.insertionText)
+                else listener.onUiAction("calculator_insert", completed.directionalInsertionText(calculatorTextDirection))
             }
         }
         footer.addView(doneButton, LinearLayout.LayoutParams(dp(76), dp(36)))
