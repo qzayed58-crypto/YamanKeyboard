@@ -183,7 +183,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         if (action is KeyAction.Text || action == KeyAction.Space || action == KeyAction.Backspace || action == KeyAction.Enter) {
             suggestionToolbarDismissed = false
         }
-        if (activePanel == "translate" && root?.translationInputFocused == true) {
+        if (activePanel == "translate" && (root?.translationInputFocused == true || action == KeyAction.Enter)) {
             handleTranslationKey(action)
             recordManualSuggestionKey(action)
             refresh()
@@ -405,7 +405,12 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         val action = info.imeOptions and EditorInfo.IME_MASK_ACTION
         val noEnterAction = (info.imeOptions and EditorInfo.IME_FLAG_NO_ENTER_ACTION) != 0
         val multiline = (info.inputType and InputType.TYPE_TEXT_FLAG_MULTI_LINE) != 0
-        if (!noEnterAction && !multiline && action != EditorInfo.IME_ACTION_NONE && action != EditorInfo.IME_ACTION_UNSPECIFIED)
+        if (EnterButtonPolicy.shouldPerformEditorAction(
+                translationPanelOpen = activePanel == "translate",
+                editorAction = action,
+                noEnterAction = noEnterAction,
+                multiline = multiline,
+            ))
             currentInputConnection?.performEditorAction(action)
         else sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER)
     }
@@ -418,14 +423,11 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         }
     }
 
-    private fun enterLabel(): String = when (currentInputEditorInfo?.imeOptions?.and(EditorInfo.IME_MASK_ACTION)) {
-        EditorInfo.IME_ACTION_GO -> "Go"
-        EditorInfo.IME_ACTION_SEARCH -> "🔍"
-        EditorInfo.IME_ACTION_SEND -> "Send"
-        EditorInfo.IME_ACTION_NEXT -> "Next"
-        EditorInfo.IME_ACTION_DONE -> "Done"
-        else -> "⏎"
-    }
+    private fun enterLabel(): String = EnterButtonPolicy.label(
+        translationPanelOpen = activePanel == "translate",
+        inputLanguage = EnterButtonPolicy.translationSourceLanguage(translationDraft, lang),
+        editorAction = currentInputEditorInfo?.imeOptions?.and(EditorInfo.IME_MASK_ACTION) ?: EditorInfo.IME_ACTION_UNSPECIFIED,
+    )
 
     private fun refresh() {
         val v = root ?: return
