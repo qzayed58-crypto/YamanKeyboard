@@ -57,6 +57,8 @@ class UpdateWorker(context: Context, params: WorkerParameters) : Worker(context,
             val connection = URL(APK_URL).openConnection() as HttpURLConnection
             connection.connectTimeout = 20000
             connection.readTimeout = 60000
+            connection.useCaches = false
+            connection.setRequestProperty("Cache-Control", "no-cache")
             val etag = prefs.getString("etag", null)
             val etagVersion = prefs.getLong("etag_version", -1L)
             val etagInstalled = prefs.getLong("etag_installed", -1L)
@@ -182,7 +184,7 @@ class UpdateWorker(context: Context, params: WorkerParameters) : Worker(context,
         private const val PART_FILE = "yaman-update-part.apk"
         private const val LOCK_FILE = "yaman-update.lock"
         private const val MAX_APK_BYTES = 200L * 1024 * 1024
-        private const val APK_URL = "https://raw.githubusercontent.com/qzayed58-crypto/YamanKeyboard-Releases/main/YamanKeyboard-latest.apk"
+        private const val APK_URL = "https://github.com/qzayed58-crypto/YamanKeyboard-Releases/releases/latest/download/YamanKeyboard-latest.apk"
         private const val KEY_MANUAL = "manual"
         private const val STATUS_KEY = "status"
 
@@ -205,7 +207,9 @@ class UpdateWorker(context: Context, params: WorkerParameters) : Worker(context,
             val request = OneTimeWorkRequestBuilder<UpdateWorker>()
                 .setInputData(androidx.work.workDataOf(KEY_MANUAL to manual))
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()).build()
-            WorkManager.getInstance(context).enqueueUniqueWork("yaman_update_check", ExistingWorkPolicy.KEEP, request)
+            // Queue an explicit user check behind an in-flight startup check instead of dropping it.
+            val policy = if (manual) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.KEEP
+            WorkManager.getInstance(context).enqueueUniqueWork("yaman_update_check", policy, request)
             if (manual) setStatus(context, "checking")
         }
         fun install(context: Context, filePath: String?): Boolean {
