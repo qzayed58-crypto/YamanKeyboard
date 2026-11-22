@@ -26,26 +26,37 @@ class GeminiAiProtocolTest {
         }
     }
 
-    @Test fun instructionsDistinguishAutoShortAndDetailedWithoutWebSearchClaims() {
-        val auto = GeminiAiProtocol.instruction(AiAnswerStyle.AUTO, 50)
-        val quick = GeminiAiProtocol.instruction(AiAnswerStyle.QUICK, 50)
-        val detailed = GeminiAiProtocol.instruction(AiAnswerStyle.DETAILED, 50)
+    @Test fun autoAndDetailedModesDoNotImposeAWordCount() {
+        val auto = GeminiAiProtocol.instruction(AiAnswerStyle.AUTO)
+        val detailed = GeminiAiProtocol.instruction(AiAnswerStyle.DETAILED)
 
         assertTrue(auto.contains("Infer the appropriate level of detail"))
-        assertTrue(quick.contains("directly and concisely"))
-        assertTrue(detailed.contains("fuller, well-organized answer"))
+        assertFalse(auto.contains("Aim for about"))
+        assertTrue(detailed.contains("as much space as needed"))
+        assertFalse(detailed.contains("Aim for about"))
         assertTrue(detailed.contains("Do not imply that you searched the web"))
         assertTrue(detailed.contains("no search capability is provided"))
+        assertEquals(1_800, JSONObject(GeminiAiProtocol.requestBody("Explain this", AiAnswerStyle.AUTO))
+            .getJSONObject("generationConfig").getInt("maxOutputTokens"))
+    }
+
+    @Test fun numericLengthIsAnIndependentApproximateTarget() {
+        val instruction = GeminiAiProtocol.instruction(AiAnswerStyle.AUTO, 50)
+        assertTrue(instruction.contains("about 50 words"))
+        assertTrue(instruction.contains("Aim for about 50 words"))
+        listOf(30, 50, 75, 100, 150).forEach { count ->
+            assertTrue(GeminiAiProtocol.instruction(AiAnswerStyle.AUTO, count).contains("about $count words"))
+        }
     }
 
     @Test fun invalidWordCountsAndOversizedPromptsAreRejected() {
         listOf(0, 29, 31, 200).forEach { count ->
             assertFalse(runCatching { GeminiAiProtocol.instruction(AiAnswerStyle.AUTO, count) }.isSuccess)
         }
-        assertFalse(runCatching { GeminiAiProtocol.requestBody("   ", AiAnswerStyle.AUTO, 50) }.isSuccess)
+        assertFalse(runCatching { GeminiAiProtocol.requestBody("   ", AiAnswerStyle.AUTO) }.isSuccess)
         assertFalse(
             runCatching {
-                GeminiAiProtocol.requestBody("x".repeat(GeminiAiProtocol.MAX_PROMPT_CHARS + 1), AiAnswerStyle.AUTO, 50)
+                GeminiAiProtocol.requestBody("x".repeat(GeminiAiProtocol.MAX_PROMPT_CHARS + 1), AiAnswerStyle.AUTO)
             }.isSuccess,
         )
     }

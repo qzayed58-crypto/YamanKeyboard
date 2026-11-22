@@ -79,7 +79,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private var aiAnswerStatus = ""
     private var aiRequestInFlight = false
     private var aiAnswerStyle = AiAnswerStyle.AUTO
-    private var aiTargetWordCount = 50
+    private var aiTargetWordCount: Int? = null
     private var aiKeyboardVisible = true
     private var aiLastPrompt = ""
     private var aiLearnedPromptSnapshot = ""
@@ -466,7 +466,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         }
     }
 
-    private fun startAiRequest(prompt: String, style: AiAnswerStyle, targetWordCount: Int) {
+    private fun startAiRequest(prompt: String, style: AiAnswerStyle, targetWordCount: Int?) {
         val cleanPrompt = prompt.trim()
         if (cleanPrompt.isBlank()) {
             aiAnswerStatus = if (prefs.appLanguage == "ar") "اكتب طلبًا أولًا." else "Enter a request first."
@@ -485,7 +485,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         aiAnswerStatus = if (prefs.appLanguage == "ar") "جارٍ إنشاء الإجابة…" else "Generating answer…"
         aiRequestInFlight = true
         aiAnswerStyle = style
-        aiTargetWordCount = if (targetWordCount in AI_WORD_LIMITS) targetWordCount else 50
+        aiTargetWordCount = targetWordCount?.takeIf { it in AI_WORD_LIMITS }
         val generation = ++aiRequestGeneration
         refresh()
         ensureGeminiAiClient().answer(
@@ -676,20 +676,18 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             "ai_submit" -> runCatching { JSONObject(value) }.getOrNull()?.let { payload ->
                 val prompt = payload.optString("prompt").trim()
                 val selectedStyle = AiAnswerStyle.fromStored(payload.optString("style"))
-                val words = payload.optInt("words", 50).coerceIn(30, 150)
+                val words = if (payload.has("words") && !payload.isNull("words")) {
+                    payload.optInt("words", -1).takeIf { it in AI_WORD_LIMITS }
+                } else null
                 aiAnswerStyle = selectedStyle
-                aiTargetWordCount = if (words in AI_WORD_LIMITS) words else 50
+                aiTargetWordCount = words
                 startAiRequest(prompt, aiAnswerStyle, aiTargetWordCount)
             }
-            "ai_style_changed" -> runCatching { JSONObject(value) }.getOrNull()?.let { payload ->
+            "ai_preference_changed" -> runCatching { JSONObject(value) }.getOrNull()?.let { payload ->
                 aiAnswerStyle = AiAnswerStyle.fromStored(payload.optString("style"))
-                if (payload.optBoolean("regenerate", false) && aiLastPrompt.isNotBlank()) {
-                    startAiRequest(aiLastPrompt, aiAnswerStyle, aiTargetWordCount)
-                }
-            }
-            "ai_words_changed" -> runCatching { JSONObject(value) }.getOrNull()?.let { payload ->
-                val words = payload.optInt("words", aiTargetWordCount)
-                aiTargetWordCount = if (words in AI_WORD_LIMITS) words else aiTargetWordCount
+                aiTargetWordCount = if (payload.has("words") && !payload.isNull("words")) {
+                    payload.optInt("words", -1).takeIf { it in AI_WORD_LIMITS }
+                } else null
                 if (payload.optBoolean("regenerate", false) && aiLastPrompt.isNotBlank()) {
                     startAiRequest(aiLastPrompt, aiAnswerStyle, aiTargetWordCount)
                 }

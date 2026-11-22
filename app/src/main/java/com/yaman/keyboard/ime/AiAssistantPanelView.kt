@@ -22,9 +22,8 @@ internal class AiAssistantPanelView(
     private val onSearchModeSelected: () -> Unit,
     private val onPromptInputActivated: () -> Unit,
     private val onPromptChanged: (String) -> Unit,
-    private val onSubmit: (String, AiAnswerStyle, Int) -> Unit,
-    private val onStyleChanged: (AiAnswerStyle, String, Boolean) -> Unit,
-    private val onWordLimitChanged: (Int, String, Boolean) -> Unit,
+    private val onSubmit: (String, AiAnswerStyle, Int?) -> Unit,
+    private val onPreferenceChanged: (AiAnswerStyle, Int?, String, Boolean) -> Unit,
     private val onCopy: (String) -> Unit,
     private val onPaste: (String) -> Unit,
     private val onKeyboardVisibilityToggle: (Boolean) -> Unit,
@@ -33,12 +32,11 @@ internal class AiAssistantPanelView(
     private val answerText: TextView
     private val statusText: TextView
     private val keyboardToggleButton: TextView
-    private val styleButtons = linkedMapOf<AiAnswerStyle, TextView>()
-    private val wordLimitButtons = linkedMapOf<Int, TextView>()
+    private val choiceButtons = linkedMapOf<AnswerChoice, TextView>()
     private var answer = ""
     private var status = ""
     private var style = AiAnswerStyle.AUTO
-    private var wordLimit = DEFAULT_WORD_LIMIT
+    private var wordLimit: Int? = null
     private var keyboardVisible = true
     private var requestInFlight = false
     private var isArabic = true
@@ -51,12 +49,19 @@ internal class AiAssistantPanelView(
     private val answerScroll: ScrollView
     private val copyButton: TextView
     private val pasteButton: TextView
+    private val returnButton: TextView
+    private val sendButton: TextView
+    private val searchModeButton: TextView
 
     internal val promptInputForTesting: EditText get() = promptInput
     internal val answerTextForTesting: TextView get() = answerText
     internal val copyButtonForTesting: TextView get() = copyButton
     internal val pasteButtonForTesting: TextView get() = pasteButton
     internal val keyboardToggleButtonForTesting: TextView get() = keyboardToggleButton
+    internal val sendButtonForTesting: TextView get() = sendButton
+    internal val answerChoiceLabelsForTesting: List<String> get() = choiceButtons.values.map { it.text.toString() }
+    internal fun answerChoiceForTesting(label: String): TextView? = choiceButtons.values.firstOrNull { it.text.toString() == label }
+    internal val answerScrollForTesting: ScrollView get() = answerScroll
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density + 0.5f).toInt()
 
@@ -86,9 +91,10 @@ internal class AiAssistantPanelView(
         }
         column.addView(topBar, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(48)))
 
-        topBar.addView(smallButton("⌨", label("إغلاق الذكاء الاصطناعي والعودة للكتابة", "Close AI and return to typing")) {
+        returnButton = smallButton("⌨", label("إغلاق الذكاء الاصطناعي والعودة للكتابة", "Close AI and return to typing")) {
             onReturnToKeyboard()
-        }, LinearLayout.LayoutParams(dp(38), dp(38)))
+        }
+        topBar.addView(returnButton, LinearLayout.LayoutParams(dp(38), dp(38)))
 
         promptInput = EditText(context).apply {
             textSize = 14f
@@ -130,7 +136,7 @@ internal class AiAssistantPanelView(
             if (isArabic) setMargins(0, 0, dp(4), 0) else setMargins(dp(4), 0, dp(4), 0)
         })
 
-        val sendButton = smallButton("AI", label("إرسال الطلب إلى الذكاء الاصطناعي", "Send request to AI")) {
+        sendButton = smallButton("AI", label("إرسال الطلب إلى الذكاء الاصطناعي", "Send request to AI")) {
             submitCurrentPrompt()
         }.apply {
             textSize = 12f
@@ -139,53 +145,32 @@ internal class AiAssistantPanelView(
             setTextColor(Color.WHITE)
         }
         topBar.addView(sendButton, LinearLayout.LayoutParams(dp(40), dp(38)).apply { setMargins(dp(2), 0, dp(2), 0) })
-        topBar.addView(smallButton("⌕", label("الانتقال إلى البحث", "Switch to Search")) {
+        searchModeButton = smallButton("⌕", label("الانتقال إلى البحث", "Switch to Search")) {
             onSearchModeSelected()
-        }, LinearLayout.LayoutParams(dp(38), dp(38)))
+        }
+        topBar.addView(searchModeButton, LinearLayout.LayoutParams(dp(38), dp(38)))
 
-        val stylesRow = LinearLayout(context).apply {
+        val choicesRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             layoutDirection = direction()
         }
-        AiAnswerStyle.entries.forEach { answerStyle ->
+        ANSWER_CHOICES.forEach { choice ->
             val button = TextView(context).apply {
-                text = styleLabel(answerStyle)
-                textSize = 10f
+                text = choiceLabel(choice)
+                textSize = 9f
                 gravity = Gravity.CENTER
                 isClickable = true
                 isFocusable = true
                 contentDescription = text
-                setOnClickListener { chooseStyle(answerStyle) }
+                setOnClickListener { chooseChoice(choice) }
             }
-            styleButtons[answerStyle] = button
-            stylesRow.addView(button, LinearLayout.LayoutParams(0, dp(27), 1f).apply {
+            choiceButtons[choice] = button
+            choicesRow.addView(button, LinearLayout.LayoutParams(0, dp(27), 1f).apply {
                 setMargins(dp(2), 0, dp(2), 0)
             })
         }
-        column.addView(stylesRow, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(29)))
-
-        val wordLimitsRow = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            layoutDirection = direction()
-        }
-        WORD_LIMITS.forEach { words ->
-            val button = TextView(context).apply {
-                text = words.toString()
-                textSize = 11f
-                gravity = Gravity.CENTER
-                contentDescription = label("حوالي $words كلمة", "About $words words")
-                isClickable = true
-                isFocusable = true
-                setOnClickListener { chooseWordLimit(words) }
-            }
-            wordLimitButtons[words] = button
-            wordLimitsRow.addView(button, LinearLayout.LayoutParams(0, dp(25), 1f).apply {
-                setMargins(dp(2), 0, dp(2), 0)
-            })
-        }
-        column.addView(wordLimitsRow, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(27)))
+        column.addView(choicesRow, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(29)))
 
         statusText = TextView(context).apply {
             textSize = 10f
@@ -224,7 +209,7 @@ internal class AiAssistantPanelView(
 
         val actions = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
-            gravity = if (isArabic) Gravity.RIGHT or Gravity.CENTER_VERTICAL else Gravity.LEFT or Gravity.CENTER_VERTICAL
+            gravity = Gravity.CENTER
             layoutDirection = direction()
         }
         copyButton = borderedAction(label("نسخ", "Copy"), label("نسخ الإجابة", "Copy answer")) {
@@ -255,27 +240,43 @@ internal class AiAssistantPanelView(
         refreshAnswer()
     }
 
-    private fun styleLabel(value: AiAnswerStyle) = when (value) {
-        AiAnswerStyle.AUTO -> label("تلقائي", "Auto")
-        AiAnswerStyle.QUICK -> label("قصير", "Short")
-        AiAnswerStyle.DETAILED -> label("مفصل", "Detailed")
+    private fun choiceLabel(choice: AnswerChoice): String = when {
+        choice.words != null -> choice.words.toString()
+        choice.style == AiAnswerStyle.DETAILED -> label("مفصل", "Detailed")
+        else -> label("تلقائي", "Auto")
+    }
+
+    private fun choiceDescription(choice: AnswerChoice): String = when {
+        choice.words != null -> label("نحو ${choice.words} كلمة", "About ${choice.words} words")
+        choice.style == AiAnswerStyle.DETAILED -> label("إجابة مفصلة بلا عدد كلمات محدد", "Detailed answer with no word-count target")
+        else -> label("إجابة تلقائية بلا عدد كلمات محدد", "Natural answer with no word-count target")
+    }
+
+    private fun chooseChoice(choice: AnswerChoice) {
+        if (choice.words != null) {
+            chooseWordLimit(choice.words)
+        } else {
+            chooseStyle(choice.style)
+        }
     }
 
     private fun chooseStyle(next: AiAnswerStyle) {
-        if (style == next) return
+        if (style == next && wordLimit == null) return
         style = next
+        wordLimit = null
         val shouldRegenerate = promptInput.text?.isNotBlank() == true && (answer.isNotBlank() || requestInFlight)
         val currentPrompt = promptInput.text?.toString().orEmpty()
-        updateStyleButtons()
         if (shouldRegenerate) {
             status = label("جارٍ إنشاء الإجابة بالنمط المحدد…", "Regenerating in the selected style…")
             refreshAnswer()
         }
-        onStyleChanged(next, currentPrompt, shouldRegenerate)
+        updateChoiceButtons()
+        onPreferenceChanged(next, null, currentPrompt, shouldRegenerate)
     }
 
     private fun chooseWordLimit(next: Int) {
-        if (next !in WORD_LIMITS || wordLimit == next) return
+        if (next !in WORD_LIMITS || (wordLimit == next && style == AiAnswerStyle.AUTO)) return
+        style = AiAnswerStyle.AUTO
         wordLimit = next
         val shouldRegenerate = promptInput.text?.isNotBlank() == true && (answer.isNotBlank() || requestInFlight)
         val currentPrompt = promptInput.text?.toString().orEmpty()
@@ -283,13 +284,19 @@ internal class AiAssistantPanelView(
             status = label("جارٍ إنشاء الإجابة بالعدد المحدد…", "Regenerating with the selected length…")
             refreshAnswer()
         }
-        updateWordLimitButtons()
-        onWordLimitChanged(next, currentPrompt, shouldRegenerate)
+        updateChoiceButtons()
+        onPreferenceChanged(AiAnswerStyle.AUTO, next, currentPrompt, shouldRegenerate)
     }
 
     private fun submitCurrentPrompt() {
         val prompt = promptInput.text?.toString().orEmpty().trim()
-        if (prompt.isNotEmpty()) onSubmit(prompt, style, wordLimit)
+        if (prompt.isNotEmpty()) {
+            if (keyboardVisible) {
+                setKeyboardVisible(false)
+                onKeyboardVisibilityToggle(false)
+            }
+            onSubmit(prompt, style, wordLimit)
+        }
     }
 
     private fun smallButton(textValue: String, description: String, action: () -> Unit) = TextView(context).apply {
@@ -317,22 +324,32 @@ internal class AiAssistantPanelView(
         setOnClickListener { action() }
     }
 
-    private fun updateStyleButtons() {
-        styleButtons.forEach { (item, button) ->
-            val selected = item == style
-            button.text = styleLabel(item)
-            button.contentDescription = styleLabel(item)
+    private fun updateChoiceButtons() {
+        choiceButtons.forEach { (item, button) ->
+            val selected = if (item.words == null) {
+                item.style == style && wordLimit == null
+            } else {
+                style == AiAnswerStyle.AUTO && item.words == wordLimit
+            }
+            button.text = choiceLabel(item)
+            button.contentDescription = choiceDescription(item)
             button.setTextColor(if (selected) Color.WHITE else textColor)
             button.background = if (selected) rounded(accent, 8) else roundedStroke(keyColor, 8, withAlpha(textColor, 38), dp(1))
         }
     }
 
-    private fun updateWordLimitButtons() {
-        wordLimitButtons.forEach { (item, button) ->
-            val selected = item == wordLimit
-            button.setTextColor(if (selected) Color.WHITE else textColor)
-            button.background = if (selected) rounded(accent, 7) else roundedStroke(keyColor, 7, withAlpha(textColor, 38), dp(1))
-        }
+    private fun refreshLocalizedLabels() {
+        returnButton.contentDescription = label("إغلاق الذكاء الاصطناعي والعودة للكتابة", "Close AI and return to typing")
+        promptInput.hint = label("اكتب طلبك للذكاء الاصطناعي…", "Write a request for AI…")
+        promptInput.contentDescription = promptInput.hint
+        sendButton.contentDescription = label("إرسال الطلب إلى الذكاء الاصطناعي", "Send request to AI")
+        searchModeButton.contentDescription = label("الانتقال إلى البحث", "Switch to Search")
+        copyButton.text = label("نسخ", "Copy")
+        copyButton.contentDescription = label("نسخ الإجابة", "Copy answer")
+        pasteButton.text = label("لصق", "Paste")
+        pasteButton.contentDescription = label("لصق الإجابة في موضع الكتابة", "Paste answer at the typing cursor")
+        answerText.contentDescription = label("الإجابة", "Answer")
+        updateChoiceButtons()
     }
 
     private fun refreshAnswer() {
@@ -343,15 +360,14 @@ internal class AiAssistantPanelView(
         pasteButton.isEnabled = enabled
         copyButton.alpha = if (enabled) 1f else 0.55f
         pasteButton.alpha = if (enabled) 1f else 0.55f
-        updateStyleButtons()
-        updateWordLimitButtons()
+        updateChoiceButtons()
     }
 
     fun setState(
         answer: String,
         status: String,
         style: AiAnswerStyle,
-        wordLimit: Int,
+        wordLimit: Int?,
         isArabic: Boolean,
         answerIsArabic: Boolean,
         requestInFlight: Boolean,
@@ -362,7 +378,7 @@ internal class AiAssistantPanelView(
         this.answer = answer
         this.status = status
         this.style = style
-        this.wordLimit = wordLimit.coerceIn(WORD_LIMITS.first(), WORD_LIMITS.last())
+        this.wordLimit = wordLimit?.takeIf { it in WORD_LIMITS }
         this.isArabic = isArabic
         this.answerIsArabic = answerIsArabic
         this.requestInFlight = requestInFlight
@@ -389,9 +405,10 @@ internal class AiAssistantPanelView(
         keyboardToggleButton.text = if (keyboardVisible) "⌄" else "⌃"
         keyboardToggleButton.contentDescription = if (keyboardVisible) label("إخفاء لوحة المفاتيح", "Hide keyboard")
             else label("إظهار لوحة المفاتيح", "Show keyboard")
+        refreshLocalizedLabels()
         setBackgroundColor(panelColor)
         refreshAnswer()
-        if (answerChanged) answerScroll.post { answerScroll.scrollTo(0, 0) }
+        if (answerChanged) answerScroll.post { answerScroll.fullScroll(View.FOCUS_DOWN) }
     }
 
     fun appendText(value: String) {
@@ -466,8 +483,14 @@ internal class AiAssistantPanelView(
         return (red * 299 + green * 587 + blue * 114) / 1000 >= 160
     }
 
+    private data class AnswerChoice(val style: AiAnswerStyle, val words: Int? = null)
+
     companion object {
-        private const val DEFAULT_WORD_LIMIT = 50
+        private val ANSWER_CHOICES = buildList {
+            add(AnswerChoice(AiAnswerStyle.AUTO))
+            listOf(30, 50, 75, 100, 150).forEach { add(AnswerChoice(AiAnswerStyle.AUTO, it)) }
+            add(AnswerChoice(AiAnswerStyle.DETAILED))
+        }
         private val AI_FRAME_BLUE = Color.parseColor("#2F80ED")
         private val WORD_LIMITS = listOf(30, 50, 75, 100, 150)
         private fun currentTheme(context: Context) = context.getSharedPreferences(KeyboardPreferences.FILE, Context.MODE_PRIVATE)

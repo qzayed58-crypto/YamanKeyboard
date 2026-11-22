@@ -47,16 +47,25 @@ internal class GoogleSearchPanelView(
 ) : FrameLayout(context) {
     private var destroyed = false
     private var keyboardVisible = false
+    private var googleSignInRestrictionShown = false
     private val queryInput: EditText
     private val searchWebView: WebView
     private val infoNote: TextView
     private val keyboardToggleButton: TextView
+    private val returnButton: TextView
+    private val searchButton: TextView
+    private val aiButton: TextView
+    private lateinit var columnLayout: LinearLayout
+    private lateinit var topBarLayout: LinearLayout
 
     internal val queryTextForTesting: String get() = queryInput.text?.toString().orEmpty()
     internal val queryInputForTesting: EditText get() = queryInput
     internal val webViewForTesting: WebView get() = searchWebView
     internal val keyboardToggleButtonForTesting: TextView get() = keyboardToggleButton
     internal val infoNoteForTesting: TextView get() = infoNote
+    internal val searchButtonForTesting: TextView get() = searchButton
+    internal val returnButtonForTesting: TextView get() = returnButton
+    internal val aiButtonForTesting: TextView get() = aiButton
 
     private val isArabic: Boolean
         get() {
@@ -70,23 +79,23 @@ internal class GoogleSearchPanelView(
 
     init {
         setBackgroundColor(Color.WHITE)
-        val column = LinearLayout(context).apply {
+        columnLayout = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.TOP
             setBackgroundColor(Color.WHITE)
             layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
             setPadding(dp(6), dp(3), dp(6), dp(3))
         }
-        addView(column, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        addView(columnLayout, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
 
-        val topBar = LinearLayout(context).apply {
+        topBarLayout = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
         }
-        column.addView(topBar, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(44)))
+        columnLayout.addView(topBarLayout, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(44)))
 
-        val returnButton = TextView(context).apply {
+        returnButton = TextView(context).apply {
             text = "⌨"
             textSize = 22f
             gravity = Gravity.CENTER
@@ -97,7 +106,7 @@ internal class GoogleSearchPanelView(
             background = outlinedBackground()
             setOnClickListener { onReturnToKeyboard() }
         }
-        topBar.addView(returnButton, LinearLayout.LayoutParams(dp(42), dp(40)))
+        topBarLayout.addView(returnButton, LinearLayout.LayoutParams(dp(42), dp(40)))
 
         queryInput = EditText(context).apply {
             textSize = 15f
@@ -127,11 +136,11 @@ internal class GoogleSearchPanelView(
                 } else false
             }
         }
-        topBar.addView(queryInput, LinearLayout.LayoutParams(0, dp(40), 1f).apply {
+        topBarLayout.addView(queryInput, LinearLayout.LayoutParams(0, dp(40), 1f).apply {
             if (isArabic) setMargins(0, 0, dp(5), 0) else setMargins(dp(5), 0, dp(5), 0)
         })
 
-        val searchButton = TextView(context).apply {
+        searchButton = TextView(context).apply {
             text = if (isArabic) "بحث" else "Go"
             textSize = 13f
             gravity = Gravity.CENTER
@@ -142,9 +151,9 @@ internal class GoogleSearchPanelView(
             background = roundedBackground(Color.rgb(26, 115, 232), dp(18))
             setOnClickListener { submitSearch() }
         }
-        topBar.addView(searchButton, LinearLayout.LayoutParams(dp(46), dp(38)))
+        topBarLayout.addView(searchButton, LinearLayout.LayoutParams(dp(46), dp(38)))
 
-        val aiButton = TextView(context).apply {
+        aiButton = TextView(context).apply {
             text = "AI"
             textSize = 12f
             typeface = Typeface.DEFAULT_BOLD
@@ -158,7 +167,7 @@ internal class GoogleSearchPanelView(
             }
             setOnClickListener { onAiModeSelected() }
         }
-        topBar.addView(aiButton, LinearLayout.LayoutParams(dp(38), dp(38)).apply {
+        topBarLayout.addView(aiButton, LinearLayout.LayoutParams(dp(38), dp(38)).apply {
             if (isArabic) setMargins(dp(4), 0, 0, 0) else setMargins(0, 0, dp(4), 0)
         })
 
@@ -176,7 +185,7 @@ internal class GoogleSearchPanelView(
             setTextColor(Color.rgb(95, 99, 104))
             setPadding(dp(5), 0, dp(5), 0)
         }
-        column.addView(infoNote, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(20)))
+        columnLayout.addView(infoNote, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(20)))
 
         searchWebView = WebView(context).apply {
             setBackgroundColor(Color.WHITE)
@@ -202,7 +211,7 @@ internal class GoogleSearchPanelView(
         }
         // WebView's cookie store belongs to this app and is intentionally not copied from Chrome.
         CookieManager.getInstance().setAcceptCookie(true)
-        column.addView(searchWebView, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+        columnLayout.addView(searchWebView, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
         val homeUrl = GoogleSearchUrlPolicy.searchUrl(initialUrl, "")
         if (!shouldBlockNavigation(Uri.parse(homeUrl))) searchWebView.loadUrl(homeUrl)
 
@@ -234,6 +243,36 @@ internal class GoogleSearchPanelView(
         }
     }
 
+    fun refreshLanguage() {
+        val rtl = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+        layoutDirection = rtl
+        columnLayout.layoutDirection = rtl
+        topBarLayout.layoutDirection = rtl
+        queryInput.hint = if (isArabic) "ابحث أو أدخل نصاً" else "Search or enter text"
+        queryInput.gravity = (if (isArabic) Gravity.RIGHT else Gravity.LEFT) or Gravity.CENTER_VERTICAL
+        queryInput.layoutDirection = rtl
+        returnButton.contentDescription = if (isArabic) "العودة إلى الكتابة" else "Return to typing"
+        searchButton.text = if (isArabic) "بحث" else "Go"
+        searchButton.contentDescription = if (isArabic) "بحث داخل لوحة Yaman" else "Search inside Yaman"
+        aiButton.contentDescription = if (isArabic) "الانتقال إلى الذكاء الاصطناعي" else "Switch to AI"
+        infoNote.text = if (googleSignInRestrictionShown) {
+            if (isArabic) "Google يمنع تدفق OAuth داخل WebView؛ سجّل الدخول عبر Chrome خارج اللوحة."
+            else "Google blocks OAuth in WebView; sign in through Chrome outside the panel."
+        } else if (isArabic) {
+            "تسجيل Chrome لا ينتقل؛ Google قد يمنع الدخول داخل WebView."
+        } else {
+            "Chrome login stays separate; Google may block WebView sign-in."
+        }
+        infoNote.gravity = if (isArabic) Gravity.RIGHT or Gravity.CENTER_VERTICAL else Gravity.LEFT or Gravity.CENTER_VERTICAL
+        infoNote.textAlignment = if (isArabic) View.TEXT_ALIGNMENT_VIEW_END else View.TEXT_ALIGNMENT_VIEW_START
+        infoNote.contentDescription = infoNote.text
+        keyboardToggleButton.contentDescription = if (keyboardVisible) {
+            if (isArabic) "إخفاء لوحة المفاتيح" else "Hide keyboard"
+        } else {
+            if (isArabic) "إظهار لوحة المفاتيح" else "Show keyboard"
+        }
+    }
+
     private fun shouldBlockNavigation(uri: Uri?): Boolean {
         if (uri == null) return true
         val host = uri.host.orEmpty().lowercase(Locale.ROOT)
@@ -245,6 +284,7 @@ internal class GoogleSearchPanelView(
     }
 
     private fun showGoogleSignInRestriction() {
+        googleSignInRestrictionShown = true
         infoNote.text = if (isArabic) {
             "Google يمنع تدفق OAuth داخل WebView؛ سجّل الدخول عبر Chrome خارج اللوحة."
         } else {

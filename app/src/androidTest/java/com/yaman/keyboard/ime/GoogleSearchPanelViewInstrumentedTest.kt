@@ -13,6 +13,38 @@ import java.util.concurrent.TimeUnit
 @RunWith(AndroidJUnit4::class)
 class GoogleSearchPanelViewInstrumentedTest {
     @Test(timeout = 30_000L)
+    fun searchButtonsAndDescriptionsRefreshWhenAppLanguageChanges() {
+        val scenario = ActivityScenario.launch(GoogleSearchTestHostActivity::class.java)
+        var panel: GoogleSearchPanelView? = null
+        try {
+            scenario.onActivity { activity ->
+                val prefs = activity.getSharedPreferences(KeyboardPreferences.FILE, android.content.Context.MODE_PRIVATE)
+                val previousLanguage = prefs.getString("app_language", null)
+                try {
+                    prefs.edit().putString("app_language", "ar").commit()
+                    val view = GoogleSearchPanelView(activity, onReturnToKeyboard = {})
+                    panel = view
+                    activity.setContentView(view)
+                    assertEquals("بحث", view.searchButtonForTesting.text.toString())
+
+                    prefs.edit().putString("app_language", "en").commit()
+                    view.refreshLanguage()
+                    assertEquals("Go", view.searchButtonForTesting.text.toString())
+                    assertEquals("Return to typing", view.returnButtonForTesting.contentDescription.toString())
+                    assertEquals("Switch to AI", view.aiButtonForTesting.contentDescription.toString())
+                } finally {
+                    val edit = prefs.edit()
+                    if (previousLanguage == null) edit.remove("app_language") else edit.putString("app_language", previousLanguage)
+                    edit.commit()
+                }
+            }
+        } finally {
+            panel?.let { view -> runCatching { scenario.onActivity { view.destroy() } } }
+            runCatching { scenario.close() }
+        }
+    }
+
+    @Test(timeout = 30_000L)
     fun focusingSearchInputRequestsKeyboard() {
         val scenario = ActivityScenario.launch(GoogleSearchTestHostActivity::class.java)
         val keyboardRequested = CountDownLatch(1)

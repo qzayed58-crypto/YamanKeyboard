@@ -30,6 +30,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import androidx.core.view.doOnNextLayout
 import androidx.core.widget.addTextChangedListener
+import com.yaman.keyboard.ai.AiAnswerDirectionPolicy
 import com.yaman.keyboard.translate.LocalTranslationEngine
 import com.yaman.keyboard.translate.TranslationApiKeySummary
 import com.yaman.keyboard.translate.TranslationLanguages
@@ -95,7 +96,7 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
     private var aiAnswerStatus = ""
     private var aiRequestInFlight = false
     private var aiAnswerStyle = AiAnswerStyle.AUTO
-    private var aiWordLimit = 50
+    private var aiWordLimit: Int? = null
     private var aiApiKeySettingsPopup: AiApiKeySettingsPopup? = null
     private var googleSearchUrlEditor: LinearLayout? = null
     private var googleSearchUrlEditorBody: LinearLayout? = null
@@ -367,7 +368,7 @@ private val specialColor get() = colors.special
         aiAnswerStatus: String = "",
         aiRequestInFlight: Boolean = false,
         aiStyle: AiAnswerStyle = AiAnswerStyle.AUTO,
-        aiTargetWordCount: Int = 50,
+        aiTargetWordCount: Int? = null,
         aiKeyboardVisible: Boolean = true,
     ) {
         lastPrefs = prefs
@@ -898,6 +899,7 @@ private val specialColor get() = colors.special
         val existingBody = googleSearchBody
         val keyboardVisible = googleSearchKeyboardVisible
         panel.setKeyboardVisible(keyboardVisible)
+        panel.refreshLanguage()
         if (existingBody?.parent === body && existingBody.childCount == 2 &&
             existingBody.getChildAt(0) === panel && existingBody.getChildAt(1) === keyboard
         ) {
@@ -933,19 +935,13 @@ private val specialColor get() = colors.special
                 listener.onUiAction("ai_submit", JSONObject()
                     .put("prompt", prompt)
                     .put("style", style.name)
-                    .put("words", words)
+                    .put("words", words ?: JSONObject.NULL)
                     .toString())
             },
-            onStyleChanged = { style, prompt, regenerate ->
-                listener.onUiAction("ai_style_changed", JSONObject()
+            onPreferenceChanged = { style, words, prompt, regenerate ->
+                listener.onUiAction("ai_preference_changed", JSONObject()
                     .put("style", style.name)
-                    .put("prompt", prompt)
-                    .put("regenerate", regenerate)
-                    .toString())
-            },
-            onWordLimitChanged = { words, prompt, regenerate ->
-                listener.onUiAction("ai_words_changed", JSONObject()
-                    .put("words", words)
+                    .put("words", words ?: JSONObject.NULL)
                     .put("prompt", prompt)
                     .put("regenerate", regenerate)
                     .toString())
@@ -960,7 +956,7 @@ private val specialColor get() = colors.special
             style = aiAnswerStyle,
             wordLimit = aiWordLimit,
             isArabic = isArabic,
-            answerIsArabic = keyboardLayout.id == "ar",
+            answerIsArabic = AiAnswerDirectionPolicy.isArabic(aiAnswerText, isArabic),
             requestInFlight = aiRequestInFlight,
             keyboardVisible = aiKeyboardVisible,
             colors = colors,

@@ -29,20 +29,21 @@ internal object GeminiAiProtocol {
     private val WORD_LIMITS = setOf(30, 50, 75, 100, 150)
 
     /** Private system instruction; never shown in the keyboard UI or sent as a separate user prompt. */
-    fun instruction(style: AiAnswerStyle, targetWordCount: Int): String {
-        require(targetWordCount in WORD_LIMITS)
+    fun instruction(style: AiAnswerStyle, targetWordCount: Int? = null): String {
+        require(targetWordCount == null || targetWordCount in WORD_LIMITS)
         val styleInstruction = when (style) {
             AiAnswerStyle.AUTO -> "Answer the user's request naturally. Infer the appropriate level of detail from the request and context. Be accurate, clear, and helpful. Reply in the same language as the request unless the user asks for another language."
             AiAnswerStyle.QUICK -> "Answer the user's request directly and concisely. Lead with the answer, include only essential context, and avoid unnecessary elaboration. Reply in the same language as the request unless the user asks for another language."
-            AiAnswerStyle.DETAILED -> "Give a fuller, well-organized answer to the user's request. Explain important context, relevant steps, and useful nuances without padding or unrelated material. Do not imply that you searched the web or verified live sources; no search capability is provided in this request. If the user asks about current facts, be transparent about uncertainty. Reply in the same language as the request unless the user asks for another language."
+            AiAnswerStyle.DETAILED -> "Give a detailed, well-organized answer to the user's request. Explain important context, relevant steps, and useful nuances, using as much space as needed to answer fully without padding or unrelated material. Do not imply that you searched the web or verified live sources; no search capability is provided in this request. If the user asks about current facts, be transparent about uncertainty. Reply in the same language as the request unless the user asks for another language."
         }
-        return "$styleInstruction Aim for about $targetWordCount words; treat this as an approximate target rather than a strict limit."
+        return if (targetWordCount == null) styleInstruction
+        else "$styleInstruction Aim for about $targetWordCount words; treat this as an approximate target rather than a strict limit."
     }
 
-    fun requestBody(userRequest: String, style: AiAnswerStyle, targetWordCount: Int = 50): String {
+    fun requestBody(userRequest: String, style: AiAnswerStyle, targetWordCount: Int? = null): String {
         require(userRequest.isNotBlank())
         require(userRequest.length <= MAX_PROMPT_CHARS)
-        require(targetWordCount in WORD_LIMITS)
+        require(targetWordCount == null || targetWordCount in WORD_LIMITS)
         val systemInstruction = JSONObject().put(
             "parts",
             JSONArray().put(JSONObject().put("text", instruction(style, targetWordCount))),
@@ -57,7 +58,9 @@ internal object GeminiAiProtocol {
             AiAnswerStyle.AUTO -> 1.5
             AiAnswerStyle.DETAILED -> 2.5
         }
-        val maxOutputTokens = (targetWordCount * 2.3 * styleMultiplier).toInt().coerceIn(128, 1_800)
+        val maxOutputTokens = targetWordCount?.let {
+            (it * 2.3 * styleMultiplier).toInt().coerceIn(128, 1_800)
+        } ?: 1_800
         val generationConfig = JSONObject()
             .put("candidateCount", 1)
             .put("temperature", 0.35)
@@ -105,7 +108,7 @@ internal class GeminiAiClient(
         apiKey: String,
         userRequest: String,
         style: AiAnswerStyle,
-        targetWordCount: Int,
+        targetWordCount: Int?,
         onComplete: (answer: String?, error: String?) -> Unit,
     ) {
         val request = requests.incrementAndGet()
@@ -122,7 +125,7 @@ internal class GeminiAiClient(
             onComplete(null, "prompt_too_long")
             return
         }
-        if (targetWordCount !in setOf(30, 50, 75, 100, 150)) {
+        if (targetWordCount != null && targetWordCount !in setOf(30, 50, 75, 100, 150)) {
             onComplete(null, "invalid_word_limit")
             return
         }
