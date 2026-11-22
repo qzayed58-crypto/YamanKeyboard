@@ -49,8 +49,8 @@ internal class GoogleSearchPanelView(
     private var loadFailed = false
     private val webView: WebView
     private val queryInput: EditText
-    private val progress: ProgressBar
-    private val errorMessage: TextView
+    private lateinit var progress: ProgressBar
+    private lateinit var errorMessage: TextView
     private lateinit var loadTimeout: Runnable
     private val isArabic: Boolean
         get() {
