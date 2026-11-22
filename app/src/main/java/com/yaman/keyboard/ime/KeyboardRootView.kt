@@ -796,6 +796,7 @@ private val specialColor get() = colors.special
             return
         }
         detachKeyboardFromParent()
+        (panel.parent as? ViewGroup)?.removeView(panel)
         body.removeAllViews()
         val column = LinearLayout(context).apply {
             orientation = VERTICAL
@@ -819,6 +820,7 @@ private val specialColor get() = colors.special
             return
         }
         detachKeyboardFromParent()
+        (editor.parent as? ViewGroup)?.removeView(editor)
         body.removeAllViews()
         val column = LinearLayout(context).apply {
             orientation = VERTICAL
