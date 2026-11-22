@@ -49,6 +49,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private var shift = ShiftState.OFF
     private var lastShiftTap = 0L
     private var activePanel: String? = null
+    private var googleSearchSuggestions: List<String> = emptyList()
     private var targetLanguage = "en"
     private var recentTargetLanguages = listOf<String>()
     private var translationDraft = ""
@@ -131,6 +132,8 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         hostSelectionEnd = info.initialSelEnd
         translationSelectionFocusGuard.clear()
         val editorIdentity = listOf(info.packageName.orEmpty(), info.fieldId.toString(), info.fieldName.orEmpty(), info.inputType.toString()).joinToString("|")
+        val keepGoogleSearch = GoogleSearchSession.active && restarting && activeEditorIdentity == editorIdentity
+        if (GoogleSearchSession.active && !keepGoogleSearch) closeGoogleSearch(refreshUi = false)
         if (!restarting || activeEditorIdentity != editorIdentity) clearAcceptedDialectSuggestions()
         if (!restarting || activeEditorIdentity != editorIdentity) suggestionSuppression.resetManualProgress()
         val keepTranslationPanel = TranslationDraftPolicy.shouldKeepPanelOpen(
@@ -150,7 +153,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         symbolShifted = false
         harakat = false
         if (!permissionRequestInProgress && !dictationActive) {
-            if (!keepTranslationPanel) activePanel = null
+            if (!keepTranslationPanel && !keepGoogleSearch) activePanel = null
             shift = ShiftState.OFF
         }
         activeEditorIdentity = editorIdentity
@@ -183,6 +186,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
+        if (GoogleSearchSession.active) closeGoogleSearch(refreshUi = false)
         if (!permissionRequestInProgress) stopDictation(refreshUi = false)
         super.onFinishInputView(finishingInput)
     }
@@ -197,6 +201,9 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         translationEngine = null
         geminiTranslationClient?.close()
         geminiTranslationClient = null
+        GoogleSearchSession.end()
+        googleSearchSuggestions = emptyList()
+        if (activePanel == "google") activePanel = null
         if (active?.get() === this) active = null
         super.onDestroy()
     }
@@ -321,17 +328,26 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             .apply()
     }
 
+    private fun closeGoogleSearch(refreshUi: Boolean = true) {
+        GoogleSearchSession.end()
+        if (activePanel == "google") activePanel = null
+        googleSearchSuggestions = emptyList()
+        if (refreshUi) refresh() else {
+            root?.setGoogleSearchMode(false)
+            root?.setPanel(activePanel)
+        }
+    }
+
     private fun handleGoogleSearchKey(action: KeyAction) {
-        val ic = currentInputConnection ?: return
         when (action) {
             is KeyAction.Text -> {
                 val text = if (shift != ShiftState.OFF && lang.latin) action.text.uppercase() else action.text
-                ic.commitText(text, 1)
+                root?.appendGoogleSearchText(text)
                 if (shift == ShiftState.ON) shift = ShiftState.OFF
             }
-            KeyAction.Space -> ic.commitText(" ", 1)
-            KeyAction.Backspace -> ic.deleteSurroundingTextInCodePoints(1, 0)
-            KeyAction.Enter -> handleEnter()
+            KeyAction.Space -> root?.appendGoogleSearchText(" ")
+            KeyAction.Backspace -> root?.deleteGoogleSearchBackward()
+            KeyAction.Enter -> root?.submitGoogleSearch()
             KeyAction.Shift -> {
                 val now = SystemClock.uptimeMillis()
                 shift = when {
@@ -373,19 +389,10 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 if (value == "mic") {
                     toggleDictation(TARGET_HOST)
                 } else if (value == "google") {
+                    googleSearchSuggestions = GoogleSearchSuggestionsPolicy.snapshot(currentSuggestions(prefs))
                     if (activePanel == "translate") cancelTranslation()
                     activePanel = "google"
-                    GoogleSearchSession.begin(if (isSensitiveInput()) null else currentInputConnection)
-                    runCatching { GoogleSearchActivity.launch(this) }
-                        .onFailure {
-                            GoogleSearchSession.end()
-                            activePanel = null
-                            Toast.makeText(
-                                this,
-                                if (prefs.appLanguage == "ar") "تعذّر فتح بحث Google." else "Could not open Google Search.",
-                                Toast.LENGTH_SHORT,
-                            ).show()
-                        }
+                    GoogleSearchSession.begin()
                 } else {
                     val id = if (value == "tr") "translate" else value
                     if (id == "translate" && activePanel != "translate" && !hasInternetConnection()) showOfflineNotice = true
@@ -395,6 +402,8 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                     if (id == "clip") savePrimaryClip()
                 }
             }
+            "google_search_close" -> closeGoogleSearch(refreshUi = false)
+            "google_suggestion" -> root?.setGoogleSearchQuery(value)
             "translation_keys_open" -> {
                 cancelTranslation()
                 activePanel = "translation_keys"
@@ -610,7 +619,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         val v = root ?: return
         val current = prefs
         val layout = if (symbols) KeyboardLayouts.symbolsFor(lang, symbolPage, symbolShifted) else lang.layout
-        val candidates = if (GoogleSearchSession.active) emptyList() else currentSuggestions(current)
+        val candidates = if (GoogleSearchSession.active) googleSearchSuggestions else currentSuggestions(current)
         v.render(current, layout, shift, enterLabel(), lang, candidates, visibleClips().map { it.text to it.pinned },
             recentEmojis.toList(), quranHistory.toList(), translationDraft, translationSelectionStart, translationSelectionEnd,
             translationStatus, dictationActive, dictationTarget, harakatPopupOpen = harakat,

@@ -42,11 +42,6 @@
             android:finishOnTaskLaunch="true"
             android:noHistory="true"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
-        <activity
-            android:name=".ime.GoogleSearchActivity"
-            android:exported="false"
-            android:windowSoftInputMode="adjustResize" />
-
         <service
             android:name=".ime.YamanIME"
             android:exported="true"

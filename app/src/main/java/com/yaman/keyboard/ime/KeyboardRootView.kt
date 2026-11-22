@@ -73,6 +73,8 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
     private val translationStatusView = TextView(context).apply { visibility = GONE; maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
     private val body = FrameLayout(context)
     private var googleSearchMode = false
+    private var googleSearchPanel: GoogleSearchPanelView? = null
+    private var googleSearchBody: LinearLayout? = null
     private val letterShortcutStore = LetterShortcutStore(context)
     private val keyboard = KeyboardView(context).apply {
         listener = object : KeyboardView.Listener {
@@ -403,6 +405,22 @@ private val specialColor get() = colors.special
         renderBody()
     }
 
+    fun appendGoogleSearchText(text: String) {
+        googleSearchPanel?.appendText(text)
+    }
+
+    fun deleteGoogleSearchBackward() {
+        googleSearchPanel?.deleteBackward()
+    }
+
+    fun setGoogleSearchQuery(query: String) {
+        googleSearchPanel?.setQuery(query)
+    }
+
+    fun submitGoogleSearch() {
+        googleSearchPanel?.submitSearch()
+    }
+
     fun clearCalculatorInput() {
         calculatorExpression = ""
         calculatorShowSteps = false
@@ -609,15 +627,11 @@ private val specialColor get() = colors.special
 
     private fun renderSuggestions() {
         suggestions.removeAllViews()
-        if (googleSearchMode) {
-            suggestions.visibility = View.GONE
-            return
-        }
-        suggestions.visibility = if (suggestionsNow.isEmpty() || keyboardLayout.id !in setOf("en", "ar") || (selectedPanel != null && selectedPanel != "translate")) View.GONE else View.VISIBLE
+        suggestions.visibility = if (googleSearchMode) View.VISIBLE else if (suggestionsNow.isEmpty() || keyboardLayout.id !in setOf("en", "ar") || (selectedPanel != null && selectedPanel != "translate")) View.GONE else View.VISIBLE
         if (suggestions.visibility == View.GONE) return
         val arabicSuggestions = keyboardLayout.id == "ar"
-        val translationSuggestionsActive = selectedPanel == "translate" && translationFieldFocused
-        val suggestionCount = if (translationSuggestionsActive || lastPrefs.sevenSuggestions || arabicSuggestions) 4 else 3
+        val translationSuggestionsActive = !googleSearchMode && selectedPanel == "translate" && translationFieldFocused
+        val suggestionCount = if (googleSearchMode) GoogleSearchSuggestionsPolicy.VISIBLE_COUNT else if (translationSuggestionsActive || lastPrefs.sevenSuggestions || arabicSuggestions) 4 else 3
         suggestions.layoutDirection = if (arabicSuggestions || lastPrefs.sevenSuggestions) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_INHERIT
         val compactSuggestions = if (translationSuggestionsActive) {
             translationSuggestionCandidates(suggestionsNow)
@@ -640,10 +654,13 @@ private val specialColor get() = colors.special
                 maxLines = 1
                 ellipsize = android.text.TextUtils.TruncateAt.END
                 setOnClickListener {
-                    if (word.isNotEmpty()) listener.onUiAction(
-                        suggestionActionForRow(isTopRow = true, translationInputActive = translationSuggestionsActive),
-                        word,
-                    )
+                    if (word.isNotEmpty()) {
+                        if (googleSearchMode) listener.onUiAction("google_suggestion", word)
+                        else listener.onUiAction(
+                            suggestionActionForRow(isTopRow = true, translationInputActive = translationSuggestionsActive),
+                            word,
+                        )
+                    }
                 }
                 setOnLongClickListener { showSuggestionDeletePopup(this, word) }
                 if (index == 1) background = rounded(withAlpha(specialColor, 80), 8)
@@ -681,11 +698,42 @@ private val specialColor get() = colors.special
         return true
     }
 
+    private fun renderGoogleSearchBody(baseHeight: Int) {
+        val panel = googleSearchPanel ?: GoogleSearchPanelView(context) { listener.onUiAction("google_search_close") }
+            .also { googleSearchPanel = it }
+        val existingBody = googleSearchBody
+        if (existingBody?.parent === body && existingBody.childCount == 2 &&
+            existingBody.getChildAt(0) === panel && existingBody.getChildAt(1) === keyboard
+        ) {
+            panel.layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, baseHeight)
+            keyboard.layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, baseHeight)
+            return
+        }
+        detachKeyboardFromParent()
+        body.removeAllViews()
+        val column = LinearLayout(context).apply {
+            orientation = VERTICAL
+            setBackgroundColor(panelColor)
+        }
+        column.addView(panel, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, baseHeight))
+        column.addView(keyboard, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, baseHeight))
+        body.addView(column, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        googleSearchBody = column
+    }
+
     private fun renderBody() {
         rememberSettingsScrollPosition()
-        translationBar.visibility = if (selectedPanel == "translate") View.VISIBLE else View.GONE
-        translationStatusView.visibility = if (selectedPanel == "translate" && translationStatus.isNotBlank()) View.VISIBLE else View.GONE
+        translationBar.visibility = if (!googleSearchMode && selectedPanel == "translate") View.VISIBLE else View.GONE
+        translationStatusView.visibility = if (!googleSearchMode && selectedPanel == "translate" && translationStatus.isNotBlank()) View.VISIBLE else View.GONE
         val baseHeight = dp(lastPrefs.keyHeight * keyboardLayout.rows.size + lastPrefs.keyGap * (keyboardLayout.rows.size - 1) + 8)
+        if (googleSearchMode) {
+            body.layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, baseHeight * 2)
+            renderGoogleSearchBody(baseHeight)
+            return
+        }
+        googleSearchPanel?.destroy()
+        googleSearchPanel = null
+        googleSearchBody = null
         val extraHeight = (if (heightMode) dp(96) else 0) +
             (if (!heightMode && selectedPanel == "quran" && quranSearchFocused) baseHeight else 0) +
             (if (!heightMode && selectedPanel == "calculator") dp(24) else 0)
@@ -3181,6 +3229,10 @@ private val specialColor get() = colors.special
 
     override fun onDetachedFromWindow() {
         dismissLetterShortcutPopup()
+        googleSearchPanel?.destroy()
+        googleSearchPanel = null
+        googleSearchBody = null
+        googleSearchMode = false
         selectedPanel = null
         translationKeysPopupRequested = false
         quranSurahPopup?.dismiss()
