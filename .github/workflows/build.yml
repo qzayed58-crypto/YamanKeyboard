@@ -49,6 +49,15 @@ jobs:
       - name: Unit tests + debug APK
         run: gradle testDebugUnitTest assembleDebug --stacktrace
 
+      - name: Enable KVM access for Android Emulator
+        run: |
+          if [[ -e /dev/kvm ]]; then
+            sudo chmod a+rw /dev/kvm
+            ls -l /dev/kvm
+          else
+            echo "No /dev/kvm device; the emulator step will use the TCG fallback."
+          fi
+
       - name: Google search panel emulator smoke test
         uses: reactivecircus/android-emulator-runner@v2
         env:
