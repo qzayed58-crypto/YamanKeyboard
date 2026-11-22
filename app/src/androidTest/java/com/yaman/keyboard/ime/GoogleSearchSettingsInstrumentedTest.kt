@@ -130,8 +130,8 @@ class GoogleSearchSettingsInstrumentedTest {
     @Test(timeout = 60_000L)
     fun aiApiKeyEntryKeepsYamanKeyboardVisibleWhenFieldIsFocused() {
         val scenario = ActivityScenario.launch(GoogleSearchTestHostActivity::class.java)
+        lateinit var root: KeyboardRootView
         try {
-            lateinit var root: KeyboardRootView
             scenario.onActivity { activity ->
                 root = KeyboardRootView(activity, object : KeyboardRootView.Listener {
                     override fun onKey(action: KeyAction) = Unit
@@ -175,6 +175,7 @@ class GoogleSearchSettingsInstrumentedTest {
                 assertEquals("Yaman's keyboard should type into the focused API-key field", "x", input.text.toString())
             }
         } finally {
+            runCatching { scenario.onActivity { root.setPanel(null) } }
             runCatching { scenario.close() }
         }
     }
