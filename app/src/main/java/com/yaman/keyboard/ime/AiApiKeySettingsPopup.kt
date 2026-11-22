@@ -4,7 +4,6 @@ import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
-import android.os.Build
 import android.view.Gravity
 import android.view.View
 import android.view.inputmethod.EditorInfo
@@ -43,6 +42,8 @@ internal class AiApiKeySettingsPopup(
     private var popup: PopupWindow? = null
     private var entryPopup: PopupWindow? = null
     private var keyInput: EditText? = null
+    private var keyDoneButton: View? = null
+    private var keyPasteButton: View? = null
     private var keyInputFocused = false
     private var suppressDismissCallback = false
     private var settingsPopupSuspendedForEntry = false
@@ -50,6 +51,10 @@ internal class AiApiKeySettingsPopup(
     internal val keyInputForTesting: EditText? get() = keyInput
     internal val isEntryPopupShowingForTesting: Boolean get() = entryPopup?.isShowing == true
     internal val isSettingsPopupShowingForTesting: Boolean get() = popup?.isShowing == true
+    internal val entryContentForTesting: View? get() = entryPopup?.contentView
+    internal val doneButtonForTesting: View? get() = keyDoneButton
+    internal val pasteButtonForTesting: View? get() = keyPasteButton
+    internal val isEntryPopupFocusableForTesting: Boolean get() = entryPopup?.isFocusable == true
 
     private fun dp(value: Int) = (value * context.resources.displayMetrics.density + 0.5f).toInt()
     private fun label(ar: String, en: String) = if (arabic) ar else en
@@ -127,6 +132,8 @@ internal class AiApiKeySettingsPopup(
         content = null
         keyInput?.text?.clear()
         keyInput = null
+        keyDoneButton = null
+        keyPasteButton = null
         keyInputFocused = false
     }
 
@@ -254,19 +261,35 @@ internal class AiApiKeySettingsPopup(
         panel.addView(text(label("Flash Lite واحد لكل الأنماط؛ لا يُرسل المفتاح إلى أي جهة حتى تضغط AI.", "The same Flash Lite model is used for all styles; the key is not used until you press AI."), 10).apply {
             setPadding(dp(2), dp(2), dp(2), dp(5))
         }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-        panel.addView(actionButton(label("حفظ واختيار", "Save and select"), colors.accent, Color.WHITE) {
+        val actions = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutDirection = direction()
+        }
+        keyDoneButton = actionButton(label("تم", "Done"), colors.accent, Color.WHITE) {
             finishKeyEntry()
-        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(38)))
+        }
+        keyPasteButton = actionButton(label("لصق", "Paste"), colors.special, colors.text) {
+            pasteLatestClipboardText(context, input)
+        }
+        actions.addView(keyDoneButton, LinearLayout.LayoutParams(0, dp(38), 1f).apply {
+            marginEnd = dp(4)
+        })
+        actions.addView(keyPasteButton, LinearLayout.LayoutParams(0, dp(38), 1f).apply {
+            marginStart = dp(4)
+        })
+        panel.addView(actions, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(38)))
         val width = minOf(dp(320), context.resources.displayMetrics.widthPixels - dp(28)).coerceAtLeast(dp(220))
-        entryPopup = PopupWindow(panel, width, LinearLayout.LayoutParams.WRAP_CONTENT, true).apply {
+        entryPopup = PopupWindow(panel, width, LinearLayout.LayoutParams.WRAP_CONTENT, false).apply {
             isOutsideTouchable = false
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) setTouchModal(false)
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
             elevation = dp(12).toFloat()
             setOnDismissListener {
                 keyInputFocused = false
                 keyInput?.text?.clear()
                 keyInput = null
+                keyDoneButton = null
+                keyPasteButton = null
                 entryPopup = null
                 val restoreSettings = settingsPopupSuspendedForEntry
                 settingsPopupSuspendedForEntry = false
@@ -274,7 +297,7 @@ internal class AiApiKeySettingsPopup(
                 else if (!suppressDismissCallback && popup?.isShowing == true) render()
             }
         }
-        entryPopup?.showAtLocation(anchor, Gravity.TOP or Gravity.CENTER_HORIZONTAL, 0, dp(8))
+        entryPopup?.showAboveKeyboard(anchor)
         input.requestFocus()
         keyInputFocused = true
     }
@@ -298,6 +321,8 @@ internal class AiApiKeySettingsPopup(
         val activePopup = entryPopup
         entryPopup = null
         keyInput = null
+        keyDoneButton = null
+        keyPasteButton = null
         activePopup?.dismiss()
         if (entered.isNotBlank()) onAddKey(entered)
         if (popup?.isShowing == true) render()

@@ -1,5 +1,8 @@
 package com.yaman.keyboard.ime
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
@@ -128,7 +131,7 @@ class GoogleSearchSettingsInstrumentedTest {
     }
 
     @Test(timeout = 60_000L)
-    fun aiApiKeyEntryKeepsYamanKeyboardVisibleWhenFieldIsFocused() {
+    fun aiApiKeyEntryPastesAndStaysAboveUsableKeyboard() {
         val scenario = ActivityScenario.launch(GoogleSearchTestHostActivity::class.java)
         lateinit var root: KeyboardRootView
         try {
@@ -163,9 +166,20 @@ class GoogleSearchSettingsInstrumentedTest {
                 assertTrue("Opening AI API-key settings must leave Yaman's keyboard in the view", root.yamanKeyboardVisibleForTesting)
                 root.showAiApiKeySettings()
                 root.showAiApiKeyEntryForTesting()
+            }
+            androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+            scenario.onActivity { activity ->
                 val input = checkNotNull(root.aiApiKeyInputForTesting)
                 assertTrue("The key-entry dialog should be visible", root.aiApiKeyEntryPopupShowingForTesting)
                 assertFalse("The settings list must not cover Yaman's keyboard while entering a key", root.aiApiKeySettingsPopupShowingForTesting)
+                assertFalse("The key-entry popup must leave touches available to the keyboard", root.aiApiKeyEntryFocusableForTesting)
+                assertPopupAboveKeyboard(root, checkNotNull(root.aiApiKeyEntryContentForTesting), "AI")
+                assertEquals("Done", (checkNotNull(root.aiApiKeyDoneButtonForTesting) as TextView).text.toString())
+                assertEquals("Paste", (checkNotNull(root.aiApiKeyPasteButtonForTesting) as TextView).text.toString())
+                val clipboard = activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                clipboard.setPrimaryClip(ClipData.newPlainText("test API key", "TEST-AI-KEY"))
+                root.aiApiKeyPasteButtonForTesting?.performClick()
+                assertEquals("Paste should insert the latest clipboard text in the AI key field", "TEST-AI-KEY", input.text.toString())
                 input.clearFocus()
                 input.performClick()
                 input.requestFocus()
@@ -178,6 +192,73 @@ class GoogleSearchSettingsInstrumentedTest {
             runCatching { scenario.onActivity { root.setPanel(null) } }
             runCatching { scenario.close() }
         }
+    }
+
+    @Test(timeout = 60_000L)
+    fun translationApiKeyEntryPastesAndStaysAboveUsableKeyboard() {
+        val scenario = ActivityScenario.launch(GoogleSearchTestHostActivity::class.java)
+        lateinit var root: KeyboardRootView
+        try {
+            scenario.onActivity { activity ->
+                root = KeyboardRootView(activity, object : KeyboardRootView.Listener {
+                    override fun onKey(action: KeyAction) = Unit
+                    override fun onUiAction(action: String, value: String) = Unit
+                })
+                activity.setContentView(root)
+                root.render(
+                    prefs = KeyboardPreferences(appLanguage = "en"),
+                    layout = KeyboardLayouts.english,
+                    shift = ShiftState.OFF,
+                    enterLabel = "Enter",
+                    lang = Lang.EN,
+                    suggested = emptyList(),
+                    clipItems = emptyList(),
+                    recentItems = emptyList(),
+                    quranHistoryItems = emptyList(),
+                    draft = "",
+                    selectionStart = 0,
+                    selectionEnd = 0,
+                    translateStatus = "",
+                    listening = false,
+                    listeningTarget = "host",
+                )
+                root.setPanel("translation_keys")
+            }
+            androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+            scenario.onActivity {
+                root.showTranslationApiKeyEntryForTesting()
+            }
+            androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+            scenario.onActivity { activity ->
+                val input = checkNotNull(root.translationApiKeyInputForTesting)
+                assertFalse("The translation key popup must leave touches available to the keyboard", root.translationKeyEntryFocusableForTesting)
+                assertPopupAboveKeyboard(root, checkNotNull(root.translationKeyEntryContentForTesting), "translation")
+                input.performClick()
+                input.requestFocus()
+                assertTrue("The key field should remain ready for keyboard input", root.translationKeyInputFocused)
+                val paste = checkNotNull(root.translationApiKeyPasteButtonForTesting)
+                assertEquals("Paste", (paste as TextView).text.toString())
+                val clipboard = activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                clipboard.setPrimaryClip(ClipData.newPlainText("test API key", "TEST-TRANSLATION-KEY"))
+                paste.performClick()
+                assertEquals("Paste should insert the latest clipboard text in the translation key field", "TEST-TRANSLATION-KEY", input.text.toString())
+                assertTrue("The Yaman keyboard should remain visible for typing", root.yamanKeyboardVisibleForTesting)
+                root.handleTranslationApiKeyInput(KeyAction.Text("x"))
+                assertEquals("Typing with the Yaman keyboard should continue after pasting", "TEST-TRANSLATION-KEYx", input.text.toString())
+            }
+        } finally {
+            runCatching { scenario.onActivity { root.setPanel(null) } }
+            runCatching { scenario.close() }
+        }
+    }
+
+    private fun assertPopupAboveKeyboard(root: KeyboardRootView, popup: View, label: String) {
+        val location = IntArray(2)
+        popup.getLocationOnScreen(location)
+        assertTrue(
+            "$label key-entry popup must sit completely above the keyboard (popup bottom=${location[1] + popup.height}, keyboard top=${root.yamanKeyboardTopOnScreenForTesting})",
+            location[1] + popup.height <= root.yamanKeyboardTopOnScreenForTesting,
+        )
     }
 
     private fun findExactText(root: ViewGroup, text: String): TextView {

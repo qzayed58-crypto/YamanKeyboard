@@ -56,6 +56,11 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
         get() = selectedPanel == "translate"
     val translationKeyInputFocused: Boolean
         get() = translationApiKeyInputFocused
+    internal val translationApiKeyInputForTesting: EditText? get() = translationApiKeyInput
+    internal val translationApiKeyPasteButtonForTesting: View? get() = translationApiKeyPasteButton
+    internal val translationKeyEntryContentForTesting: View? get() = translationKeyEntryPopup?.contentView
+    internal val translationKeyEntryFocusableForTesting: Boolean get() = translationKeyEntryPopup?.isFocusable == true
+    internal fun showTranslationApiKeyEntryForTesting() = showTranslationApiKeyEntryPopup()
     private var translationFieldFocused = false
     private var translationSelectionStart = 0
     private var translationSelectionEnd = 0
@@ -106,12 +111,22 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
     internal val aiAssistantPanelForTesting: AiAssistantPanelView? get() = aiAssistantPanel
     internal val aiKeyboardVisibleForTesting: Boolean get() = aiKeyboardVisible
     internal val yamanKeyboardVisibleForTesting: Boolean get() = keyboard.parent === body
+    internal val yamanKeyboardTopOnScreenForTesting: Int
+        get() {
+            val location = IntArray(2)
+            keyboard.getLocationOnScreen(location)
+            return location[1]
+        }
     val aiPromptInputFocused: Boolean get() = aiAssistantPanel?.promptInputForTesting?.hasFocus() == true
     val aiPromptText: String get() = aiAssistantPanel?.promptInputForTesting?.text?.toString().orEmpty()
     val aiApiKeyInputFocused: Boolean get() = aiApiKeySettingsPopup?.isKeyInputFocused == true
     internal val aiApiKeyInputForTesting: EditText? get() = aiApiKeySettingsPopup?.keyInputForTesting
     internal val aiApiKeyEntryPopupShowingForTesting: Boolean get() = aiApiKeySettingsPopup?.isEntryPopupShowingForTesting == true
     internal val aiApiKeySettingsPopupShowingForTesting: Boolean get() = aiApiKeySettingsPopup?.isSettingsPopupShowingForTesting == true
+    internal val aiApiKeyEntryContentForTesting: View? get() = aiApiKeySettingsPopup?.entryContentForTesting
+    internal val aiApiKeyDoneButtonForTesting: View? get() = aiApiKeySettingsPopup?.doneButtonForTesting
+    internal val aiApiKeyPasteButtonForTesting: View? get() = aiApiKeySettingsPopup?.pasteButtonForTesting
+    internal val aiApiKeyEntryFocusableForTesting: Boolean get() = aiApiKeySettingsPopup?.isEntryPopupFocusableForTesting == true
     private val letterShortcutStore = LetterShortcutStore(context)
     private val keyboard = KeyboardView(context).apply {
         listener = object : KeyboardView.Listener {
@@ -181,6 +196,7 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
     private var translationKeyEntryPopup: PopupWindow? = null
     private var translationApiKeyInput: EditText? = null
     private var translationApiKeyDoneButton: View? = null
+    private var translationApiKeyPasteButton: View? = null
     private var translationApiKeyInputFocused = false
     private var suggestionsNow: List<String> = emptyList()
     private var expandedSuggestionMode = false
@@ -424,6 +440,7 @@ private val specialColor get() = colors.special
             translationKeyEntryPopup = null
             translationApiKeyInput = null
             translationApiKeyDoneButton = null
+            translationApiKeyPasteButton = null
             translationApiKeyInputFocused = false
         }
         if (panel != "ai_api_keys") {
@@ -495,7 +512,7 @@ private val specialColor get() = colors.special
     fun showAiApiKeySettings() {
         val popup = aiApiKeySettingsPopup ?: AiApiKeySettingsPopup(
             context = context,
-            anchor = body,
+            anchor = keyboard,
             onClose = { listener.onUiAction("ai_keys_close") },
             onAddKey = { listener.onUiAction("ai_key_add", it) },
             onSelectKey = { listener.onUiAction("ai_key_select", it) },
@@ -2332,10 +2349,11 @@ private val specialColor get() = colors.special
     }
 
     private fun showTranslationApiKeyEntryPopup() {
+        if (translationKeyEntryPopup?.isShowing == true) return
         val content = LinearLayout(context).apply {
-            orientation = HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            orientation = VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
             setPadding(dp(7), dp(6), dp(7), dp(6))
             background = roundedStroke(panelColor, 14, accent, dp(2))
         }
@@ -2364,7 +2382,14 @@ private val specialColor get() = colors.special
             setOnFocusChangeListener { _, focused -> translationApiKeyInputFocused = focused }
         }
         translationApiKeyInput = input
-        content.addView(input, LayoutParams(0, dp(44), 1f).apply { setMargins(dp(2), 0, dp(5), 0) })
+        content.addView(input, LayoutParams(LayoutParams.MATCH_PARENT, dp(44)).apply {
+            bottomMargin = dp(6)
+        })
+        val actions = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+        }
         val done = actionButton(label("تم", "Done"), accent, Color.WHITE) {
             val entered = input.text?.toString().orEmpty()
             input.text?.clear()
@@ -2373,12 +2398,19 @@ private val specialColor get() = colors.special
             translationKeyEntryPopup = null
             translationApiKeyInput = null
             translationApiKeyDoneButton = null
+            translationApiKeyPasteButton = null
             if (entered.isNotBlank()) listener.onUiAction("translation_key_add", entered)
             post { if (selectedPanel == "translation_keys") showTranslationKeysPopup() }
         }
         translationApiKeyDoneButton = done
-        content.addView(done, LayoutParams(dp(64), dp(40)))
-        val popup = PopupWindow(content, width, LayoutParams.WRAP_CONTENT, true).apply {
+        val paste = actionButton(label("لصق", "Paste"), specialColor, textColor) {
+            pasteLatestClipboardText(context, input)
+        }
+        translationApiKeyPasteButton = paste
+        actions.addView(done, LayoutParams(0, dp(40), 1f).apply { marginEnd = dp(4) })
+        actions.addView(paste, LayoutParams(0, dp(40), 1f).apply { marginStart = dp(4) })
+        content.addView(actions, LayoutParams(LayoutParams.MATCH_PARENT, dp(40)))
+        val popup = PopupWindow(content, width, LayoutParams.WRAP_CONTENT, false).apply {
             isOutsideTouchable = true
             setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
             elevation = dp(12).toFloat()
@@ -2389,12 +2421,14 @@ private val specialColor get() = colors.special
             translationApiKeyInput?.text?.clear()
             translationApiKeyInput = null
             translationApiKeyDoneButton = null
+            translationApiKeyPasteButton = null
             translationKeyEntryPopup = null
             if (selectedPanel == "translation_keys" && translationKeysPopup?.isShowing != true) {
                 post { if (selectedPanel == "translation_keys") showTranslationKeysPopup() }
             }
         }
-        popup.showAtLocation(this, Gravity.CENTER, 0, 0)
+        popup.showAboveKeyboard(keyboard)
+        translationKeysPopup?.dismiss()
         input.requestFocus()
         translationApiKeyInputFocused = true
         input.setSelection(input.text.length)
