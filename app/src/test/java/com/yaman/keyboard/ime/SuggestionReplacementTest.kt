@@ -14,6 +14,28 @@ class SuggestionReplacementTest {
         }
     }
 
+    @Test fun replacesOnlyTheCurrentSearchWordAndKeepsSurroundingText() {
+        val text = "search for c tomorrow"
+        val cursor = "search for c".length
+        val replacement = replaceSuggestionWordInText(text, cursor, cursor, "coffee")
+        assertEquals("search for coffee tomorrow", replacement.text)
+        assertEquals("search for coffee".length, replacement.cursor)
+    }
+
+    @Test fun replacesTheWholeCurrentWordWhenTheCursorIsInsideIt() {
+        val text = "I chose color today"
+        val cursor = "I chose col".length
+        val replacement = replaceSuggestionWordInText(text, cursor, cursor, "colour")
+        assertEquals("I chose colour today", replacement.text)
+        assertEquals("I chose colour".length, replacement.cursor)
+    }
+
+    @Test fun anExplicitSelectionChangesOnlyThatSelection() {
+        val replacement = replaceSuggestionWordInText("one two three", 4, 7, "second")
+        assertEquals("one second three", replacement.text)
+        assertEquals("one second".length, replacement.cursor)
+    }
+
     @Test fun replacesAWholePrefixLongerThanTheOldCursorWindow() {
         val prefix = "ع".repeat(256)
         val plan = suggestionReplacementPlan("قبل $prefix", "", "على")

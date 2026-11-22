@@ -45,6 +45,27 @@ class GoogleSearchPanelViewInstrumentedTest {
     }
 
     @Test(timeout = 30_000L)
+    fun choosingSearchSuggestionReplacesOnlyTheCurrentWord() {
+        val scenario = ActivityScenario.launch(GoogleSearchTestHostActivity::class.java)
+        var panel: GoogleSearchPanelView? = null
+        try {
+            scenario.onActivity { activity ->
+                val view = GoogleSearchPanelView(activity, onReturnToKeyboard = {})
+                panel = view
+                activity.setContentView(view)
+                view.setQuery("search for c tomorrow")
+                view.queryInputForTesting.setSelection("search for c".length)
+                view.replaceCurrentWordWithSuggestion("coffee")
+                assertEquals("search for coffee tomorrow", view.queryTextForTesting)
+                assertEquals("search for coffee".length, view.queryInputForTesting.selectionStart)
+            }
+        } finally {
+            panel?.let { view -> runCatching { scenario.onActivity { view.destroy() } } }
+            runCatching { scenario.close() }
+        }
+    }
+
+    @Test(timeout = 30_000L)
     fun focusingSearchInputRequestsKeyboard() {
         val scenario = ActivityScenario.launch(GoogleSearchTestHostActivity::class.java)
         val keyboardRequested = CountDownLatch(1)

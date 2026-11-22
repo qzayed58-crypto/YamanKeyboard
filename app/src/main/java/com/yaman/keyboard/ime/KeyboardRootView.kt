@@ -583,6 +583,10 @@ private val specialColor get() = colors.special
         googleSearchPanel?.setQuery(query)
     }
 
+    fun applyGoogleSearchSuggestion(suggestion: String) {
+        googleSearchPanel?.replaceCurrentWordWithSuggestion(suggestion)
+    }
+
     fun submitGoogleSearch() {
         googleSearchPanel?.submitSearch()
     }

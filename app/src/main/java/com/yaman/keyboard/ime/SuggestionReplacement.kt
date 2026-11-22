@@ -23,6 +23,39 @@ internal fun suggestionContextMayContinueWord(text: String): Boolean {
         first == '\'' || first == '’'
 }
 
+internal data class SuggestionTextReplacement(val text: String, val cursor: Int)
+
+internal fun replaceSuggestionWordInText(
+    text: String,
+    selectionStart: Int,
+    selectionEnd: Int,
+    suggestion: String,
+): SuggestionTextReplacement {
+    var start = minOf(selectionStart, selectionEnd).coerceIn(0, text.length)
+    var end = maxOf(selectionStart, selectionEnd).coerceIn(0, text.length)
+    if (start == end) {
+        var wordStart = start
+        var wordEnd = start
+        while (wordStart > 0 && isSuggestionWordCharacter(text[wordStart - 1])) wordStart--
+        while (wordEnd < text.length && isSuggestionWordCharacter(text[wordEnd])) wordEnd++
+        if (wordStart != wordEnd) {
+            start = wordStart
+            end = wordEnd
+        }
+    }
+    val replaced = text.substring(0, start) + suggestion + text.substring(end)
+    return SuggestionTextReplacement(replaced, start + suggestion.length)
+}
+
+private fun isSuggestionWordCharacter(char: Char): Boolean {
+    val category = Character.getType(char)
+    return char.isLetter() ||
+        category == Character.NON_SPACING_MARK.toInt() ||
+        category == Character.COMBINING_SPACING_MARK.toInt() ||
+        category == Character.ENCLOSING_MARK.toInt() ||
+        char == '\'' || char == '’'
+}
+
 internal fun suggestionReplacementPlan(
     beforeCursor: String,
     afterCursor: String,

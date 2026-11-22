@@ -70,6 +70,17 @@ jobs:
           disable-animations: true
           script: gradle connectedDebugAndroidTest -PemulatorTest=true --stacktrace
 
+      - name: Upload Android instrumentation test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: yaman-keyboard-android-test-reports
+          path: |
+            app/build/outputs/androidTest-results/connected/debug/**
+            app/build/reports/androidTests/connected/debug/**
+          if-no-files-found: ignore
+          retention-days: 3
+
       - uses: actions/upload-artifact@v4
         with:
           name: yaman-keyboard-debug

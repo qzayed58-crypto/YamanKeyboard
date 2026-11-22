@@ -344,6 +344,18 @@ internal class GoogleSearchPanelView(
         onSearchInputActivated()
     }
 
+    fun replaceCurrentWordWithSuggestion(suggestion: String) {
+        if (destroyed || suggestion.isEmpty()) return
+        val text = queryInput.text?.toString().orEmpty()
+        val start = queryInput.selectionStart.takeIf { it >= 0 } ?: text.length
+        val end = queryInput.selectionEnd.takeIf { it >= 0 } ?: start
+        val replacement = replaceSuggestionWordInText(text, start, end, suggestion)
+        queryInput.setText(replacement.text)
+        queryInput.setSelection(replacement.cursor.coerceIn(0, queryInput.text.length))
+        queryInput.requestFocus()
+        onSearchInputActivated()
+    }
+
     fun submitSearch() {
         if (destroyed) return
         val url = GoogleSearchUrlPolicy.searchUrl(initialUrl, queryInput.text.toString().trim())

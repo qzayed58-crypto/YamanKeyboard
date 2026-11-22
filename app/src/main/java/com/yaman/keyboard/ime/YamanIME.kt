@@ -653,7 +653,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 }
             }
             "google_search_close" -> closeGoogleSearch(refreshUi = false)
-            "google_suggestion" -> root?.setGoogleSearchQuery(value)
+            "google_suggestion" -> root?.applyGoogleSearchSuggestion(value)
             "google_search_show_keyboard" -> root?.setGoogleSearchKeyboardVisible(true)
             "google_search_hide_keyboard" -> root?.setGoogleSearchKeyboardVisible(false)
             "ai_close" -> {
