@@ -42,16 +42,21 @@ internal object GoogleSearchSession {
 internal class GoogleSearchPanelView(
     context: Context,
     private val onReturnToKeyboard: () -> Unit,
+    private val initialUrl: String = GOOGLE_HOME_URL,
+    private val loadTimeoutMs: Long = LOAD_TIMEOUT_MS,
 ) : FrameLayout(context) {
     private val handler = Handler(Looper.getMainLooper())
     private var destroyed = false
-    private var loading = false
-    private var loadFailed = false
+    @Volatile private var loading = false
+    @Volatile private var loadFailed = false
     private val webView: WebView
     private val queryInput: EditText
     private lateinit var progress: ProgressBar
     private lateinit var errorMessage: TextView
     private lateinit var loadTimeout: Runnable
+    internal val isLoadingForTesting: Boolean get() = loading
+    internal val hasLoadFailedForTesting: Boolean get() = loadFailed
+    internal val queryTextForTesting: String get() = queryInput.text?.toString().orEmpty()
     private val isArabic: Boolean
         get() {
             val language = context.getSharedPreferences(KeyboardPreferences.FILE, Context.MODE_PRIVATE)
@@ -147,13 +152,7 @@ internal class GoogleSearchPanelView(
             }
             webViewClient = object : WebViewClient() {
                 override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
-                    loading = true
-                    loadFailed = false
-                    this@GoogleSearchPanelView.errorMessage.visibility = View.GONE
-                    this@GoogleSearchPanelView.progress.progress = 0
-                    this@GoogleSearchPanelView.progress.visibility = View.VISIBLE
-                    handler.removeCallbacks(loadTimeout)
-                    handler.postDelayed(loadTimeout, LOAD_TIMEOUT_MS)
+                    this@GoogleSearchPanelView.onNavigationStarted()
                 }
 
                 override fun onPageFinished(view: WebView?, url: String?) {
@@ -206,20 +205,23 @@ internal class GoogleSearchPanelView(
 
         loadTimeout = Runnable {
             if (loading && !destroyed) {
-                webView.stopLoading()
                 showLoadError()
             }
         }
 
         CookieManager.getInstance().setAcceptCookie(true)
-        webView.loadUrl(GOOGLE_HOME_URL)
+        startLoading(initialUrl)
     }
 
     fun appendText(value: String) {
         if (destroyed || value.isEmpty()) return
         val editable = queryInput.text
-        val start = minOf(queryInput.selectionStart, queryInput.selectionEnd).coerceIn(0, editable.length)
-        val end = maxOf(queryInput.selectionStart, queryInput.selectionEnd).coerceIn(0, editable.length)
+        val selectionStart = queryInput.selectionStart
+        val selectionEnd = queryInput.selectionEnd
+        val start = if (selectionStart < 0 || selectionEnd < 0) editable.length
+            else minOf(selectionStart, selectionEnd).coerceIn(0, editable.length)
+        val end = if (selectionStart < 0 || selectionEnd < 0) editable.length
+            else maxOf(selectionStart, selectionEnd).coerceIn(0, editable.length)
         editable.replace(start, end, value)
         queryInput.setSelection((start + value.length).coerceAtMost(editable.length))
         queryInput.requestFocus()
@@ -228,8 +230,12 @@ internal class GoogleSearchPanelView(
     fun deleteBackward() {
         if (destroyed) return
         val editable = queryInput.text
-        val start = minOf(queryInput.selectionStart, queryInput.selectionEnd).coerceIn(0, editable.length)
-        val end = maxOf(queryInput.selectionStart, queryInput.selectionEnd).coerceIn(0, editable.length)
+        val selectionStart = queryInput.selectionStart
+        val selectionEnd = queryInput.selectionEnd
+        val start = if (selectionStart < 0 || selectionEnd < 0) editable.length
+            else minOf(selectionStart, selectionEnd).coerceIn(0, editable.length)
+        val end = if (selectionStart < 0 || selectionEnd < 0) editable.length
+            else maxOf(selectionStart, selectionEnd).coerceIn(0, editable.length)
         if (start != end) {
             editable.delete(start, end)
             queryInput.setSelection(start)
@@ -248,16 +254,33 @@ internal class GoogleSearchPanelView(
         queryInput.requestFocus()
     }
 
+    private fun startLoading(url: String) {
+        if (destroyed) return
+        loading = true
+        loadFailed = false
+        errorMessage.visibility = View.GONE
+        progress.progress = 0
+        progress.visibility = View.VISIBLE
+        handler.removeCallbacks(loadTimeout)
+        handler.postDelayed(loadTimeout, loadTimeoutMs.coerceAtLeast(1L))
+        webView.loadUrl(url)
+    }
+
+    private fun onNavigationStarted() {
+        loading = true
+        loadFailed = false
+        errorMessage.visibility = View.GONE
+        progress.progress = 0
+        progress.visibility = View.VISIBLE
+        handler.removeCallbacks(loadTimeout)
+        handler.postDelayed(loadTimeout, loadTimeoutMs.coerceAtLeast(1L))
+    }
+
     fun submitSearch() {
         if (destroyed) return
         val query = queryInput.text.toString().trim()
         val url = if (query.isBlank()) GOOGLE_HOME_URL else "$GOOGLE_SEARCH_URL${URLEncoder.encode(query, StandardCharsets.UTF_8.name())}"
-        loadFailed = false
-        loading = true
-        errorMessage.visibility = View.GONE
-        progress.progress = 0
-        progress.visibility = View.VISIBLE
-        webView.loadUrl(url)
+        startLoading(url)
     }
 
     fun destroy() {
@@ -273,12 +296,13 @@ internal class GoogleSearchPanelView(
     }
 
     private fun showLoadError() {
-        if (destroyed) return
+        if (destroyed || !loading) return
         loading = false
         loadFailed = true
         handler.removeCallbacks(loadTimeout)
         progress.visibility = View.GONE
         errorMessage.visibility = View.VISIBLE
+        webView.stopLoading()
     }
 
     companion object {

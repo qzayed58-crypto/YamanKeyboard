@@ -11,6 +11,7 @@ android {
         applicationId = "com.yaman.keyboard"
         minSdk = 24
         targetSdk = 34
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a") }
         versionCode = providers.gradleProperty("versionCode").orElse("69").get().toInt()
         versionName = providers.gradleProperty("versionName").orElse("0.1.69").get()
@@ -52,4 +53,7 @@ dependencies {
     implementation("com.google.mlkit:language-id:17.0.6")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+    androidTestImplementation("androidx.test:core:1.6.1")
 }

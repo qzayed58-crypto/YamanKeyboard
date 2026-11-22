@@ -49,6 +49,15 @@ jobs:
       - name: Unit tests + debug APK
         run: gradle testDebugUnitTest assembleDebug --stacktrace
 
+      - name: Google search panel emulator smoke test
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: arm64-v8a
+          disable-animations: true
+          script: gradle connectedDebugAndroidTest --stacktrace
+
       - uses: actions/upload-artifact@v4
         with:
           name: yaman-keyboard-debug
