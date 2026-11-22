@@ -202,6 +202,11 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     }
 
     override fun onKey(action: KeyAction) {
+        if (GoogleSearchSession.active) {
+            handleGoogleSearchKey(action)
+            refresh()
+            return
+        }
         if (root?.translationKeyInputFocused == true) {
             when (action) {
                 KeyAction.Shift -> {
@@ -316,6 +321,41 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             .apply()
     }
 
+    private fun handleGoogleSearchKey(action: KeyAction) {
+        val ic = currentInputConnection ?: return
+        when (action) {
+            is KeyAction.Text -> {
+                val text = if (shift != ShiftState.OFF && lang.latin) action.text.uppercase() else action.text
+                ic.commitText(text, 1)
+                if (shift == ShiftState.ON) shift = ShiftState.OFF
+            }
+            KeyAction.Space -> ic.commitText(" ", 1)
+            KeyAction.Backspace -> ic.deleteSurroundingTextInCodePoints(1, 0)
+            KeyAction.Enter -> handleEnter()
+            KeyAction.Shift -> {
+                val now = SystemClock.uptimeMillis()
+                shift = when {
+                    now - lastShiftTap < 350 -> ShiftState.CAPS
+                    shift == ShiftState.OFF -> ShiftState.ON
+                    else -> ShiftState.OFF
+                }
+                lastShiftTap = now
+            }
+            KeyAction.SwitchSymbols -> { symbols = true; symbolPage = 0; symbolShifted = false }
+            KeyAction.SwitchHarakat -> harakat = !harakat
+            KeyAction.SwitchLetters -> { symbols = false; symbolPage = 0; symbolShifted = false }
+            KeyAction.ToggleSymbolPage -> { symbolPage = 1 - symbolPage; symbolShifted = false }
+            KeyAction.ToggleSymbolShift -> symbolShifted = !symbolShifted
+            KeyAction.SwitchLanguage -> {
+                lang = Lang.fromId(KeyboardLanguagePolicy.nextLanguage(lang.id, prefs.enabledKeyboardLanguages))
+                symbols = false
+                symbolPage = 0
+                symbolShifted = false
+                shift = ShiftState.OFF
+            }
+        }
+    }
+
     override fun onUiAction(action: String, value: String) {
         var showOfflineNotice = false
         val panelWhenActionBegan = activePanel
@@ -332,6 +372,20 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             "tool" -> {
                 if (value == "mic") {
                     toggleDictation(TARGET_HOST)
+                } else if (value == "google") {
+                    if (activePanel == "translate") cancelTranslation()
+                    activePanel = "google"
+                    GoogleSearchSession.begin(if (isSensitiveInput()) null else currentInputConnection)
+                    runCatching { GoogleSearchActivity.launch(this) }
+                        .onFailure {
+                            GoogleSearchSession.end()
+                            activePanel = null
+                            Toast.makeText(
+                                this,
+                                if (prefs.appLanguage == "ar") "تعذّر فتح بحث Google." else "Could not open Google Search.",
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                        }
                 } else {
                     val id = if (value == "tr") "translate" else value
                     if (id == "translate" && activePanel != "translate" && !hasInternetConnection()) showOfflineNotice = true
@@ -544,7 +598,9 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         }
     }
 
-    private fun enterLabel(): String = EnterButtonPolicy.label(
+    private fun enterLabel(): String = if (GoogleSearchSession.active) {
+        if (prefs.appLanguage == "ar") "بحث" else "Search"
+    } else EnterButtonPolicy.label(
         translationPanelOpen = activePanel == "translate",
         inputLanguage = EnterButtonPolicy.translationSourceLanguage(translationDraft, lang),
         editorAction = currentInputEditorInfo?.imeOptions?.and(EditorInfo.IME_MASK_ACTION) ?: EditorInfo.IME_ACTION_UNSPECIFIED,
@@ -554,20 +610,21 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         val v = root ?: return
         val current = prefs
         val layout = if (symbols) KeyboardLayouts.symbolsFor(lang, symbolPage, symbolShifted) else lang.layout
-        val candidates = currentSuggestions(current)
+        val candidates = if (GoogleSearchSession.active) emptyList() else currentSuggestions(current)
         v.render(current, layout, shift, enterLabel(), lang, candidates, visibleClips().map { it.text to it.pinned },
             recentEmojis.toList(), quranHistory.toList(), translationDraft, translationSelectionStart, translationSelectionEnd,
             translationStatus, dictationActive, dictationTarget, harakatPopupOpen = harakat,
             apiKeys = cachedTranslationApiKeySummaries,
             apiKeyStatus = translationApiKeyStatus,
             apiFreeTierAcknowledged = localPrefs.getBoolean("translation_api_free_tier_ack_v1", false))
+        v.setGoogleSearchMode(GoogleSearchSession.active)
         v.setPanel(activePanel)
         v.setExpandedSuggestionMode(
             active = shouldShowExpandedSuggestionToolbar(
                 sevenSuggestions = current.sevenSuggestions,
                 hasInputText = hasNonEmptyActiveInput(),
                 candidateCount = candidates.size,
-            ) && !suggestionToolbarDismissed &&
+            ) && !GoogleSearchSession.active && !suggestionToolbarDismissed &&
                 (activePanel == null || activePanel == "translate"),
         )
     }

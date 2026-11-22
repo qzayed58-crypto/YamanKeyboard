@@ -72,6 +72,7 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
     private val translationMicIcon = ImageView(context)
     private val translationStatusView = TextView(context).apply { visibility = GONE; maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
     private val body = FrameLayout(context)
+    private var googleSearchMode = false
     private val letterShortcutStore = LetterShortcutStore(context)
     private val keyboard = KeyboardView(context).apply {
         listener = object : KeyboardView.Listener {
@@ -394,6 +395,14 @@ private val specialColor get() = colors.special
         renderBody()
     }
 
+    fun setGoogleSearchMode(active: Boolean) {
+        if (googleSearchMode == active) return
+        googleSearchMode = active
+        renderToolbar()
+        renderSuggestions()
+        renderBody()
+    }
+
     fun clearCalculatorInput() {
         calculatorExpression = ""
         calculatorShowSteps = false
@@ -446,6 +455,8 @@ private val specialColor get() = colors.special
 
     private fun renderToolbar() {
         toolbar.removeAllViews()
+        toolbar.visibility = if (googleSearchMode) View.GONE else View.VISIBLE
+        if (googleSearchMode) return
         if (isExpandedSuggestionToolbarVisible()) {
             renderExpandedSuggestionToolbar()
             return
@@ -455,6 +466,8 @@ private val specialColor get() = colors.special
             "quran" to com.yaman.keyboard.R.drawable.ic_tool_quran,
             "clip" to com.yaman.keyboard.R.drawable.ic_tool_clipboard,
             "emo" to com.yaman.keyboard.R.drawable.ic_tool_emoji,
+            "calculator" to com.yaman.keyboard.R.drawable.ic_tool_calculator,
+            "google" to com.yaman.keyboard.R.drawable.ic_tool_google_search,
             "tr" to com.yaman.keyboard.R.drawable.ic_tool_translate,
             "mic" to com.yaman.keyboard.R.drawable.ic_tool_microphone,
         )
@@ -463,6 +476,8 @@ private val specialColor get() = colors.special
             "quran" to label("المصحف الشريف", "Qur'an"),
             "clip" to label("الحافظة", "Clipboard"),
             "emo" to label("الرموز التعبيرية", "Emoji"),
+            "calculator" to label("الحاسبة", "Calculator"),
+            "google" to label("بحث Google", "Google Search"),
             "tr" to label("الترجمة", "Translate"),
             "mic" to label("الإملاء الصوتي", "Voice typing"),
         )
@@ -594,6 +609,10 @@ private val specialColor get() = colors.special
 
     private fun renderSuggestions() {
         suggestions.removeAllViews()
+        if (googleSearchMode) {
+            suggestions.visibility = View.GONE
+            return
+        }
         suggestions.visibility = if (suggestionsNow.isEmpty() || keyboardLayout.id !in setOf("en", "ar") || (selectedPanel != null && selectedPanel != "translate")) View.GONE else View.VISIBLE
         if (suggestions.visibility == View.GONE) return
         val arabicSuggestions = keyboardLayout.id == "ar"

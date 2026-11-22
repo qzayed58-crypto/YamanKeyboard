@@ -22,7 +22,7 @@ data class KeyboardPreferences(
 ) {
     companion object {
         const val FILE = "yaman_prefs"
-        val DEFAULT_TOOLBAR = listOf("set", "quran", "clip", "emo", "tr", "mic")
+        val DEFAULT_TOOLBAR = listOf("set", "quran", "clip", "emo", "calculator", "google", "tr", "mic")
 
         fun read(context: Context): KeyboardPreferences {
             val p = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
@@ -93,11 +93,24 @@ internal fun normalizeToolbarOrder(order: List<String>?): List<String> {
     val result = order?.filter { it in valid }?.distinct()?.toMutableList() ?: return defaults
     if (result.isEmpty()) return defaults
     defaults.filterNot { it in result }.forEach { missing ->
-        if (missing == "quran") {
-            val settingsPosition = result.indexOf("set")
-            if (settingsPosition >= 0) result.add(settingsPosition + 1, missing) else result.add(missing)
-        } else {
-            result.add(missing)
+        when (missing) {
+            "quran" -> {
+                val settingsPosition = result.indexOf("set")
+                if (settingsPosition >= 0) result.add(settingsPosition + 1, missing) else result.add(missing)
+            }
+            "calculator" -> {
+                val translationPosition = result.indexOf("tr")
+                if (translationPosition >= 0) result.add(translationPosition, missing) else result.add(missing)
+            }
+            "google" -> {
+                val calculatorPosition = result.indexOf("calculator")
+                if (calculatorPosition >= 0) result.add(calculatorPosition + 1, missing)
+                else {
+                    val translationPosition = result.indexOf("tr")
+                    if (translationPosition >= 0) result.add(translationPosition, missing) else result.add(missing)
+                }
+            }
+            else -> result.add(missing)
         }
     }
     return result
