@@ -51,6 +51,7 @@ internal class GoogleSearchPanelView(
     private val queryInput: EditText
     private val progress: ProgressBar
     private val errorMessage: TextView
+    private lateinit var loadTimeout: Runnable
     private val isArabic: Boolean
         get() {
             val language = context.getSharedPreferences(KeyboardPreferences.FILE, Context.MODE_PRIVATE)
@@ -60,13 +61,6 @@ internal class GoogleSearchPanelView(
         }
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density + 0.5f).toInt()
-
-    private val loadTimeout = Runnable {
-        if (loading && !destroyed) {
-            webView.stopLoading()
-            showLoadError()
-        }
-    }
 
     init {
         setBackgroundColor(Color.WHITE)
@@ -147,17 +141,17 @@ internal class GoogleSearchPanelView(
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) settings.safeBrowsingEnabled = true
             webChromeClient = object : WebChromeClient() {
                 override fun onProgressChanged(view: WebView?, newProgress: Int) {
-                    progress.progress = newProgress.coerceIn(0, 100)
-                    if (newProgress >= 100 && !loading) progress.visibility = View.GONE
+                    this@GoogleSearchPanelView.progress.progress = newProgress.coerceIn(0, 100)
+                    if (newProgress >= 100 && !loading) this@GoogleSearchPanelView.progress.visibility = View.GONE
                 }
             }
             webViewClient = object : WebViewClient() {
                 override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
                     loading = true
                     loadFailed = false
-                    errorMessage.visibility = View.GONE
-                    progress.progress = 0
-                    progress.visibility = View.VISIBLE
+                    this@GoogleSearchPanelView.errorMessage.visibility = View.GONE
+                    this@GoogleSearchPanelView.progress.progress = 0
+                    this@GoogleSearchPanelView.progress.visibility = View.VISIBLE
                     handler.removeCallbacks(loadTimeout)
                     handler.postDelayed(loadTimeout, LOAD_TIMEOUT_MS)
                 }
@@ -165,8 +159,8 @@ internal class GoogleSearchPanelView(
                 override fun onPageFinished(view: WebView?, url: String?) {
                     loading = false
                     handler.removeCallbacks(loadTimeout)
-                    progress.visibility = View.GONE
-                    if (!loadFailed) errorMessage.visibility = View.GONE
+                    this@GoogleSearchPanelView.progress.visibility = View.GONE
+                    if (!loadFailed) this@GoogleSearchPanelView.errorMessage.visibility = View.GONE
                 }
 
                 @Suppress("DEPRECATION")
@@ -180,11 +174,6 @@ internal class GoogleSearchPanelView(
                     error: android.webkit.WebResourceError?,
                 ) {
                     if (request?.isForMainFrame != false) showLoadError()
-                }
-
-                @Suppress("DEPRECATION")
-                override fun onReceivedHttpError(view: WebView?, url: String?, statusCode: Int, description: String?) {
-                    if (statusCode >= 400 && url == view?.url) showLoadError()
                 }
 
                 override fun onReceivedHttpError(
@@ -214,6 +203,13 @@ internal class GoogleSearchPanelView(
             visibility = View.GONE
         }
         pageFrame.addView(errorMessage, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+
+        loadTimeout = Runnable {
+            if (loading && !destroyed) {
+                webView.stopLoading()
+                showLoadError()
+            }
+        }
 
         CookieManager.getInstance().setAcceptCookie(true)
         webView.loadUrl(GOOGLE_HOME_URL)
@@ -270,7 +266,7 @@ internal class GoogleSearchPanelView(
         loading = false
         handler.removeCallbacks(loadTimeout)
         webView.stopLoading()
-        webView.setWebViewClient(null)
+        webView.setWebViewClient(WebViewClient())
         webView.setWebChromeClient(null)
         (webView.parent as? ViewGroup)?.removeView(webView)
         webView.destroy()
