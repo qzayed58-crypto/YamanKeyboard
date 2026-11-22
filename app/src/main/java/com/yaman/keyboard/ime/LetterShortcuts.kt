@@ -2,16 +2,21 @@ package com.yaman.keyboard.ime
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.yaman.keyboard.sync.YamanSync
 
 /**
- * Letter shortcuts live in their own private preferences file. This store is not read by
- * SuggestionEngine or CommunitySuggestions and never queues or uploads shortcut phrases.
+ * Letter shortcuts live in their own private preferences file, separate from clipboard,
+ * authentication, and suggestion data. The preferences are explicitly included in YamanSync.
  */
-class LetterShortcutStore internal constructor(private val storage: LetterShortcutStorage) {
+class LetterShortcutStore internal constructor(
+    private val storage: LetterShortcutStorage,
+    private val onChanged: () -> Unit = {},
+) {
     constructor(context: Context) : this(
         SharedPreferencesLetterShortcutStorage(
             context.getSharedPreferences(PREFERENCES_FILE, Context.MODE_PRIVATE),
         ),
+        { YamanSync.onLocalDataChanged(context.applicationContext) },
     )
 
     fun defaultPhrase(language: String, letter: String): String? {
@@ -34,31 +39,34 @@ class LetterShortcutStore internal constructor(private val storage: LetterShortc
             .distinct()
     }
 
-    fun add(language: String, letter: String, rawPhrase: String): AddResult {
-        val key = entryKey(language, letter) ?: return AddResult.INVALID_LETTER
+    fun add(language: String, letter: String, rawPhrase: String): AddResult = synchronized(YamanSync.identityLock) {
+        val key = entryKey(language, letter) ?: return@synchronized AddResult.INVALID_LETTER
         val phrase = rawPhrase.replace('\n', ' ').replace('\r', ' ').trim()
-        if (phrase.isEmpty()) return AddResult.EMPTY
-        if (phrase.codePointCount(0, phrase.length) > MAX_PHRASE_CODE_POINTS) return AddResult.TOO_LONG
-        if (phrase == defaultPhrase(language, letter)) return AddResult.ALREADY_EXISTS
+        if (phrase.isEmpty()) return@synchronized AddResult.EMPTY
+        if (phrase.codePointCount(0, phrase.length) > MAX_PHRASE_CODE_POINTS) return@synchronized AddResult.TOO_LONG
+        if (phrase == defaultPhrase(language, letter)) return@synchronized AddResult.ALREADY_EXISTS
         val existing = customPhrases(language, letter)
-        if (phrase in existing) return AddResult.ALREADY_EXISTS
+        if (phrase in existing) return@synchronized AddResult.ALREADY_EXISTS
         storage.putString(customKey(key), (existing + phrase).joinToString("\n"))
-        return AddResult.ADDED
+        onChanged()
+        AddResult.ADDED
     }
 
     /** Removes a user phrase or hides this letter's built-in phrase after explicit confirmation. */
-    fun remove(language: String, letter: String, phrase: String): Boolean {
-        val key = entryKey(language, letter) ?: return false
+    fun remove(language: String, letter: String, phrase: String): Boolean = synchronized(YamanSync.identityLock) {
+        val key = entryKey(language, letter) ?: return@synchronized false
         val builtIn = defaultPhrase(language, letter)
         if (phrase == builtIn && isDefaultVisible(language, letter)) {
             storage.putString(hiddenDefaultKey(key), "1")
-            return true
+            onChanged()
+            return@synchronized true
         }
         val existing = customPhrases(language, letter)
-        if (phrase !in existing) return false
+        if (phrase !in existing) return@synchronized false
         val remaining = existing.filterNot { it == phrase }
         storage.putString(customKey(key), remaining.takeIf { it.isNotEmpty() }?.joinToString("\n"))
-        return true
+        onChanged()
+        true
     }
 
     enum class AddResult { ADDED, EMPTY, TOO_LONG, ALREADY_EXISTS, INVALID_LETTER }

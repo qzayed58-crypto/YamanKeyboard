@@ -30,6 +30,7 @@ import com.yaman.keyboard.translate.TranslationApiKeyStore
 import com.yaman.keyboard.translate.TranslationLanguages
 import com.yaman.keyboard.translate.TranslationProvider
 import com.yaman.keyboard.translate.TranslationProviderPolicy
+import com.yaman.keyboard.sync.YamanSync
 import org.json.JSONArray
 import org.json.JSONObject
 import java.lang.ref.WeakReference
@@ -40,6 +41,7 @@ import java.util.Locale
 class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootView.Listener {
 
     private var root: KeyboardRootView? = null
+    @Volatile private var imeDestroyed = false
     private var lang = Lang.EN
     private var symbols = false
     private var symbolPage = 0
@@ -99,8 +101,15 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private val learnedWords: LinkedHashMap<String, Int> get() = learnedWordsByLanguage.getValue(lang)
     private val learnedNextWords: LinkedHashMap<String, LinkedHashMap<String, Int>> get() = learnedNextWordsByLanguage.getValue(lang)
     private val learnedRecentNextWords: LinkedHashMap<String, MutableList<String>> get() = learnedRecentNextWordsByLanguage.getValue(lang)
-    private val arabicDialectSuggestions by lazy { ArabicDialectSuggestions.load(this) }
-    private val suggestionEngine by lazy { SuggestionEngine.load(this, arabicDialectSuggestions) }
+    @Volatile private var arabicDialectSuggestions = ArabicDialectSuggestions.empty()
+    @Volatile private var suggestionEngine: SuggestionEngine? = null
+    @Volatile private var dialectCorpusReady = false
+    private val suggestionEngineLoadExecutor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "yaman-suggestion-engine-load").apply {
+            isDaemon = true
+            priority = (Thread.NORM_PRIORITY - 1).coerceAtLeast(Thread.MIN_PRIORITY)
+        }
+    }
     private var skipNextCompletedWordAfterShortcut = false
     private val prefs get() = KeyboardPreferences.read(this)
     private val localPrefs by lazy { getSharedPreferences(KeyboardPreferences.FILE, Context.MODE_PRIVATE) }
@@ -111,17 +120,53 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         super.onCreate()
         clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
         CommunitySuggestions.disable(this)
-        lang = Lang.fromId(prefs.defaultLanguage)
-        loadLocalData()
-        targetLanguage = localPrefs.getString("translate_target", "en") ?: "en"
-        if (!LocalTranslationEngine.isSupported(targetLanguage)) targetLanguage = "en"
-        recentTargetLanguages = localPrefs.getString("recent_translate_targets", "")
-            ?.split(',')?.filter { it.isNotBlank() }.orEmpty()
-        if (recentTargetLanguages.isEmpty()) {
-            recentTargetLanguages = listOf(targetLanguage)
-            localPrefs.edit().putString("recent_translate_targets", targetLanguage).apply()
+        synchronized(YamanSync.identityLock) {
+            // Register the listener and load the initial account profile under the same gate. This
+            // prevents an owner switch between the initial read and listener registration from
+            // leaving a newly-created IME with the previous owner's in-memory learning cache.
+            YamanSync.onRestoreApplied { restoredContext ->
+                if (restoredContext.packageName != packageName) return@onRestoreApplied
+                // YamanSync invokes this while identityLock is held. Reset account-bound state now,
+                // before another key event can mutate it; never wait on the main thread here.
+                if (imeDestroyed) return@onRestoreApplied
+                synchronized(YamanSync.identityLock) {
+                    reloadSyncedLocalData()
+                    lang = Lang.fromId(prefs.defaultLanguage)
+                }
+                mainHandler.post { if (!imeDestroyed) refresh() }
+            }
+            lang = Lang.fromId(prefs.defaultLanguage)
+            loadLocalData()
+            targetLanguage = localPrefs.getString("translate_target", "en") ?: "en"
+            if (!LocalTranslationEngine.isSupported(targetLanguage)) targetLanguage = "en"
+            recentTargetLanguages = localPrefs.getString("recent_translate_targets", "")
+                ?.split(',')?.filter { it.isNotBlank() }.orEmpty()
+            if (recentTargetLanguages.isEmpty()) {
+                recentTargetLanguages = listOf(targetLanguage)
+                localPrefs.edit().putString("recent_translate_targets", targetLanguage).apply()
+            }
         }
+        loadSuggestionEngineInBackground()
         active = WeakReference(this)
+    }
+
+    private fun loadSuggestionEngineInBackground() {
+        suggestionEngineLoadExecutor.execute {
+            val corpus = ArabicDialectSuggestions.load(this).also { it.prepareForKeyboard() }
+            val engine = SuggestionEngine.load(this, corpus)
+            mainHandler.post {
+                if (imeDestroyed) return@post
+                synchronized(YamanSync.identityLock) {
+                    arabicDialectSuggestions = corpus
+                    suggestionEngine = engine
+                    dialectCorpusReady = true
+                    arabicDialectProfile.clear()
+                    favoriteArabicPhrases.clear()
+                    loadArabicDialectLearning()
+                }
+                refresh()
+            }
+        }
     }
 
     override fun onCreateInputView(): View = KeyboardRootView(this, this).also { root = it; refresh() }
@@ -192,10 +237,13 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     }
 
     override fun onDestroy() {
+        imeDestroyed = true
+        YamanSync.onRestoreApplied(null)
         stopDictation(refreshUi = false)
         translationKeyManagerGeneration++
         cancelTranslation()
         translationKeyLookupExecutor.shutdownNow()
+        suggestionEngineLoadExecutor.shutdownNow()
         clearOfflineTranslationNotice()
         translationEngine?.close()
         translationEngine = null
@@ -308,7 +356,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         if (!keepEmojiPanel || keepTranslationPanelVisible) refresh()
     }
 
-    private fun recordManualSuggestionKey(action: KeyAction, insertedText: String? = null) {
+    private fun recordManualSuggestionKey(action: KeyAction, insertedText: String? = null) = synchronized(YamanSync.identityLock) {
         val changed = when (action) {
             is KeyAction.Text -> suggestionSuppression.noteManualInput(insertedText ?: action.text)
             KeyAction.Space -> suggestionSuppression.noteManualInput(insertedText ?: " ")
@@ -322,10 +370,11 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         if (changed) persistSuggestionSuppression()
     }
 
-    private fun persistSuggestionSuppression() {
+    private fun persistSuggestionSuppression() = synchronized(YamanSync.identityLock) {
         localPrefs.edit()
             .putStringSet("suppressed_suggestions", suggestionSuppression.hiddenCandidates())
             .apply()
+        notifySyncDataChanged("suppressed_suggestions")
     }
 
     private fun closeGoogleSearch(refreshUi: Boolean = true) {
@@ -467,6 +516,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 val key = value.substringBefore('|')
                 val v = value.substringAfter('|', "")
                 KeyboardPreferences.set(this, key, v)
+                if (ImeSyncPolicy.isSyncablePreference(key)) notifySyncDataChanged(key)
                 if (key == "seven_suggestions" && v == "true") suggestionToolbarDismissed = false
                 if (key == "default_language") lang = Lang.fromId(prefs.defaultLanguage)
                 if (key == "enabled_keyboard_languages" && lang.id !in prefs.enabledKeyboardLanguages) {
@@ -476,8 +526,11 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                     autoCap()
                 }
             }
+            "yaman_account_open" -> runCatching {
+                startActivity(Intent(this, com.yaman.keyboard.AccountActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
             "height_mode" -> activePanel = null
-            "toolbar_order" -> KeyboardPreferences.set(this, "toolbar_order", value)
+            "toolbar_order" -> { KeyboardPreferences.set(this, "toolbar_order", value); notifySyncDataChanged("toolbar_order") }
             "suggest" -> {
                 suggestionSuppression.resetManualProgress()
                 acceptSuggestion(value)
@@ -487,7 +540,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 activePanel = "translate"
                 replaceTranslationSuggestion(value)
             }
-            "delete_suggestion" -> {
+            "delete_suggestion" -> synchronized(YamanSync.identityLock) {
                 if (suggestionSuppression.suppress(value)) persistSuggestionSuppression()
                 refresh()
             }
@@ -525,10 +578,13 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                     val input = currentInputConnection
                     if (verse != null && input?.commitText(verse.insertionText, 1) == true) {
                         suggestionSuppression.resetManualProgress()
-                        val updatedHistory = QuranSearch.addToHistory(quranHistory, verse.referenceKey)
-                        quranHistory.clear()
-                        quranHistory.addAll(updatedHistory)
-                        localPrefs.edit().putString("quran_history", JSONArray(quranHistory).toString()).apply()
+                        synchronized(YamanSync.identityLock) {
+                            val updatedHistory = QuranSearch.addToHistory(quranHistory, verse.referenceKey)
+                            quranHistory.clear()
+                            quranHistory.addAll(updatedHistory)
+                            localPrefs.edit().putString("quran_history", JSONArray(quranHistory).toString()).apply()
+                            notifySyncDataChanged("quran_history")
+                        }
                         activePanel = "quran"
                     }
                 }
@@ -554,11 +610,15 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             }
             "translate_target" -> {
                 targetLanguage = value
-                recentTargetLanguages = TranslationLanguages.recordRecent(recentTargetLanguages, value)
-                localPrefs.edit()
-                    .putString("translate_target", value)
-                    .putString("recent_translate_targets", recentTargetLanguages.joinToString(","))
-                    .apply()
+                synchronized(YamanSync.identityLock) {
+                    recentTargetLanguages = TranslationLanguages.recordRecent(recentTargetLanguages, value)
+                    localPrefs.edit()
+                        .putString("translate_target", value)
+                        .putString("recent_translate_targets", recentTargetLanguages.joinToString(","))
+                        .apply()
+                }
+                notifySyncDataChanged("translate_target")
+                notifySyncDataChanged("recent_translate_targets")
                 cancelTranslation()
                 translationStatus = ""
             }
@@ -702,7 +762,8 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             .filter { isSuggestionLanguageText(it, Lang.AR) }.toList()
         val activePrefixes = activeDialectPrefixes(contextWords, acceptedArabicSuggestionTrail, acceptedArabicPhrasePrefixes)
         if (acceptedArabicPhrasePrefixes.isNotEmpty() && activePrefixes.isEmpty()) clearAcceptedDialectSuggestions()
-        return suggestionEngine.suggest(
+        val engine = suggestionEngine ?: return emptyList()
+        return engine.suggest(
             prefix = prefix,
             beforeWord = context,
             learned = learnedWords,
@@ -785,7 +846,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         it.isWhitespace() || it in ".,!?:;،؛؟()[]{}"
     }
 
-    private fun remember(word: String, contextBefore: String = "") {
+    private fun remember(word: String, contextBefore: String = "") = synchronized(YamanSync.identityLock) {
         if (!prefs.learnWords || isSensitiveInput()) return
         val key = word.trim().lowercase(Locale.ROOT)
         val previousRawToken = contextBefore.trimEnd().split(Regex("\\s+")).lastOrNull().orEmpty()
@@ -864,7 +925,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         acceptedArabicPhrasePrefixes.clear()
     }
 
-    private fun persistArabicDialectLearning(favoritesChanged: Boolean) {
+    private fun persistArabicDialectLearning(favoritesChanged: Boolean) = synchronized(YamanSync.identityLock) {
         val profile = JSONObject()
         arabicDialectProfile.forEach { (dialect, count) -> profile.put(dialect, count) }
         val editor = localPrefs.edit().putString("arabic_dialect_profile", profile.toString())
@@ -874,6 +935,8 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             editor.putString("favorite_arabic_dialect_phrases", favorites.toString())
         }
         editor.apply()
+        notifySyncDataChanged("arabic_dialect_profile")
+        if (favoritesChanged) notifySyncDataChanged("favorite_arabic_dialect_phrases")
     }
 
     private fun loadArabicDialectLearning() {
@@ -910,10 +973,11 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         }
     }
 
-    private fun persistLearnedWords() {
+    private fun persistLearnedWords() = synchronized(YamanSync.identityLock) {
         val editor = localPrefs.edit()
         writeLearnedData(lang, editor)
         editor.apply()
+        notifySyncDataChanged("learned_words_${lang.id}")
     }
 
     private fun writeLearnedData(language: Lang, editor: android.content.SharedPreferences.Editor) {
@@ -947,14 +1011,15 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         activePanel = "emo"
     }
 
-    private fun rememberRecentEmoji(value: String) {
+    private fun rememberRecentEmoji(value: String) = synchronized(YamanSync.identityLock) {
         recentEmojis.remove(value)
         recentEmojis.add(0, value)
         while (recentEmojis.size > 48) recentEmojis.removeAt(recentEmojis.lastIndex)
         localPrefs.edit().putString("recent_emojis", JSONArray(recentEmojis).toString()).apply()
+        notifySyncDataChanged("recent_emojis")
     }
 
-    private fun recordEmojiChoice(beforeCursor: String, emoji: String) {
+    private fun recordEmojiChoice(beforeCursor: String, emoji: String) = synchronized(YamanSync.identityLock) {
         if (isSensitiveInput() || !EmojiContextSuggestions.isEligibleEmoji(emoji)) return
         val context = EmojiContextSuggestions.context(beforeCursor, lang) ?: return
         if (prefs.learnWords) {
@@ -1557,15 +1622,59 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         quranHistory.addAll(normalizedQuranHistory)
         loadLearnedData()
         loadLearnedEmojiContexts()
-        loadArabicDialectLearning()
+        if (dialectCorpusReady) loadArabicDialectLearning()
     }
 
-    private fun persistLearnedEmojiContexts(language: Lang) {
+    private fun reloadSyncedLocalData() {
+        suggestionSuppression.load(
+            runCatching { localPrefs.getStringSet("suppressed_suggestions", emptySet()).orEmpty() }
+                .getOrDefault(emptySet()),
+        )
+        recentEmojis.clear()
+        quranHistory.clear()
+        loadRecentEmojiAndQuranHistory()
+        targetLanguage = localPrefs.getString("translate_target", "en") ?: "en"
+        if (!LocalTranslationEngine.isSupported(targetLanguage)) targetLanguage = "en"
+        recentTargetLanguages = localPrefs.getString("recent_translate_targets", "")
+            ?.split(',')?.filter { it.isNotBlank() }.orEmpty().ifEmpty { listOf(targetLanguage) }
+        learnedWordsByLanguage.values.forEach { it.clear() }
+        learnedNextWordsByLanguage.values.forEach { it.clear() }
+        learnedRecentNextWordsByLanguage.values.forEach { it.clear() }
+        learnedEmojiContextsByLanguage.values.forEach { it.clear() }
+        arabicDialectProfile.clear()
+        favoriteArabicPhrases.clear()
+        clearAcceptedDialectSuggestions()
+        skipNextCompletedWordAfterShortcut = false
+        loadLearnedData()
+        loadLearnedEmojiContexts()
+        if (dialectCorpusReady) loadArabicDialectLearning()
+    }
+
+    private fun loadRecentEmojiAndQuranHistory() {
+        runCatching {
+            val a = JSONArray(localPrefs.getString("recent_emojis", "[]"))
+            for (i in 0 until a.length()) recentEmojis += a.getString(i)
+        }
+        val storedQuranHistory = runCatching {
+            val a = JSONArray(localPrefs.getString("quran_history", "[]"))
+            (0 until a.length()).map { a.getString(it) }
+        }.getOrDefault(emptyList())
+        quranHistory.addAll(storedQuranHistory.asReversed().fold(emptyList<String>()) { current, key ->
+            QuranSearch.addToHistory(current, key)
+        })
+    }
+
+    private fun notifySyncDataChanged(key: String) {
+        if (ImeSyncPolicy.isSyncablePreference(key)) YamanSync.onLocalDataChanged(applicationContext)
+    }
+
+    private fun persistLearnedEmojiContexts(language: Lang) = synchronized(YamanSync.identityLock) {
         val serialized = JSONObject()
         learnedEmojiContextsByLanguage.getValue(language).forEach { (key, emojis) ->
             serialized.put(key, JSONObject(emojis as Map<*, *>))
         }
         localPrefs.edit().putString("learned_emoji_contexts_${language.id}", serialized.toString()).apply()
+        notifySyncDataChanged("learned_emoji_contexts_${language.id}")
     }
 
     private fun loadLearnedEmojiContexts() {
@@ -1733,4 +1842,14 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         private var active: WeakReference<YamanIME>? = null
         fun onMicPermissionResult(granted: Boolean) { active?.get()?.translationPermissionResult(granted) }
     }
+}
+
+/** Exact sync scope mirrored by YamanSync's server payload allowlist. */
+internal object ImeSyncPolicy {
+    private val settings = setOf("key_height", "key_gap", "font_size", "font_weight", "theme", "default_language",
+        "enabled_keyboard_languages", "app_language", "learn_words", "seven_suggestions", "toolbar_order",
+        "translate_target", "recent_translate_targets", "recent_emojis", "quran_history", "suppressed_suggestions")
+    fun isSyncablePreference(key: String): Boolean = key in settings ||
+        key.matches(Regex("learned_(words|next_words|recent_next_words|emoji_contexts)_(en|ar)")) ||
+        key == "arabic_dialect_profile" || key == "favorite_arabic_dialect_phrases"
 }

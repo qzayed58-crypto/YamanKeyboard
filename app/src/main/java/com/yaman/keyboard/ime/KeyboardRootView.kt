@@ -1209,6 +1209,10 @@ private val specialColor get() = colors.special
             LayoutParams(LayoutParams.MATCH_PARENT, dp(82)).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) },
         )
         panel.addView(
+            settingCard(SettingCard("yaman_account", "☻", label("حساب Yaman", "Yaman account"), label("تسجيل الدخول ومزامنة لوحة المفاتيح", "Sign in and sync your keyboard"))),
+            LayoutParams(LayoutParams.MATCH_PARENT, dp(82)).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) },
+        )
+        panel.addView(
             settingCard(SettingCard("translation_keys", "文", label("الترجمة", "Translation"), label("إدارة مفاتيح API", "Manage API keys"))),
             LayoutParams(LayoutParams.MATCH_PARENT, dp(82)).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) },
         )
@@ -1239,8 +1243,8 @@ private val specialColor get() = colors.special
             LayoutParams(LayoutParams.MATCH_PARENT, dp(74)).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) },
         )
         panel.addView(title(label(
-            "تعلّم الكلمات وسجلّ الاقتراحات محفوظان على هذا الجهاز فقط. لا تُرفع كتاباتك أو اقتراحاتك ولا تتم مزامنتها مع أي خادم.",
-            "Word learning and suggestion history stay on this device only. Your typing and suggestions are not uploaded or synced to any server."
+            "عند تسجيل الدخول إلى حساب Yaman، يمكن مزامنة الإعدادات والكلمات المتعلّمة والاقتراحات والاختصارات. لا تُزامَن الحافظة أو مفاتيح API.",
+            "When you sign in to Yaman, settings, learned words, suggestions and shortcuts can sync. Clipboard history and API keys are never synced."
         )).apply {
             textSize = 12f
             setTextColor(mutedColor)
@@ -1521,6 +1525,7 @@ private val specialColor get() = colors.special
                     listener.onUiAction("height_mode")
                 }
                 "calculator" -> listener.onUiAction("tool", "calculator")
+                "yaman_account" -> listener.onUiAction("yaman_account_open")
                 "translation_keys" -> listener.onUiAction("translation_keys_open")
                 else -> {
                     settingsParentSubpanel = settingsSubpanel?.takeIf { it == "letters" || it == "languages" }

@@ -3,6 +3,7 @@ package com.yaman.keyboard.ime
 import android.content.Context
 import android.content.SharedPreferences
 import android.graphics.Color
+import com.yaman.keyboard.sync.YamanSync
 
 /** Preferences and personal suggestion learning stay on-device. */
 data class KeyboardPreferences(
@@ -52,6 +53,14 @@ data class KeyboardPreferences(
         }
 
         fun set(context: Context, key: String, value: String) {
+            val write = { setUnlocked(context, key, value) }
+            if (key in SYNCABLE_KEYS) synchronized(YamanSync.identityLock) { write() } else write()
+        }
+
+        private val SYNCABLE_KEYS = setOf("key_height", "key_gap", "font_size", "font_weight", "theme", "default_language",
+            "enabled_keyboard_languages", "app_language", "learn_words", "seven_suggestions", "toolbar_order")
+
+        private fun setUnlocked(context: Context, key: String, value: String) {
             val preferences = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
             val e = preferences.edit()
             when (key) {

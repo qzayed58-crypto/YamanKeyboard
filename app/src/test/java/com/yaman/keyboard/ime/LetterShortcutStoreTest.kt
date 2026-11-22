@@ -6,6 +6,9 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.yaman.keyboard.sync.YamanSync
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 class LetterShortcutStoreTest {
     private class MemoryStorage : LetterShortcutStorage {
@@ -103,5 +106,23 @@ class LetterShortcutStoreTest {
         assertEquals("yaman_letter_shortcuts_local_v1", LetterShortcutStore.PREFERENCES_FILE)
         assertFalse(LetterShortcutStore.PREFERENCES_FILE.contains("community", ignoreCase = true))
         assertFalse(LetterShortcutStore.PREFERENCES_FILE.contains("vercel", ignoreCase = true))
+    }
+
+    @Test
+    fun shortcutReadModifyWriteWaitsForOwnerTransitionLock() {
+        val entered = CountDownLatch(1)
+        val finished = CountDownLatch(1)
+        val worker = Thread {
+            entered.countDown()
+            store().add("en", "h", "Owner-specific phrase")
+            finished.countDown()
+        }
+        synchronized(YamanSync.identityLock) {
+            worker.start()
+            assertTrue(entered.await(2, TimeUnit.SECONDS))
+            assertFalse("Shortcut mutation must not pass an account restore", finished.await(100, TimeUnit.MILLISECONDS))
+        }
+        assertTrue("Shortcut mutation should continue after owner transition", finished.await(2, TimeUnit.SECONDS))
+        worker.join(2000)
     }
 }

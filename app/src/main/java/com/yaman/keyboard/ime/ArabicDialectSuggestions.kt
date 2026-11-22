@@ -41,7 +41,7 @@ internal class ArabicDialectSuggestions private constructor(
     private val phrases: List<DialectPhrase>,
 ) {
     val phraseCount: Int get() = phrases.size
-    val dialectNames: Set<String> get() = phrases.mapTo(linkedSetOf()) { it.dialect }
+    val dialectNames: Set<String> by lazy { phrases.mapTo(linkedSetOf()) { it.dialect } }
     private val knownPhraseTexts by lazy { phrases.mapTo(hashSetOf()) { it.text } }
 
     private val nextByPrefix: Map<String, List<DialectPhrase>> by lazy {
@@ -76,6 +76,16 @@ internal class ArabicDialectSuggestions private constructor(
 
     private val phrasesByLastWord: Map<String, List<DialectPhrase>> by lazy {
         phrases.groupBy { it.words.last() }
+    }
+
+    /** Build all corpus-derived indexes while the IME is loading assets off the UI thread. */
+    fun prepareForKeyboard() {
+        dialectNames
+        knownPhraseTexts
+        nextByPrefix
+        prefixes
+        dialectsByNgram
+        phrasesByLastWord
     }
 
     fun hasPhrasePrefix(words: List<String>): Boolean = words.map(::normalizeWord) in prefixes

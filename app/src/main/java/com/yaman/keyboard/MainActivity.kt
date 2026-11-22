@@ -18,6 +18,7 @@ class MainActivity : AppCompatActivity() {
     private val imm get() = getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager
     private lateinit var updateStatus: TextView
     private lateinit var installButton: MaterialButton
+    companion object { const val EXTRA_SKIP_UPDATE_CHECK_FOR_IME_TEST = "com.yaman.keyboard.extra.SKIP_UPDATE_CHECK_FOR_IME_TEST" }
     private val statusHandler = Handler(Looper.getMainLooper())
     private val statusRefresh = object : Runnable {
         override fun run() {
@@ -35,7 +36,10 @@ class MainActivity : AppCompatActivity() {
         updateStatus = findViewById(R.id.updateStatus)
         installButton = findViewById(R.id.btnInstallUpdate)
         installButton.setOnClickListener { UpdateWorker.install(this, null) }
-        UpdateWorker.enqueue(this)
+        val isDebuggable = (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+        if (!isDebuggable || !intent.getBooleanExtra(EXTRA_SKIP_UPDATE_CHECK_FOR_IME_TEST, false)) {
+            UpdateWorker.enqueue(this)
+        }
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 731)
         }
