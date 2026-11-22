@@ -57,6 +57,7 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
     val translationKeyInputFocused: Boolean
         get() = translationApiKeyInputFocused
     internal val translationApiKeyInputForTesting: EditText? get() = translationApiKeyInput
+    internal val translationApiKeyDoneButtonForTesting: View? get() = translationApiKeyDoneButton
     internal val translationApiKeyPasteButtonForTesting: View? get() = translationApiKeyPasteButton
     internal val translationKeyEntryContentForTesting: View? get() = translationKeyEntryPopup?.contentView
     internal val translationKeyEntryFocusableForTesting: Boolean get() = translationKeyEntryPopup?.isFocusable == true

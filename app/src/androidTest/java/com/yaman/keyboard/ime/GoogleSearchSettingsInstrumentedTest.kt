@@ -177,7 +177,8 @@ class GoogleSearchSettingsInstrumentedTest {
                 assertFalse("The settings list must not cover Yaman's keyboard while entering a key", root.aiApiKeySettingsPopupShowingForTesting)
                 assertFalse("The key-entry popup must leave touches available to the keyboard", root.aiApiKeyEntryFocusableForTesting)
                 assertPopupAboveKeyboard(root, checkNotNull(root.aiApiKeyEntryContentForTesting), "AI")
-                assertEquals("Done", (checkNotNull(root.aiApiKeyDoneButtonForTesting) as TextView).text.toString())
+                val doneText = (checkNotNull(root.aiApiKeyDoneButtonForTesting) as TextView).text.toString()
+                assertTrue("AI Done button should use a supported localized label", doneText in setOf("Done", "تم"))
                 assertEquals("Paste", (checkNotNull(root.aiApiKeyPasteButtonForTesting) as TextView).text.toString())
                 val clipboard = activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                 clipboard.setPrimaryClip(ClipData.newPlainText("test API key", "TEST-AI-KEY"))
@@ -236,6 +237,8 @@ class GoogleSearchSettingsInstrumentedTest {
                 val input = checkNotNull(root.translationApiKeyInputForTesting)
                 assertFalse("The translation key popup must leave touches available to the keyboard", root.translationKeyEntryFocusableForTesting)
                 assertPopupAboveKeyboard(root, checkNotNull(root.translationKeyEntryContentForTesting), "translation")
+                val doneText = (checkNotNull(root.translationApiKeyDoneButtonForTesting) as TextView).text.toString()
+                assertTrue("Translation Done button should use a supported localized label", doneText in setOf("Done", "تم"))
                 input.performClick()
                 input.requestFocus()
                 assertTrue("The key field should remain ready for keyboard input", root.translationKeyInputFocused)
