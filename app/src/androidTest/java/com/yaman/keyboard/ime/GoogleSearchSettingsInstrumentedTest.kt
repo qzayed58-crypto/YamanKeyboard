@@ -1,10 +1,13 @@
 package com.yaman.keyboard.ime
 
+import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.widget.FrameLayout
 import android.widget.TextView
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -140,7 +143,7 @@ class GoogleSearchSettingsInstrumentedTest {
                     override fun onKey(action: KeyAction) = Unit
                     override fun onUiAction(action: String, value: String) = Unit
                 })
-                activity.setContentView(root)
+                hostKeyboardAtBottom(activity, root)
                 root.render(
                     prefs = KeyboardPreferences(appLanguage = "en"),
                     layout = KeyboardLayouts.english,
@@ -204,7 +207,7 @@ class GoogleSearchSettingsInstrumentedTest {
                     override fun onKey(action: KeyAction) = Unit
                     override fun onUiAction(action: String, value: String) = Unit
                 })
-                activity.setContentView(root)
+                hostKeyboardAtBottom(activity, root)
                 root.render(
                     prefs = KeyboardPreferences(appLanguage = "en"),
                     layout = KeyboardLayouts.english,
@@ -259,6 +262,15 @@ class GoogleSearchSettingsInstrumentedTest {
             "$label key-entry popup must sit completely above the keyboard (popup bottom=${location[1] + popup.height}, keyboard top=${root.yamanKeyboardTopOnScreenForTesting})",
             location[1] + popup.height <= root.yamanKeyboardTopOnScreenForTesting,
         )
+    }
+
+    private fun hostKeyboardAtBottom(activity: Activity, root: KeyboardRootView) {
+        val container = FrameLayout(activity)
+        container.addView(
+            root,
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM),
+        )
+        activity.setContentView(container)
     }
 
     private fun findExactText(root: ViewGroup, text: String): TextView {
