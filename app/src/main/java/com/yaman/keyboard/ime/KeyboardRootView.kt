@@ -699,7 +699,9 @@ private val specialColor get() = colors.special
     }
 
     private fun renderGoogleSearchBody(baseHeight: Int) {
-        val panel = googleSearchPanel ?: GoogleSearchPanelView(context) { listener.onUiAction("google_search_close") }
+        val panel = googleSearchPanel ?: GoogleSearchPanelView(context, onReturnToKeyboard = {
+            listener.onUiAction("google_search_close")
+        })
             .also { googleSearchPanel = it }
         val existingBody = googleSearchBody
         if (existingBody?.parent === body && existingBody.childCount == 2 &&

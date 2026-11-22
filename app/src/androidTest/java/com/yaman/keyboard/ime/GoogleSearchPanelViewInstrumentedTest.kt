@@ -3,54 +3,90 @@ package com.yaman.keyboard.ime
 import android.os.SystemClock
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.FutureTask
+import java.util.concurrent.TimeUnit
 
 @RunWith(AndroidJUnit4::class)
 class GoogleSearchPanelViewInstrumentedTest {
-    @Test
+    @Test(timeout = 20_000L)
     fun stalledNavigationKeepsInputResponsiveAndExitsLoadingState() {
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val server = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))
+        val requestAccepted = CountDownLatch(1)
+        val releaseServer = CountDownLatch(1)
+        Thread({
+            try {
+                server.accept().use {
+                    requestAccepted.countDown()
+                    releaseServer.await(10, TimeUnit.SECONDS)
+                }
+            } catch (_: Exception) {
+                // The test's bounded assertions report whether the request reached the fixture.
+            }
+        }, "google-search-stalled-test-server").apply {
+            isDaemon = true
+            start()
+        }
+
         val scenario = ActivityScenario.launch(GoogleSearchTestHostActivity::class.java)
         var panel: GoogleSearchPanelView? = null
-
         try {
-            scenario.onActivity { activity ->
-                val view = GoogleSearchPanelView(
-                    context = activity,
-                    onReturnToKeyboard = {},
-                    initialUrl = "https://203.0.113.1/",
-                    loadTimeoutMs = 1_500L,
-                )
-                panel = view
-                activity.setContentView(view)
-
-                // Input is handled on the UI thread while WebView's network request is pending.
-                view.appendText("search input stays responsive")
-                assertEquals("search input stays responsive", view.queryTextForTesting)
-                assertTrue(view.isLoadingForTesting)
+            val setup = FutureTask<Unit> {
+                scenario.onActivity { activity ->
+                    val view = GoogleSearchPanelView(
+                        context = activity,
+                        onReturnToKeyboard = {},
+                        initialUrl = "http://127.0.0.1:${server.localPort}/stalled",
+                        loadTimeoutMs = 1_500L,
+                    )
+                    panel = view
+                    activity.setContentView(view)
+                }
             }
+            Thread(setup, "google-search-test-setup").apply { isDaemon = true; start() }
+            setup.get(5, TimeUnit.SECONDS)
 
+            assertTrue(
+                "WebView did not connect to the intentionally stalled local endpoint",
+                requestAccepted.await(3, TimeUnit.SECONDS),
+            )
             val testedPanel = checkNotNull(panel)
-            val deadline = SystemClock.uptimeMillis() + 8_000L
-            while (testedPanel.isLoadingForTesting && SystemClock.uptimeMillis() < deadline) {
-                instrumentation.waitForIdleSync()
-                SystemClock.sleep(50L)
+
+            // Run a second UI callback after the request is known to be stalled; it must return promptly.
+            val inputUpdate = FutureTask<Unit> {
+                scenario.onActivity { testedPanel.appendText("still responsive") }
             }
-            instrumentation.waitForIdleSync()
+            Thread(inputUpdate, "google-search-test-input").apply { isDaemon = true; start() }
+            inputUpdate.get(2, TimeUnit.SECONDS)
+            assertEquals("still responsive", testedPanel.queryTextForTesting)
+
+            val deadline = SystemClock.uptimeMillis() + 5_000L
+            while (testedPanel.isLoadingForTesting && SystemClock.uptimeMillis() < deadline) {
+                Thread.sleep(25L)
+            }
 
             assertFalse(
                 "WebView remained in its loading state beyond the watchdog window (error shown=${testedPanel.hasLoadFailedForTesting})",
                 testedPanel.isLoadingForTesting,
             )
-            assertEquals("search input stays responsive", testedPanel.queryTextForTesting)
+            assertTrue("A stalled navigation should leave the panel in its recoverable error state", testedPanel.hasLoadFailedForTesting)
+            assertEquals("still responsive", testedPanel.queryTextForTesting)
         } finally {
-            panel?.let { view -> scenario.onActivity { view.destroy() } }
-            scenario.close()
+            releaseServer.countDown()
+            runCatching { server.close() }
+            panel?.let { view ->
+                val cleanup = FutureTask<Unit> { scenario.onActivity { view.destroy() } }
+                Thread(cleanup, "google-search-test-cleanup").apply { isDaemon = true; start() }
+                runCatching { cleanup.get(1, TimeUnit.SECONDS) }
+            }
+            runCatching { scenario.close() }
         }
     }
 }
