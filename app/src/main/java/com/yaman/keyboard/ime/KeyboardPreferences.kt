@@ -20,6 +20,7 @@ data class KeyboardPreferences(
     val communityNoticeShown: Boolean = false,
     val sevenSuggestions: Boolean = true,
     val toolbarOrder: List<String> = DEFAULT_TOOLBAR,
+    val googleSearchUrl: String = GoogleSearchUrlPolicy.DEFAULT_URL,
 ) {
     companion object {
         const val FILE = "yaman_prefs"
@@ -49,6 +50,8 @@ data class KeyboardPreferences(
                 communityNoticeShown = p.getBoolean("community_notice_shown", false),
                 sevenSuggestions = p.getBoolean("seven_suggestions", true),
                 toolbarOrder = normalizeToolbarOrder(order),
+                googleSearchUrl = GoogleSearchUrlPolicy.normalize(p.getString("google_search_url", GoogleSearchUrlPolicy.DEFAULT_URL))
+                    ?: GoogleSearchUrlPolicy.DEFAULT_URL,
             )
         }
 
@@ -58,7 +61,7 @@ data class KeyboardPreferences(
         }
 
         private val SYNCABLE_KEYS = setOf("key_height", "key_gap", "font_size", "font_weight", "theme", "default_language",
-            "enabled_keyboard_languages", "app_language", "learn_words", "seven_suggestions", "toolbar_order")
+            "enabled_keyboard_languages", "app_language", "learn_words", "seven_suggestions", "toolbar_order", "google_search_url")
 
         private fun setUnlocked(context: Context, key: String, value: String) {
             val preferences = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
@@ -85,6 +88,7 @@ data class KeyboardPreferences(
                     e.putString(key, enabled.joinToString(","))
                 }
                 "theme", "app_language" -> e.putString(key, value)
+                "google_search_url" -> GoogleSearchUrlPolicy.normalize(value)?.let { e.putString(key, it) }
                 "toolbar_order" -> {
                     val order = normalizeToolbarOrder(value.split(','))
                     if (order.size == DEFAULT_TOOLBAR.size) e.putString(key, order.joinToString(","))

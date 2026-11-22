@@ -1,96 +1,94 @@
 package com.yaman.keyboard.ime
 
-import android.os.SystemClock
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.net.InetAddress
-import java.net.ServerSocket
 import java.util.concurrent.CountDownLatch
-import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 
 @RunWith(AndroidJUnit4::class)
 class GoogleSearchPanelViewInstrumentedTest {
     @Test(timeout = 30_000L)
-    fun stalledNavigationKeepsInputResponsiveAndExitsLoadingState() {
-        val server = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))
-        val requestAccepted = CountDownLatch(1)
-        val releaseServer = CountDownLatch(1)
-        Thread({
-            try {
-                server.accept().use {
-                    requestAccepted.countDown()
-                    releaseServer.await(10, TimeUnit.SECONDS)
-                }
-            } catch (_: Exception) {
-                // The test's bounded assertions report whether the request reached the fixture.
-            }
-        }, "google-search-stalled-test-server").apply {
-            isDaemon = true
-            start()
-        }
-
+    fun focusingSearchInputRequestsKeyboard() {
         val scenario = ActivityScenario.launch(GoogleSearchTestHostActivity::class.java)
+        val keyboardRequested = CountDownLatch(1)
         var panel: GoogleSearchPanelView? = null
         try {
-            val setup = FutureTask<Unit> {
-                scenario.onActivity { activity ->
-                    val view = GoogleSearchPanelView(
-                        context = activity,
-                        onReturnToKeyboard = {},
-                        initialUrl = "http://127.0.0.1:${server.localPort}/stalled",
-                        loadTimeoutMs = 8_000L,
-                    )
-                    panel = view
-                    activity.setContentView(view)
-                }
+            scenario.onActivity { activity ->
+                val view = GoogleSearchPanelView(
+                    context = activity,
+                    onReturnToKeyboard = {},
+                    onSearchInputActivated = { keyboardRequested.countDown() },
+                )
+                panel = view
+                activity.setContentView(view)
+                view.queryInputForTesting.requestFocus()
             }
-            Thread(setup, "google-search-test-setup").apply { isDaemon = true; start() }
-            setup.get(5, TimeUnit.SECONDS)
-
-            assertTrue(
-                "WebView did not connect to the intentionally stalled local endpoint",
-                requestAccepted.await(3, TimeUnit.SECONDS),
-            )
-            val testedPanel = checkNotNull(panel)
-            assertTrue("The request should still be pending before the input event", testedPanel.isLoadingForTesting)
-            assertFalse("The request should not have failed before the watchdog", testedPanel.hasLoadFailedForTesting)
-
-            // Run a second UI callback after the request is known to be stalled; it must return promptly.
-            val inputUpdate = FutureTask<Unit> {
-                scenario.onActivity { testedPanel.appendText("still responsive") }
-            }
-            Thread(inputUpdate, "google-search-test-input").apply { isDaemon = true; start() }
-            inputUpdate.get(2, TimeUnit.SECONDS)
-            assertEquals("still responsive", testedPanel.queryTextForTesting)
-            assertTrue("Input handling should return while the network request is still pending", testedPanel.isLoadingForTesting)
-            assertFalse("The network request should still be pending after input handling", testedPanel.hasLoadFailedForTesting)
-
-            val deadline = SystemClock.uptimeMillis() + 10_000L
-            while (testedPanel.isLoadingForTesting && SystemClock.uptimeMillis() < deadline) {
-                Thread.sleep(25L)
-            }
-
-            assertFalse(
-                "WebView remained in its loading state beyond the watchdog window (error shown=${testedPanel.hasLoadFailedForTesting})",
-                testedPanel.isLoadingForTesting,
-            )
-            assertTrue("A stalled navigation should leave the panel in its recoverable error state", testedPanel.hasLoadFailedForTesting)
-            assertTrue("The timeout watchdog, not only a navigation error, should stop the stalled request", testedPanel.didLoadTimeoutFireForTesting)
-            assertEquals("still responsive", testedPanel.queryTextForTesting)
+            assertTrue("Focusing the search field should request the keyboard", keyboardRequested.await(2, TimeUnit.SECONDS))
+            assertTrue(checkNotNull(panel).queryInputForTesting.hasFocus())
         } finally {
-            releaseServer.countDown()
-            runCatching { server.close() }
-            panel?.let { view ->
-                val cleanup = FutureTask<Unit> { scenario.onActivity { view.destroy() } }
-                Thread(cleanup, "google-search-test-cleanup").apply { isDaemon = true; start() }
-                runCatching { cleanup.get(1, TimeUnit.SECONDS) }
+            panel?.let { view -> runCatching { scenario.onActivity { view.destroy() } } }
+            runCatching { scenario.close() }
+        }
+    }
+
+    @Test(timeout = 30_000L)
+    fun submittingQueryOpensChromeUrlAndLeavesSearchFieldVisible() {
+        val scenario = ActivityScenario.launch(GoogleSearchTestHostActivity::class.java)
+        val openedUrl = AtomicReference<String>()
+        val submitted = CountDownLatch(1)
+        var panel: GoogleSearchPanelView? = null
+        try {
+            scenario.onActivity { activity ->
+                val view = GoogleSearchPanelView(
+                    context = activity,
+                    onReturnToKeyboard = {},
+                    initialUrl = "https://example.com/search?q={query}",
+                    onSearchSubmitted = { submitted.countDown() },
+                    onOpenInChrome = openedUrl::set,
+                )
+                panel = view
+                activity.setContentView(view)
+                view.setQuery("hello world")
+                view.submitSearch()
             }
+            assertTrue("Submitting the search should hide the key grid", submitted.await(2, TimeUnit.SECONDS))
+            assertEquals("https://example.com/search?q=hello+world", openedUrl.get())
+            val activePanel = checkNotNull(panel)
+            assertEquals("hello world", activePanel.queryTextForTesting)
+            assertTrue("The search field should remain visible", activePanel.queryInputForTesting.isShown)
+            assertTrue("The search field should stay attached to the launcher panel", activePanel.queryInputForTesting.parent != null)
+        } finally {
+            panel?.let { view -> runCatching { scenario.onActivity { view.destroy() } } }
+            runCatching { scenario.close() }
+        }
+    }
+
+    @Test(timeout = 30_000L)
+    fun blankSubmissionOpensConfiguredHomePage() {
+        val scenario = ActivityScenario.launch(GoogleSearchTestHostActivity::class.java)
+        val openedUrl = AtomicReference<String>()
+        var panel: GoogleSearchPanelView? = null
+        try {
+            scenario.onActivity { activity ->
+                val view = GoogleSearchPanelView(
+                    context = activity,
+                    onReturnToKeyboard = {},
+                    initialUrl = "https://gemini.google.com/",
+                    onOpenInChrome = openedUrl::set,
+                )
+                panel = view
+                activity.setContentView(view)
+                view.submitSearch()
+            }
+            assertEquals("https://gemini.google.com/", openedUrl.get())
+            assertEquals("", checkNotNull(panel).queryTextForTesting)
+        } finally {
+            panel?.let { view -> runCatching { scenario.onActivity { view.destroy() } } }
             runCatching { scenario.close() }
         }
     }

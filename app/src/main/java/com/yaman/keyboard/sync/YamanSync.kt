@@ -13,7 +13,7 @@ import java.util.concurrent.TimeUnit
 internal object SyncPayloadPolicy {
     const val VERSION = 1
     val settingKeys = setOf("key_height", "key_gap", "font_size", "font_weight", "theme", "default_language",
-        "enabled_keyboard_languages", "app_language", "learn_words", "seven_suggestions", "toolbar_order",
+        "enabled_keyboard_languages", "app_language", "learn_words", "seven_suggestions", "toolbar_order", "google_search_url",
         "translate_target", "recent_translate_targets", "recent_emojis", "quran_history",
         "suppressed_suggestions")
     val learningKeys = buildSet {
