@@ -10,8 +10,10 @@ class GoogleSearchUrlPolicyTest {
         assertEquals(GoogleSearchUrlPolicy.DEFAULT_URL, GoogleSearchUrlPolicy.normalize("  "))
     }
 
-    @Test fun searchesAreOpenedInChrome() {
-        assertEquals("com.android.chrome", GoogleSearchUrlPolicy.CHROME_PACKAGE)
+    @Test fun defaultAndCustomDestinationsRemainWebViewCompatibleHttpUrls() {
+        assertEquals("https://www.google.com/", GoogleSearchUrlPolicy.normalize(GoogleSearchUrlPolicy.DEFAULT_URL))
+        assertEquals("https://gemini.google.com/", GoogleSearchUrlPolicy.normalize("gemini.google.com/"))
+        assertEquals("https://chatgpt.com/", GoogleSearchUrlPolicy.normalize("https://chatgpt.com/"))
     }
 
     @Test fun customGeminiOrChatGptLinkIsNormalizedAndKept() {

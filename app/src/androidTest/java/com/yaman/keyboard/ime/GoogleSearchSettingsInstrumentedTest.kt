@@ -15,62 +15,23 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class GoogleSearchSettingsInstrumentedTest {
     @Test(timeout = 60_000L)
-    fun searchPageAndQuerySurviveTemporaryExternalBrowserSuspension() {
+    fun searchPanelAndQuerySurviveHidingAndShowingKeyboard() {
         val scenario = ActivityScenario.launch(GoogleSearchTestHostActivity::class.java)
         try {
             scenario.onActivity { activity ->
-                val root = KeyboardRootView(activity, object : KeyboardRootView.Listener {
+                lateinit var root: KeyboardRootView
+                root = KeyboardRootView(activity, object : KeyboardRootView.Listener {
                     override fun onKey(action: KeyAction) = Unit
-                    override fun onUiAction(action: String, value: String) = Unit
+                    override fun onUiAction(action: String, value: String) {
+                        when (action) {
+                            "google_search_show_keyboard" -> root.setGoogleSearchKeyboardVisible(true)
+                            "google_search_hide_keyboard" -> root.setGoogleSearchKeyboardVisible(false)
+                        }
+                    }
                 })
                 activity.setContentView(root)
                 root.render(
-                    prefs = KeyboardPreferences(appLanguage = "en", googleSearchUrl = "about:blank"),
-                    layout = KeyboardLayouts.english,
-                    shift = ShiftState.OFF,
-                    enterLabel = "Enter",
-                    lang = Lang.EN,
-                    suggested = emptyList(),
-                    clipItems = emptyList(),
-                    recentItems = emptyList(),
-                    quranHistoryItems = emptyList(),
-                    draft = "",
-                    selectionStart = 0,
-                    selectionEnd = 0,
-                    translateStatus = "",
-                    listening = false,
-                    listeningTarget = "host",
-                )
-                root.setGoogleSearchMode(true)
-                val originalPanel = checkNotNull(root.googleSearchPanelForTesting)
-                root.setGoogleSearchQuery("saved search")
-
-                root.setGoogleSearchSuspended(true)
-                assertSame("The search panel should be retained while Chrome is open", originalPanel, root.googleSearchPanelForTesting)
-                assertEquals("saved search", originalPanel.queryTextForTesting)
-
-                root.setGoogleSearchSuspended(false)
-                assertSame("Returning should reattach the same search panel", originalPanel, root.googleSearchPanelForTesting)
-                assertEquals("saved search", originalPanel.queryTextForTesting)
-                root.setGoogleSearchMode(false)
-            }
-        } finally {
-            runCatching { scenario.close() }
-        }
-    }
-
-    @Test(timeout = 60_000L)
-    fun hidingSearchKeyboardLeavesSearchFieldVisible() {
-        val scenario = ActivityScenario.launch(GoogleSearchTestHostActivity::class.java)
-        try {
-            scenario.onActivity { activity ->
-                val root = KeyboardRootView(activity, object : KeyboardRootView.Listener {
-                    override fun onKey(action: KeyAction) = Unit
-                    override fun onUiAction(action: String, value: String) = Unit
-                })
-                activity.setContentView(root)
-                root.render(
-                    prefs = KeyboardPreferences(appLanguage = "en"),
+                    prefs = KeyboardPreferences(appLanguage = "en", googleSearchUrl = "https://example.com/"),
                     layout = KeyboardLayouts.english,
                     shift = ShiftState.OFF,
                     enterLabel = "Enter",
@@ -88,14 +49,24 @@ class GoogleSearchSettingsInstrumentedTest {
                 )
                 root.setGoogleSearchMode(true)
                 val panel = checkNotNull(root.googleSearchPanelForTesting)
+                root.setGoogleSearchQuery("saved search")
+                assertTrue("Tapping the query should show the keyboard", root.googleSearchKeyboardVisibleForTesting)
 
-                root.setGoogleSearchKeyboardVisible(true)
-                assertTrue(root.googleSearchKeyboardVisibleForTesting)
-                root.setGoogleSearchKeyboardVisible(false)
-
+                panel.keyboardToggleButtonForTesting.performClick()
                 assertFalse(root.googleSearchKeyboardVisibleForTesting)
-                assertSame("The search panel must remain attached when the key grid is hidden", panel, root.googleSearchPanelForTesting)
+                assertEquals("⌃", panel.keyboardToggleButtonForTesting.text.toString())
+                assertSame("The search panel should remain attached while keys are hidden", panel, root.googleSearchPanelForTesting)
+                assertEquals("saved search", panel.queryTextForTesting)
                 assertTrue("The search field must remain visible", panel.queryInputForTesting.isShown)
+
+                panel.keyboardToggleButtonForTesting.performClick()
+                assertTrue(root.googleSearchKeyboardVisibleForTesting)
+                assertEquals("⌄", panel.keyboardToggleButtonForTesting.text.toString())
+                panel.keyboardToggleButtonForTesting.performClick()
+                assertFalse(root.googleSearchKeyboardVisibleForTesting)
+                panel.queryInputForTesting.performClick()
+                assertTrue("Tapping the search field should restore keys without closing search", root.googleSearchKeyboardVisibleForTesting)
+                assertSame(panel, root.googleSearchPanelForTesting)
                 root.setGoogleSearchMode(false)
             }
         } finally {

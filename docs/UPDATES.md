@@ -132,5 +132,11 @@ The calculator display is centered and follows the active keyboard language: RTL
 
 After `Done`, the calculator stays open and its expression field is cleared for the next problem. The complete calculation is committed at the current cursor; existing text in the host field is not cleared.
 
-## Update 13: full-screen Google Search
-The keyboard toolbar includes a Search button after Calculator and before Translate by default. Search opens the selected destination directly in the Chrome app, which uses Chrome's own cookie store instead of an isolated in-app WebView. Google remains the default; Settings also lets the user select Gemini, ChatGPT, or another HTTP(S) URL, with `{query}` available for URL templates. The keyboard's search field remains visible when its key grid is hidden; tapping the field brings the grid back. Search submissions hide only the key grid, not the search field. A Google login made in Chrome should therefore be available to later searches launched there; the sign-in/return flow still needs verification on an Android device. Search requests go directly to the chosen site and are not saved in Yaman Keyboard's local learning or suggestion history.
+## Update 13 (historical): full-screen Google Search
+This describes the earlier v0.1.85/build 115 behavior. It was replaced by Update 14: searches now stay inside the keyboard, and Chrome's login is not shared with the embedded WebView.
+
+## Update 14: search results inside the keyboard
+
+Search results now load in an in-app WebView inside Yaman Keyboard. The search field remains visible when the keys are hidden; a small corner arrow hides or restores the keys without closing search, and tapping the search field restores the keys. Google remains the default destination, while the existing Settings option still supports Gemini, ChatGPT, and other HTTP(S) links and `{query}` templates. Search text and results are handled in the search panel, not the host text field or local learning history.
+
+Chrome and this WebView use separate cookie stores, so being signed in to Google in Chrome does not automatically sign the user in here. Google's OAuth policy blocks OAuth sign-in flows in embedded WebViews; the panel explains this when it reaches a Google account sign-in destination. The WebView can retain its own cookies, but this does not import Chrome's login. See Google's [OAuth policies](https://developers.google.com/identity/protocols/oauth2/policies), its [native-app error guidance](https://developers.google.com/identity/protocols/oauth2/native-app), and Android's [CookieManager reference](https://developer.android.com/reference/android/webkit/CookieManager).

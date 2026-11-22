@@ -10,43 +10,16 @@ class GoogleSearchSessionTest {
         GoogleSearchSession.end()
     }
 
-    @Test fun externalBrowserRoundTripKeepsSearchSessionActive() {
+    @Test fun beginningSearchActivatesTheInKeyboardSession() {
         GoogleSearchSession.begin()
-        GoogleSearchSession.markExternalBrowserPending()
 
         assertTrue(GoogleSearchSession.active)
-        assertTrue(GoogleSearchSession.externalBrowserPending)
-
-        GoogleSearchSession.resumedFromExternalBrowser()
-
-        assertTrue(GoogleSearchSession.active)
-        assertFalse(GoogleSearchSession.externalBrowserPending)
     }
 
-    @Test fun onlyTheActiveExternalChromeSessionIsMarkedAsBrowserInput() {
+    @Test fun endingSearchClosesTheInKeyboardSession() {
         GoogleSearchSession.begin()
-        GoogleSearchSession.markExternalBrowserPending()
-
-        assertTrue(GoogleSearchSession.isExternalChromeInput("com.android.chrome"))
-        assertFalse(GoogleSearchSession.isExternalChromeInput("com.example.editor"))
-
-        GoogleSearchSession.resumedFromExternalBrowser()
-        assertFalse(GoogleSearchSession.isExternalChromeInput("com.android.chrome"))
-    }
-
-    @Test fun endingSearchClearsPendingExternalBrowserState() {
-        GoogleSearchSession.begin()
-        GoogleSearchSession.markExternalBrowserPending()
         GoogleSearchSession.end()
 
         assertFalse(GoogleSearchSession.active)
-        assertFalse(GoogleSearchSession.externalBrowserPending)
-    }
-
-    @Test fun externalBrowserPendingIsIgnoredBeforeSearchBegins() {
-        GoogleSearchSession.markExternalBrowserPending()
-
-        assertFalse(GoogleSearchSession.active)
-        assertFalse(GoogleSearchSession.externalBrowserPending)
     }
 }

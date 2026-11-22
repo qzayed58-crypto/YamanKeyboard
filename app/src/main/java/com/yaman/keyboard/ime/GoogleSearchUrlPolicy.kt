@@ -5,10 +5,9 @@ import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.util.Locale
 
-/** Validates the user's search destination and builds safe URLs opened in Chrome. */
+/** Validates the user's HTTP(S) search destination and builds URLs for the in-app WebView. */
 internal object GoogleSearchUrlPolicy {
     const val DEFAULT_URL = "https://www.google.com/"
-    const val CHROME_PACKAGE = "com.android.chrome"
     const val QUERY_PLACEHOLDER = "{query}"
 
     fun normalize(value: String?): String? {

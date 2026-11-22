@@ -4,48 +4,37 @@ import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.net.Uri
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
+import android.webkit.CookieManager
+import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import java.util.Locale
 
-/** Search-panel state remains active while a full-screen external browser is open. */
+/** Active state for the in-keyboard search panel. */
 internal object GoogleSearchSession {
     @Volatile var active: Boolean = false
-        private set
-    @Volatile var externalBrowserPending: Boolean = false
         private set
 
     fun begin() {
         active = true
-        externalBrowserPending = false
     }
-
-    fun markExternalBrowserPending() {
-        if (active) externalBrowserPending = true
-    }
-
-    fun externalBrowserLaunchFailed() {
-        externalBrowserPending = false
-    }
-
-    fun resumedFromExternalBrowser() {
-        externalBrowserPending = false
-    }
-
-    fun isExternalChromeInput(editorPackageName: String?): Boolean =
-        active && externalBrowserPending && editorPackageName == GoogleSearchUrlPolicy.CHROME_PACKAGE
 
     fun end() {
         active = false
-        externalBrowserPending = false
     }
 }
 
-/** Search launcher shown above Yaman's keyboard; web pages and sign-in run in Chrome. */
+/** Search results stay inside Yaman; WebView cookies are app-scoped, not shared with Chrome. */
 internal class GoogleSearchPanelView(
     context: Context,
     private val onReturnToKeyboard: () -> Unit,
@@ -53,13 +42,20 @@ internal class GoogleSearchPanelView(
     private val onSearchInputActivated: () -> Unit = {},
     private val onSearchInputBlurred: () -> Unit = {},
     private val onSearchSubmitted: () -> Unit = {},
-    private val onOpenInChrome: (String) -> Unit = {},
+    private val onKeyboardVisibilityToggle: (Boolean) -> Unit = {},
 ) : FrameLayout(context) {
     private var destroyed = false
+    private var keyboardVisible = false
     private val queryInput: EditText
+    private val searchWebView: WebView
+    private val infoNote: TextView
+    private val keyboardToggleButton: TextView
 
     internal val queryTextForTesting: String get() = queryInput.text?.toString().orEmpty()
     internal val queryInputForTesting: EditText get() = queryInput
+    internal val webViewForTesting: WebView get() = searchWebView
+    internal val keyboardToggleButtonForTesting: TextView get() = keyboardToggleButton
+    internal val infoNoteForTesting: TextView get() = infoNote
 
     private val isArabic: Boolean
         get() {
@@ -87,7 +83,7 @@ internal class GoogleSearchPanelView(
             gravity = Gravity.CENTER_VERTICAL
             layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
         }
-        column.addView(topBar, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(48)))
+        column.addView(topBar, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(44)))
 
         val returnButton = TextView(context).apply {
             text = "⌨"
@@ -100,7 +96,7 @@ internal class GoogleSearchPanelView(
             background = outlinedBackground()
             setOnClickListener { onReturnToKeyboard() }
         }
-        topBar.addView(returnButton, LinearLayout.LayoutParams(dp(44), dp(42)))
+        topBar.addView(returnButton, LinearLayout.LayoutParams(dp(42), dp(40)))
 
         queryInput = EditText(context).apply {
             textSize = 15f
@@ -110,7 +106,7 @@ internal class GoogleSearchPanelView(
             hint = if (isArabic) "ابحث أو أدخل نصاً" else "Search or enter text"
             gravity = (if (isArabic) Gravity.RIGHT else Gravity.LEFT) or Gravity.CENTER_VERTICAL
             layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
-            setPadding(dp(14), 0, dp(14), 0)
+            setPadding(dp(12), 0, dp(12), 0)
             setSingleLine(true)
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
             imeOptions = EditorInfo.IME_ACTION_SEARCH
@@ -130,37 +126,112 @@ internal class GoogleSearchPanelView(
                 } else false
             }
         }
-        topBar.addView(queryInput, LinearLayout.LayoutParams(0, dp(42), 1f).apply {
-            if (isArabic) setMargins(0, 0, dp(6), 0) else setMargins(dp(6), 0, 0, 0)
+        topBar.addView(queryInput, LinearLayout.LayoutParams(0, dp(40), 1f).apply {
+            if (isArabic) setMargins(0, 0, dp(5), 0) else setMargins(dp(5), 0, dp(5), 0)
         })
 
-        val openButton = TextView(context).apply {
-            text = if (isArabic) "فتح البحث في Chrome" else "Open search in Chrome"
+        val searchButton = TextView(context).apply {
+            text = if (isArabic) "بحث" else "Go"
             textSize = 13f
             gravity = Gravity.CENTER
+            contentDescription = if (isArabic) "بحث داخل لوحة Yaman" else "Search inside Yaman"
             isClickable = true
             isFocusable = true
             setTextColor(Color.WHITE)
             background = roundedBackground(Color.rgb(26, 115, 232), dp(18))
             setOnClickListener { submitSearch() }
         }
-        column.addView(openButton, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(30)).apply {
-            setMargins(dp(4), dp(2), dp(4), 0)
-        })
+        topBar.addView(searchButton, LinearLayout.LayoutParams(dp(46), dp(38)))
 
-        val note = TextView(context).apply {
+        infoNote = TextView(context).apply {
             text = if (isArabic) {
-                "يفتح البحث في Chrome بملء الشاشة. سجّل الدخول هناك مرة واحدة ليبقى محفوظاً في Chrome."
+                "تسجيل Chrome لا ينتقل؛ Google قد يمنع الدخول داخل WebView."
             } else {
-                "Search opens full-screen in Chrome. Sign in there once to keep your login saved in Chrome."
+                "Chrome login stays separate; Google may block WebView sign-in."
             }
-            textSize = 11f
-            gravity = Gravity.CENTER
+            textSize = 10f
+            gravity = if (isArabic) Gravity.RIGHT or Gravity.CENTER_VERTICAL else Gravity.LEFT or Gravity.CENTER_VERTICAL
             maxLines = 2
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            contentDescription = text
             setTextColor(Color.rgb(95, 99, 104))
-            setPadding(dp(8), dp(2), dp(8), dp(2))
+            setPadding(dp(5), 0, dp(5), 0)
         }
-        column.addView(note, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(32)))
+        column.addView(infoNote, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(20)))
+
+        searchWebView = WebView(context).apply {
+            setBackgroundColor(Color.WHITE)
+            isFocusable = true
+            isFocusableInTouchMode = true
+            scrollBarStyle = View.SCROLLBARS_INSIDE_OVERLAY
+            settings.apply {
+                javaScriptEnabled = true
+                domStorageEnabled = true
+                allowFileAccess = false
+                allowContentAccess = false
+                javaScriptCanOpenWindowsAutomatically = false
+                setSupportMultipleWindows(false)
+                mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            }
+            webViewClient = object : WebViewClient() {
+                override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean =
+                    shouldBlockNavigation(request?.url)
+
+                override fun shouldOverrideUrlLoading(view: WebView?, url: String?): Boolean =
+                    shouldBlockNavigation(url?.let(Uri::parse))
+            }
+        }
+        // WebView's cookie store belongs to this app and is intentionally not copied from Chrome.
+        CookieManager.getInstance().setAcceptCookie(true)
+        column.addView(searchWebView, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+        val homeUrl = GoogleSearchUrlPolicy.searchUrl(initialUrl, "")
+        if (!shouldBlockNavigation(Uri.parse(homeUrl))) searchWebView.loadUrl(homeUrl)
+
+        keyboardToggleButton = TextView(context).apply {
+            text = "⌃"
+            textSize = 17f
+            gravity = Gravity.CENTER
+            contentDescription = if (isArabic) "إظهار لوحة المفاتيح" else "Show keyboard"
+            isClickable = true
+            isFocusable = false
+            setTextColor(Color.rgb(32, 33, 36))
+            background = outlinedBackground()
+            setOnClickListener { onKeyboardVisibilityToggle(!keyboardVisible) }
+        }
+        addView(keyboardToggleButton, LayoutParams(dp(34), dp(28), Gravity.BOTTOM or Gravity.RIGHT).apply {
+            rightMargin = dp(7)
+            bottomMargin = dp(4)
+        })
+    }
+
+    fun setKeyboardVisible(visible: Boolean) {
+        if (destroyed) return
+        keyboardVisible = visible
+        keyboardToggleButton.text = if (visible) "⌄" else "⌃"
+        keyboardToggleButton.contentDescription = if (visible) {
+            if (isArabic) "إخفاء لوحة المفاتيح" else "Hide keyboard"
+        } else {
+            if (isArabic) "إظهار لوحة المفاتيح" else "Show keyboard"
+        }
+    }
+
+    private fun shouldBlockNavigation(uri: Uri?): Boolean {
+        if (uri == null) return true
+        val host = uri.host.orEmpty().lowercase(Locale.ROOT)
+        if (host == "accounts.google.com" || host.endsWith(".accounts.google.com")) {
+            showGoogleSignInRestriction()
+            return true
+        }
+        return uri.scheme?.lowercase(Locale.ROOT) !in setOf("http", "https")
+    }
+
+    private fun showGoogleSignInRestriction() {
+        infoNote.text = if (isArabic) {
+            "Google يمنع تدفق OAuth داخل WebView؛ سجّل الدخول عبر Chrome خارج اللوحة."
+        } else {
+            "Google blocks OAuth in WebView; sign in through Chrome outside the panel."
+        }
+        infoNote.contentDescription = infoNote.text
     }
 
     private fun outlinedBackground() = roundedBackground(Color.WHITE, dp(24)).apply {
@@ -217,12 +288,17 @@ internal class GoogleSearchPanelView(
     fun submitSearch() {
         if (destroyed) return
         val url = GoogleSearchUrlPolicy.searchUrl(initialUrl, queryInput.text.toString().trim())
-        // Hide only Yaman's key grid; the search field remains present and keeps its query.
         onSearchSubmitted()
-        onOpenInChrome(url)
+        if (shouldBlockNavigation(Uri.parse(url))) return
+        searchWebView.loadUrl(url)
     }
 
     fun destroy() {
+        if (destroyed) return
         destroyed = true
+        searchWebView.stopLoading()
+        (searchWebView.parent as? ViewGroup)?.removeView(searchWebView)
+        searchWebView.destroy()
+        CookieManager.getInstance().flush()
     }
 }

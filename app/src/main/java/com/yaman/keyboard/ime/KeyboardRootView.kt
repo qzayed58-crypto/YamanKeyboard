@@ -74,7 +74,6 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
     private val translationStatusView = TextView(context).apply { visibility = GONE; maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
     private val body = FrameLayout(context)
     private var googleSearchMode = false
-    private var googleSearchSuspended = false
     private var googleSearchKeyboardVisible = false
     private var googleSearchPanel: GoogleSearchPanelView? = null
     private var googleSearchBody: LinearLayout? = null
@@ -423,19 +422,8 @@ private val specialColor get() = colors.special
     }
 
     fun setGoogleSearchMode(active: Boolean) {
-        if (active) googleSearchSuspended = false
         if (googleSearchMode == active) return
         googleSearchMode = active
-        googleSearchKeyboardVisible = false
-        renderToolbar()
-        renderSuggestions()
-        renderBody()
-    }
-
-    fun setGoogleSearchSuspended(suspended: Boolean) {
-        if (googleSearchSuspended == suspended) return
-        googleSearchSuspended = suspended
-        googleSearchMode = !suspended
         googleSearchKeyboardVisible = false
         renderToolbar()
         renderSuggestions()
@@ -782,17 +770,20 @@ private val specialColor get() = colors.special
             onSearchInputActivated = { listener.onUiAction("google_search_show_keyboard") },
             onSearchInputBlurred = { listener.onUiAction("google_search_hide_keyboard") },
             onSearchSubmitted = { listener.onUiAction("google_search_hide_keyboard") },
-            onOpenInChrome = { url -> listener.onUiAction("google_search_open_in_chrome", url) })
+            onKeyboardVisibilityToggle = { visible ->
+                listener.onUiAction(if (visible) "google_search_show_keyboard" else "google_search_hide_keyboard")
+            })
             .also { googleSearchPanel = it }
         val existingBody = googleSearchBody
         val keyboardVisible = googleSearchKeyboardVisible
-        val expectedChildCount = if (keyboardVisible) 2 else 1
-        if (existingBody?.parent === body && existingBody.childCount == expectedChildCount &&
-            existingBody.getChildAt(0) === panel && (!keyboardVisible || existingBody.getChildAt(1) === keyboard)
+        panel.setKeyboardVisible(keyboardVisible)
+        if (existingBody?.parent === body && existingBody.childCount == 2 &&
+            existingBody.getChildAt(0) === panel && existingBody.getChildAt(1) === keyboard
         ) {
             val panelHeight = if (keyboardVisible) dp(112).coerceAtMost(baseHeight) else baseHeight
             panel.layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, panelHeight)
-            if (keyboardVisible) keyboard.layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, baseHeight)
+            keyboard.visibility = if (keyboardVisible) View.VISIBLE else View.GONE
+            keyboard.layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, baseHeight)
             return
         }
         detachKeyboardFromParent()
@@ -804,7 +795,8 @@ private val specialColor get() = colors.special
         }
         val panelHeight = if (keyboardVisible) dp(112).coerceAtMost(baseHeight) else baseHeight
         column.addView(panel, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, panelHeight))
-        if (keyboardVisible) column.addView(keyboard, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, baseHeight))
+        keyboard.visibility = if (keyboardVisible) View.VISIBLE else View.GONE
+        column.addView(keyboard, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, baseHeight))
         body.addView(column, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         googleSearchBody = column
     }
@@ -935,16 +927,13 @@ private val specialColor get() = colors.special
         translationStatusView.visibility = if (!googleSearchMode && selectedPanel == "translate" && translationStatus.isNotBlank()) View.VISIBLE else View.GONE
         val baseHeight = dp(lastPrefs.keyHeight * keyboardLayout.rows.size + lastPrefs.keyGap * (keyboardLayout.rows.size - 1) + 8)
         if (googleSearchMode) {
-            body.layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, baseHeight + if (googleSearchKeyboardVisible) dp(112) else 0)
+            val searchPanelHeight = dp(112).coerceAtMost(baseHeight)
+            body.layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, baseHeight + if (googleSearchKeyboardVisible) searchPanelHeight else 0)
             renderGoogleSearchBody(baseHeight)
             return
         }
-        if (googleSearchSuspended) {
-            (googleSearchPanel?.parent as? ViewGroup)?.removeView(googleSearchPanel)
-        } else {
-            googleSearchPanel?.destroy()
-            googleSearchPanel = null
-        }
+        googleSearchPanel?.destroy()
+        googleSearchPanel = null
         googleSearchBody = null
         val extraHeight = (if (heightMode) dp(96) else 0) +
             (if (!heightMode && selectedPanel == "quran" && quranSearchFocused) baseHeight else 0) +

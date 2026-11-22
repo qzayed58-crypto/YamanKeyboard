@@ -14,7 +14,6 @@ import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.text.InputType
-import android.net.Uri
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.view.KeyEvent
@@ -54,10 +53,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private var activePanel: String? = null
     private var googleSearchSuggestions: List<String> = emptyList()
     private var googleSearchHostIdentity: String? = null
-    private var googleSearchUiSuspended = false
-    private val googleSearchUiActive: Boolean get() = GoogleSearchSession.active && !googleSearchUiSuspended
-    private val googleSearchExternalChromeInputActive: Boolean
-        get() = GoogleSearchSession.isExternalChromeInput(activeEditorIdentity?.substringBefore("|"))
+    private val googleSearchUiActive: Boolean get() = GoogleSearchSession.active
     private var targetLanguage = "en"
     private var recentTargetLanguages = listOf<String>()
     private var translationDraft = ""
@@ -184,17 +180,10 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         translationSelectionFocusGuard.clear()
         val editorIdentity = listOf(info.packageName.orEmpty(), info.fieldId.toString(), info.fieldName.orEmpty(), info.inputType.toString()).joinToString("|")
         val isGoogleSearchHost = GoogleSearchSession.active && googleSearchHostIdentity == editorIdentity
-        if (isGoogleSearchHost) {
-            googleSearchUiSuspended = false
-            if (GoogleSearchSession.externalBrowserPending) GoogleSearchSession.resumedFromExternalBrowser()
-            root?.setGoogleSearchSuspended(false)
-        } else if (GoogleSearchSession.active && GoogleSearchSession.externalBrowserPending) {
-            googleSearchUiSuspended = true
-            root?.setGoogleSearchSuspended(true)
-        } else if (GoogleSearchSession.active) {
+        if (GoogleSearchSession.active && !isGoogleSearchHost) {
             closeGoogleSearch(refreshUi = false)
         }
-        val keepGoogleSearch = GoogleSearchSession.active && !googleSearchUiSuspended
+        val keepGoogleSearch = GoogleSearchSession.active && isGoogleSearchHost
         if (!restarting || activeEditorIdentity != editorIdentity) clearAcceptedDialectSuggestions()
         if (!restarting || activeEditorIdentity != editorIdentity) suggestionSuppression.resetManualProgress()
         val keepTranslationPanel = TranslationDraftPolicy.shouldKeepPanelOpen(
@@ -247,10 +236,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
-        if (GoogleSearchSession.active && GoogleSearchSession.externalBrowserPending) {
-            googleSearchUiSuspended = true
-            root?.setGoogleSearchSuspended(true)
-        } else if (GoogleSearchSession.active) closeGoogleSearch(refreshUi = false)
+        if (GoogleSearchSession.active) closeGoogleSearch(refreshUi = false)
         if (!permissionRequestInProgress) stopDictation(refreshUi = false)
         super.onFinishInputView(finishingInput)
     }
@@ -258,9 +244,6 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     override fun onWindowShown() {
         super.onWindowShown()
         if (GoogleSearchSession.active && googleSearchHostIdentity == activeEditorIdentity) {
-            googleSearchUiSuspended = false
-            if (GoogleSearchSession.externalBrowserPending) GoogleSearchSession.resumedFromExternalBrowser()
-            root?.setGoogleSearchSuspended(false)
             refresh()
         }
     }
@@ -289,7 +272,6 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         GoogleSearchSession.end()
         googleSearchSuggestions = emptyList()
         googleSearchHostIdentity = null
-        googleSearchUiSuspended = false
         if (activePanel == "google") activePanel = null
         if (active?.get() === this) active = null
         super.onDestroy()
@@ -334,7 +316,6 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             refresh()
             return
         }
-        val skipLocalLearningForChromeSearch = googleSearchExternalChromeInputActive
         val ic = currentInputConnection ?: return
         if (acceptedArabicPhrasePrefixes.isNotEmpty() &&
             (action is KeyAction.Text || action == KeyAction.Space || action == KeyAction.Backspace ||
@@ -344,29 +325,27 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         when (action) {
             is KeyAction.Text -> {
                 val t = if (shift != ShiftState.OFF && lang.latin) action.text.uppercase() else action.text
-                if (!skipLocalLearningForChromeSearch && isWordBoundary(t)) learnCompletedWord()
+                if (isWordBoundary(t)) learnCompletedWord()
                 if (t.length == 1 && t in listOf(",", ".", "!", "?", ":", ";", "،", "؛", "؟") &&
                     ic.getTextBeforeCursor(1, 0)?.toString() == " ") ic.deleteSurroundingText(1, 0)
                 ic.commitText(t, 1)
-                if (!skipLocalLearningForChromeSearch) recordManualSuggestionKey(action, t)
+                recordManualSuggestionKey(action, t)
                 if (shift == ShiftState.ON) shift = ShiftState.OFF
                 autoCap()
             }
             KeyAction.Space -> {
-                if (!skipLocalLearningForChromeSearch) learnCompletedWord()
+                learnCompletedWord()
                 ic.commitText(" ", 1)
-                if (!skipLocalLearningForChromeSearch) recordManualSuggestionKey(action, " ")
+                recordManualSuggestionKey(action, " ")
                 autoCap()
             }
             KeyAction.Backspace -> {
-                if (!skipLocalLearningForChromeSearch) recordManualSuggestionKey(action)
+                recordManualSuggestionKey(action)
                 sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
             }
             KeyAction.Enter -> {
-                if (!skipLocalLearningForChromeSearch) {
-                    learnCompletedWord()
-                    recordManualSuggestionKey(action, "\n")
-                }
+                learnCompletedWord()
+                recordManualSuggestionKey(action, "\n")
                 handleEnter()
             }
             KeyAction.Shift -> {
@@ -419,34 +398,12 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         notifySyncDataChanged("suppressed_suggestions")
     }
 
-    private fun launchGoogleSearchInChrome(url: String) {
-        GoogleSearchSession.markExternalBrowserPending()
-        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
-            .setPackage(GoogleSearchUrlPolicy.CHROME_PACKAGE)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        val launched = runCatching {
-            startActivity(intent)
-            true
-        }.getOrDefault(false)
-        if (!launched) {
-            GoogleSearchSession.externalBrowserLaunchFailed()
-            Toast.makeText(
-                this,
-                if (prefs.appLanguage == "ar") "تعذّر فتح Chrome. تأكد من تثبيته ثم أعد المحاولة."
-                else "Could not open Chrome. Make sure it is installed, then try again.",
-                Toast.LENGTH_LONG,
-            ).show()
-        }
-    }
-
     private fun closeGoogleSearch(refreshUi: Boolean = true) {
         GoogleSearchSession.end()
-        googleSearchUiSuspended = false
         googleSearchHostIdentity = null
         if (activePanel == "google") activePanel = null
         googleSearchSuggestions = emptyList()
         if (refreshUi) refresh() else {
-            root?.setGoogleSearchSuspended(false)
             root?.setGoogleSearchMode(false)
             root?.setPanel(activePanel)
         }
@@ -508,9 +465,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                     if (activePanel == "translate") cancelTranslation()
                     activePanel = "google"
                     googleSearchHostIdentity = activeEditorIdentity
-                    googleSearchUiSuspended = false
                     GoogleSearchSession.begin()
-                    launchGoogleSearchInChrome(GoogleSearchUrlPolicy.searchUrl(prefs.googleSearchUrl, ""))
                 } else {
                     val id = if (value == "tr") "translate" else value
                     if (id == "translate" && activePanel != "translate" && !hasInternetConnection()) showOfflineNotice = true
@@ -524,7 +479,6 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             "google_suggestion" -> root?.setGoogleSearchQuery(value)
             "google_search_show_keyboard" -> root?.setGoogleSearchKeyboardVisible(true)
             "google_search_hide_keyboard" -> root?.setGoogleSearchKeyboardVisible(false)
-            "google_search_open_in_chrome" -> launchGoogleSearchInChrome(value)
             "google_search_url_open" -> activePanel = "google_search_url"
             "google_search_url_save" -> {
                 val normalized = GoogleSearchUrlPolicy.normalize(value)
