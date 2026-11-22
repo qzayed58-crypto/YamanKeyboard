@@ -192,7 +192,7 @@ class GoogleSearchSettingsInstrumentedTest {
                 assertTrue("The API-key field should receive focus", root.aiApiKeyInputFocused)
                 assertTrue("Tapping the API-key field must leave Yaman's keyboard visible", root.yamanKeyboardVisibleForTesting)
                 root.handleAiApiKeyInput(KeyAction.Text("x"))
-                assertEquals("Yaman's keyboard should type into the focused API-key field", "x", input.text.toString())
+                assertEquals("Yaman's keyboard should type after the pasted key in the focused field", "TEST-AI-KEYx", input.text.toString())
             }
         } finally {
             runCatching { scenario.onActivity { root.setPanel(null) } }
