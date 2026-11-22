@@ -1833,12 +1833,13 @@ private val specialColor get() = colors.special
                     isFocusable = true
                     setOnClickListener { listener.onUiAction("translation_key_select", item.id) }
                 }
-                row.addView(TextView(context).apply {
-                    text = if (item.selected) "✓" else "○"
-                    textSize = 18f
-                    gravity = Gravity.CENTER
-                    setTextColor(if (item.selected) accent else mutedColor)
-                }, LayoutParams(dp(30), dp(42)))
+                row.addView(actionButton(
+                    if (item.selected) label("✓ نشط", "✓ Active") else label("اختيار", "Select"),
+                    if (item.selected) accent else specialColor,
+                    if (item.selected) Color.WHITE else textColor,
+                ) {
+                    listener.onUiAction("translation_key_select", item.id)
+                }, LayoutParams(dp(82), dp(36)))
                 row.addView(TextView(context).apply {
                     text = item.maskedKey
                     textSize = 14f
