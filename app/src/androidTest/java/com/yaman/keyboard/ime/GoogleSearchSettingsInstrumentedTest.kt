@@ -127,6 +127,58 @@ class GoogleSearchSettingsInstrumentedTest {
         }
     }
 
+    @Test(timeout = 60_000L)
+    fun aiApiKeyEntryKeepsYamanKeyboardVisibleWhenFieldIsFocused() {
+        val scenario = ActivityScenario.launch(GoogleSearchTestHostActivity::class.java)
+        try {
+            lateinit var root: KeyboardRootView
+            scenario.onActivity { activity ->
+                root = KeyboardRootView(activity, object : KeyboardRootView.Listener {
+                    override fun onKey(action: KeyAction) = Unit
+                    override fun onUiAction(action: String, value: String) = Unit
+                })
+                activity.setContentView(root)
+                root.render(
+                    prefs = KeyboardPreferences(appLanguage = "en"),
+                    layout = KeyboardLayouts.english,
+                    shift = ShiftState.OFF,
+                    enterLabel = "Enter",
+                    lang = Lang.EN,
+                    suggested = emptyList(),
+                    clipItems = emptyList(),
+                    recentItems = emptyList(),
+                    quranHistoryItems = emptyList(),
+                    draft = "",
+                    selectionStart = 0,
+                    selectionEnd = 0,
+                    translateStatus = "",
+                    listening = false,
+                    listeningTarget = "host",
+                )
+                root.setPanel("ai_api_keys")
+            }
+
+            androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+            scenario.onActivity {
+                assertTrue("Opening AI API-key settings must leave Yaman's keyboard in the view", root.yamanKeyboardVisibleForTesting)
+                root.showAiApiKeySettings()
+                root.showAiApiKeyEntryForTesting()
+                val input = checkNotNull(root.aiApiKeyInputForTesting)
+                assertTrue("The key-entry dialog should be visible", root.aiApiKeyEntryPopupShowingForTesting)
+                assertFalse("The settings list must not cover Yaman's keyboard while entering a key", root.aiApiKeySettingsPopupShowingForTesting)
+                input.clearFocus()
+                input.performClick()
+                input.requestFocus()
+                assertTrue("The API-key field should receive focus", root.aiApiKeyInputFocused)
+                assertTrue("Tapping the API-key field must leave Yaman's keyboard visible", root.yamanKeyboardVisibleForTesting)
+                root.handleAiApiKeyInput(KeyAction.Text("x"))
+                assertEquals("Yaman's keyboard should type into the focused API-key field", "x", input.text.toString())
+            }
+        } finally {
+            runCatching { scenario.close() }
+        }
+    }
+
     private fun findExactText(root: ViewGroup, text: String): TextView {
         val matches = ArrayList<View>()
         root.findViewsWithText(matches, text, View.FIND_VIEWS_WITH_TEXT)

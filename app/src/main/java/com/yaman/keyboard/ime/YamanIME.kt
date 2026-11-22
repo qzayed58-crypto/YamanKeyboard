@@ -703,11 +703,14 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 if (input?.commitText(value, 1) == true) learnPastedText(value, before)
             }
             "ai_keys_open" -> {
+                activePanel = "ai_api_keys"
+                root?.setPanel(activePanel)
                 aiApiKeyStatus = ""
                 cachedAiApiKeySummaries = runCatching { aiApiKeyStore.summaries() }.getOrDefault(emptyList())
                 root?.updateAiApiKeySettings(cachedAiApiKeySummaries, aiApiKeyStatus)
                 root?.showAiApiKeySettings()
             }
+            "ai_keys_close" -> activePanel = "set"
             "ai_key_add" -> {
                 val saved = runCatching { aiApiKeyStore.addKey(value) }
                 if (saved.isSuccess) {

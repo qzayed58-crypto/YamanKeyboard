@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
+import android.os.Build
 import android.view.Gravity
 import android.view.View
 import android.view.inputmethod.EditorInfo
@@ -44,7 +45,11 @@ internal class AiApiKeySettingsPopup(
     private var keyInput: EditText? = null
     private var keyInputFocused = false
     private var suppressDismissCallback = false
+    private var settingsPopupSuspendedForEntry = false
     val isKeyInputFocused: Boolean get() = keyInputFocused
+    internal val keyInputForTesting: EditText? get() = keyInput
+    internal val isEntryPopupShowingForTesting: Boolean get() = entryPopup?.isShowing == true
+    internal val isSettingsPopupShowingForTesting: Boolean get() = popup?.isShowing == true
 
     private fun dp(value: Int) = (value * context.resources.displayMetrics.density + 0.5f).toInt()
     private fun label(ar: String, en: String) = if (arabic) ar else en
@@ -110,8 +115,11 @@ internal class AiApiKeySettingsPopup(
         }
     }
 
+    internal fun showKeyEntryForTesting() = showKeyEntry()
+
     fun destroy() {
         suppressDismissCallback = true
+        settingsPopupSuspendedForEntry = false
         entryPopup?.dismiss()
         popup?.dismiss()
         entryPopup = null
@@ -206,6 +214,7 @@ internal class AiApiKeySettingsPopup(
 
     private fun showKeyEntry() {
         if (entryPopup?.isShowing == true) return
+        suspendSettingsPopupForKeyEntry()
         val panel = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = direction()
@@ -250,7 +259,8 @@ internal class AiApiKeySettingsPopup(
         }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(38)))
         val width = minOf(dp(320), context.resources.displayMetrics.widthPixels - dp(28)).coerceAtLeast(dp(220))
         entryPopup = PopupWindow(panel, width, LinearLayout.LayoutParams.WRAP_CONTENT, true).apply {
-            isOutsideTouchable = true
+            isOutsideTouchable = false
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) setTouchModal(false)
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
             elevation = dp(12).toFloat()
             setOnDismissListener {
@@ -258,12 +268,27 @@ internal class AiApiKeySettingsPopup(
                 keyInput?.text?.clear()
                 keyInput = null
                 entryPopup = null
-                if (popup?.isShowing == true) render()
+                val restoreSettings = settingsPopupSuspendedForEntry
+                settingsPopupSuspendedForEntry = false
+                if (!suppressDismissCallback && restoreSettings) show()
+                else if (!suppressDismissCallback && popup?.isShowing == true) render()
             }
         }
-        entryPopup?.showAtLocation(anchor, Gravity.CENTER, 0, 0)
+        entryPopup?.showAtLocation(anchor, Gravity.TOP or Gravity.CENTER_HORIZONTAL, 0, dp(8))
         input.requestFocus()
         keyInputFocused = true
+    }
+
+    private fun suspendSettingsPopupForKeyEntry() {
+        val activePopup = popup ?: return
+        if (!activePopup.isShowing) return
+        settingsPopupSuspendedForEntry = true
+        suppressDismissCallback = true
+        try {
+            activePopup.dismiss()
+        } finally {
+            suppressDismissCallback = false
+        }
     }
 
     private fun finishKeyEntry() {

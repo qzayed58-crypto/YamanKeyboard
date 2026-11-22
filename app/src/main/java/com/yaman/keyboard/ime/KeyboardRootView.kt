@@ -105,9 +105,13 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
     internal val googleSearchKeyboardVisibleForTesting: Boolean get() = googleSearchKeyboardVisible
     internal val aiAssistantPanelForTesting: AiAssistantPanelView? get() = aiAssistantPanel
     internal val aiKeyboardVisibleForTesting: Boolean get() = aiKeyboardVisible
+    internal val yamanKeyboardVisibleForTesting: Boolean get() = keyboard.parent === body
     val aiPromptInputFocused: Boolean get() = aiAssistantPanel?.promptInputForTesting?.hasFocus() == true
     val aiPromptText: String get() = aiAssistantPanel?.promptInputForTesting?.text?.toString().orEmpty()
     val aiApiKeyInputFocused: Boolean get() = aiApiKeySettingsPopup?.isKeyInputFocused == true
+    internal val aiApiKeyInputForTesting: EditText? get() = aiApiKeySettingsPopup?.keyInputForTesting
+    internal val aiApiKeyEntryPopupShowingForTesting: Boolean get() = aiApiKeySettingsPopup?.isEntryPopupShowingForTesting == true
+    internal val aiApiKeySettingsPopupShowingForTesting: Boolean get() = aiApiKeySettingsPopup?.isSettingsPopupShowingForTesting == true
     private val letterShortcutStore = LetterShortcutStore(context)
     private val keyboard = KeyboardView(context).apply {
         listener = object : KeyboardView.Listener {
@@ -422,6 +426,10 @@ private val specialColor get() = colors.special
             translationApiKeyDoneButton = null
             translationApiKeyInputFocused = false
         }
+        if (panel != "ai_api_keys") {
+            aiApiKeySettingsPopup?.destroy()
+            aiApiKeySettingsPopup = null
+        }
         if (panel != "quran") {
             quranSearchFocused = false
             quranSearchInput?.isCursorVisible = false
@@ -488,7 +496,7 @@ private val specialColor get() = colors.special
         val popup = aiApiKeySettingsPopup ?: AiApiKeySettingsPopup(
             context = context,
             anchor = body,
-            onClose = { aiApiKeySettingsPopup = null },
+            onClose = { listener.onUiAction("ai_keys_close") },
             onAddKey = { listener.onUiAction("ai_key_add", it) },
             onSelectKey = { listener.onUiAction("ai_key_select", it) },
             onDeleteKey = { listener.onUiAction("ai_key_delete", it) },
@@ -505,6 +513,10 @@ private val specialColor get() = colors.special
 
     fun handleAiApiKeyInput(action: KeyAction) {
         aiApiKeySettingsPopup?.handleKey(action)
+    }
+
+    internal fun showAiApiKeyEntryForTesting() {
+        aiApiKeySettingsPopup?.showKeyEntryForTesting()
     }
 
     fun showGoogleSearchUrlEditorError(message: String) {
@@ -1114,7 +1126,7 @@ private val specialColor get() = colors.special
         val keepPicker = selectedPanel == "translate" && targetPickerOpen &&
             targetPickerView != null && body.childCount == 2 && body.getChildAt(1) === targetPickerView
         if (keepPicker) return
-        val keepKeyboard = !heightMode && (selectedPanel == null || selectedPanel == "translate" || selectedPanel == "translation_keys")
+        val keepKeyboard = !heightMode && (selectedPanel == null || selectedPanel == "translate" || selectedPanel == "translation_keys" || selectedPanel == "ai_api_keys")
         targetPickerView = null
         if (keepKeyboard) {
             // Detaching this View during a key callback cancels ACTION_DOWN and breaks held-key repeat.
@@ -3626,6 +3638,8 @@ private val specialColor get() = colors.special
         quranSurahPopup?.dismiss()
         quranSurahPopup = null
         translationApiKeyInput?.text?.clear()
+        aiApiKeySettingsPopup?.destroy()
+        aiApiKeySettingsPopup = null
         translationKeyEntryPopup?.dismiss()
         translationKeyEntryPopup = null
         translationKeysPopup?.dismiss()
