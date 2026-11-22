@@ -121,7 +121,7 @@ class KeyboardInteractionInstrumentedTest {
             }
             InstrumentationRegistry.getInstrumentation().waitForIdleSync()
             scenario.onActivity {
-                val emojiCell = findEmojiCell(checkNotNull(root))
+                val emojiCell = checkNotNull(findEmojiCell(checkNotNull(root)))
                 assertTrue("The emoji cell should accept a tap", emojiCell.performClick())
             }
             assertEquals(1, actions.size)
