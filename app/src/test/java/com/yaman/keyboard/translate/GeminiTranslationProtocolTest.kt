@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.json.JSONObject
 
 class GeminiTranslationProtocolTest {
     @Test fun promptContainsOnlyTheSentenceAndTargetLanguageInstruction() {
@@ -21,12 +22,21 @@ class GeminiTranslationProtocolTest {
     @Test fun generationRequestUsesSingleUserPromptWithoutToolsOrConversationHistory() {
         val sentence = "Good morning."
         val body = GeminiTranslationProtocol.requestBody(sentence, "French")
+        val request = JSONObject(body)
+        val prompt = request.getJSONArray("contents").getJSONObject(0)
+            .getJSONArray("parts").getJSONObject(0).getString("text")
 
-        assertTrue(body.contains("Translate the following text into French."))
-        assertTrue(body.contains(sentence))
+        assertEquals("gemini-3.5-flash-lite", GeminiTranslationProtocol.MODEL)
+        assertEquals("minimal", request.getJSONObject("generationConfig")
+            .getJSONObject("thinkingConfig").getString("thinkingLevel"))
+        assertTrue(prompt.contains("into French"))
+        assertTrue(prompt.contains("Return only the translated text"))
+        assertTrue(prompt.endsWith(sentence))
+        assertEquals(1, request.getJSONArray("contents").length())
         assertFalse(body.contains("tools"))
         assertFalse(body.contains("systemInstruction"))
-        assertFalse(body.contains("conversation"))
+        assertFalse(body.contains("history"))
+        assertFalse(body.contains("suggestion"))
     }
 
     @Test fun translationOnlyResponseIsTrimmedAndRenderedOnOneLine() {
