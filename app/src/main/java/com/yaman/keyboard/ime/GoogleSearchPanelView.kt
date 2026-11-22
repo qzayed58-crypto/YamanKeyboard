@@ -49,6 +49,7 @@ internal class GoogleSearchPanelView(
     private var destroyed = false
     @Volatile private var loading = false
     @Volatile private var loadFailed = false
+    @Volatile private var loadTimedOut = false
     private val webView: WebView
     private val queryInput: EditText
     private lateinit var progress: ProgressBar
@@ -56,6 +57,7 @@ internal class GoogleSearchPanelView(
     private lateinit var loadTimeout: Runnable
     internal val isLoadingForTesting: Boolean get() = loading
     internal val hasLoadFailedForTesting: Boolean get() = loadFailed
+    internal val didLoadTimeoutFireForTesting: Boolean get() = loadTimedOut
     internal val queryTextForTesting: String get() = queryInput.text?.toString().orEmpty()
     private val isArabic: Boolean
         get() {
@@ -205,6 +207,7 @@ internal class GoogleSearchPanelView(
 
         loadTimeout = Runnable {
             if (loading && !destroyed) {
+                loadTimedOut = true
                 showLoadError()
             }
         }
@@ -258,6 +261,7 @@ internal class GoogleSearchPanelView(
         if (destroyed) return
         loading = true
         loadFailed = false
+        loadTimedOut = false
         errorMessage.visibility = View.GONE
         progress.progress = 0
         progress.visibility = View.VISIBLE
@@ -269,6 +273,7 @@ internal class GoogleSearchPanelView(
     private fun onNavigationStarted() {
         loading = true
         loadFailed = false
+        loadTimedOut = false
         errorMessage.visibility = View.GONE
         progress.progress = 0
         progress.visibility = View.VISIBLE

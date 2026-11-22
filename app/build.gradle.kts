@@ -3,6 +3,8 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+val emulatorTestAbi = providers.gradleProperty("emulatorTest").orNull == "true"
+
 android {
     namespace = "com.yaman.keyboard"
     compileSdk = 34
@@ -12,7 +14,9 @@ android {
         minSdk = 24
         targetSdk = 34
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a") }
+        ndk {
+            abiFilters += if (emulatorTestAbi) listOf("x86_64") else listOf("armeabi-v7a", "arm64-v8a")
+        }
         versionCode = providers.gradleProperty("versionCode").orElse("69").get().toInt()
         versionName = providers.gradleProperty("versionName").orElse("0.1.69").get()
     }
