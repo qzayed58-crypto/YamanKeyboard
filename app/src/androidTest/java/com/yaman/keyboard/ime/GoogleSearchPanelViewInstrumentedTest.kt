@@ -22,7 +22,7 @@ class GoogleSearchPanelViewInstrumentedTest {
                 val previousLanguage = prefs.getString("app_language", null)
                 try {
                     prefs.edit().putString("app_language", "ar").commit()
-                    val view = GoogleSearchPanelView(activity, onReturnToKeyboard = {})
+                    val view = GoogleSearchPanelView(activity, onReturnToKeyboard = {}, initialUrl = "http://localhost:8080/")
                     panel = view
                     activity.setContentView(view)
                     assertEquals("بحث", view.searchButtonForTesting.text.toString())
@@ -50,7 +50,7 @@ class GoogleSearchPanelViewInstrumentedTest {
         var panel: GoogleSearchPanelView? = null
         try {
             scenario.onActivity { activity ->
-                val view = GoogleSearchPanelView(activity, onReturnToKeyboard = {})
+                val view = GoogleSearchPanelView(activity, onReturnToKeyboard = {}, initialUrl = "http://localhost:8080/")
                 panel = view
                 activity.setContentView(view)
                 view.setQuery("search for c tomorrow")
@@ -75,6 +75,7 @@ class GoogleSearchPanelViewInstrumentedTest {
                 val view = GoogleSearchPanelView(
                     context = activity,
                     onReturnToKeyboard = {},
+                    initialUrl = "http://localhost:8080/",
                     onSearchInputActivated = { keyboardRequested.countDown() },
                 )
                 panel = view
@@ -100,7 +101,7 @@ class GoogleSearchPanelViewInstrumentedTest {
                 val view = GoogleSearchPanelView(
                     context = activity,
                     onReturnToKeyboard = {},
-                    initialUrl = "https://example.com/search?q={query}",
+                    initialUrl = "http://localhost:8080/search?q={query}",
                     onSearchSubmitted = { submitted.countDown() },
                 )
                 panel = view
@@ -110,7 +111,7 @@ class GoogleSearchPanelViewInstrumentedTest {
                 loadedUrl = view.webViewForTesting.url
             }
             assertTrue("Submitting the search should hide only the key grid", submitted.await(2, TimeUnit.SECONDS))
-            assertEquals("https://example.com/search?q=hello+world", loadedUrl)
+            assertEquals("http://localhost:8080/search?q=hello+world", loadedUrl)
             val activePanel = checkNotNull(panel)
             assertEquals("hello world", activePanel.queryTextForTesting)
             assertTrue("The search field should remain visible", activePanel.queryInputForTesting.isShown)
@@ -131,14 +132,14 @@ class GoogleSearchPanelViewInstrumentedTest {
                 val view = GoogleSearchPanelView(
                     context = activity,
                     onReturnToKeyboard = {},
-                    initialUrl = "https://gemini.google.com/",
+                    initialUrl = "http://localhost:8080/",
                 )
                 panel = view
                 activity.setContentView(view)
                 view.submitSearch()
                 loadedUrl = view.webViewForTesting.url
             }
-            assertEquals("https://gemini.google.com/", loadedUrl)
+            assertEquals("http://localhost:8080/", loadedUrl)
             assertEquals("", checkNotNull(panel).queryTextForTesting)
         } finally {
             panel?.let { view -> runCatching { scenario.onActivity { view.destroy() } } }
@@ -183,6 +184,7 @@ class GoogleSearchPanelViewInstrumentedTest {
                 val view = GoogleSearchPanelView(
                     context = activity,
                     onReturnToKeyboard = {},
+                    initialUrl = "http://localhost:8080/",
                     onKeyboardVisibilityToggle = { visible -> requestedVisibility.add(visible); Unit },
                 )
                 panel = view
