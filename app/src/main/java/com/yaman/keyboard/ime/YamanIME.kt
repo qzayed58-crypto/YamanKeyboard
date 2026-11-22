@@ -56,6 +56,8 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private var googleSearchHostIdentity: String? = null
     private var googleSearchUiSuspended = false
     private val googleSearchUiActive: Boolean get() = GoogleSearchSession.active && !googleSearchUiSuspended
+    private val googleSearchExternalChromeInputActive: Boolean
+        get() = GoogleSearchSession.isExternalChromeInput(activeEditorIdentity?.substringBefore("|"))
     private var targetLanguage = "en"
     private var recentTargetLanguages = listOf<String>()
     private var translationDraft = ""
@@ -332,6 +334,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             refresh()
             return
         }
+        val skipLocalLearningForChromeSearch = googleSearchExternalChromeInputActive
         val ic = currentInputConnection ?: return
         if (acceptedArabicPhrasePrefixes.isNotEmpty() &&
             (action is KeyAction.Text || action == KeyAction.Space || action == KeyAction.Backspace ||
@@ -341,27 +344,29 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         when (action) {
             is KeyAction.Text -> {
                 val t = if (shift != ShiftState.OFF && lang.latin) action.text.uppercase() else action.text
-                if (isWordBoundary(t)) learnCompletedWord()
+                if (!skipLocalLearningForChromeSearch && isWordBoundary(t)) learnCompletedWord()
                 if (t.length == 1 && t in listOf(",", ".", "!", "?", ":", ";", "،", "؛", "؟") &&
                     ic.getTextBeforeCursor(1, 0)?.toString() == " ") ic.deleteSurroundingText(1, 0)
                 ic.commitText(t, 1)
-                recordManualSuggestionKey(action, t)
+                if (!skipLocalLearningForChromeSearch) recordManualSuggestionKey(action, t)
                 if (shift == ShiftState.ON) shift = ShiftState.OFF
                 autoCap()
             }
             KeyAction.Space -> {
-                learnCompletedWord()
+                if (!skipLocalLearningForChromeSearch) learnCompletedWord()
                 ic.commitText(" ", 1)
-                recordManualSuggestionKey(action, " ")
+                if (!skipLocalLearningForChromeSearch) recordManualSuggestionKey(action, " ")
                 autoCap()
             }
             KeyAction.Backspace -> {
-                recordManualSuggestionKey(action)
+                if (!skipLocalLearningForChromeSearch) recordManualSuggestionKey(action)
                 sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
             }
             KeyAction.Enter -> {
-                learnCompletedWord()
-                recordManualSuggestionKey(action, "\n")
+                if (!skipLocalLearningForChromeSearch) {
+                    learnCompletedWord()
+                    recordManualSuggestionKey(action, "\n")
+                }
                 handleEnter()
             }
             KeyAction.Shift -> {

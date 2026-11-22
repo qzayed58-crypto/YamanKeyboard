@@ -36,6 +36,9 @@ internal object GoogleSearchSession {
         externalBrowserPending = false
     }
 
+    fun isExternalChromeInput(editorPackageName: String?): Boolean =
+        active && externalBrowserPending && editorPackageName == GoogleSearchUrlPolicy.CHROME_PACKAGE
+
     fun end() {
         active = false
         externalBrowserPending = false
