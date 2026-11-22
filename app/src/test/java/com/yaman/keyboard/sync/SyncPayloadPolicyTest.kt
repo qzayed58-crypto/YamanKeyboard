@@ -18,8 +18,9 @@ class SyncPayloadPolicyTest {
         assertTrue("toolbar_order" in SyncPayloadPolicy.keys)
         assertTrue("learned_words_ar" in SyncPayloadPolicy.keys)
         assertTrue("suppressed_suggestions" in SyncPayloadPolicy.keys)
-        listOf("clipboard_history", "translation_api_keys", "api_key",
-            "access_token", "refresh_token", "community_sharing", "community_notice_shown").forEach {
+        listOf("clipboard_history", "translation_api_keys", "api_key", "api_keys", "ai_api_keys",
+            "ai_api_key", "gemini_api_key", "ai_api_keys.enc", "access_token", "refresh_token",
+            "community_sharing", "community_notice_shown").forEach {
             assertFalse("unexpected sync key: $it", it in SyncPayloadPolicy.keys)
         }
     }
@@ -28,7 +29,8 @@ class SyncPayloadPolicyTest {
         val payload = SyncPayloadPolicy.captureMap(mapOf(
             "theme" to "ocean", "learn_words" to true, "key_height" to 54,
             "learned_words_ar" to "{\"مرحبا\":2}", "clipboard_history" to "private text",
-            "community_sharing" to true, "translation_api_key" to "secret", "unknown" to "ignored",
+            "community_sharing" to true, "translation_api_key" to "secret", "ai_api_keys" to "encrypted store",
+            "gemini_api_key" to "secret", "unknown" to "ignored",
             "toolbar_order" to setOf("set", "clip"), "suppressed_suggestions" to setOf("candidate"),
             "key_gap" to listOf(1, 2),
         ))
@@ -40,6 +42,8 @@ class SyncPayloadPolicyTest {
         assertFalse(payload.has("clipboard_history"))
         assertFalse(payload.has("community_sharing"))
         assertFalse(payload.has("translation_api_key"))
+        assertFalse(payload.has("ai_api_keys"))
+        assertFalse(payload.has("gemini_api_key"))
         assertFalse(payload.has("unknown"))
         assertFalse(payload.has("key_gap"))
     }
@@ -117,9 +121,11 @@ class SyncPayloadPolicyTest {
 
     @Test fun payloadPolicyCannotCaptureClipboardOrAuthEvenWhenPresentAlongsidePersonalization() {
         val data = SyncPayloadPolicy.captureMap(mapOf("theme" to "dark", "clipboard_history" to "private",
-            "access_token" to "token", "refresh_token" to "refresh", "api_key" to "secret"))
+            "access_token" to "token", "refresh_token" to "refresh", "api_key" to "secret",
+            "ai_api_keys" to "encrypted-key-store", "gemini_api_key" to "private"))
         assertEquals("dark", data.getString("theme"))
-        listOf("clipboard_history", "access_token", "refresh_token", "api_key").forEach { assertFalse(data.has(it)) }
+        listOf("clipboard_history", "access_token", "refresh_token", "api_key", "ai_api_keys", "gemini_api_key")
+            .forEach { assertFalse(data.has(it)) }
     }
 
 }

@@ -33,6 +33,9 @@ import androidx.core.widget.addTextChangedListener
 import com.yaman.keyboard.translate.LocalTranslationEngine
 import com.yaman.keyboard.translate.TranslationApiKeySummary
 import com.yaman.keyboard.translate.TranslationLanguages
+import com.yaman.keyboard.ai.AiApiKeySummary
+import com.yaman.keyboard.ai.AiAnswerStyle
+import org.json.JSONObject
 import java.util.Locale
 import kotlin.math.abs
 
@@ -77,6 +80,17 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
     private var googleSearchKeyboardVisible = false
     private var googleSearchPanel: GoogleSearchPanelView? = null
     private var googleSearchBody: LinearLayout? = null
+    private var aiAssistantPanel: AiAssistantPanelView? = null
+    private var aiAssistantBody: LinearLayout? = null
+    private var aiKeyboardVisible = true
+    private var aiApiKeySummaries: List<AiApiKeySummary> = emptyList()
+    private var aiApiKeyStatus = ""
+    private var aiAnswerText = ""
+    private var aiAnswerStatus = ""
+    private var aiRequestInFlight = false
+    private var aiAnswerStyle = AiAnswerStyle.AUTO
+    private var aiWordLimit = 50
+    private var aiApiKeySettingsPopup: AiApiKeySettingsPopup? = null
     private var googleSearchUrlEditor: LinearLayout? = null
     private var googleSearchUrlEditorBody: LinearLayout? = null
     private var googleSearchUrlInput: EditText? = null
@@ -89,6 +103,11 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
         get() = googleSearchUrlEditorBody?.let { it.childCount == 2 && it.getChildAt(1) === keyboard } == true
     internal val googleSearchPanelForTesting: GoogleSearchPanelView? get() = googleSearchPanel
     internal val googleSearchKeyboardVisibleForTesting: Boolean get() = googleSearchKeyboardVisible
+    internal val aiAssistantPanelForTesting: AiAssistantPanelView? get() = aiAssistantPanel
+    internal val aiKeyboardVisibleForTesting: Boolean get() = aiKeyboardVisible
+    val aiPromptInputFocused: Boolean get() = aiAssistantPanel?.promptInputForTesting?.hasFocus() == true
+    val aiPromptText: String get() = aiAssistantPanel?.promptInputForTesting?.text?.toString().orEmpty()
+    val aiApiKeyInputFocused: Boolean get() = aiApiKeySettingsPopup?.isKeyInputFocused == true
     private val letterShortcutStore = LetterShortcutStore(context)
     private val keyboard = KeyboardView(context).apply {
         listener = object : KeyboardView.Listener {
@@ -301,7 +320,7 @@ private val specialColor get() = colors.special
         translationBar.addView(translationMicButton, LayoutParams(dp(42), dp(34)).apply { setMargins(dp(2), 0, dp(2), 0) })
     }
 
-    fun render(
+    internal fun render(
         prefs: KeyboardPreferences,
         layout: KeyboardLayout,
         shift: ShiftState,
@@ -321,6 +340,14 @@ private val specialColor get() = colors.special
         apiKeys: List<TranslationApiKeySummary> = emptyList(),
         apiKeyStatus: String = "",
         apiFreeTierAcknowledged: Boolean = false,
+        aiKeys: List<AiApiKeySummary> = emptyList(),
+        aiKeyStatus: String = "",
+        aiAnswer: String = "",
+        aiAnswerStatus: String = "",
+        aiRequestInFlight: Boolean = false,
+        aiStyle: AiAnswerStyle = AiAnswerStyle.AUTO,
+        aiTargetWordCount: Int = 50,
+        aiKeyboardVisible: Boolean = true,
     ) {
         lastPrefs = prefs
         if (!prefs.sevenSuggestions) expandedSuggestionMode = false
@@ -340,6 +367,14 @@ private val specialColor get() = colors.special
         translationApiKeys = apiKeys
         translationApiKeyStatus = apiKeyStatus
         translationApiFreeTierAcknowledged = apiFreeTierAcknowledged
+        aiApiKeySummaries = aiKeys
+        aiApiKeyStatus = aiKeyStatus
+        aiAnswerText = aiAnswer
+        this.aiAnswerStatus = aiAnswerStatus
+        this.aiRequestInFlight = aiRequestInFlight
+        aiAnswerStyle = aiStyle
+        aiWordLimit = aiTargetWordCount
+        this.aiKeyboardVisible = aiKeyboardVisible
         micListening = listening
         dictationTarget = listeningTarget
         if (!heightMode) heightPreview = prefs.keyHeight
@@ -435,6 +470,41 @@ private val specialColor get() = colors.special
         googleSearchKeyboardVisible = visible
         renderSuggestions()
         renderBody()
+    }
+
+    fun setAiKeyboardVisible(visible: Boolean) {
+        if (selectedPanel != "ai" || aiKeyboardVisible == visible) return
+        aiKeyboardVisible = visible
+        renderSuggestions()
+        renderBody()
+    }
+
+    fun appendAiPromptText(text: String) { aiAssistantPanel?.appendText(text) }
+    fun deleteAiPromptBackward() { aiAssistantPanel?.deleteBackward() }
+    fun setAiPrompt(text: String) { aiAssistantPanel?.setPrompt(text) }
+    fun submitAiPrompt() { aiAssistantPanel?.submit() }
+
+    fun showAiApiKeySettings() {
+        val popup = aiApiKeySettingsPopup ?: AiApiKeySettingsPopup(
+            context = context,
+            anchor = body,
+            onClose = { aiApiKeySettingsPopup = null },
+            onAddKey = { listener.onUiAction("ai_key_add", it) },
+            onSelectKey = { listener.onUiAction("ai_key_select", it) },
+            onDeleteKey = { listener.onUiAction("ai_key_delete", it) },
+        ).also { aiApiKeySettingsPopup = it }
+        popup.update(aiApiKeySummaries, aiApiKeyStatus)
+        popup.show()
+    }
+
+    fun updateAiApiKeySettings(keys: List<AiApiKeySummary>, status: String) {
+        aiApiKeySummaries = keys
+        aiApiKeyStatus = status
+        aiApiKeySettingsPopup?.update(keys, status)
+    }
+
+    fun handleAiApiKeyInput(action: KeyAction) {
+        aiApiKeySettingsPopup?.handleKey(action)
     }
 
     fun showGoogleSearchUrlEditorError(message: String) {
@@ -538,8 +608,8 @@ private val specialColor get() = colors.special
 
     private fun renderToolbar() {
         toolbar.removeAllViews()
-        toolbar.visibility = if (googleSearchMode) View.GONE else View.VISIBLE
-        if (googleSearchMode) return
+        toolbar.visibility = if (googleSearchMode || selectedPanel == "ai") View.GONE else View.VISIBLE
+        if (googleSearchMode || selectedPanel == "ai") return
         if (isExpandedSuggestionToolbarVisible()) {
             renderExpandedSuggestionToolbar()
             return
@@ -561,6 +631,7 @@ private val specialColor get() = colors.special
             "emo" to label("الرموز التعبيرية", "Emoji"),
             "calculator" to label("الحاسبة", "Calculator"),
             "google" to label("بحث Google", "Google Search"),
+            "ai" to label("الذكاء الاصطناعي", "AI assistant"),
             "tr" to label("الترجمة", "Translate"),
             "mic" to label("الإملاء الصوتي", "Voice typing"),
         )
@@ -580,18 +651,30 @@ private val specialColor get() = colors.special
                 if (selected) background = rounded(accent, 12)
                 else setBackgroundColor(Color.TRANSPARENT)
             }
-            val icon = ImageView(context).apply {
-                setImageResource(icons[id] ?: com.yaman.keyboard.R.drawable.ic_tool_settings)
-                val tint = if (selected || recording) Color.WHITE else textColor
-                imageTintList = ColorStateList.valueOf(tint)
-                contentDescription = null
-                if (id == "mic") {
-                    background = oval(if (recording) Color.parseColor("#E5484D") else withAlpha(accent, 64))
-                    scaleX = 0.8f
-                    scaleY = 0.8f
+            val icon: View = if (id == "ai") {
+                TextView(context).apply {
+                    text = "AI"
+                    textSize = 12f
+                    typeface = Typeface.DEFAULT_BOLD
+                    gravity = Gravity.CENTER
+                    setTextColor(if (selected) Color.WHITE else accent)
+                    background = roundedStroke(if (selected) accent else keyColor, 8, accent, dp(1))
+                    contentDescription = names[id]
+                }
+            } else {
+                ImageView(context).apply {
+                    setImageResource(icons[id] ?: com.yaman.keyboard.R.drawable.ic_tool_settings)
+                    val tint = if (selected || recording) Color.WHITE else textColor
+                    imageTintList = ColorStateList.valueOf(tint)
+                    contentDescription = null
+                    if (id == "mic") {
+                        background = oval(if (recording) Color.parseColor("#E5484D") else withAlpha(accent, 64))
+                        scaleX = 0.8f
+                        scaleY = 0.8f
+                    }
                 }
             }
-            val iconSize = if (id == "mic") dp(38) else dp(25)
+            val iconSize = if (id == "mic") dp(38) else if (id == "ai") dp(33) else dp(25)
             frame.addView(icon, FrameLayout.LayoutParams(iconSize, iconSize, Gravity.CENTER))
             frame.setOnLongClickListener {
                 if (Build.VERSION.SDK_INT < 24) return@setOnLongClickListener false
@@ -692,11 +775,17 @@ private val specialColor get() = colors.special
 
     private fun renderSuggestions() {
         suggestions.removeAllViews()
-        suggestions.visibility = if (googleSearchMode && !googleSearchKeyboardVisible) View.GONE else if (googleSearchMode) View.VISIBLE else if (suggestionsNow.isEmpty() || keyboardLayout.id !in setOf("en", "ar") || (selectedPanel != null && selectedPanel != "translate")) View.GONE else View.VISIBLE
+        val aiMode = !googleSearchMode && selectedPanel == "ai"
+        suggestions.visibility = if (googleSearchMode && !googleSearchKeyboardVisible) View.GONE else if (googleSearchMode || aiMode) View.VISIBLE else if (suggestionsNow.isEmpty() || keyboardLayout.id !in setOf("en", "ar") || (selectedPanel != null && selectedPanel != "translate")) View.GONE else View.VISIBLE
         if (suggestions.visibility == View.GONE) return
         val arabicSuggestions = keyboardLayout.id == "ar"
         val translationSuggestionsActive = !googleSearchMode && selectedPanel == "translate" && translationFieldFocused
-        val suggestionCount = if (googleSearchMode) GoogleSearchSuggestionsPolicy.VISIBLE_COUNT else if (translationSuggestionsActive || lastPrefs.sevenSuggestions || arabicSuggestions) 4 else 3
+        val suggestionCount = when {
+            googleSearchMode -> GoogleSearchSuggestionsPolicy.VISIBLE_COUNT
+            aiMode -> 4
+            translationSuggestionsActive || lastPrefs.sevenSuggestions || arabicSuggestions -> 4
+            else -> 3
+        }
         suggestions.layoutDirection = if (arabicSuggestions || lastPrefs.sevenSuggestions) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_INHERIT
         val compactSuggestions = if (translationSuggestionsActive) {
             translationSuggestionCandidates(suggestionsNow)
@@ -721,6 +810,7 @@ private val specialColor get() = colors.special
                 setOnClickListener {
                     if (word.isNotEmpty()) {
                         if (googleSearchMode) listener.onUiAction("google_suggestion", word)
+                        else if (aiMode) listener.onUiAction("ai_suggestion", word)
                         else listener.onUiAction(
                             suggestionActionForRow(isTopRow = true, translationInputActive = translationSuggestionsActive),
                             word,
@@ -772,7 +862,8 @@ private val specialColor get() = colors.special
             onSearchSubmitted = { listener.onUiAction("google_search_hide_keyboard") },
             onKeyboardVisibilityToggle = { visible ->
                 listener.onUiAction(if (visible) "google_search_show_keyboard" else "google_search_hide_keyboard")
-            })
+            },
+            onAiModeSelected = { listener.onUiAction("tool", "ai") })
             .also { googleSearchPanel = it }
         val existingBody = googleSearchBody
         val keyboardVisible = googleSearchKeyboardVisible
@@ -799,6 +890,77 @@ private val specialColor get() = colors.special
         column.addView(keyboard, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, baseHeight))
         body.addView(column, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         googleSearchBody = column
+    }
+
+    private fun renderAiBody(baseHeight: Int) {
+        val panel = aiAssistantPanel ?: AiAssistantPanelView(
+            context = context,
+            onReturnToKeyboard = { listener.onUiAction("ai_close") },
+            onSearchModeSelected = { listener.onUiAction("tool", "google") },
+            onPromptInputActivated = { listener.onUiAction("ai_prompt_focus") },
+            onPromptChanged = { listener.onUiAction("ai_prompt_changed", it) },
+            onSubmit = { prompt, style, words ->
+                listener.onUiAction("ai_submit", JSONObject()
+                    .put("prompt", prompt)
+                    .put("style", style.name)
+                    .put("words", words)
+                    .toString())
+            },
+            onStyleChanged = { style, prompt, regenerate ->
+                listener.onUiAction("ai_style_changed", JSONObject()
+                    .put("style", style.name)
+                    .put("prompt", prompt)
+                    .put("regenerate", regenerate)
+                    .toString())
+            },
+            onWordLimitChanged = { words, prompt, regenerate ->
+                listener.onUiAction("ai_words_changed", JSONObject()
+                    .put("words", words)
+                    .put("prompt", prompt)
+                    .put("regenerate", regenerate)
+                    .toString())
+            },
+            onCopy = { listener.onUiAction("ai_copy", it) },
+            onPaste = { listener.onUiAction("ai_paste", it) },
+            onKeyboardVisibilityToggle = { listener.onUiAction("ai_keyboard", it.toString()) },
+        ).also { aiAssistantPanel = it }
+        panel.setState(
+            answer = aiAnswerText,
+            status = aiAnswerStatus,
+            style = aiAnswerStyle,
+            wordLimit = aiWordLimit,
+            isArabic = isArabic,
+            answerIsArabic = keyboardLayout.id == "ar",
+            requestInFlight = aiRequestInFlight,
+            keyboardVisible = aiKeyboardVisible,
+            colors = colors,
+        )
+
+        val existingBody = aiAssistantBody
+        if (existingBody?.parent === body && existingBody.childCount == 2 &&
+            existingBody.getChildAt(0) === panel && existingBody.getChildAt(1) === keyboard
+        ) {
+            panel.layoutParams = LinearLayout.LayoutParams(
+                LayoutParams.MATCH_PARENT,
+                if (aiKeyboardVisible) dp(194).coerceAtMost(baseHeight) else baseHeight,
+            )
+            keyboard.visibility = if (aiKeyboardVisible) View.VISIBLE else View.GONE
+            keyboard.layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, baseHeight)
+            return
+        }
+        detachKeyboardFromParent()
+        (panel.parent as? ViewGroup)?.removeView(panel)
+        body.removeAllViews()
+        val column = LinearLayout(context).apply {
+            orientation = VERTICAL
+            setBackgroundColor(panelColor)
+        }
+        val panelHeight = if (aiKeyboardVisible) dp(194).coerceAtMost(baseHeight) else baseHeight
+        column.addView(panel, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, panelHeight))
+        keyboard.visibility = if (aiKeyboardVisible) View.VISIBLE else View.GONE
+        column.addView(keyboard, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, baseHeight))
+        body.addView(column, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        aiAssistantBody = column
     }
 
     private fun renderGoogleSearchUrlEditorBody(baseHeight: Int) {
@@ -930,6 +1092,11 @@ private val specialColor get() = colors.special
             val searchPanelHeight = dp(112).coerceAtMost(baseHeight)
             body.layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, baseHeight + if (googleSearchKeyboardVisible) searchPanelHeight else 0)
             renderGoogleSearchBody(baseHeight)
+            return
+        }
+        if (!heightMode && selectedPanel == "ai") {
+            body.layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, baseHeight + if (aiKeyboardVisible) dp(194) else 0)
+            renderAiBody(baseHeight)
             return
         }
         googleSearchPanel?.destroy()
@@ -1424,6 +1591,10 @@ private val specialColor get() = colors.special
             settingCard(SettingCard("google_search_url", "⌕", label("رابط البحث", "Search URL"), lastPrefs.googleSearchUrl)),
             LayoutParams(LayoutParams.MATCH_PARENT, dp(82)).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) },
         )
+        panel.addView(
+            settingCard(SettingCard("ai_api_keys", "AI", label("مفاتيح AI", "AI API keys"), label("مفاتيح Gemini محفوظة محليًا", "Gemini keys stored on this device"))),
+            LayoutParams(LayoutParams.MATCH_PARENT, dp(82)).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) },
+        )
         panel.addView(settingsSectionHeading(label("إعدادات لوحة المفاتيح", "Keyboard settings")), LayoutParams(LayoutParams.MATCH_PARENT, dp(34)))
         panel.addView(
             settingCard(SettingCard("key_height", "↕", label("ارتفاع المفاتيح", "Key height"), lastPrefs.keyHeight.toString())),
@@ -1736,6 +1907,7 @@ private val specialColor get() = colors.special
                 "yaman_account" -> listener.onUiAction("yaman_account_open")
                 "translation_keys" -> listener.onUiAction("translation_keys_open")
                 "google_search_url" -> listener.onUiAction("google_search_url_open")
+                "ai_api_keys" -> listener.onUiAction("ai_keys_open")
                 else -> {
                     settingsParentSubpanel = settingsSubpanel?.takeIf { it == "letters" || it == "languages" }
                     settingsSubpanel = item.key

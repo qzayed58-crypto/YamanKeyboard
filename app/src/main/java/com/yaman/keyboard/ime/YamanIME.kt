@@ -30,6 +30,10 @@ import com.yaman.keyboard.translate.TranslationApiKeyStore
 import com.yaman.keyboard.translate.TranslationLanguages
 import com.yaman.keyboard.translate.TranslationProvider
 import com.yaman.keyboard.translate.TranslationProviderPolicy
+import com.yaman.keyboard.ai.AiApiKeyStore
+import com.yaman.keyboard.ai.AiApiKeySummary
+import com.yaman.keyboard.ai.AiAnswerStyle
+import com.yaman.keyboard.ai.GeminiAiClient
 import com.yaman.keyboard.sync.YamanSync
 import org.json.JSONArray
 import org.json.JSONObject
@@ -67,6 +71,19 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private var translationKeyManagerGeneration = 0
     private var lastTranslationOutput = ""
     private var translationGeneration = 0
+    private val aiApiKeyStore by lazy { AiApiKeyStore(this) }
+    private var geminiAiClient: GeminiAiClient? = null
+    private var cachedAiApiKeySummaries: List<AiApiKeySummary> = emptyList()
+    private var aiApiKeyStatus = ""
+    private var aiAnswerText = ""
+    private var aiAnswerStatus = ""
+    private var aiRequestInFlight = false
+    private var aiAnswerStyle = AiAnswerStyle.AUTO
+    private var aiTargetWordCount = 50
+    private var aiKeyboardVisible = true
+    private var aiLastPrompt = ""
+    private var aiLearnedPromptSnapshot = ""
+    private var aiRequestGeneration = 0
     private var suggestionToolbarDismissed = false
     private var translationEngine: LocalTranslationEngine? = null
     private var geminiTranslationClient: GeminiTranslationClient? = null
@@ -148,6 +165,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 localPrefs.edit().putString("recent_translate_targets", targetLanguage).apply()
             }
         }
+        cachedAiApiKeySummaries = runCatching { aiApiKeyStore.summaries() }.getOrDefault(emptyList())
         loadSuggestionEngineInBackground()
         active = WeakReference(this)
     }
@@ -183,7 +201,17 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         if (GoogleSearchSession.active && !isGoogleSearchHost) {
             closeGoogleSearch(refreshUi = false)
         }
+        if (activePanel == "ai" && activeEditorIdentity != editorIdentity) {
+            cancelAiRequest()
+            activePanel = null
+            aiLastPrompt = ""
+            aiLearnedPromptSnapshot = ""
+            aiAnswerText = ""
+            aiAnswerStatus = ""
+            root?.setAiPrompt("")
+        }
         val keepGoogleSearch = GoogleSearchSession.active && isGoogleSearchHost
+        val keepAiPanel = activePanel == "ai" && restarting && activeEditorIdentity == editorIdentity
         if (!restarting || activeEditorIdentity != editorIdentity) clearAcceptedDialectSuggestions()
         if (!restarting || activeEditorIdentity != editorIdentity) suggestionSuppression.resetManualProgress()
         val keepTranslationPanel = TranslationDraftPolicy.shouldKeepPanelOpen(
@@ -203,7 +231,20 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         symbolShifted = false
         harakat = false
         if (!permissionRequestInProgress && !dictationActive) {
-            if (!keepTranslationPanel && !keepGoogleSearch) activePanel = null
+            if (!keepTranslationPanel && !keepGoogleSearch && !keepAiPanel) {
+                if (activePanel == "ai") {
+                    cancelAiRequest()
+                    activePanel = null
+                    aiLastPrompt = ""
+                    aiLearnedPromptSnapshot = ""
+                    aiAnswerText = ""
+                    aiAnswerStatus = ""
+                    aiKeyboardVisible = true
+                    root?.setAiPrompt("")
+                } else {
+                    activePanel = null
+                }
+            }
             shift = ShiftState.OFF
         }
         activeEditorIdentity = editorIdentity
@@ -237,6 +278,10 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
 
     override fun onFinishInputView(finishingInput: Boolean) {
         if (GoogleSearchSession.active) closeGoogleSearch(refreshUi = false)
+        if (activePanel == "ai") {
+            cancelAiRequest()
+            activePanel = null
+        }
         if (!permissionRequestInProgress) stopDictation(refreshUi = false)
         super.onFinishInputView(finishingInput)
     }
@@ -269,6 +314,8 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         translationEngine = null
         geminiTranslationClient?.close()
         geminiTranslationClient = null
+        geminiAiClient?.close()
+        geminiAiClient = null
         GoogleSearchSession.end()
         googleSearchSuggestions = emptyList()
         googleSearchHostIdentity = null
@@ -280,6 +327,16 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     override fun onKey(action: KeyAction) {
         if (googleSearchUiActive || (activePanel == "google_search_url" && root?.googleSearchUrlInputIsFocused == true)) {
             handleGoogleSearchKey(action)
+            refresh()
+            return
+        }
+        if (root?.aiApiKeyInputFocused == true) {
+            root?.handleAiApiKeyInput(action)
+            refresh()
+            return
+        }
+        if (activePanel == "ai") {
+            handleAiPromptKey(action)
             refresh()
             return
         }
@@ -409,6 +466,76 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         }
     }
 
+    private fun startAiRequest(prompt: String, style: AiAnswerStyle, targetWordCount: Int) {
+        val cleanPrompt = prompt.trim()
+        if (cleanPrompt.isBlank()) {
+            aiAnswerStatus = if (prefs.appLanguage == "ar") "اكتب طلبًا أولًا." else "Enter a request first."
+            return
+        }
+        learnAiPromptDraft(cleanPrompt, includeFinalWord = true)
+        val key = runCatching { aiApiKeyStore.selectedKey() }.getOrNull()
+        if (key.isNullOrBlank()) {
+            cancelAiRequest()
+            aiAnswerText = ""
+            aiAnswerStatus = if (prefs.appLanguage == "ar") "أضف مفتاح Gemini واختره من الإعدادات أولًا." else "Add and select a Gemini API key in Settings first."
+            return
+        }
+        aiLastPrompt = cleanPrompt
+        aiAnswerText = ""
+        aiAnswerStatus = if (prefs.appLanguage == "ar") "جارٍ إنشاء الإجابة…" else "Generating answer…"
+        aiRequestInFlight = true
+        aiAnswerStyle = style
+        aiTargetWordCount = if (targetWordCount in AI_WORD_LIMITS) targetWordCount else 50
+        val generation = ++aiRequestGeneration
+        refresh()
+        ensureGeminiAiClient().answer(
+            apiKey = key,
+            userRequest = cleanPrompt,
+            style = style,
+            targetWordCount = aiTargetWordCount,
+        ) { answer, error ->
+            mainHandler.post {
+                if (imeDestroyed || generation != aiRequestGeneration || activePanel != "ai") return@post
+                if (answer != null) {
+                    aiAnswerText = answer
+                    aiAnswerStatus = ""
+                } else {
+                    aiAnswerText = ""
+                    aiAnswerStatus = aiErrorText(error ?: "request_failed")
+                }
+                aiRequestInFlight = false
+                refresh()
+            }
+        }
+    }
+
+    private fun cancelAiRequest() {
+        aiRequestGeneration++
+        geminiAiClient?.cancel()
+        aiRequestInFlight = false
+        if (aiAnswerStatus == (if (prefs.appLanguage == "ar") "جارٍ إنشاء الإجابة…" else "Generating answer…")) {
+            aiAnswerStatus = ""
+        }
+    }
+
+    private fun ensureGeminiAiClient(): GeminiAiClient =
+        geminiAiClient ?: GeminiAiClient().also { geminiAiClient = it }
+
+    private fun aiErrorText(error: String): String = when (error) {
+        "missing_api_key" -> if (prefs.appLanguage == "ar") "أضف مفتاح Gemini واختره." else "Add and select a Gemini key."
+        "empty_prompt" -> if (prefs.appLanguage == "ar") "اكتب طلبًا أولًا." else "Enter a request first."
+        "prompt_too_long" -> if (prefs.appLanguage == "ar") "الطلب طويل جدًا؛ اختصره وحاول مجددًا." else "Request is too long; shorten it and try again."
+        "invalid_word_limit" -> if (prefs.appLanguage == "ar") "اختر عدد كلمات صالحًا." else "Choose a valid word count."
+        "api_access_denied" -> if (prefs.appLanguage == "ar") "رفضت Google المفتاح أو صلاحية الوصول." else "Google rejected the key or its access."
+        "model_unavailable" -> if (prefs.appLanguage == "ar") "النموذج غير متاح لهذا المفتاح." else "This model is unavailable for the selected key."
+        "request_timeout" -> if (prefs.appLanguage == "ar") "انتهت مهلة الطلب؛ حاول مجددًا." else "The request timed out; try again."
+        "quota_exhausted" -> if (prefs.appLanguage == "ar") "وصلت إلى حد الاستخدام المتاح لهذا المفتاح." else "This key has reached its available usage limit."
+        "service_unavailable" -> if (prefs.appLanguage == "ar") "خدمة Google غير متاحة مؤقتًا." else "Google's service is temporarily unavailable."
+        "network_unavailable" -> if (prefs.appLanguage == "ar") "تعذّر الاتصال بالإنترنت." else "Could not connect to the internet."
+        "empty_response" -> if (prefs.appLanguage == "ar") "لم تصل إجابة؛ أعد المحاولة." else "No answer was returned; try again."
+        else -> if (prefs.appLanguage == "ar") "تعذّر إنشاء الإجابة. تحقق من المفتاح والاتصال." else "Could not generate an answer. Check the key and connection."
+    }
+
     private fun handleGoogleSearchKey(action: KeyAction) {
         val editingUrl = activePanel == "google_search_url" && root?.googleSearchUrlInputIsFocused == true
         when (action) {
@@ -420,6 +547,45 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             KeyAction.Space -> if (editingUrl) root?.handleGoogleSearchUrlInput(KeyAction.Space) else root?.appendGoogleSearchText(" ")
             KeyAction.Backspace -> if (editingUrl) root?.handleGoogleSearchUrlInput(KeyAction.Backspace) else root?.deleteGoogleSearchBackward()
             KeyAction.Enter -> if (editingUrl) root?.handleGoogleSearchUrlInput(KeyAction.Enter) else root?.submitGoogleSearch()
+            KeyAction.Shift -> {
+                val now = SystemClock.uptimeMillis()
+                shift = when {
+                    now - lastShiftTap < 350 -> ShiftState.CAPS
+                    shift == ShiftState.OFF -> ShiftState.ON
+                    else -> ShiftState.OFF
+                }
+                lastShiftTap = now
+            }
+            KeyAction.SwitchSymbols -> { symbols = true; symbolPage = 0; symbolShifted = false }
+            KeyAction.SwitchHarakat -> harakat = !harakat
+            KeyAction.SwitchLetters -> { symbols = false; symbolPage = 0; symbolShifted = false }
+            KeyAction.ToggleSymbolPage -> { symbolPage = 1 - symbolPage; symbolShifted = false }
+            KeyAction.ToggleSymbolShift -> symbolShifted = !symbolShifted
+            KeyAction.SwitchLanguage -> {
+                lang = Lang.fromId(KeyboardLanguagePolicy.nextLanguage(lang.id, prefs.enabledKeyboardLanguages))
+                symbols = false
+                symbolPage = 0
+                symbolShifted = false
+                shift = ShiftState.OFF
+            }
+        }
+    }
+
+    /** AI prompt entry is isolated from the host field, learning model and sync pipeline. */
+    private fun handleAiPromptKey(action: KeyAction) {
+        when (action) {
+            is KeyAction.Text -> {
+                val text = if (shift != ShiftState.OFF && lang.latin) action.text.uppercase() else action.text
+                root?.appendAiPromptText(text)
+                if (shift == ShiftState.ON) shift = ShiftState.OFF
+            }
+            KeyAction.Space -> {
+                root?.appendAiPromptText(" ")
+            }
+            KeyAction.Backspace -> {
+                root?.deleteAiPromptBackward()
+            }
+            KeyAction.Enter -> root?.submitAiPrompt()
             KeyAction.Shift -> {
                 val now = SystemClock.uptimeMillis()
                 shift = when {
@@ -461,11 +627,22 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 if (value == "mic") {
                     toggleDictation(TARGET_HOST)
                 } else if (value == "google") {
+                    if (activePanel == "ai") cancelAiRequest()
                     googleSearchSuggestions = GoogleSearchSuggestionsPolicy.snapshot(currentSuggestions(prefs))
                     if (activePanel == "translate") cancelTranslation()
                     activePanel = "google"
                     googleSearchHostIdentity = activeEditorIdentity
                     GoogleSearchSession.begin()
+                } else if (value == "ai") {
+                    if (googleSearchUiActive) closeGoogleSearch(refreshUi = false)
+                    if (activePanel == "ai") {
+                        cancelAiRequest()
+                        activePanel = null
+                    } else {
+                        if (activePanel == "translate") cancelTranslation()
+                        activePanel = "ai"
+                        aiKeyboardVisible = true
+                    }
                 } else {
                     val id = if (value == "tr") "translate" else value
                     if (id == "translate" && activePanel != "translate" && !hasInternetConnection()) showOfflineNotice = true
@@ -479,6 +656,89 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             "google_suggestion" -> root?.setGoogleSearchQuery(value)
             "google_search_show_keyboard" -> root?.setGoogleSearchKeyboardVisible(true)
             "google_search_hide_keyboard" -> root?.setGoogleSearchKeyboardVisible(false)
+            "ai_close" -> {
+                cancelAiRequest()
+                activePanel = null
+                aiKeyboardVisible = true
+            }
+            "ai_keyboard" -> aiKeyboardVisible = value == "true"
+            "ai_prompt_focus" -> aiKeyboardVisible = true
+            "ai_prompt_changed" -> {
+                if (value.trim() != aiLastPrompt) {
+                    if (aiRequestInFlight) cancelAiRequest()
+                    aiAnswerText = ""
+                    aiAnswerStatus = ""
+                    aiLastPrompt = ""
+                }
+                learnAiPromptDraft(value, includeFinalWord = false)
+            }
+            "ai_suggestion" -> root?.setAiPrompt(value)
+            "ai_submit" -> runCatching { JSONObject(value) }.getOrNull()?.let { payload ->
+                val prompt = payload.optString("prompt").trim()
+                val selectedStyle = AiAnswerStyle.fromStored(payload.optString("style"))
+                val words = payload.optInt("words", 50).coerceIn(30, 150)
+                aiAnswerStyle = selectedStyle
+                aiTargetWordCount = if (words in AI_WORD_LIMITS) words else 50
+                startAiRequest(prompt, aiAnswerStyle, aiTargetWordCount)
+            }
+            "ai_style_changed" -> runCatching { JSONObject(value) }.getOrNull()?.let { payload ->
+                aiAnswerStyle = AiAnswerStyle.fromStored(payload.optString("style"))
+                if (payload.optBoolean("regenerate", false) && aiLastPrompt.isNotBlank()) {
+                    startAiRequest(aiLastPrompt, aiAnswerStyle, aiTargetWordCount)
+                }
+            }
+            "ai_words_changed" -> runCatching { JSONObject(value) }.getOrNull()?.let { payload ->
+                val words = payload.optInt("words", aiTargetWordCount)
+                aiTargetWordCount = if (words in AI_WORD_LIMITS) words else aiTargetWordCount
+                if (payload.optBoolean("regenerate", false) && aiLastPrompt.isNotBlank()) {
+                    startAiRequest(aiLastPrompt, aiAnswerStyle, aiTargetWordCount)
+                }
+            }
+            "ai_copy" -> if (value.isNotBlank()) {
+                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Yaman AI", value))
+            }
+            "ai_paste" -> if (value.isNotBlank()) {
+                val input = currentInputConnection
+                val before = input?.getTextBeforeCursor(120, 0)?.toString().orEmpty()
+                if (input?.commitText(value, 1) == true) learnPastedText(value, before)
+            }
+            "ai_keys_open" -> {
+                aiApiKeyStatus = ""
+                cachedAiApiKeySummaries = runCatching { aiApiKeyStore.summaries() }.getOrDefault(emptyList())
+                root?.updateAiApiKeySettings(cachedAiApiKeySummaries, aiApiKeyStatus)
+                root?.showAiApiKeySettings()
+            }
+            "ai_key_add" -> {
+                val saved = runCatching { aiApiKeyStore.addKey(value) }
+                if (saved.isSuccess) {
+                    cachedAiApiKeySummaries = runCatching { aiApiKeyStore.summaries() }.getOrDefault(emptyList())
+                    aiApiKeyStatus = if (prefs.appLanguage == "ar") "تم حفظ المفتاح واختياره محليًا. لم يُرسل طلب تحقق." else "Key saved and selected on this device. No validation request was sent."
+                } else {
+                    aiApiKeyStatus = if (prefs.appLanguage == "ar") "تعذّر حفظ المفتاح المحمي." else "Could not save the protected key."
+                }
+                root?.updateAiApiKeySettings(cachedAiApiKeySummaries, aiApiKeyStatus)
+            }
+            "ai_key_select" -> {
+                val selected = runCatching { aiApiKeyStore.select(value) }.getOrDefault(false)
+                cachedAiApiKeySummaries = runCatching { aiApiKeyStore.summaries() }.getOrDefault(emptyList())
+                aiApiKeyStatus = if (selected) {
+                    if (prefs.appLanguage == "ar") "تم اختيار المفتاح النشط." else "Active key selected."
+                } else {
+                    if (prefs.appLanguage == "ar") "تعذّر اختيار المفتاح." else "Could not select that key."
+                }
+                root?.updateAiApiKeySettings(cachedAiApiKeySummaries, aiApiKeyStatus)
+            }
+            "ai_key_delete" -> {
+                val deleted = runCatching { aiApiKeyStore.delete(value) }.getOrDefault(false)
+                cachedAiApiKeySummaries = runCatching { aiApiKeyStore.summaries() }.getOrDefault(emptyList())
+                aiApiKeyStatus = if (deleted) {
+                    if (prefs.appLanguage == "ar") "تم حذف المفتاح." else "Key deleted."
+                } else {
+                    if (prefs.appLanguage == "ar") "تعذّر حذف المفتاح." else "Could not delete that key."
+                }
+                if (deleted && cachedAiApiKeySummaries.none { it.selected }) cancelAiRequest()
+                root?.updateAiApiKeySettings(cachedAiApiKeySummaries, aiApiKeyStatus)
+            }
             "google_search_url_open" -> activePanel = "google_search_url"
             "google_search_url_save" -> {
                 val normalized = GoogleSearchUrlPolicy.normalize(value)
@@ -603,7 +863,11 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             }
             "clip_paste" -> {
                 suggestionSuppression.resetManualProgress()
-                clipAt(value.toIntOrNull())?.let { currentInputConnection?.commitText(it.text, 1) }
+                clipAt(value.toIntOrNull())?.let { entry ->
+                    val input = currentInputConnection
+                    val before = input?.getTextBeforeCursor(120, 0)?.toString().orEmpty()
+                    if (input?.commitText(entry.text, 1) == true) learnPastedText(entry.text, before)
+                }
                 activePanel = null
             }
             "clip_pin" -> {
@@ -725,7 +989,15 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             translationStatus, dictationActive, dictationTarget, harakatPopupOpen = harakat,
             apiKeys = cachedTranslationApiKeySummaries,
             apiKeyStatus = translationApiKeyStatus,
-            apiFreeTierAcknowledged = localPrefs.getBoolean("translation_api_free_tier_ack_v1", false))
+            apiFreeTierAcknowledged = localPrefs.getBoolean("translation_api_free_tier_ack_v1", false),
+            aiKeys = cachedAiApiKeySummaries,
+            aiKeyStatus = aiApiKeyStatus,
+            aiAnswer = aiAnswerText,
+            aiAnswerStatus = aiAnswerStatus,
+            aiRequestInFlight = aiRequestInFlight,
+            aiStyle = aiAnswerStyle,
+            aiTargetWordCount = aiTargetWordCount,
+            aiKeyboardVisible = aiKeyboardVisible)
         v.setGoogleSearchMode(googleSearchUiActive)
         v.setPanel(activePanel)
         v.setExpandedSuggestionMode(
@@ -761,22 +1033,30 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
 
     private fun currentSuggestions(prefs: KeyboardPreferences): List<String> {
         if (symbols || prefs.fontSize < 1 || activePanel == "quran") return emptyList()
+        val aiPromptActive = activePanel == "ai"
         val translationInputActive = activePanel == "translate" &&
             (root?.translationInputFocused == true || root?.translationPanelOpen != true)
-        val before = if (translationInputActive) {
-            if (isSensitiveInput() || translationSelectionStart != translationSelectionEnd) return emptyList()
-            translationDraft.substring(0, translationSelectionStart.coerceIn(0, translationDraft.length))
-        } else {
-            val ic = currentInputConnection ?: return emptyList()
-            val type = currentInputEditorInfo?.inputType ?: 0
-            val cls = type and InputType.TYPE_MASK_CLASS
-            if (cls != InputType.TYPE_CLASS_TEXT || isSensitiveInput() || ic.getSelectedText(0)?.isNotEmpty() == true) return emptyList()
-            suggestionTextBeforeCursor(ic)
+        val before = when {
+            aiPromptActive -> {
+                if (isSensitiveInput()) return emptyList()
+                LearningPrivacyPolicy.sanitizeForLearning(root?.aiPromptText.orEmpty())
+            }
+            translationInputActive -> {
+                if (isSensitiveInput() || translationSelectionStart != translationSelectionEnd) return emptyList()
+                translationDraft.substring(0, translationSelectionStart.coerceIn(0, translationDraft.length))
+            }
+            else -> {
+                val ic = currentInputConnection ?: return emptyList()
+                val type = currentInputEditorInfo?.inputType ?: 0
+                val cls = type and InputType.TYPE_MASK_CLASS
+                if (cls != InputType.TYPE_CLASS_TEXT || isSensitiveInput() || ic.getSelectedText(0)?.isNotEmpty() == true) return emptyList()
+                suggestionTextBeforeCursor(ic)
+            }
         }
         val wordSuggestions = suggestionsForText(
             before,
             prefs,
-            maxSuggestions = if (translationInputActive) 4 else null,
+            maxSuggestions = if (translationInputActive || aiPromptActive) 4 else null,
         )
         if (translationInputActive) return wordSuggestions
         val emojiContext = EmojiContextSuggestions.context(before, lang)
@@ -787,7 +1067,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         )
         return (wordSuggestions + emojiSuggestions).distinct()
             .filterNot(suggestionSuppression::isSuppressed).take(
-            if (prefs.sevenSuggestions) 7 else if (lang == Lang.AR) 4 else 3,
+            if (aiPromptActive) 4 else if (prefs.sevenSuggestions) 7 else if (lang == Lang.AR) 4 else 3,
         )
     }
 
@@ -877,10 +1157,58 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     }
 
     private fun rememberLastWordBeforeCursor(before: String) {
-        val match = Regex("[\\p{L}][\\p{L}\\p{M}'’]*$").find(before) ?: return
-        val contextBefore = before.dropLast(match.value.length)
+        val safeBefore = LearningPrivacyPolicy.sanitizeForLearning(before)
+        val match = Regex("[\\p{L}][\\p{L}\\p{M}'’]*$").find(safeBefore) ?: return
+        val contextBefore = safeBefore.dropLast(match.value.length)
         remember(match.value, contextBefore)
     }
+
+    private fun learnAiPromptDraft(prompt: String, includeFinalWord: Boolean) {
+        if (!prefs.learnWords || isSensitiveInput()) return
+        val safeText = LearningPrivacyPolicy.sanitizeForLearning(prompt)
+        var commonPrefixLength = 0
+        val commonLimit = minOf(safeText.length, aiLearnedPromptSnapshot.length)
+        while (commonPrefixLength < commonLimit && safeText[commonPrefixLength] == aiLearnedPromptSnapshot[commonPrefixLength]) {
+            commonPrefixLength++
+        }
+        val start = if (commonPrefixLength == aiLearnedPromptSnapshot.length) {
+            aiLearnedPromptSnapshot.length
+        } else {
+            safeText.take(commonPrefixLength).indexOfLast(::isLearningBoundary).plus(1).coerceAtLeast(0)
+        }
+        val prefix = safeText.substring(0, start)
+        val tail = safeText.substring(start)
+        val consumed = learnTextTokens(tail, prefix, includeFinalWord)
+        if (consumed > 0 || safeText.isEmpty()) {
+            var snapshotEnd = start + consumed
+            while (snapshotEnd < safeText.length && isLearningBoundary(safeText[snapshotEnd])) snapshotEnd++
+            aiLearnedPromptSnapshot = safeText.substring(0, snapshotEnd)
+        }
+    }
+
+    /** Returns how many characters can be safely marked as learned; the final partial word can wait. */
+    private fun learnTextTokens(text: String, contextBefore: String, includeFinalWord: Boolean): Int {
+        if (!prefs.learnWords || isSensitiveInput()) return 0
+        val safeText = LearningPrivacyPolicy.sanitizeForLearning(text)
+        val safeContext = LearningPrivacyPolicy.sanitizeForLearning(contextBefore)
+        var consumed = 0
+        for (match in WORD_REGEX.findAll(safeText)) {
+            val end = match.range.last + 1
+            val hasBoundaryAfter = end < safeText.length && isLearningBoundary(safeText[end])
+            if (!hasBoundaryAfter && !(includeFinalWord && end == safeText.length)) continue
+            remember(match.value, safeContext + safeText.substring(0, match.range.first))
+            consumed = end
+        }
+        return consumed
+    }
+
+    private fun learnPastedText(text: String, contextBefore: String) {
+        if (!prefs.learnWords || isSensitiveInput()) return
+        learnTextTokens(text, contextBefore, includeFinalWord = true)
+    }
+
+    private fun isLearningBoundary(char: Char): Boolean =
+        char.isWhitespace() || char in ".,!?:;،؛؟()[]{}\"'"
 
     private fun isWordBoundary(text: String): Boolean = text.any {
         it.isWhitespace() || it in ".,!?:;،؛؟()[]{}"
@@ -888,11 +1216,14 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
 
     private fun remember(word: String, contextBefore: String = "") = synchronized(YamanSync.identityLock) {
         if (!prefs.learnWords || isSensitiveInput()) return
-        val key = word.trim().lowercase(Locale.ROOT)
-        val previousRawToken = contextBefore.trimEnd().split(Regex("\\s+")).lastOrNull().orEmpty()
+        val safeWord = LearningPrivacyPolicy.sanitizeForLearning(word).trim()
+        if (safeWord.isEmpty()) return
+        val safeContextBefore = LearningPrivacyPolicy.sanitizeForLearning(contextBefore)
+        val key = safeWord.lowercase(Locale.ROOT)
+        val previousRawToken = safeContextBefore.trimEnd().split(Regex("\\s+")).lastOrNull().orEmpty()
         if (!isPlainLearningText(key, lang) || previousRawToken.contains('@') || previousRawToken.any { it.isDigit() }) return
         if (lang == Lang.AR) {
-            val favorites = completedDialectFavorites(arabicDialectSuggestions, contextBefore, key)
+            val favorites = completedDialectFavorites(arabicDialectSuggestions, safeContextBefore, key)
             favorites.forEach { phrase ->
                 favoriteArabicPhrases[phrase] = ((favoriteArabicPhrases[phrase] ?: 0) + 1).coerceAtMost(1000)
             }
@@ -912,7 +1243,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             }
             learnedWords[token] = ((learnedWords[token] ?: 0) + 1).coerceAtMost(1000)
         }
-        val contextWords = contextBefore.trim().split(Regex("\\s+"))
+        val contextWords = safeContextBefore.trim().split(Regex("\\s+"))
             .filter { isPlainLearningText(it, lang) }
             .map { it.lowercase(Locale.ROOT) }
             .filter { isSuggestionLanguageText(it, lang) }
@@ -1869,10 +2200,11 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
 
     companion object {
         private const val TARGET_HOST = "host"
+        private val AI_WORD_LIMITS = setOf(30, 50, 75, 100, 150)
         private const val TARGET_TRANSLATION = "translation"
         private const val OFFLINE_NOTICE_DURATION_MS = 2_000L
         private const val MAX_LEARNED_WORDS = 1000
-        private const val MAX_LEARNED_TRANSITIONS = 2000
+        private const val MAX_LEARNED_TRANSITIONS = 10_000
         private const val MAX_LEARNED_EMOJI_CONTEXTS = 400
         private const val MAX_DIALECT_PROFILE_SCORE = 100000
         private const val MAX_DIALECT_FAVORITES = 120

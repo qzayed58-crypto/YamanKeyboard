@@ -18,7 +18,7 @@ class KeyboardPreferencesTest {
     @Test fun addingQuranAndNewToolsPreservesAnExistingToolbarOrder() {
         val oldOrder = listOf("clip", "set", "emo", "tr", "mic")
         assertEquals(
-            listOf("clip", "set", "quran", "emo", "calculator", "google", "tr", "mic"),
+            listOf("clip", "set", "quran", "emo", "calculator", "google", "ai", "tr", "mic"),
             normalizeToolbarOrder(oldOrder),
         )
     }
@@ -30,7 +30,7 @@ class KeyboardPreferencesTest {
 
     @Test fun unknownAndDuplicateToolsAreRemoved() {
         assertEquals(
-            listOf("set", "quran", "clip", "emo", "calculator", "google", "tr", "mic"),
+            listOf("set", "quran", "clip", "emo", "calculator", "google", "ai", "tr", "mic"),
             normalizeToolbarOrder(listOf("set", "unknown", "set", "clip", "emo", "tr", "mic")),
         )
     }
@@ -39,5 +39,7 @@ class KeyboardPreferencesTest {
         val toolbar = KeyboardPreferences.DEFAULT_TOOLBAR
         assertTrue(toolbar.indexOf("calculator") < toolbar.indexOf("google"))
         assertTrue(toolbar.indexOf("google") < toolbar.indexOf("tr"))
+        assertTrue(toolbar.indexOf("google") < toolbar.indexOf("ai"))
+        assertTrue(toolbar.indexOf("ai") < toolbar.indexOf("tr"))
     }
 }

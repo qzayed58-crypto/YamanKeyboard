@@ -43,6 +43,7 @@ internal class GoogleSearchPanelView(
     private val onSearchInputBlurred: () -> Unit = {},
     private val onSearchSubmitted: () -> Unit = {},
     private val onKeyboardVisibilityToggle: (Boolean) -> Unit = {},
+    private val onAiModeSelected: () -> Unit = {},
 ) : FrameLayout(context) {
     private var destroyed = false
     private var keyboardVisible = false
@@ -142,6 +143,24 @@ internal class GoogleSearchPanelView(
             setOnClickListener { submitSearch() }
         }
         topBar.addView(searchButton, LinearLayout.LayoutParams(dp(46), dp(38)))
+
+        val aiButton = TextView(context).apply {
+            text = "AI"
+            textSize = 12f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            contentDescription = if (isArabic) "الانتقال إلى الذكاء الاصطناعي" else "Switch to AI"
+            isClickable = true
+            isFocusable = true
+            setTextColor(Color.rgb(32, 33, 36))
+            background = roundedBackground(Color.WHITE, dp(8)).apply {
+                setStroke(dp(1), Color.rgb(218, 220, 224))
+            }
+            setOnClickListener { onAiModeSelected() }
+        }
+        topBar.addView(aiButton, LinearLayout.LayoutParams(dp(38), dp(38)).apply {
+            if (isArabic) setMargins(dp(4), 0, 0, 0) else setMargins(0, 0, dp(4), 0)
+        })
 
         infoNote = TextView(context).apply {
             text = if (isArabic) {
