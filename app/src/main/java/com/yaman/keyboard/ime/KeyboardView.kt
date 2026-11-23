@@ -431,7 +431,13 @@ class KeyboardView(context: android.content.Context) : View(context) {
                     KeyboardLanguagePolicy.shouldSwitchOnSpaceSwipe(e.x - spaceStartX!!, dp(40f), languageSwitchEnabled)
                 if (popupItems.isNotEmpty()) listener?.onKey(KeyAction.Text(popupItems[popupIndex]))
                 else if (switchLanguage) listener?.onKey(KeyAction.SwitchLanguage)
-                else if (p?.key?.action == KeyAction.Backspace && !repeating && !longPressHandled) listener?.onKey(KeyAction.Backspace)
+                else if (
+                    p?.key?.action == KeyAction.Backspace &&
+                    !repeating &&
+                    !longPressHandled &&
+                    KeyboardPreferences.longPressAction(LongPressKeyTarget.BACKSPACE, preferences) ==
+                    KeyLongPressAction.DELETE_BEFORE_CURSOR
+                ) listener?.onKey(KeyAction.Backspace)
                 else if (p != null && p.key.action != KeyAction.Backspace && !repeating && !longPressHandled) listener?.onKey(p.key.action)
                 cancelPress()
             }
