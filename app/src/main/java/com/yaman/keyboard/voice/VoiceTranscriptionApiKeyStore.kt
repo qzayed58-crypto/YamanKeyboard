@@ -3,9 +3,11 @@ package com.yaman.keyboard.voice
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import android.util.AtomicFile
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.FileNotFoundException
 import java.io.FileOutputStream
 import java.security.KeyStore
 import java.util.UUID
@@ -32,7 +34,7 @@ data class VoiceTranscriptionApiKeySummary(
  * Ciphertext is written only to [Context.noBackupFilesDir]; provider files, key aliases, and AAD are distinct.
  */
 class VoiceTranscriptionApiKeyStore(context: Context, private val provider: VoiceTranscriptionApiKeyProvider) {
-    private val file = File(context.applicationContext.noBackupFilesDir, provider.fileName)
+    private val atomicFile = AtomicFile(File(context.applicationContext.noBackupFilesDir, provider.fileName))
     private val lock = Any()
 
     fun summaries(): List<VoiceTranscriptionApiKeySummary> = synchronized(lock) {
@@ -81,9 +83,12 @@ class VoiceTranscriptionApiKeyStore(context: Context, private val provider: Voic
     private data class State(val keys: MutableList<Entry> = mutableListOf(), var selectedId: String? = null)
 
     private fun readState(): State {
-        if (!file.exists()) return State()
         try {
-            val bytes = file.readBytes()
+            val bytes = try {
+                atomicFile.openRead().use { it.readBytes() }
+            } catch (_: FileNotFoundException) {
+                return State()
+            }
             if (bytes.size <= IV_LENGTH + TAG_LENGTH_BYTES) throw IllegalStateException("Encrypted $provider key store is truncated")
             val iv = bytes.copyOfRange(0, IV_LENGTH)
             val ciphertext = bytes.copyOfRange(IV_LENGTH, bytes.size)
@@ -128,18 +133,15 @@ class VoiceTranscriptionApiKeyStore(context: Context, private val provider: Voic
         cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
         cipher.updateAAD(provider.aad.toByteArray(Charsets.UTF_8))
         val bytes = cipher.iv + cipher.doFinal(json.toString().toByteArray(Charsets.UTF_8))
-        val temporary = File(file.parentFile, "${file.name}.tmp")
-        FileOutputStream(temporary).use { stream ->
+        var stream: FileOutputStream? = null
+        try {
+            stream = atomicFile.startWrite()
             stream.write(bytes)
-            stream.fd.sync()
-        }
-        if (file.exists() && !file.delete()) {
-            temporary.delete()
-            throw IllegalStateException("Could not replace encrypted $provider key store")
-        }
-        if (!temporary.renameTo(file)) {
-            temporary.delete()
-            throw IllegalStateException("Could not save encrypted $provider key store")
+            atomicFile.finishWrite(stream)
+            stream = null
+        } catch (e: Exception) {
+            stream?.let { atomicFile.failWrite(it) }
+            throw e
         }
     }
 
