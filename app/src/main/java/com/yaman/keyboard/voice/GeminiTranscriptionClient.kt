@@ -81,7 +81,7 @@ internal class GeminiTranscriptionClient(
 /** Request/response helpers for the transcription-only Gemini Interactions API. */
 internal object GeminiTranscriptionProtocol {
     const val MODEL = "gemini-3.5-transcribe"
-    const val MIME_TYPE = "audio/mp4"
+    const val MIME_TYPE = "audio/m4a"
     const val MAX_AUDIO_BYTES = 12L * 1024L * 1024L
 
     fun requestBody(audio: ByteArray): String = JSONObject()
