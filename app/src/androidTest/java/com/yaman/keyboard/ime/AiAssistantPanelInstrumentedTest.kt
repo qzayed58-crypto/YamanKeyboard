@@ -1,5 +1,8 @@
 package com.yaman.keyboard.ime
 
+import android.graphics.Typeface
+import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -75,6 +78,59 @@ class AiAssistantPanelInstrumentedTest {
     }
 
     @Test(timeout = 30_000L)
+    fun aiPanelLanguageFollowsAppSettingsInsteadOfKeyboardLayout() {
+        val scenario = ActivityScenario.launch(GoogleSearchTestHostActivity::class.java)
+        try {
+            scenario.onActivity { activity ->
+                val root = KeyboardRootView(activity, object : KeyboardRootView.Listener {
+                    override fun onKey(action: KeyAction) = Unit
+                    override fun onUiAction(action: String, value: String) = Unit
+                })
+                activity.setContentView(root)
+
+                fun renderForKeyboard(lang: Lang, appLanguage: String) {
+                    root.render(
+                        prefs = KeyboardPreferences(appLanguage = appLanguage),
+                        layout = lang.layout,
+                        shift = ShiftState.OFF,
+                        enterLabel = "Enter",
+                        lang = lang,
+                        suggested = emptyList(),
+                        clipItems = emptyList(),
+                        recentItems = emptyList(),
+                        quranHistoryItems = emptyList(),
+                        draft = "",
+                        selectionStart = 0,
+                        selectionEnd = 0,
+                        translateStatus = "",
+                        listening = false,
+                        listeningTarget = "host",
+                    )
+                }
+
+                renderForKeyboard(Lang.EN, "ar")
+                root.setPanel("ai")
+                var panel = checkNotNull(root.aiAssistantPanelForTesting)
+                assertEquals("اكتب طلبك للذكاء الاصطناعي…", panel.promptInputForTesting.hint.toString())
+                assertEquals("نسخ", panel.copyButtonForTesting.text.toString())
+                assertEquals("لصق", panel.pasteButtonForTesting.text.toString())
+                assertEquals(View.TEXT_DIRECTION_RTL, panel.promptInputForTesting.textDirection)
+                assertEquals(Gravity.RIGHT, panel.promptInputForTesting.gravity and Gravity.HORIZONTAL_GRAVITY_MASK)
+
+                renderForKeyboard(Lang.AR, "en")
+                panel = checkNotNull(root.aiAssistantPanelForTesting)
+                assertEquals("Write a request for AI…", panel.promptInputForTesting.hint.toString())
+                assertEquals("Copy", panel.copyButtonForTesting.text.toString())
+                assertEquals("Paste", panel.pasteButtonForTesting.text.toString())
+                assertEquals(View.TEXT_DIRECTION_LTR, panel.promptInputForTesting.textDirection)
+                assertEquals(Gravity.LEFT, panel.promptInputForTesting.gravity and Gravity.HORIZONTAL_GRAVITY_MASK)
+            }
+        } finally {
+            runCatching { scenario.close() }
+        }
+    }
+
+    @Test(timeout = 30_000L)
     fun buttonLabelsFollowLanguageActionsStayCenteredAndLongAnswersScrollDown() {
         val scenario = ActivityScenario.launch(GoogleSearchTestHostActivity::class.java)
         var panel: AiAssistantPanelView? = null
@@ -96,11 +152,21 @@ class AiAssistantPanelInstrumentedTest {
                 activity.setContentView(view)
                 val colors = KeyboardThemes.resolve(activity, "")
                 view.setState("", "", AiAnswerStyle.AUTO, null, false, false, false, true, colors)
+                assertEquals("Write a request for AI…", view.promptInputForTesting.hint.toString())
+                assertEquals(View.TEXT_DIRECTION_LTR, view.promptInputForTesting.textDirection)
+                assertEquals(Gravity.LEFT, view.promptInputForTesting.gravity and Gravity.HORIZONTAL_GRAVITY_MASK)
+                assertEquals(Typeface.BOLD, view.promptInputForTesting.typeface.style)
                 assertEquals("Copy", view.copyButtonForTesting.text.toString())
                 assertEquals("Paste", view.pasteButtonForTesting.text.toString())
                 assertTrue(view.answerChoiceLabelsForTesting.containsAll(listOf("Auto", "Detailed", "50")))
+                assertEquals(Typeface.BOLD, view.answerTextForTesting.typeface.style)
+                assertTrue("English answers should have more natural line spacing", view.answerTextForTesting.lineSpacingExtra > 0f)
+                assertTrue("English answers should not feel cramped", view.answerTextForTesting.lineSpacingMultiplier > 1f)
 
                 view.setState("", "", AiAnswerStyle.AUTO, null, true, true, false, true, colors)
+                assertEquals("اكتب طلبك للذكاء الاصطناعي…", view.promptInputForTesting.hint.toString())
+                assertEquals(View.TEXT_DIRECTION_RTL, view.promptInputForTesting.textDirection)
+                assertEquals(Gravity.RIGHT, view.promptInputForTesting.gravity and Gravity.HORIZONTAL_GRAVITY_MASK)
                 assertEquals("نسخ", view.copyButtonForTesting.text.toString())
                 assertEquals("لصق", view.pasteButtonForTesting.text.toString())
                 assertTrue(view.answerChoiceLabelsForTesting.containsAll(listOf("تلقائي", "مفصل", "50")))

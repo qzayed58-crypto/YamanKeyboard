@@ -98,6 +98,7 @@ internal class AiAssistantPanelView(
 
         promptInput = EditText(context).apply {
             textSize = 14f
+            typeface = if (isArabic) Typeface.DEFAULT else Typeface.DEFAULT_BOLD
             setTextColor(this@AiAssistantPanelView.textColor)
             setHintTextColor(mutedColor)
             hint = label("اكتب طلبك للذكاء الاصطناعي…", "Write a request for AI…")
@@ -394,12 +395,14 @@ internal class AiAssistantPanelView(
         promptInput.contentDescription = promptInput.hint
         promptInput.gravity = if (isArabic) Gravity.RIGHT or Gravity.CENTER_VERTICAL else Gravity.LEFT or Gravity.CENTER_VERTICAL
         promptInput.textDirection = if (isArabic) View.TEXT_DIRECTION_RTL else View.TEXT_DIRECTION_LTR
+        promptInput.typeface = if (isArabic) Typeface.DEFAULT else Typeface.DEFAULT_BOLD
         statusText.gravity = if (isArabic) Gravity.RIGHT or Gravity.CENTER_VERTICAL else Gravity.LEFT or Gravity.CENTER_VERTICAL
         statusText.textAlignment = if (isArabic) View.TEXT_ALIGNMENT_VIEW_END else View.TEXT_ALIGNMENT_VIEW_START
         answerText.gravity = if (answerIsArabic) Gravity.RIGHT or Gravity.TOP else Gravity.LEFT or Gravity.TOP
         answerText.textAlignment = if (answerIsArabic) View.TEXT_ALIGNMENT_VIEW_END else View.TEXT_ALIGNMENT_VIEW_START
         answerText.textDirection = if (answerIsArabic) View.TEXT_DIRECTION_RTL else View.TEXT_DIRECTION_LTR
-        answerText.typeface = if (answerIsArabic) Typeface.SERIF else Typeface.DEFAULT
+        answerText.typeface = if (answerIsArabic) Typeface.SERIF else Typeface.DEFAULT_BOLD
+        answerText.setLineSpacing(if (answerIsArabic) 0f else dp(1).toFloat(), if (answerIsArabic) 1f else 1.08f)
         answerText.setTextColor(textColor)
         answerScroll.background = roundedStroke(keyColor, 12, AI_FRAME_BLUE, dp(2))
         keyboardToggleButton.text = if (keyboardVisible) "⌄" else "⌃"
