@@ -63,7 +63,16 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-          test -e /dev/kvm
+          if [[ ! -e /dev/kvm && -r /sys/class/misc/kvm/dev ]]; then
+            IFS=: read -r major minor < /sys/class/misc/kvm/dev
+            sudo mknod /dev/kvm c "$major" "$minor"
+          fi
+          if [[ ! -e /dev/kvm ]]; then
+            echo "KVM is not exposed by this runner; refusing software emulation." >&2
+            ls -l /sys/class/misc/kvm /sys/class/misc/kvm/dev /dev/kvm 2>&1 || true
+            exit 1
+          fi
+          sudo chmod 0666 /dev/kvm
           test -r /dev/kvm
           test -w /dev/kvm
           ls -l /dev/kvm
@@ -76,6 +85,7 @@ jobs:
           arch: x86_64
           disk-size: 4096M
           disable-animations: true
+          disable-linux-hw-accel: false
           pre-emulator-launch-script: |
             config="$HOME/.android/avd/test.avd/config.ini"
             sed -i '/^disk.dataPartition.size=/d' "$config"
