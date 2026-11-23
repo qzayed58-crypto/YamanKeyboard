@@ -26,6 +26,7 @@ class KeyboardInteractionInstrumentedTest {
                 val view = KeyboardView(activity).apply {
                     listener = object : KeyboardView.Listener {
                         override fun onKey(action: KeyAction) { delivered += action }
+                        override fun onKeyLongPress(action: KeyAction, behavior: KeyLongPressAction) = Unit
                         override fun onLetterLongPress(letter: String, variants: List<String>, centerXInWindow: Int, topInWindow: Int) = Unit
                     }
                     layout = KeyboardLayouts.english
