@@ -27,6 +27,8 @@ class VoiceTranscriptionSettingsInstrumentedTest {
         lateinit var root: KeyboardRootView
         try {
             scenario.onActivity { activity ->
+                activity.getSharedPreferences(KeyboardPreferences.FILE, Context.MODE_PRIVATE)
+                    .edit().putString("app_language", "en").commit()
                 root = KeyboardRootView(activity, object : KeyboardRootView.Listener {
                     override fun onKey(action: KeyAction) = Unit
 
