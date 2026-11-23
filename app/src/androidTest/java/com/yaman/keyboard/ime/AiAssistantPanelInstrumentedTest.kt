@@ -160,6 +160,7 @@ class AiAssistantPanelInstrumentedTest {
                 assertEquals("Paste", view.pasteButtonForTesting.text.toString())
                 assertTrue(view.answerChoiceLabelsForTesting.containsAll(listOf("Auto", "Detailed", "50")))
                 assertEquals(Typeface.BOLD, view.answerTextForTesting.typeface.style)
+                assertEquals(View.TEXT_DIRECTION_LTR, view.answerTextForTesting.textDirection)
                 assertTrue("English answers should have more natural line spacing", view.answerTextForTesting.lineSpacingExtra > 0f)
                 assertTrue("English answers should not feel cramped", view.answerTextForTesting.lineSpacingMultiplier > 1f)
 
@@ -170,6 +171,7 @@ class AiAssistantPanelInstrumentedTest {
                 assertEquals("نسخ", view.copyButtonForTesting.text.toString())
                 assertEquals("لصق", view.pasteButtonForTesting.text.toString())
                 assertTrue(view.answerChoiceLabelsForTesting.containsAll(listOf("تلقائي", "مفصل", "50")))
+                assertEquals(View.TEXT_DIRECTION_RTL, view.answerTextForTesting.textDirection)
 
                 view.setState("", "", AiAnswerStyle.AUTO, null, false, false, false, false, colors)
             }

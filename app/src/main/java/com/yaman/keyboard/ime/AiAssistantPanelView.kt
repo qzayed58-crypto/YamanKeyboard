@@ -104,13 +104,13 @@ internal class AiAssistantPanelView(
             hint = label("اكتب طلبك للذكاء الاصطناعي…", "Write a request for AI…")
             gravity = if (isArabic) Gravity.RIGHT or Gravity.CENTER_VERTICAL else Gravity.LEFT or Gravity.CENTER_VERTICAL
             layoutDirection = direction()
-            textDirection = if (isArabic) View.TEXT_DIRECTION_RTL else View.TEXT_DIRECTION_LTR
             setPadding(dp(9), dp(3), dp(9), dp(3))
             minLines = 1
             maxLines = 2
             isSingleLine = false
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or
                 android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            textDirection = if (isArabic) View.TEXT_DIRECTION_RTL else View.TEXT_DIRECTION_LTR
             imeOptions = EditorInfo.IME_ACTION_SEND
             showSoftInputOnFocus = false
             isFocusable = true
@@ -343,6 +343,7 @@ internal class AiAssistantPanelView(
         returnButton.contentDescription = label("إغلاق الذكاء الاصطناعي والعودة للكتابة", "Close AI and return to typing")
         promptInput.hint = label("اكتب طلبك للذكاء الاصطناعي…", "Write a request for AI…")
         promptInput.contentDescription = promptInput.hint
+        promptInput.textDirection = if (isArabic) View.TEXT_DIRECTION_RTL else View.TEXT_DIRECTION_LTR
         sendButton.contentDescription = label("إرسال الطلب إلى الذكاء الاصطناعي", "Send request to AI")
         searchModeButton.contentDescription = label("الانتقال إلى البحث", "Switch to Search")
         copyButton.text = label("نسخ", "Copy")
@@ -355,6 +356,7 @@ internal class AiAssistantPanelView(
 
     private fun refreshAnswer() {
         answerText.text = answer
+        answerText.textDirection = if (answerIsArabic) View.TEXT_DIRECTION_RTL else View.TEXT_DIRECTION_LTR
         statusText.text = status
         val enabled = answer.isNotBlank()
         copyButton.isEnabled = enabled
@@ -394,13 +396,11 @@ internal class AiAssistantPanelView(
         promptInput.hint = label("اكتب طلبك للذكاء الاصطناعي…", "Write a request for AI…")
         promptInput.contentDescription = promptInput.hint
         promptInput.gravity = if (isArabic) Gravity.RIGHT or Gravity.CENTER_VERTICAL else Gravity.LEFT or Gravity.CENTER_VERTICAL
-        promptInput.textDirection = if (isArabic) View.TEXT_DIRECTION_RTL else View.TEXT_DIRECTION_LTR
         promptInput.typeface = if (isArabic) Typeface.DEFAULT else Typeface.DEFAULT_BOLD
         statusText.gravity = if (isArabic) Gravity.RIGHT or Gravity.CENTER_VERTICAL else Gravity.LEFT or Gravity.CENTER_VERTICAL
         statusText.textAlignment = if (isArabic) View.TEXT_ALIGNMENT_VIEW_END else View.TEXT_ALIGNMENT_VIEW_START
         answerText.gravity = if (answerIsArabic) Gravity.RIGHT or Gravity.TOP else Gravity.LEFT or Gravity.TOP
         answerText.textAlignment = if (answerIsArabic) View.TEXT_ALIGNMENT_VIEW_END else View.TEXT_ALIGNMENT_VIEW_START
-        answerText.textDirection = if (answerIsArabic) View.TEXT_DIRECTION_RTL else View.TEXT_DIRECTION_LTR
         answerText.typeface = if (answerIsArabic) Typeface.SERIF else Typeface.DEFAULT_BOLD
         answerText.setLineSpacing(if (answerIsArabic) 0f else dp(1).toFloat(), if (answerIsArabic) 1f else 1.08f)
         answerText.setTextColor(textColor)
