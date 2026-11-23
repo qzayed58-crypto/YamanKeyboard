@@ -489,12 +489,30 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private fun performConfiguredLongPress(targetId: String) {
         val target = LongPressKeyTarget.fromId(targetId) ?: return
         when (KeyboardPreferences.longPressAction(target, KeyboardPreferences.read(this))) {
-            KeyLongPressAction.DELETE_BEFORE_CURSOR -> {
-                if (root?.deleteFocusedInputBackward() != true) onKey(KeyAction.Backspace)
-            }
+            KeyLongPressAction.NONE -> Unit
+            KeyLongPressAction.DELETE_BEFORE_CURSOR -> deleteBeforeCursor()
             KeyLongPressAction.CLEAR_INPUT -> clearActiveInput()
             KeyLongPressAction.PROGRESSIVE_DELETE -> Unit // KeyboardView repeats Backspace at this key's saved rate.
         }
+    }
+
+    private fun deleteBeforeCursor() {
+        if (acceptedArabicPhrasePrefixes.isNotEmpty()) clearAcceptedDialectSuggestions()
+        suggestionToolbarDismissed = false
+        recordManualSuggestionKey(KeyAction.Backspace)
+        if (root?.deleteFocusedInputBeforeCursor() != true) {
+            val input = currentInputConnection ?: return
+            val textBeforeCursor = runCatching { input.getTextBeforeCursor(Int.MAX_VALUE, 0) }.getOrNull() ?: return
+            if (textBeforeCursor.isNotEmpty()) {
+                input.beginBatchEdit()
+                try {
+                    input.deleteSurroundingText(textBeforeCursor.length, 0)
+                } finally {
+                    input.endBatchEdit()
+                }
+            }
+        }
+        refresh()
     }
 
     private fun clearActiveInput() {

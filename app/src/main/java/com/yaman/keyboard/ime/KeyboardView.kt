@@ -15,6 +15,9 @@ import android.view.MotionEvent
 import android.view.View
 import kotlin.math.abs
 
+private const val DEFAULT_LONG_PRESS_DELAY_MS = 400L
+private const val DELETE_BEFORE_CURSOR_LONG_PRESS_DELAY_MS = 300L
+
 /** Custom-drawn key grid. Supports alternatives, repeated delete and swipe-to-switch on Space. */
 class KeyboardView(context: android.content.Context) : View(context) {
 
@@ -107,7 +110,7 @@ class KeyboardView(context: android.content.Context) : View(context) {
             longPressHandled = true
             performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
             val behavior = KeyboardPreferences.longPressAction(target, preferences)
-            listener?.onKeyLongPress(p.key.action, behavior)
+            if (behavior != KeyLongPressAction.NONE) listener?.onKeyLongPress(p.key.action, behavior)
             if (behavior == KeyLongPressAction.PROGRESSIVE_DELETE) {
                 val speed = KeyboardPreferences.longPressSpeed(target, preferences)
                 repeatIntervalMs = (1000L / speed).coerceAtLeast(1L)
@@ -380,13 +383,22 @@ class KeyboardView(context: android.content.Context) : View(context) {
                 pressed = kr
                 longPressHandled = false
                 performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                val longPressTarget = LongPressKeyTarget.fromKeyAction(kr.key.action)
+                val longPressAction = longPressTarget?.let { KeyboardPreferences.longPressAction(it, preferences) }
                 if (kr.key.action == KeyAction.Backspace) {
-                    listener?.onKey(KeyAction.Backspace)
+                    if (longPressAction != KeyLongPressAction.DELETE_BEFORE_CURSOR) {
+                        listener?.onKey(KeyAction.Backspace)
+                    }
                 } else if (kr.key.action == KeyAction.Space) {
                     spaceStartX = e.x
                 }
-                if (LongPressKeyTarget.fromKeyAction(kr.key.action) != null || kr.key.popup.isNotEmpty() || isLetterKey(kr.key)) {
-                    h.postDelayed(longPress, 400)
+                if (longPressTarget != null || kr.key.popup.isNotEmpty() || isLetterKey(kr.key)) {
+                    val delay = if (longPressAction == KeyLongPressAction.DELETE_BEFORE_CURSOR) {
+                        DELETE_BEFORE_CURSOR_LONG_PRESS_DELAY_MS
+                    } else {
+                        DEFAULT_LONG_PRESS_DELAY_MS
+                    }
+                    h.postDelayed(longPress, delay)
                 }
                 invalidate()
             }
@@ -419,6 +431,7 @@ class KeyboardView(context: android.content.Context) : View(context) {
                     KeyboardLanguagePolicy.shouldSwitchOnSpaceSwipe(e.x - spaceStartX!!, dp(40f), languageSwitchEnabled)
                 if (popupItems.isNotEmpty()) listener?.onKey(KeyAction.Text(popupItems[popupIndex]))
                 else if (switchLanguage) listener?.onKey(KeyAction.SwitchLanguage)
+                else if (p?.key?.action == KeyAction.Backspace && !repeating && !longPressHandled) listener?.onKey(KeyAction.Backspace)
                 else if (p != null && p.key.action != KeyAction.Backspace && !repeating && !longPressHandled) listener?.onKey(p.key.action)
                 cancelPress()
             }

@@ -668,6 +668,26 @@ private val specialColor get() = colors.special
         return false
     }
 
+    /** Deletes all text before the selection start in a focused keyboard-owned editor. */
+    fun deleteFocusedInputBeforeCursor(): Boolean {
+        val input = (findFocus() as? EditText)
+            ?: googleSearchUrlInput?.takeIf { googleSearchUrlInputFocused }
+            ?: quranSearchInput?.takeIf { quranSearchFocused && it.hasFocus() }
+            ?: aiAssistantPanel?.promptInputForTesting?.takeIf { it.hasFocus() }
+            ?: googleSearchPanel?.queryInputForTesting?.takeIf { it.hasFocus() }
+            ?: voiceSettingsPopup?.keyInputForTesting?.takeIf { voiceSettingsPopup?.isKeyInputFocused == true }
+            ?: aiApiKeySettingsPopup?.keyInputForTesting?.takeIf { aiApiKeySettingsPopup?.isKeyInputFocused == true }
+            ?: translationApiKeyInput?.takeIf { translationApiKeyInputFocused }
+            ?: return false
+        val editable = input.text ?: return false
+        val selectionStart = input.selectionStart
+        val selectionEnd = input.selectionEnd
+        if (selectionStart < 0 || selectionEnd < 0) return false
+        val deleteEnd = minOf(selectionStart, selectionEnd).coerceIn(0, editable.length)
+        if (deleteEnd > 0) editable.delete(0, deleteEnd)
+        return true
+    }
+
     fun clearFocusedInput(): Boolean {
         if (googleSearchUrlInputFocused) {
             googleSearchUrlInput?.text?.clear()
@@ -1892,6 +1912,7 @@ private val specialColor get() = colors.special
         KeyLongPressAction.values().forEach { action ->
             val selected = action == currentAction
             val caption = when (action) {
+                KeyLongPressAction.NONE -> label("لا شيء", "None")
                 KeyLongPressAction.DELETE_BEFORE_CURSOR -> label("حذف ما قبل المؤشر", "Delete before cursor")
                 KeyLongPressAction.CLEAR_INPUT -> label("تنظيف الكل", "Clear all")
                 KeyLongPressAction.PROGRESSIVE_DELETE -> label("حذف تدريجي", "Progressive delete")

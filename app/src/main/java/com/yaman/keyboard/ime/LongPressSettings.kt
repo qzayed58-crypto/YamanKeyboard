@@ -2,13 +2,14 @@ package com.yaman.keyboard.ime
 
 /** Actions available when one of the three configurable keys is held. */
 enum class KeyLongPressAction(val storedValue: String) {
+    NONE("none"),
     DELETE_BEFORE_CURSOR("delete_before_cursor"),
     CLEAR_INPUT("clear_input"),
     PROGRESSIVE_DELETE("progressive_delete");
 
     companion object {
-        fun fromStored(value: String?): KeyLongPressAction =
-            values().firstOrNull { it.storedValue == value } ?: DELETE_BEFORE_CURSOR
+        fun fromStored(value: String?, fallback: KeyLongPressAction = NONE): KeyLongPressAction =
+            values().firstOrNull { it.storedValue == value } ?: fallback
     }
 }
 
@@ -41,6 +42,6 @@ object KeyLongPressSettings {
 
     fun defaultAction(target: LongPressKeyTarget): KeyLongPressAction = when (target) {
         LongPressKeyTarget.BACKSPACE -> KeyLongPressAction.PROGRESSIVE_DELETE
-        LongPressKeyTarget.SPACE, LongPressKeyTarget.ENTER -> KeyLongPressAction.DELETE_BEFORE_CURSOR
+        LongPressKeyTarget.SPACE, LongPressKeyTarget.ENTER -> KeyLongPressAction.NONE
     }
 }

@@ -58,12 +58,18 @@ data class KeyboardPreferences(
                 toolbarOrder = normalizeToolbarOrder(order),
                 googleSearchUrl = GoogleSearchUrlPolicy.normalize(p.getString("google_search_url", GoogleSearchUrlPolicy.DEFAULT_URL))
                     ?: GoogleSearchUrlPolicy.DEFAULT_URL,
-                spaceLongPressAction = KeyLongPressAction.fromStored(p.getString(LongPressKeyTarget.SPACE.actionPreferenceKey,
-                    KeyLongPressSettings.defaultAction(LongPressKeyTarget.SPACE).storedValue)),
-                enterLongPressAction = KeyLongPressAction.fromStored(p.getString(LongPressKeyTarget.ENTER.actionPreferenceKey,
-                    KeyLongPressSettings.defaultAction(LongPressKeyTarget.ENTER).storedValue)),
-                backspaceLongPressAction = KeyLongPressAction.fromStored(p.getString(LongPressKeyTarget.BACKSPACE.actionPreferenceKey,
-                    KeyLongPressSettings.defaultAction(LongPressKeyTarget.BACKSPACE).storedValue)),
+                spaceLongPressAction = KeyLongPressAction.fromStored(
+                    p.getString(LongPressKeyTarget.SPACE.actionPreferenceKey, KeyLongPressSettings.defaultAction(LongPressKeyTarget.SPACE).storedValue),
+                    KeyLongPressSettings.defaultAction(LongPressKeyTarget.SPACE),
+                ),
+                enterLongPressAction = KeyLongPressAction.fromStored(
+                    p.getString(LongPressKeyTarget.ENTER.actionPreferenceKey, KeyLongPressSettings.defaultAction(LongPressKeyTarget.ENTER).storedValue),
+                    KeyLongPressSettings.defaultAction(LongPressKeyTarget.ENTER),
+                ),
+                backspaceLongPressAction = KeyLongPressAction.fromStored(
+                    p.getString(LongPressKeyTarget.BACKSPACE.actionPreferenceKey, KeyLongPressSettings.defaultAction(LongPressKeyTarget.BACKSPACE).storedValue),
+                    KeyLongPressSettings.defaultAction(LongPressKeyTarget.BACKSPACE),
+                ),
                 spaceLongPressSpeed = KeyLongPressSettings.normalizeSpeed(p.getInt(LongPressKeyTarget.SPACE.speedPreferenceKey, 10)),
                 enterLongPressSpeed = KeyLongPressSettings.normalizeSpeed(p.getInt(LongPressKeyTarget.ENTER.speedPreferenceKey, 10)),
                 backspaceLongPressSpeed = KeyLongPressSettings.normalizeSpeed(p.getInt(LongPressKeyTarget.BACKSPACE.speedPreferenceKey, 10)),
@@ -105,9 +111,18 @@ data class KeyboardPreferences(
                 "community_sharing" -> e.putBoolean(key, false)
                 "community_notice_shown" -> e.putBoolean(key, value == "true")
                 "seven_suggestions" -> e.putBoolean(key, value == "true")
-                LongPressKeyTarget.SPACE.actionPreferenceKey,
-                LongPressKeyTarget.ENTER.actionPreferenceKey,
-                LongPressKeyTarget.BACKSPACE.actionPreferenceKey -> e.putString(key, KeyLongPressAction.fromStored(value).storedValue)
+                LongPressKeyTarget.SPACE.actionPreferenceKey -> e.putString(
+                    key,
+                    KeyLongPressAction.fromStored(value, KeyLongPressSettings.defaultAction(LongPressKeyTarget.SPACE)).storedValue,
+                )
+                LongPressKeyTarget.ENTER.actionPreferenceKey -> e.putString(
+                    key,
+                    KeyLongPressAction.fromStored(value, KeyLongPressSettings.defaultAction(LongPressKeyTarget.ENTER)).storedValue,
+                )
+                LongPressKeyTarget.BACKSPACE.actionPreferenceKey -> e.putString(
+                    key,
+                    KeyLongPressAction.fromStored(value, KeyLongPressSettings.defaultAction(LongPressKeyTarget.BACKSPACE)).storedValue,
+                )
                 LongPressKeyTarget.SPACE.speedPreferenceKey,
                 LongPressKeyTarget.ENTER.speedPreferenceKey,
                 LongPressKeyTarget.BACKSPACE.speedPreferenceKey -> e.putInt(key,

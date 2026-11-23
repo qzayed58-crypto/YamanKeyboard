@@ -8,8 +8,8 @@ import org.junit.Test
 
 class KeyLongPressSettingsTest {
     @Test fun eachKeyHasAnIndependentDefaultAndSpeedChoices() {
-        assertEquals(KeyLongPressAction.DELETE_BEFORE_CURSOR, KeyLongPressSettings.defaultAction(LongPressKeyTarget.SPACE))
-        assertEquals(KeyLongPressAction.DELETE_BEFORE_CURSOR, KeyLongPressSettings.defaultAction(LongPressKeyTarget.ENTER))
+        assertEquals(KeyLongPressAction.NONE, KeyLongPressSettings.defaultAction(LongPressKeyTarget.SPACE))
+        assertEquals(KeyLongPressAction.NONE, KeyLongPressSettings.defaultAction(LongPressKeyTarget.ENTER))
         assertEquals(KeyLongPressAction.PROGRESSIVE_DELETE, KeyLongPressSettings.defaultAction(LongPressKeyTarget.BACKSPACE))
         assertEquals(listOf(10, 50, 100), KeyLongPressSettings.speedOptions)
         assertEquals(10, KeyLongPressSettings.normalizeSpeed(10))
@@ -17,8 +17,13 @@ class KeyLongPressSettingsTest {
         assertEquals(100, KeyLongPressSettings.normalizeSpeed(100))
     }
 
-    @Test fun unknownStoredActionsFallBackToDeleteBeforeCursor() {
-        assertEquals(KeyLongPressAction.DELETE_BEFORE_CURSOR, KeyLongPressAction.fromStored("unknown"))
+    @Test fun unknownStoredActionsFallBackToTheProvidedKeyDefault() {
+        assertEquals(KeyLongPressAction.NONE, KeyLongPressAction.fromStored("unknown"))
+        assertEquals(
+            KeyLongPressAction.PROGRESSIVE_DELETE,
+            KeyLongPressAction.fromStored("unknown", KeyLongPressSettings.defaultAction(LongPressKeyTarget.BACKSPACE)),
+        )
+        assertEquals(KeyLongPressAction.NONE, KeyLongPressAction.fromStored("none"))
         assertEquals(KeyLongPressAction.CLEAR_INPUT, KeyLongPressAction.fromStored("clear_input"))
     }
 
@@ -35,11 +40,13 @@ class KeyLongPressSettingsTest {
         val payload = SyncPayloadPolicy.captureMap(mapOf(
             LongPressKeyTarget.SPACE.actionPreferenceKey to "clear_input",
             LongPressKeyTarget.SPACE.speedPreferenceKey to 50,
+            LongPressKeyTarget.ENTER.actionPreferenceKey to "none",
             LongPressKeyTarget.BACKSPACE.actionPreferenceKey to "progressive_delete",
             LongPressKeyTarget.BACKSPACE.speedPreferenceKey to 100,
         ))
         assertEquals("clear_input", payload.getString(LongPressKeyTarget.SPACE.actionPreferenceKey))
         assertEquals(50, payload.getInt(LongPressKeyTarget.SPACE.speedPreferenceKey))
+        assertEquals("none", payload.getString(LongPressKeyTarget.ENTER.actionPreferenceKey))
         assertEquals("progressive_delete", payload.getString(LongPressKeyTarget.BACKSPACE.actionPreferenceKey))
         assertEquals(100, payload.getInt(LongPressKeyTarget.BACKSPACE.speedPreferenceKey))
     }
