@@ -17,6 +17,36 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class AiAssistantPanelInstrumentedTest {
     @Test(timeout = 30_000L)
+    fun microphoneButtonDictatesIntoAiWithoutChangingTheKeyboardReturnButton() {
+        val scenario = ActivityScenario.launch(GoogleSearchTestHostActivity::class.java)
+        var dictateCount = 0
+        var returnCount = 0
+        try {
+            scenario.onActivity { activity ->
+                val view = AiAssistantPanelView(
+                    context = activity,
+                    onReturnToKeyboard = { returnCount++ },
+                    onDictatePrompt = { dictateCount++ },
+                    onPromptInputActivated = {},
+                    onPromptChanged = {},
+                    onSubmit = { _, _, _ -> },
+                    onPreferenceChanged = { _, _, _, _ -> },
+                    onCopy = {},
+                    onPaste = {},
+                    onKeyboardVisibilityToggle = {},
+                )
+                activity.setContentView(view)
+                assertEquals("إملاء طلب الذكاء الاصطناعي", view.dictatePromptButtonForTesting.contentDescription)
+                view.dictatePromptButtonForTesting.performClick()
+            }
+            assertEquals(1, dictateCount)
+            assertEquals(0, returnCount)
+        } finally {
+            runCatching { scenario.close() }
+        }
+    }
+
+    @Test(timeout = 30_000L)
     fun submitHidesKeyboardAndUsesExactlyOneAnswerPreference() {
         val scenario = ActivityScenario.launch(GoogleSearchTestHostActivity::class.java)
         val submissions = mutableListOf<Triple<String, AiAnswerStyle, Int?>>()
@@ -27,7 +57,7 @@ class AiAssistantPanelInstrumentedTest {
                 val view = AiAssistantPanelView(
                     context = activity,
                     onReturnToKeyboard = {},
-                    onSearchModeSelected = {},
+                    onDictatePrompt = {},
                     onPromptInputActivated = {},
                     onPromptChanged = {},
                     onSubmit = { prompt, style, words -> submissions.add(Triple(prompt, style, words)) },
@@ -85,7 +115,7 @@ class AiAssistantPanelInstrumentedTest {
                 val view = AiAssistantPanelView(
                     context = activity,
                     onReturnToKeyboard = {},
-                    onSearchModeSelected = {},
+                    onDictatePrompt = {},
                     onPromptInputActivated = {},
                     onPromptChanged = {},
                     onSubmit = { _, _, _ -> },
@@ -179,7 +209,7 @@ class AiAssistantPanelInstrumentedTest {
                 val view = AiAssistantPanelView(
                     context = activity,
                     onReturnToKeyboard = {},
-                    onSearchModeSelected = {},
+                    onDictatePrompt = {},
                     onPromptInputActivated = {},
                     onPromptChanged = {},
                     onSubmit = { _, _, _ -> },

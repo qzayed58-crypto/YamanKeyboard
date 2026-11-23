@@ -939,6 +939,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 Toast.LENGTH_SHORT,
             ).show()
             "dictate_translation" -> toggleDictation(TARGET_TRANSLATION)
+            "dictate_ai" -> toggleDictation(TARGET_AI)
             "close_panel" -> activePanel = null
         }
         if (panelWhenActionBegan == "translation_keys" && activePanel != "translation_keys") {
@@ -1767,7 +1768,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             else { dictationTarget = target; restartSpeechRecognizer() }
             return
         }
-        if (isSensitiveInput()) {
+        if (target != TARGET_AI && isSensitiveInput()) {
             Toast.makeText(this, if (prefs.appLanguage == "ar") "الإملاء الصوتي متوقف في الحقول الحساسة." else "Voice typing is disabled for sensitive fields.", Toast.LENGTH_LONG).show()
             return
         }
@@ -1886,6 +1887,8 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 .coerceIn(0, translationDraft.length)
             val separator = if (insertionPoint > 0 && !translationDraft[insertionPoint - 1].isWhitespace()) " " else ""
             replaceTranslationSelection(separator + text.trim())
+        } else if (dictationTarget == TARGET_AI) {
+            root?.appendAiPromptText(text.trim() + " ")
         } else {
             currentInputConnection?.commitText(text.trim() + " ", 1)
             refresh()
@@ -2201,6 +2204,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
 
     companion object {
         private const val TARGET_HOST = "host"
+        private const val TARGET_AI = "ai"
         private val AI_WORD_LIMITS = setOf(30, 50, 75, 100, 150)
         private const val TARGET_TRANSLATION = "translation"
         private const val OFFLINE_NOTICE_DURATION_MS = 2_000L

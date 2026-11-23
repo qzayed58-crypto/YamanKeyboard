@@ -1,6 +1,7 @@
 package com.yaman.keyboard.ime
 
 import android.content.Context
+import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -10,6 +11,7 @@ import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -19,7 +21,7 @@ import com.yaman.keyboard.ai.AiAnswerStyle
 internal class AiAssistantPanelView(
     context: Context,
     private val onReturnToKeyboard: () -> Unit,
-    private val onSearchModeSelected: () -> Unit,
+    private val onDictatePrompt: () -> Unit,
     private val onPromptInputActivated: () -> Unit,
     private val onPromptChanged: (String) -> Unit,
     private val onSubmit: (String, AiAnswerStyle, Int?) -> Unit,
@@ -51,7 +53,7 @@ internal class AiAssistantPanelView(
     private val pasteButton: TextView
     private val returnButton: TextView
     private val sendButton: TextView
-    private val searchModeButton: TextView
+    private val dictatePromptButton: ImageView
 
     internal val promptInputForTesting: EditText get() = promptInput
     internal val answerTextForTesting: TextView get() = answerText
@@ -59,6 +61,7 @@ internal class AiAssistantPanelView(
     internal val pasteButtonForTesting: TextView get() = pasteButton
     internal val keyboardToggleButtonForTesting: TextView get() = keyboardToggleButton
     internal val sendButtonForTesting: TextView get() = sendButton
+    internal val dictatePromptButtonForTesting: ImageView get() = dictatePromptButton
     internal val answerChoiceLabelsForTesting: List<String> get() = choiceButtons.values.map { it.text.toString() }
     internal fun answerChoiceForTesting(label: String): TextView? = choiceButtons.values.firstOrNull { it.text.toString() == label }
     internal val answerScrollForTesting: ScrollView get() = answerScroll
@@ -147,10 +150,17 @@ internal class AiAssistantPanelView(
             setTextColor(Color.WHITE)
         }
         topBar.addView(sendButton, LinearLayout.LayoutParams(dp(40), dp(38)).apply { setMargins(dp(2), 0, dp(2), 0) })
-        searchModeButton = smallButton("⌕", label("الانتقال إلى البحث", "Switch to Search")) {
-            onSearchModeSelected()
+        dictatePromptButton = ImageView(context).apply {
+            setImageResource(com.yaman.keyboard.R.drawable.ic_tool_microphone)
+            imageTintList = ColorStateList.valueOf(textColor)
+            contentDescription = label("إملاء طلب الذكاء الاصطناعي", "Dictate AI prompt")
+            isClickable = true
+            isFocusable = true
+            isSoundEffectsEnabled = false
+            background = outlinedBackground()
+            setOnClickListener { onDictatePrompt() }
         }
-        topBar.addView(searchModeButton, LinearLayout.LayoutParams(dp(38), dp(38)))
+        topBar.addView(dictatePromptButton, LinearLayout.LayoutParams(dp(38), dp(38)))
 
         val choicesRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -347,7 +357,7 @@ internal class AiAssistantPanelView(
         promptInput.textDirection = if (isArabic) View.TEXT_DIRECTION_RTL else View.TEXT_DIRECTION_LTR
         promptInput.textAlignment = if (isArabic) View.TEXT_ALIGNMENT_VIEW_END else View.TEXT_ALIGNMENT_VIEW_START
         sendButton.contentDescription = label("إرسال الطلب إلى الذكاء الاصطناعي", "Send request to AI")
-        searchModeButton.contentDescription = label("الانتقال إلى البحث", "Switch to Search")
+        dictatePromptButton.contentDescription = label("إملاء طلب الذكاء الاصطناعي", "Dictate AI prompt")
         copyButton.text = label("نسخ", "Copy")
         copyButton.contentDescription = label("نسخ الإجابة", "Copy answer")
         pasteButton.text = label("لصق", "Paste")
@@ -394,6 +404,8 @@ internal class AiAssistantPanelView(
         this.keyColor = colors.key
         this.accent = colors.accent
         this.keyboardVisible = keyboardVisible
+        dictatePromptButton.imageTintList = ColorStateList.valueOf(textColor)
+        dictatePromptButton.background = outlinedBackground()
         layoutDirection = direction()
         promptInput.layoutDirection = direction()
         promptInput.hint = label("اكتب طلبك للذكاء الاصطناعي…", "Write a request for AI…")
