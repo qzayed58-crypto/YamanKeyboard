@@ -140,6 +140,14 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
     internal val aiApiKeyDoneButtonForTesting: View? get() = aiApiKeySettingsPopup?.doneButtonForTesting
     internal val aiApiKeyPasteButtonForTesting: View? get() = aiApiKeySettingsPopup?.pasteButtonForTesting
     internal val aiApiKeyEntryFocusableForTesting: Boolean get() = aiApiKeySettingsPopup?.isEntryPopupFocusableForTesting == true
+    internal val voiceApiKeyInputForTesting: EditText? get() = voiceSettingsPopup?.keyInputForTesting
+    internal val voiceApiKeyEntryPopupShowingForTesting: Boolean get() = voiceSettingsPopup?.isEntryPopupShowingForTesting == true
+    internal val voiceApiKeySettingsPopupShowingForTesting: Boolean get() = voiceSettingsPopup?.isSettingsPopupShowingForTesting == true
+    internal val voiceApiKeyEntryContentForTesting: View? get() = voiceSettingsPopup?.entryContentForTesting
+    internal val voiceApiKeySettingsContentForTesting: View? get() = voiceSettingsPopup?.settingsContentForTesting
+    internal val voiceApiKeyDoneButtonForTesting: View? get() = voiceSettingsPopup?.doneButtonForTesting
+    internal val voiceApiKeyPasteButtonForTesting: View? get() = voiceSettingsPopup?.pasteButtonForTesting
+    internal val voiceApiKeyEntryFocusableForTesting: Boolean get() = voiceSettingsPopup?.isEntryPopupFocusableForTesting == true
     private val letterShortcutStore = LetterShortcutStore(context)
     private val keyboard = KeyboardView(context).apply {
         listener = object : KeyboardView.Listener {
@@ -474,7 +482,7 @@ private val specialColor get() = colors.special
             aiApiKeySettingsPopup?.destroy()
             aiApiKeySettingsPopup = null
         }
-        if (panel != "set") {
+        if (panel != "voice_transcription") {
             voiceSettingsPopup?.destroy()
             voiceSettingsPopup = null
         }
@@ -571,7 +579,11 @@ private val specialColor get() = colors.special
             onDeleteKey = { provider, id -> listener.onUiAction("voice_key_delete", "$provider|$id") },
         ).also { voiceSettingsPopup = it }
         popup.update(voiceProvider, voiceGroqKeys, voiceGeminiKeys, voiceSettingsStatus)
-        popup.show()
+        val showPopup = Runnable {
+            if (voiceSettingsPopup === popup && selectedPanel == "voice_transcription") popup.show()
+        }
+        if (keyboard.isLaidOut && !keyboard.isLayoutRequested) showPopup.run()
+        else keyboard.post(showPopup)
     }
 
     fun updateVoiceTranscriptionSettings(
@@ -1205,7 +1217,7 @@ private val specialColor get() = colors.special
         val keepPicker = selectedPanel == "translate" && targetPickerOpen &&
             targetPickerView != null && body.childCount == 2 && body.getChildAt(1) === targetPickerView
         if (keepPicker) return
-        val keepKeyboard = !heightMode && (selectedPanel == null || selectedPanel == "translate" || selectedPanel == "translation_keys" || selectedPanel == "ai_api_keys")
+        val keepKeyboard = !heightMode && (selectedPanel == null || selectedPanel == "translate" || selectedPanel == "translation_keys" || selectedPanel == "ai_api_keys" || selectedPanel == "voice_transcription")
         targetPickerView = null
         if (keepKeyboard) {
             // Detaching this View during a key callback cancels ACTION_DOWN and breaks held-key repeat.

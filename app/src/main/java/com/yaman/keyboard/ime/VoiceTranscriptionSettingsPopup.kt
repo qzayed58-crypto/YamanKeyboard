@@ -58,7 +58,9 @@ internal class VoiceTranscriptionSettingsPopup(
     internal val pasteButtonForTesting: View? get() = pasteButton
     internal val isEntryPopupShowingForTesting: Boolean get() = entryPopup?.isShowing == true
     internal val isSettingsPopupShowingForTesting: Boolean get() = popup?.isShowing == true
+    internal val settingsContentForTesting: View? get() = popup?.contentView
     internal val entryContentForTesting: View? get() = entryPopup?.contentView
+    internal val isEntryPopupFocusableForTesting: Boolean get() = entryPopup?.isFocusable == true
 
     private fun dp(value: Int) = (value * context.resources.displayMetrics.density + 0.5f).toInt()
     private fun label(ar: String, en: String) = if (arabic) ar else en
@@ -90,8 +92,11 @@ internal class VoiceTranscriptionSettingsPopup(
         }
         content = panel
         val width = minOf(dp(360), context.resources.displayMetrics.widthPixels - dp(24)).coerceAtLeast(dp(240))
-        val maxHeight = (context.resources.displayMetrics.heightPixels * 0.82f).toInt().coerceAtLeast(dp(260))
-        popup = PopupWindow(panel, width, maxHeight, false).apply {
+        val anchorLocation = IntArray(2)
+        anchor.getLocationOnScreen(anchorLocation)
+        val availableHeight = (anchorLocation[1] - dp(24)).coerceAtLeast(dp(220))
+        val maxHeight = minOf(dp(560), availableHeight)
+        popup = PopupWindow(panel, width, maxHeight, true).apply {
             isOutsideTouchable = true
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
             elevation = dp(12).toFloat()
@@ -101,7 +106,8 @@ internal class VoiceTranscriptionSettingsPopup(
             }
         }
         render()
-        popup?.showAtLocation(anchor, Gravity.CENTER, 0, 0)
+        popup?.setOverlapAnchor(true)
+        popup?.showAsDropDown(anchor, 0, -maxHeight, Gravity.CENTER_HORIZONTAL)
     }
 
     fun handleKey(action: KeyAction) {
@@ -355,7 +361,7 @@ internal class VoiceTranscriptionSettingsPopup(
                 else if (!suppressDismiss && popup?.isShowing == true) render()
             }
         }
-        entryPopup?.showTopCentered(anchor)
+        entryPopup?.showAboveKeyboard(anchor)
         input.requestFocus()
         keyInputFocused = true
     }

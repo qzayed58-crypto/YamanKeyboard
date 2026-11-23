@@ -799,12 +799,14 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 root?.updateAiApiKeySettings(cachedAiApiKeySummaries, aiApiKeyStatus)
             }
             "voice_settings_open" -> {
+                activePanel = "voice_transcription"
+                root?.setPanel(activePanel)
                 voiceSettingsStatus = ""
                 reloadVoiceApiKeySummaries()
                 updateVoiceSettingsPopup()
                 root?.showVoiceTranscriptionSettings()
             }
-            "voice_settings_close" -> Unit
+            "voice_settings_close" -> activePanel = "set"
             "voice_provider_select" -> selectVoiceProvider(value)
             "voice_key_add" -> value.split('|', limit = 2).takeIf { it.size == 2 }?.let { parts ->
                 addVoiceApiKey(parts[0], parts[1])
