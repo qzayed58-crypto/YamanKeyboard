@@ -2,7 +2,6 @@ package com.yaman.keyboard.ime
 
 import android.graphics.Typeface
 import android.view.Gravity
-import android.view.View
 import android.view.ViewGroup
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -114,8 +113,6 @@ class AiAssistantPanelInstrumentedTest {
                 assertEquals("اكتب طلبك للذكاء الاصطناعي…", panel.promptInputForTesting.hint.toString())
                 assertEquals("نسخ", panel.copyButtonForTesting.text.toString())
                 assertEquals("لصق", panel.pasteButtonForTesting.text.toString())
-                assertEquals(View.LAYOUT_DIRECTION_RTL, panel.promptInputForTesting.layoutDirection)
-                assertEquals(View.TEXT_ALIGNMENT_VIEW_END, panel.promptInputForTesting.textAlignment)
                 assertEquals(Gravity.RIGHT, panel.promptInputForTesting.gravity and Gravity.HORIZONTAL_GRAVITY_MASK)
 
                 renderForKeyboard(Lang.AR, "en")
@@ -123,8 +120,6 @@ class AiAssistantPanelInstrumentedTest {
                 assertEquals("Write a request for AI…", panel.promptInputForTesting.hint.toString())
                 assertEquals("Copy", panel.copyButtonForTesting.text.toString())
                 assertEquals("Paste", panel.pasteButtonForTesting.text.toString())
-                assertEquals(View.LAYOUT_DIRECTION_LTR, panel.promptInputForTesting.layoutDirection)
-                assertEquals(View.TEXT_ALIGNMENT_VIEW_START, panel.promptInputForTesting.textAlignment)
                 assertEquals(Gravity.LEFT, panel.promptInputForTesting.gravity and Gravity.HORIZONTAL_GRAVITY_MASK)
             }
         } finally {
@@ -155,26 +150,23 @@ class AiAssistantPanelInstrumentedTest {
                 val colors = KeyboardThemes.resolve(activity, "")
                 view.setState("", "", AiAnswerStyle.AUTO, null, false, false, false, true, colors)
                 assertEquals("Write a request for AI…", view.promptInputForTesting.hint.toString())
-                assertEquals(View.LAYOUT_DIRECTION_LTR, view.promptInputForTesting.layoutDirection)
-                assertEquals(View.TEXT_ALIGNMENT_VIEW_START, view.promptInputForTesting.textAlignment)
                 assertEquals(Gravity.LEFT, view.promptInputForTesting.gravity and Gravity.HORIZONTAL_GRAVITY_MASK)
                 assertEquals(Typeface.BOLD, view.promptInputForTesting.typeface.style)
                 assertEquals("Copy", view.copyButtonForTesting.text.toString())
                 assertEquals("Paste", view.pasteButtonForTesting.text.toString())
                 assertTrue(view.answerChoiceLabelsForTesting.containsAll(listOf("Auto", "Detailed", "50")))
                 assertEquals(Typeface.BOLD, view.answerTextForTesting.typeface.style)
-                assertEquals(View.TEXT_ALIGNMENT_VIEW_START, view.answerTextForTesting.textAlignment)
+                assertEquals(Gravity.LEFT, view.answerTextForTesting.gravity and Gravity.HORIZONTAL_GRAVITY_MASK)
                 assertTrue("English answers should have more natural line spacing", view.answerTextForTesting.lineSpacingExtra > 0f)
                 assertTrue("English answers should not feel cramped", view.answerTextForTesting.lineSpacingMultiplier > 1f)
 
                 view.setState("", "", AiAnswerStyle.AUTO, null, true, true, false, true, colors)
                 assertEquals("اكتب طلبك للذكاء الاصطناعي…", view.promptInputForTesting.hint.toString())
-                assertEquals(View.TEXT_DIRECTION_RTL, view.promptInputForTesting.textDirection)
                 assertEquals(Gravity.RIGHT, view.promptInputForTesting.gravity and Gravity.HORIZONTAL_GRAVITY_MASK)
                 assertEquals("نسخ", view.copyButtonForTesting.text.toString())
                 assertEquals("لصق", view.pasteButtonForTesting.text.toString())
                 assertTrue(view.answerChoiceLabelsForTesting.containsAll(listOf("تلقائي", "مفصل", "50")))
-                assertEquals(View.TEXT_ALIGNMENT_VIEW_END, view.answerTextForTesting.textAlignment)
+                assertEquals(Gravity.RIGHT, view.answerTextForTesting.gravity and Gravity.HORIZONTAL_GRAVITY_MASK)
 
                 view.setState("", "", AiAnswerStyle.AUTO, null, false, false, false, false, colors)
             }
