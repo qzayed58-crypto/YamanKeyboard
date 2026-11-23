@@ -77,14 +77,58 @@ jobs:
           test -w /dev/kvm
           ls -l /dev/kvm
 
-      - name: Free unused Android system images before emulator
+      - name: Reclaim unused Android SDK payloads before emulator
         run: |
           set -euo pipefail
           sdk_root="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          ndk_root="$sdk_root/ndk"
+
+          if rg -n --hidden --glob '!**/.git/**' --glob '!**/build/**' \
+            --glob '*.gradle' --glob '*.gradle.kts' --glob 'gradle.properties' \
+            'externalNativeBuild|ndkVersion|ndkBuild|ndk-build' .; then
+            echo "Native build configuration detected; refusing to remove runner NDK versions." >&2
+            exit 1
+          fi
+          native_sources="$(find . -path './.git' -prune -o -path '*/build' -prune -o -type f \( -name 'CMakeLists.txt' -o -name 'Android.mk' -o -name '*.c' -o -name '*.cc' -o -name '*.cpp' -o -name '*.cxx' -o -name '*.S' \) -print)"
+          if [[ -n "$native_sources" ]]; then
+            echo "Native source/build files detected; refusing to remove runner NDK versions:" >&2
+            printf '%s\n' "$native_sources" >&2
+            exit 1
+          fi
+
+          configured_ndk="${ANDROID_NDK:-${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-}}}"
+          if [[ -z "$configured_ndk" || ! -d "$configured_ndk" || ! -d "$ndk_root" ]]; then
+            echo "Could not identify the active runner NDK; refusing to remove any NDK." >&2
+            exit 1
+          fi
+          keep_ndk="$(realpath "$configured_ndk")"
+          ndk_root="$(realpath "$ndk_root")"
+          case "$keep_ndk" in
+            "$ndk_root"/*) ;;
+            *)
+              echo "Active NDK is outside the SDK NDK directory; refusing cleanup: $keep_ndk" >&2
+              exit 1
+              ;;
+          esac
+          echo "Active NDK retained: $keep_ndk"
+          echo "Installed NDK sizes before cleanup:"
+          sudo du -sh "$ndk_root"/* 2>/dev/null || true
+          for candidate in "$ndk_root"/*; do
+            [[ -d "$candidate" ]] || continue
+            resolved_candidate="$(realpath "$candidate")"
+            if [[ "$resolved_candidate" == "$keep_ndk" ]]; then
+              echo "Keeping active NDK: $candidate"
+            else
+              echo "Removing unused runner NDK version: $candidate"
+              sudo rm -rf -- "$candidate"
+            fi
+          done
+          echo "Installed NDK sizes after cleanup:"
+          sudo du -sh "$ndk_root"/* 2>/dev/null || true
+          printf 'ANDROID_NDK_LATEST_HOME=%s\n' "$keep_ndk" >> "$GITHUB_ENV"
+
           images="$sdk_root/system-images"
           keep="$images/android-34/google_apis/x86_64"
-          echo "Disk before cleanup:"
-          df -h /
           if [[ -d "$images" ]]; then
             if [[ -d "$images/android-34" ]]; then
               sudo find "$images" -mindepth 1 -maxdepth 1 -type d ! -name 'android-34' -exec rm -rf -- {} +
@@ -101,7 +145,7 @@ jobs:
           else
             echo "API 34 Google APIs x86_64 image will be installed by the emulator action."
           fi
-          echo "Disk after cleanup:"
+          echo "Disk available before emulator setup:"
           df -h /
 
       - name: Google search panel emulator smoke test
@@ -111,9 +155,10 @@ jobs:
           api-level: 34
           target: google_apis
           arch: x86_64
+          disk-size: 6G
           disable-animations: true
           disable-linux-hw-accel: false
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -partition-size 4096
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           script: gradle connectedDebugAndroidTest -PemulatorTest=true --stacktrace
 
       - name: Upload Android instrumentation test reports
