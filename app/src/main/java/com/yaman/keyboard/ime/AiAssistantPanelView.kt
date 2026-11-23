@@ -111,6 +111,7 @@ internal class AiAssistantPanelView(
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or
                 android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
             textDirection = if (isArabic) View.TEXT_DIRECTION_RTL else View.TEXT_DIRECTION_LTR
+            textAlignment = if (isArabic) View.TEXT_ALIGNMENT_VIEW_END else View.TEXT_ALIGNMENT_VIEW_START
             imeOptions = EditorInfo.IME_ACTION_SEND
             showSoftInputOnFocus = false
             isFocusable = true
@@ -344,6 +345,7 @@ internal class AiAssistantPanelView(
         promptInput.hint = label("اكتب طلبك للذكاء الاصطناعي…", "Write a request for AI…")
         promptInput.contentDescription = promptInput.hint
         promptInput.textDirection = if (isArabic) View.TEXT_DIRECTION_RTL else View.TEXT_DIRECTION_LTR
+        promptInput.textAlignment = if (isArabic) View.TEXT_ALIGNMENT_VIEW_END else View.TEXT_ALIGNMENT_VIEW_START
         sendButton.contentDescription = label("إرسال الطلب إلى الذكاء الاصطناعي", "Send request to AI")
         searchModeButton.contentDescription = label("الانتقال إلى البحث", "Switch to Search")
         copyButton.text = label("نسخ", "Copy")
@@ -357,6 +359,7 @@ internal class AiAssistantPanelView(
     private fun refreshAnswer() {
         answerText.text = answer
         answerText.textDirection = if (answerIsArabic) View.TEXT_DIRECTION_RTL else View.TEXT_DIRECTION_LTR
+        answerText.textAlignment = if (answerIsArabic) View.TEXT_ALIGNMENT_VIEW_END else View.TEXT_ALIGNMENT_VIEW_START
         statusText.text = status
         val enabled = answer.isNotBlank()
         copyButton.isEnabled = enabled
