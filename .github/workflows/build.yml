@@ -19,11 +19,6 @@ on:
         required: false
         default: false
         type: boolean
-      allow_emulator_failure:
-        description: Continue this explicitly approved release if the emulator smoke test fails
-        required: false
-        default: false
-        type: boolean
 
 concurrency:
   group: android-ci-${{ github.ref }}
@@ -82,9 +77,35 @@ jobs:
           test -w /dev/kvm
           ls -l /dev/kvm
 
+      - name: Free unused Android system images before emulator
+        run: |
+          set -euo pipefail
+          sdk_root="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          images="$sdk_root/system-images"
+          keep="$images/android-34/google_apis/x86_64"
+          echo "Disk before cleanup:"
+          df -h /
+          if [[ -d "$images" ]]; then
+            if [[ -d "$images/android-34" ]]; then
+              sudo find "$images" -mindepth 1 -maxdepth 1 -type d ! -name 'android-34' -exec rm -rf -- {} +
+              sudo find "$images/android-34" -mindepth 1 -maxdepth 1 -type d ! -name 'google_apis' -exec rm -rf -- {} +
+              if [[ -d "$images/android-34/google_apis" ]]; then
+                sudo find "$images/android-34/google_apis" -mindepth 1 -maxdepth 1 -type d ! -name 'x86_64' -exec rm -rf -- {} +
+              fi
+            else
+              sudo find "$images" -mindepth 1 -maxdepth 1 -type d -exec rm -rf -- {} +
+            fi
+          fi
+          if [[ -d "$keep" ]]; then
+            echo "Preserved required emulator image: $keep"
+          else
+            echo "API 34 Google APIs x86_64 image will be installed by the emulator action."
+          fi
+          echo "Disk after cleanup:"
+          df -h /
+
       - name: Google search panel emulator smoke test
         id: emulator_smoke
-        continue-on-error: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.publish_release == 'true' && github.event.inputs.allow_emulator_failure == 'true' }}
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34

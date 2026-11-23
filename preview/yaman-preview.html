@@ -135,7 +135,7 @@ const bot=(c,cp,dp,sym,hk)=>[sym?S("?123","sym"):S("ABC","abc"),S("🌐","lang",
 const back=S("⌫","back");
 const lay={
 en:()=>[num(0),row("qwertyuiop",lp),row("asdfghjkl",lp),[S("⇧","shift"),...row("zxcvbnm",lp),back],bot(",","'\"","!?;:…",1)],
-ar:()=>[num(1),row("ضصثقفغعهخحج",ap),row("شسيبلاتنمكط",ap),[...row("زرذدأؤئىةوظ",ap),back],bot("،","؛\".؟!:…","",1,1)],
+ar:()=>[num(1),row("صثقفغعهخحج",ap),row("شسيبلاتنمكط",ap),[...row("ظزرذدأئىةوض",ap),back],bot("،","؛\".؟!:…","",1,1)],
 sym:()=>[num(0),[...ad].map(c=>T(c)),[..."@#$%&-+()/"].map(c=>T(c,c=="$"?"€£¥₹":c=="-"?"_–—":c=="("?"[{<«【「❨﴾":c==")"?"]}>»】」❩﴿":"")),[T("*"),T('"'),T("'"),T(":"),T(";","؛"),T("!"),T("?","؟"),back],bot(",","،","…",0)]
 };
 const SKEY="yk-settings.v1";

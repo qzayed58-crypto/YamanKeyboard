@@ -39,12 +39,23 @@ class KeyboardLayoutsTest {
         assertFalse("ؤ belongs under waw, not alif", "ؤ" in alif.popup)
     }
 
-    @Test fun arabicLetterRowDeleteUsesTheFreedWawVariantSlot() {
+    @Test fun arabicLetterRowsMoveDdadAndReplaceStandaloneHamza() {
+        val layout = KeyboardLayouts.arabic
+        fun textRow(index: Int) = layout.rows[index]
+            .filter { it.action is KeyAction.Text }
+            .joinToString("") { it.label }
+
+        assertEquals("صثقفغعهخحج", textRow(1))
+        assertEquals("شسيبلاتنمكط", textRow(2))
+        assertEquals("ظزرذدأئىةوض", textRow(3))
+    }
+
+    @Test fun arabicLetterRowKeepsWideBackspaceAfterDdadIsAdded() {
         val row = KeyboardLayouts.arabic.rows[3]
         val backspace = row.last()
         assertEquals(KeyAction.Backspace, backspace.action)
         assertEquals(2.5f, backspace.weight)
-        assertEquals(12.5f, row.sumOf { it.weight.toDouble() }.toFloat())
+        assertEquals(13.5f, row.sumOf { it.weight.toDouble() }.toFloat())
     }
 
     @Test fun englishHasAll26Letters() {

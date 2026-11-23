@@ -115,9 +115,9 @@ object KeyboardLayouts {
 
     val arabic = KeyboardLayout("ar", listOf(
         numberRow(true),
-        letters("ضصثقفغعهخحج", arabicPopups),
+        letters("صثقفغعهخحج", arabicPopups),
         letters("شسيبلاتنمكط", arabicPopups),
-        letters("ظزرذدءئىةو", arabicPopups) + arabicLetterRowBack,
+        letters("ظزرذدأئىةوض", arabicPopups) + arabicLetterRowBack,
         bottomRow("،", listOf("؛", "\"", ".", "؟", "!", ":", "…"), emptyList(), harakat = true),
     ))
 
