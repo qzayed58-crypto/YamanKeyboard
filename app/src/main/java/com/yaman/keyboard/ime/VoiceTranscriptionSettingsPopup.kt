@@ -50,7 +50,6 @@ internal class VoiceTranscriptionSettingsPopup(
     private var doneButton: View? = null
     private var pasteButton: View? = null
     private var suppressDismiss = false
-    private var suspendedForEntry = false
 
     val isKeyInputFocused: Boolean get() = keyInputFocused
     internal val keyInputForTesting: EditText? get() = keyInput
@@ -101,8 +100,10 @@ internal class VoiceTranscriptionSettingsPopup(
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
             elevation = dp(12).toFloat()
             setOnDismissListener {
-                val wasSuspended = suspendedForEntry
-                if (!suppressDismiss && entryPopup?.isShowing != true && !wasSuspended) onClose()
+                if (!suppressDismiss) {
+                    if (entryPopup?.isShowing == true) entryPopup?.dismiss()
+                    onClose()
+                }
             }
         }
         render()
@@ -137,7 +138,6 @@ internal class VoiceTranscriptionSettingsPopup(
 
     fun destroy() {
         suppressDismiss = true
-        suspendedForEntry = false
         entryPopup?.dismiss()
         popup?.dismiss()
         entryPopup = null
@@ -292,7 +292,7 @@ internal class VoiceTranscriptionSettingsPopup(
     private fun showKeyEntry(api: String) {
         if (entryPopup?.isShowing == true) return
         keyInputProvider = api
-        suspendSettingsPopup()
+        popup?.takeIf { it.isShowing }?.contentView?.visibility = View.INVISIBLE
         val panel = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = direction()
@@ -355,10 +355,10 @@ internal class VoiceTranscriptionSettingsPopup(
                 doneButton = null
                 pasteButton = null
                 entryPopup = null
-                val restoreSettings = suspendedForEntry
-                suspendedForEntry = false
-                if (!suppressDismiss && restoreSettings) show()
-                else if (!suppressDismiss && popup?.isShowing == true) render()
+                if (!suppressDismiss && popup?.isShowing == true) {
+                    popup?.contentView?.visibility = View.VISIBLE
+                    render()
+                }
             }
         }
         entryPopup?.showAboveKeyboard(anchor)
@@ -379,14 +379,6 @@ internal class VoiceTranscriptionSettingsPopup(
         active?.dismiss()
         if (entered.isNotBlank()) onAddKey(provider, entered)
         if (popup?.isShowing == true) render()
-    }
-
-    private fun suspendSettingsPopup() {
-        val active = popup ?: return
-        if (!active.isShowing) return
-        suspendedForEntry = true
-        suppressDismiss = true
-        try { active.dismiss() } finally { suppressDismiss = false }
     }
 
     private fun close() {

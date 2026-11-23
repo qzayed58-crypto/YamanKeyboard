@@ -70,11 +70,20 @@ class VoiceTranscriptionSettingsInstrumentedTest {
 
                 findExactText(checkNotNull(root.voiceApiKeySettingsContentForTesting) as ViewGroup, "Add +")
                     .performClick()
-                assertFalse("Only the key-entry popup should be visible while entering a key", root.voiceApiKeySettingsPopupShowingForTesting)
+                assertTrue("Voice settings must stay attached behind key entry", root.voiceApiKeySettingsPopupShowingForTesting)
+                assertEquals("The settings content should be hidden without dismissing its focused window", View.INVISIBLE,
+                    checkNotNull(root.voiceApiKeySettingsContentForTesting).visibility)
                 assertTrue("The key-entry popup should stay open above the keyboard", root.voiceApiKeyEntryPopupShowingForTesting)
                 assertFalse("Key entry must not take focus away from Yaman's keyboard", root.voiceApiKeyEntryFocusableForTesting)
                 assertTrue("Yaman's keyboard must remain visible while entering a key", root.yamanKeyboardVisibleForTesting)
                 assertAboveKeyboard(root, checkNotNull(root.voiceApiKeyEntryContentForTesting), "voice key entry")
+
+                // Exercise the production refresh path while both popup windows are active.
+                renderRoot(root)
+                root.setPanel("voice_transcription")
+                assertTrue("Refreshing must not dismiss the settings window underneath", root.voiceApiKeySettingsPopupShowingForTesting)
+                assertTrue("Refreshing must not dismiss the key-entry window", root.voiceApiKeyEntryPopupShowingForTesting)
+                assertTrue("Refreshing must not detach the keyboard", root.yamanKeyboardVisibleForTesting)
 
                 val input = checkNotNull(root.voiceApiKeyInputForTesting)
                 input.performClick()
@@ -91,6 +100,8 @@ class VoiceTranscriptionSettingsInstrumentedTest {
                 checkNotNull(root.voiceApiKeyDoneButtonForTesting).performClick()
                 assertFalse("Done should close key entry", root.voiceApiKeyEntryPopupShowingForTesting)
                 assertTrue("Saving a key should restore the voice options", root.voiceApiKeySettingsPopupShowingForTesting)
+                assertEquals("The voice settings should be visible again after entry", View.VISIBLE,
+                    checkNotNull(root.voiceApiKeySettingsContentForTesting).visibility)
                 assertTrue("The keyboard should remain available after saving", root.yamanKeyboardVisibleForTesting)
                 findExactText(checkNotNull(root.voiceApiKeySettingsContentForTesting) as ViewGroup, "×")
                     .performClick()
