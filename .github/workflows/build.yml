@@ -87,12 +87,7 @@ jobs:
           disable-animations: true
           disable-linux-hw-accel: false
           pre-emulator-launch-script: |
-            config="$HOME/.android/avd/test.avd/config.ini"
-            sed -i '/^disk.dataPartition.size=/d' "$config"
-            printf 'disk.dataPartition.size=4096M\n' >> "$config"
-            test "$(grep -c '^disk.dataPartition.size=' "$config")" -eq 1
-            grep '^disk.dataPartition.size=' "$config"
-            df -h "$HOME/.android/avd/test.avd"
+            sed -i '/^disk.dataPartition.size=/d' "$HOME/.android/avd/test.avd/config.ini" && printf 'disk.dataPartition.size=4096M\n' >> "$HOME/.android/avd/test.avd/config.ini" && test "$(grep -c '^disk.dataPartition.size=' "$HOME/.android/avd/test.avd/config.ini")" -eq 1 && grep '^disk.dataPartition.size=' "$HOME/.android/avd/test.avd/config.ini" && df -h "$HOME/.android/avd/test.avd"
           script: gradle connectedDebugAndroidTest -PemulatorTest=true --stacktrace
 
       - name: Upload Android instrumentation test reports
