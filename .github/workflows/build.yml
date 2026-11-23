@@ -83,11 +83,22 @@ jobs:
           sdk_root="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
           ndk_root="$sdk_root/ndk"
 
-          if rg -n --hidden --glob '!**/.git/**' --glob '!**/build/**' \
-            --glob '*.gradle' --glob '*.gradle.kts' --glob 'gradle.properties' \
+          if ! command -v grep >/dev/null 2>&1; then
+            echo "grep is unavailable; refusing to remove runner NDK versions." >&2
+            exit 1
+          fi
+          if grep -R -nE \
+            --include='*.gradle' --include='*.gradle.kts' --include='gradle.properties' \
+            --exclude-dir=.git --exclude-dir=build \
             'externalNativeBuild|ndkVersion|ndkBuild|ndk-build' .; then
             echo "Native build configuration detected; refusing to remove runner NDK versions." >&2
             exit 1
+          else
+            grep_status=$?
+            if [[ "$grep_status" -ne 1 ]]; then
+              echo "Could not scan Gradle configuration files (grep exit $grep_status)." >&2
+              exit "$grep_status"
+            fi
           fi
           native_sources="$(find . -path './.git' -prune -o -path '*/build' -prune -o -type f \( -name 'CMakeLists.txt' -o -name 'Android.mk' -o -name '*.c' -o -name '*.cc' -o -name '*.cpp' -o -name '*.cxx' -o -name '*.S' \) -print)"
           if [[ -n "$native_sources" ]]; then
