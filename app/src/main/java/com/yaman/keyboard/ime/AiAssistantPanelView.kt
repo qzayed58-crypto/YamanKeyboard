@@ -438,6 +438,20 @@ internal class AiAssistantPanelView(
         onPromptInputActivated()
     }
 
+    fun replaceSuggestionAtCursor(value: String) {
+        if (value.isBlank()) return
+        val editable = promptInput.text
+        val rawStart = promptInput.selectionStart
+        val rawEnd = promptInput.selectionEnd
+        val start = if (rawStart < 0 || rawEnd < 0) editable.length else minOf(rawStart, rawEnd).coerceIn(0, editable.length)
+        val end = if (rawStart < 0 || rawEnd < 0) editable.length else maxOf(rawStart, rawEnd).coerceIn(0, editable.length)
+        val replacement = replaceAiSuggestionAtCursor(editable.toString(), start, end, value)
+        editable.replace(0, editable.length, replacement.text)
+        promptInput.setSelection(replacement.cursor.coerceIn(0, editable.length))
+        promptInput.requestFocus()
+        onPromptInputActivated()
+    }
+
     fun deleteBackward() {
         val editable = promptInput.text
         val start = promptInput.selectionStart

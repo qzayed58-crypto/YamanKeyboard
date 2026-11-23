@@ -56,4 +56,25 @@ class SuggestionReplacementTest {
         assertEquals("بك ", plan.textToCommit)
         assertTrue(!plan.textToCommit.contains('،') && !plan.textToCommit.contains(','))
     }
+
+    @Test fun aiSuggestionsReplaceOnlyTheCurrentWordAndKeepEarlierWordsAcrossSelections() {
+        val firstDraft = "أريد مساعدة م"
+        val first = replaceAiSuggestionAtCursor(firstDraft, firstDraft.length, firstDraft.length, "مناسبة")
+        assertEquals("أريد مساعدة مناسبة ", first.text)
+        assertEquals(first.text.length, first.cursor)
+
+        val nextDraft = first.text.substring(0, first.cursor) + "غد"
+        val second = replaceAiSuggestionAtCursor(nextDraft, nextDraft.length, nextDraft.length, "غدًا")
+        assertEquals("أريد مساعدة مناسبة غدًا ", second.text)
+        assertEquals(second.text.length, second.cursor)
+        assertTrue(!second.text.contains('،') && !second.text.contains(','))
+    }
+
+    @Test fun aiSuggestionReplacesOnlyTheWordAtTheCaretAndReusesItsFollowingSpace() {
+        val draft = "Please write we tomorrow"
+        val cursor = "Please write we".length
+        val replacement = replaceAiSuggestionAtCursor(draft, cursor, cursor, "weather")
+        assertEquals("Please write weather tomorrow", replacement.text)
+        assertEquals("Please write weather ".length, replacement.cursor)
+    }
 }

@@ -672,7 +672,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 }
                 learnAiPromptDraft(value, includeFinalWord = false)
             }
-            "ai_suggestion" -> root?.setAiPrompt(value)
+            "ai_suggestion" -> root?.applyAiSuggestion(value)
             "ai_submit" -> runCatching { JSONObject(value) }.getOrNull()?.let { payload ->
                 val prompt = payload.optString("prompt").trim()
                 val selectedStyle = AiAnswerStyle.fromStored(payload.optString("style"))
@@ -1040,7 +1040,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         val before = when {
             aiPromptActive -> {
                 if (isSensitiveInput()) return emptyList()
-                LearningPrivacyPolicy.sanitizeForLearning(root?.aiPromptText.orEmpty())
+                LearningPrivacyPolicy.sanitizeForLearning(root?.aiPromptTextBeforeCursor.orEmpty())
             }
             translationInputActive -> {
                 if (isSensitiveInput() || translationSelectionStart != translationSelectionEnd) return emptyList()

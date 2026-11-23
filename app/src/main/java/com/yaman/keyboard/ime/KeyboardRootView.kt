@@ -121,6 +121,15 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
         }
     val aiPromptInputFocused: Boolean get() = aiAssistantPanel?.promptInputForTesting?.hasFocus() == true
     val aiPromptText: String get() = aiAssistantPanel?.promptInputForTesting?.text?.toString().orEmpty()
+    val aiPromptTextBeforeCursor: String
+        get() {
+            val input = aiAssistantPanel?.promptInputForTesting ?: return ""
+            val text = input.text?.toString().orEmpty()
+            val start = input.selectionStart
+            val end = input.selectionEnd
+            val cursor = if (start < 0 || end < 0) text.length else minOf(start, end).coerceIn(0, text.length)
+            return text.substring(0, cursor)
+        }
     val aiApiKeyInputFocused: Boolean get() = aiApiKeySettingsPopup?.isKeyInputFocused == true
     internal val aiApiKeyInputForTesting: EditText? get() = aiApiKeySettingsPopup?.keyInputForTesting
     internal val aiApiKeyEntryPopupShowingForTesting: Boolean get() = aiApiKeySettingsPopup?.isEntryPopupShowingForTesting == true
@@ -509,6 +518,7 @@ private val specialColor get() = colors.special
     fun appendAiPromptText(text: String) { aiAssistantPanel?.appendText(text) }
     fun deleteAiPromptBackward() { aiAssistantPanel?.deleteBackward() }
     fun setAiPrompt(text: String) { aiAssistantPanel?.setPrompt(text) }
+    fun applyAiSuggestion(suggestion: String) { aiAssistantPanel?.replaceSuggestionAtCursor(suggestion) }
     fun submitAiPrompt() { aiAssistantPanel?.submit() }
 
     fun showAiApiKeySettings() {

@@ -77,6 +77,49 @@ class AiAssistantPanelInstrumentedTest {
     }
 
     @Test(timeout = 30_000L)
+    fun selectingAiSuggestionsReplacesOnlyTheCurrentWordAndAddsOneSpace() {
+        val scenario = ActivityScenario.launch(GoogleSearchTestHostActivity::class.java)
+        var panel: AiAssistantPanelView? = null
+        try {
+            scenario.onActivity { activity ->
+                val view = AiAssistantPanelView(
+                    context = activity,
+                    onReturnToKeyboard = {},
+                    onSearchModeSelected = {},
+                    onPromptInputActivated = {},
+                    onPromptChanged = {},
+                    onSubmit = { _, _, _ -> },
+                    onPreferenceChanged = { _, _, _, _ -> },
+                    onCopy = {},
+                    onPaste = {},
+                    onKeyboardVisibilityToggle = {},
+                )
+                panel = view
+                activity.setContentView(view)
+                val input = view.promptInputForTesting
+                input.setText("أريد كتابة م")
+                input.setSelection(input.text.length)
+                view.replaceSuggestionAtCursor("الموعد")
+                assertEquals("أريد كتابة الموعد ", input.text.toString())
+                assertEquals(input.text.length, input.selectionStart)
+
+                view.appendText("غد")
+                view.replaceSuggestionAtCursor("غدًا")
+                assertEquals("أريد كتابة الموعد غدًا ", input.text.toString())
+                assertEquals(input.text.length, input.selectionStart)
+
+                input.setText("Please ask we tomorrow")
+                input.setSelection("Please ask we".length)
+                view.replaceSuggestionAtCursor("weather")
+                assertEquals("Please ask weather tomorrow", input.text.toString())
+                assertEquals("Please ask weather ".length, input.selectionStart)
+            }
+        } finally {
+            runCatching { scenario.close() }
+        }
+    }
+
+    @Test(timeout = 30_000L)
     fun aiPanelLanguageFollowsAppSettingsInsteadOfKeyboardLayout() {
         val scenario = ActivityScenario.launch(GoogleSearchTestHostActivity::class.java)
         try {

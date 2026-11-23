@@ -47,6 +47,25 @@ internal fun replaceSuggestionWordInText(
     return SuggestionTextReplacement(replaced, start + suggestion.length)
 }
 
+internal fun replaceAiSuggestionAtCursor(
+    text: String,
+    selectionStart: Int,
+    selectionEnd: Int,
+    suggestion: String,
+): SuggestionTextReplacement {
+    val chosen = suggestion.trim()
+    if (chosen.isEmpty()) return SuggestionTextReplacement(text, maxOf(selectionStart, selectionEnd).coerceIn(0, text.length))
+    val replacement = replaceSuggestionWordInText(text, selectionStart, selectionEnd, chosen)
+    val followingText = replacement.text.substring(replacement.cursor)
+    val needsSpace = followingText.firstOrNull() != ' '
+    val updatedText = if (needsSpace) {
+        replacement.text.substring(0, replacement.cursor) + " " + followingText
+    } else {
+        replacement.text
+    }
+    return SuggestionTextReplacement(updatedText, replacement.cursor + 1)
+}
+
 private fun isSuggestionWordCharacter(char: Char): Boolean {
     val category = Character.getType(char)
     return char.isLetter() ||
