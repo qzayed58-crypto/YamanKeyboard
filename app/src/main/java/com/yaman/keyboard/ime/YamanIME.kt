@@ -32,8 +32,12 @@ import com.yaman.keyboard.translate.TranslationProvider
 import com.yaman.keyboard.translate.TranslationProviderPolicy
 import com.yaman.keyboard.ai.AiApiKeyStore
 import com.yaman.keyboard.ai.AiApiKeySummary
+import com.yaman.keyboard.ai.AiAnswerProvider
 import com.yaman.keyboard.ai.AiAnswerStyle
+import com.yaman.keyboard.ai.AiGroundingUsageStore
 import com.yaman.keyboard.ai.GeminiAiClient
+import com.yaman.keyboard.ai.GeminiGroundedAiClient
+import com.yaman.keyboard.ai.GroqAiClient
 import com.yaman.keyboard.voice.GeminiTranscriptionClient
 import com.yaman.keyboard.voice.GeminiTranscriptionException
 import com.yaman.keyboard.voice.GroqTranscriptionClient
@@ -81,11 +85,14 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private var translationKeyManagerGeneration = 0
     private var lastTranslationOutput = ""
     private var translationGeneration = 0
-    private val aiApiKeyStore by lazy { AiApiKeyStore(this) }
     private var geminiAiClient: GeminiAiClient? = null
+    private var groundedGeminiAiClient: GeminiGroundedAiClient? = null
+    private var groqAiClient: GroqAiClient? = null
+    private val aiGroundingUsageStore by lazy { AiGroundingUsageStore(this) }
     private var cachedAiApiKeySummaries: List<AiApiKeySummary> = emptyList()
     private var aiApiKeyStatus = ""
     private var aiAnswerText = ""
+    private var aiSearchEntryPointHtml = ""
     private var aiAnswerStatus = ""
     private var aiRequestInFlight = false
     private var aiAnswerStyle = AiAnswerStyle.AUTO
@@ -163,6 +170,11 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private val groqVoiceApiKeyStore by lazy { VoiceTranscriptionApiKeyStore(this, VoiceTranscriptionApiKeyProvider.GROQ) }
     private val geminiVoiceApiKeyStore by lazy { VoiceTranscriptionApiKeyStore(this, VoiceTranscriptionApiKeyProvider.GEMINI) }
 
+    private fun selectedAiProvider(): AiAnswerProvider =
+        AiAnswerProvider.fromStored(localPrefs.getString(AiAnswerProvider.PREFERENCE_KEY, null))
+
+    private fun aiKeyStore(provider: AiAnswerProvider = selectedAiProvider()): AiApiKeyStore = AiApiKeyStore(this, provider)
+
     private data class ClipEntry(val text: String, var pinned: Boolean = false, val time: Long = System.currentTimeMillis())
 
     override fun onCreate() {
@@ -195,7 +207,13 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 localPrefs.edit().putString("recent_translate_targets", targetLanguage).apply()
             }
         }
-        cachedAiApiKeySummaries = runCatching { aiApiKeyStore.summaries() }.getOrDefault(emptyList())
+        runCatching {
+            aiKeyStore(AiAnswerProvider.GROQ).importKeysIfEmpty(
+                rawKeys = groqVoiceApiKeyStore.allKeysForMigration(),
+                preferredSelectedKey = groqVoiceApiKeyStore.selectedKey(),
+            )
+        }
+        cachedAiApiKeySummaries = runCatching { aiKeyStore().summaries() }.getOrDefault(emptyList())
         loadSuggestionEngineInBackground()
         active = WeakReference(this)
     }
@@ -358,6 +376,10 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         geminiTranslationClient = null
         geminiAiClient?.close()
         geminiAiClient = null
+        groundedGeminiAiClient?.close()
+        groundedGeminiAiClient = null
+        groqAiClient?.close()
+        groqAiClient = null
         GoogleSearchSession.end()
         googleSearchSuggestions = emptyList()
         googleSearchHostIdentity = null
@@ -581,38 +603,68 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             return
         }
         learnAiPromptDraft(cleanPrompt, includeFinalWord = true)
-        val key = runCatching { aiApiKeyStore.selectedKey() }.getOrNull()
+        val provider = selectedAiProvider()
+        cancelAiRequest()
+        val key = runCatching { aiKeyStore(provider).selectedKey() }.getOrNull()
         if (key.isNullOrBlank()) {
-            cancelAiRequest()
             aiAnswerText = ""
-            aiAnswerStatus = if (prefs.appLanguage == "ar") "أضف مفتاح Gemini واختره من الإعدادات أولًا." else "Add and select a Gemini API key in Settings first."
+            aiSearchEntryPointHtml = ""
+            aiAnswerStatus = if (prefs.appLanguage == "ar") {
+                "أضف مفتاح ${if (provider == AiAnswerProvider.GROQ) "Groq" else "Gemini"} واختره من إعدادات الذكاء الاصطناعي أولًا."
+            } else {
+                "Add and select a ${if (provider == AiAnswerProvider.GROQ) "Groq" else "Gemini"} key in AI Settings first."
+            }
+            return
+        }
+        if (provider == AiAnswerProvider.GEMINI_SEARCH && !aiGroundingUsageStore.reservePrompt()) {
+            aiAnswerText = ""
+            aiSearchEntryPointHtml = ""
+            aiAnswerStatus = groundingLimitMessage()
             return
         }
         aiLastPrompt = cleanPrompt
         aiAnswerText = ""
+        aiSearchEntryPointHtml = ""
         aiAnswerStatus = if (prefs.appLanguage == "ar") "جارٍ إنشاء الإجابة…" else "Generating answer…"
         aiRequestInFlight = true
         aiAnswerStyle = style
         aiTargetWordCount = targetWordCount?.takeIf { it in AI_WORD_LIMITS }
         val generation = ++aiRequestGeneration
         refresh()
-        ensureGeminiAiClient().answer(
-            apiKey = key,
-            userRequest = cleanPrompt,
-            style = style,
-            targetWordCount = aiTargetWordCount,
-        ) { answer, error ->
+        val onResult: (String?, String?, String, Int) -> Unit = { answer, error, entryPoint, searchQueryCount ->
+            if (error == "quota_exhausted" && provider == AiAnswerProvider.GEMINI_SEARCH) {
+                aiGroundingUsageStore.markProviderQuotaReached()
+            }
+            if (provider == AiAnswerProvider.GEMINI_SEARCH && searchQueryCount > 0) {
+                aiGroundingUsageStore.recordSearchQueries(searchQueryCount)
+            }
             mainHandler.post {
                 if (imeDestroyed || generation != aiRequestGeneration || activePanel != "ai") return@post
                 if (answer != null) {
                     aiAnswerText = answer
-                    aiAnswerStatus = ""
+                    aiSearchEntryPointHtml = entryPoint
+                    aiAnswerStatus = if (provider == AiAnswerProvider.GEMINI_SEARCH && searchQueryCount > 0) {
+                        val totalQueries = aiGroundingUsageStore.usage().second
+                        if (prefs.appLanguage == "ar") "بحث Google: $searchQueryCount استعلامات في هذا الرد، $totalQueries اليوم." else "Google Search: $searchQueryCount queries in this answer, $totalQueries today."
+                    } else ""
                 } else {
                     aiAnswerText = ""
-                    aiAnswerStatus = aiErrorText(error ?: "request_failed")
+                    aiSearchEntryPointHtml = ""
+                    aiAnswerStatus = aiErrorText(error ?: "request_failed", provider)
                 }
                 aiRequestInFlight = false
                 refresh()
+            }
+        }
+        when (provider) {
+            AiAnswerProvider.GEMINI -> ensureGeminiAiClient().answer(key, cleanPrompt, style, aiTargetWordCount) { answer, error ->
+                onResult(answer, error, "", 0)
+            }
+            AiAnswerProvider.GROQ -> ensureGroqAiClient().answer(key, cleanPrompt, style, aiTargetWordCount) { answer, error ->
+                onResult(answer, error, "", 0)
+            }
+            AiAnswerProvider.GEMINI_SEARCH -> ensureGroundedGeminiAiClient().answer(key, cleanPrompt, style, aiTargetWordCount) { answer, error ->
+                onResult(answer?.text, error, answer?.searchEntryPointHtml.orEmpty(), answer?.searchQueryCount ?: 0)
             }
         }
     }
@@ -620,6 +672,8 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private fun cancelAiRequest() {
         aiRequestGeneration++
         geminiAiClient?.cancel()
+        groundedGeminiAiClient?.cancel()
+        groqAiClient?.cancel()
         aiRequestInFlight = false
         if (aiAnswerStatus == (if (prefs.appLanguage == "ar") "جارٍ إنشاء الإجابة…" else "Generating answer…")) {
             aiAnswerStatus = ""
@@ -629,16 +683,29 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private fun ensureGeminiAiClient(): GeminiAiClient =
         geminiAiClient ?: GeminiAiClient().also { geminiAiClient = it }
 
-    private fun aiErrorText(error: String): String = when (error) {
-        "missing_api_key" -> if (prefs.appLanguage == "ar") "أضف مفتاح Gemini واختره." else "Add and select a Gemini key."
+    private fun ensureGroundedGeminiAiClient(): GeminiGroundedAiClient =
+        groundedGeminiAiClient ?: GeminiGroundedAiClient().also { groundedGeminiAiClient = it }
+
+    private fun ensureGroqAiClient(): GroqAiClient = groqAiClient ?: GroqAiClient().also { groqAiClient = it }
+
+    private fun groundingLimitMessage(): String = if (prefs.appLanguage == "ar") {
+        "اكتملت حصة البحث المجاني لهذا التطبيق اليوم (500 طلب مؤرّض). لا يوجد تحويل مدفوع؛ أعد المحاولة بعد تجدد الحصة."
+    } else {
+        "This app reached its free Google Search limit for today (500 grounded prompts). No paid fallback; try again after the quota resets."
+    }
+
+    private fun aiErrorText(error: String, provider: AiAnswerProvider): String = when (error) {
+        "missing_api_key" -> if (prefs.appLanguage == "ar") "أضف مفتاح ${provider.displayName} واختره." else "Add and select a ${provider.displayName} key."
         "empty_prompt" -> if (prefs.appLanguage == "ar") "اكتب طلبًا أولًا." else "Enter a request first."
         "prompt_too_long" -> if (prefs.appLanguage == "ar") "الطلب طويل جدًا؛ اختصره وحاول مجددًا." else "Request is too long; shorten it and try again."
         "invalid_word_limit" -> if (prefs.appLanguage == "ar") "اختر عدد كلمات صالحًا." else "Choose a valid word count."
-        "api_access_denied" -> if (prefs.appLanguage == "ar") "رفضت Google المفتاح أو صلاحية الوصول." else "Google rejected the key or its access."
+        "api_access_denied" -> if (prefs.appLanguage == "ar") "رفض ${provider.displayName} المفتاح أو صلاحية الوصول." else "${provider.displayName} rejected the key or its access."
         "model_unavailable" -> if (prefs.appLanguage == "ar") "النموذج غير متاح لهذا المفتاح." else "This model is unavailable for the selected key."
         "request_timeout" -> if (prefs.appLanguage == "ar") "انتهت مهلة الطلب؛ حاول مجددًا." else "The request timed out; try again."
-        "quota_exhausted" -> if (prefs.appLanguage == "ar") "وصلت إلى حد الاستخدام المتاح لهذا المفتاح." else "This key has reached its available usage limit."
-        "service_unavailable" -> if (prefs.appLanguage == "ar") "خدمة Google غير متاحة مؤقتًا." else "Google's service is temporarily unavailable."
+        "quota_exhausted" -> if (provider == AiAnswerProvider.GEMINI_SEARCH) {
+            if (prefs.appLanguage == "ar") "أبلغ Google عن بلوغ حصة/حد سرعة البحث لهذا المفتاح؛ أوقفنا هذا الخيار اليوم دون تحويل مدفوع." else "Google reported a Search quota/rate limit for this key; this option is stopped for today with no paid fallback."
+        } else if (prefs.appLanguage == "ar") "وصلت إلى حد الاستخدام المتاح لهذا المفتاح." else "This key has reached its available usage limit."
+        "service_unavailable" -> if (prefs.appLanguage == "ar") "خدمة ${provider.displayName} غير متاحة مؤقتًا." else "${provider.displayName} is temporarily unavailable."
         "network_unavailable" -> if (prefs.appLanguage == "ar") "تعذّر الاتصال بالإنترنت." else "Could not connect to the internet."
         "empty_response" -> if (prefs.appLanguage == "ar") "لم تصل إجابة؛ أعد المحاولة." else "No answer was returned; try again."
         else -> if (prefs.appLanguage == "ar") "تعذّر إنشاء الإجابة. تحقق من المفتاح والاتصال." else "Could not generate an answer. Check the key and connection."
@@ -781,6 +848,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 if (value.trim() != aiLastPrompt) {
                     if (aiRequestInFlight) cancelAiRequest()
                     aiAnswerText = ""
+                    aiSearchEntryPointHtml = ""
                     aiAnswerStatus = ""
                     aiLastPrompt = ""
                 }
@@ -818,41 +886,54 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 activePanel = "ai_api_keys"
                 root?.setPanel(activePanel)
                 aiApiKeyStatus = ""
-                cachedAiApiKeySummaries = runCatching { aiApiKeyStore.summaries() }.getOrDefault(emptyList())
-                root?.updateAiApiKeySettings(cachedAiApiKeySummaries, aiApiKeyStatus)
+                cachedAiApiKeySummaries = runCatching { aiKeyStore().summaries() }.getOrDefault(emptyList())
+                root?.updateAiApiKeySettings(cachedAiApiKeySummaries, aiApiKeyStatus, selectedAiProvider())
                 root?.showAiApiKeySettings()
             }
             "ai_keys_close" -> activePanel = "set"
+            "ai_provider_select" -> {
+                val selected = AiAnswerProvider.fromStored(value)
+                if (selected != selectedAiProvider()) {
+                    cancelAiRequest()
+                    localPrefs.edit().putString(AiAnswerProvider.PREFERENCE_KEY, selected.storedValue).apply()
+                    aiAnswerText = ""
+                    aiSearchEntryPointHtml = ""
+                    aiAnswerStatus = ""
+                    aiApiKeyStatus = ""
+                }
+                cachedAiApiKeySummaries = runCatching { aiKeyStore(selected).summaries() }.getOrDefault(emptyList())
+                root?.updateAiApiKeySettings(cachedAiApiKeySummaries, aiApiKeyStatus, selected)
+            }
             "ai_key_add" -> {
-                val saved = runCatching { aiApiKeyStore.addKey(value) }
+                val saved = runCatching { aiKeyStore().addKey(value) }
                 if (saved.isSuccess) {
-                    cachedAiApiKeySummaries = runCatching { aiApiKeyStore.summaries() }.getOrDefault(emptyList())
+                    cachedAiApiKeySummaries = runCatching { aiKeyStore().summaries() }.getOrDefault(emptyList())
                     aiApiKeyStatus = if (prefs.appLanguage == "ar") "تم حفظ المفتاح واختياره محليًا. لم يُرسل طلب تحقق." else "Key saved and selected on this device. No validation request was sent."
                 } else {
                     aiApiKeyStatus = if (prefs.appLanguage == "ar") "تعذّر حفظ المفتاح المحمي." else "Could not save the protected key."
                 }
-                root?.updateAiApiKeySettings(cachedAiApiKeySummaries, aiApiKeyStatus)
+                root?.updateAiApiKeySettings(cachedAiApiKeySummaries, aiApiKeyStatus, selectedAiProvider())
             }
             "ai_key_select" -> {
-                val selected = runCatching { aiApiKeyStore.select(value) }.getOrDefault(false)
-                cachedAiApiKeySummaries = runCatching { aiApiKeyStore.summaries() }.getOrDefault(emptyList())
+                val selected = runCatching { aiKeyStore().select(value) }.getOrDefault(false)
+                cachedAiApiKeySummaries = runCatching { aiKeyStore().summaries() }.getOrDefault(emptyList())
                 aiApiKeyStatus = if (selected) {
                     if (prefs.appLanguage == "ar") "تم اختيار المفتاح النشط." else "Active key selected."
                 } else {
                     if (prefs.appLanguage == "ar") "تعذّر اختيار المفتاح." else "Could not select that key."
                 }
-                root?.updateAiApiKeySettings(cachedAiApiKeySummaries, aiApiKeyStatus)
+                root?.updateAiApiKeySettings(cachedAiApiKeySummaries, aiApiKeyStatus, selectedAiProvider())
             }
             "ai_key_delete" -> {
-                val deleted = runCatching { aiApiKeyStore.delete(value) }.getOrDefault(false)
-                cachedAiApiKeySummaries = runCatching { aiApiKeyStore.summaries() }.getOrDefault(emptyList())
+                val deleted = runCatching { aiKeyStore().delete(value) }.getOrDefault(false)
+                cachedAiApiKeySummaries = runCatching { aiKeyStore().summaries() }.getOrDefault(emptyList())
                 aiApiKeyStatus = if (deleted) {
                     if (prefs.appLanguage == "ar") "تم حذف المفتاح." else "Key deleted."
                 } else {
                     if (prefs.appLanguage == "ar") "تعذّر حذف المفتاح." else "Could not delete that key."
                 }
                 if (deleted && cachedAiApiKeySummaries.none { it.selected }) cancelAiRequest()
-                root?.updateAiApiKeySettings(cachedAiApiKeySummaries, aiApiKeyStatus)
+                root?.updateAiApiKeySettings(cachedAiApiKeySummaries, aiApiKeyStatus, selectedAiProvider())
             }
             "voice_settings_open" -> {
                 activePanel = "voice_transcription"
@@ -1128,8 +1209,10 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             apiFreeTierAcknowledged = localPrefs.getBoolean("translation_api_free_tier_ack_v1", false),
             aiKeys = cachedAiApiKeySummaries,
             aiKeyStatus = aiApiKeyStatus,
+            aiProvider = selectedAiProvider(),
             aiAnswer = aiAnswerText,
             aiAnswerStatus = aiAnswerStatus,
+            aiSearchEntryPointHtml = aiSearchEntryPointHtml,
             aiRequestInFlight = aiRequestInFlight,
             aiStyle = aiAnswerStyle,
             aiTargetWordCount = aiTargetWordCount,

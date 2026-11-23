@@ -31,6 +31,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import androidx.core.view.doOnNextLayout
 import androidx.core.widget.addTextChangedListener
+import com.yaman.keyboard.ai.AiAnswerProvider
 import com.yaman.keyboard.ai.AiAnswerDirectionPolicy
 import com.yaman.keyboard.translate.LocalTranslationEngine
 import com.yaman.keyboard.translate.TranslationApiKeySummary
@@ -94,8 +95,10 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
     private var aiKeyboardVisible = true
     private var aiApiKeySummaries: List<AiApiKeySummary> = emptyList()
     private var aiApiKeyStatus = ""
+    private var aiAnswerProvider: AiAnswerProvider = AiAnswerProvider.GEMINI
     private var aiAnswerText = ""
     private var aiAnswerStatus = ""
+    private var aiSearchEntryPointHtml = ""
     private var aiRequestInFlight = false
     private var aiAnswerStyle = AiAnswerStyle.AUTO
     private var aiWordLimit: Int? = null
@@ -394,8 +397,10 @@ private val specialColor get() = colors.special
         apiFreeTierAcknowledged: Boolean = false,
         aiKeys: List<AiApiKeySummary> = emptyList(),
         aiKeyStatus: String = "",
+        aiProvider: AiAnswerProvider = AiAnswerProvider.GEMINI,
         aiAnswer: String = "",
         aiAnswerStatus: String = "",
+        aiSearchEntryPointHtml: String = "",
         aiRequestInFlight: Boolean = false,
         aiStyle: AiAnswerStyle = AiAnswerStyle.AUTO,
         aiTargetWordCount: Int? = null,
@@ -425,8 +430,10 @@ private val specialColor get() = colors.special
         translationApiFreeTierAcknowledged = apiFreeTierAcknowledged
         aiApiKeySummaries = aiKeys
         aiApiKeyStatus = aiKeyStatus
+        aiAnswerProvider = aiProvider
         aiAnswerText = aiAnswer
         this.aiAnswerStatus = aiAnswerStatus
+        this.aiSearchEntryPointHtml = aiSearchEntryPointHtml
         this.aiRequestInFlight = aiRequestInFlight
         aiAnswerStyle = aiStyle
         aiWordLimit = aiTargetWordCount
@@ -561,18 +568,20 @@ private val specialColor get() = colors.special
             context = context,
             anchor = keyboard,
             onClose = { listener.onUiAction("ai_keys_close") },
+            onProviderSelected = { listener.onUiAction("ai_provider_select", it.storedValue) },
             onAddKey = { listener.onUiAction("ai_key_add", it) },
             onSelectKey = { listener.onUiAction("ai_key_select", it) },
             onDeleteKey = { listener.onUiAction("ai_key_delete", it) },
         ).also { aiApiKeySettingsPopup = it }
-        popup.update(aiApiKeySummaries, aiApiKeyStatus)
+        popup.update(aiApiKeySummaries, aiApiKeyStatus, aiAnswerProvider)
         popup.show()
     }
 
-    fun updateAiApiKeySettings(keys: List<AiApiKeySummary>, status: String) {
+    fun updateAiApiKeySettings(keys: List<AiApiKeySummary>, status: String, provider: AiAnswerProvider) {
         aiApiKeySummaries = keys
         aiApiKeyStatus = status
-        aiApiKeySettingsPopup?.update(keys, status)
+        aiAnswerProvider = provider
+        aiApiKeySettingsPopup?.update(keys, status, provider)
     }
 
     fun showVoiceTranscriptionSettings() {
@@ -1118,6 +1127,7 @@ private val specialColor get() = colors.special
             requestInFlight = aiRequestInFlight,
             keyboardVisible = aiKeyboardVisible,
             colors = colors,
+            searchEntryPointHtml = aiSearchEntryPointHtml,
         )
 
         val existingBody = aiAssistantBody

@@ -5,10 +5,17 @@ import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.net.Uri
+import android.text.method.LinkMovementMethod
+import android.text.util.Linkify
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
+import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
@@ -36,6 +43,7 @@ internal class AiAssistantPanelView(
     private val keyboardToggleButton: TextView
     private val choiceButtons = linkedMapOf<AnswerChoice, TextView>()
     private var answer = ""
+    private var searchEntryPointHtml = ""
     private var status = ""
     private var style = AiAnswerStyle.AUTO
     private var wordLimit: Int? = null
@@ -49,6 +57,7 @@ internal class AiAssistantPanelView(
     private var keyColor = Color.WHITE
     private var accent = Color.BLUE
     private val answerScroll: ScrollView
+    private val groundingAttributionView: WebView
     private val copyButton: TextView
     private val pasteButton: TextView
     private val returnButton: TextView
@@ -214,7 +223,34 @@ internal class AiAssistantPanelView(
             setTextIsSelectable(true)
             contentDescription = label("الإجابة", "Answer")
         }
-        answerScroll.addView(answerText, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        answerText.movementMethod = LinkMovementMethod.getInstance()
+        groundingAttributionView = WebView(context).apply {
+            setBackgroundColor(Color.TRANSPARENT)
+            isFocusable = false
+            isFocusableInTouchMode = false
+            visibility = View.GONE
+            settings.apply {
+                javaScriptEnabled = false
+                domStorageEnabled = false
+                allowFileAccess = false
+                allowContentAccess = false
+                javaScriptCanOpenWindowsAutomatically = false
+                setSupportMultipleWindows(false)
+                mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            }
+            webViewClient = object : WebViewClient() {
+                override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                    val uri = request?.url ?: return true
+                    val host = uri.host.orEmpty().lowercase()
+                    return uri.scheme != "https" || !(host == "google.com" || host.endsWith(".google.com") ||
+                        host == "googleusercontent.com" || host.endsWith(".googleusercontent.com"))
+                }
+            }
+        }
+        val answerContent = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        answerContent.addView(answerText, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        answerContent.addView(groundingAttributionView, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(68)))
+        answerScroll.addView(answerContent, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         column.addView(answerScroll, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f).apply {
             setMargins(dp(2), dp(2), dp(2), dp(2))
         })
@@ -368,6 +404,8 @@ internal class AiAssistantPanelView(
 
     private fun refreshAnswer() {
         answerText.text = answer
+        if (answer.isNotBlank()) Linkify.addLinks(answerText, Linkify.WEB_URLS)
+        answerText.setLinkTextColor(accent)
         answerText.textDirection = if (answerIsArabic) View.TEXT_DIRECTION_RTL else View.TEXT_DIRECTION_LTR
         answerText.textAlignment = if (answerIsArabic) View.TEXT_ALIGNMENT_VIEW_END else View.TEXT_ALIGNMENT_VIEW_START
         statusText.text = status
@@ -389,9 +427,27 @@ internal class AiAssistantPanelView(
         requestInFlight: Boolean,
         keyboardVisible: Boolean,
         colors: KeyboardColors,
+        searchEntryPointHtml: String = "",
     ) {
         val answerChanged = this.answer != answer
         this.answer = answer
+        if (this.searchEntryPointHtml != searchEntryPointHtml) {
+            this.searchEntryPointHtml = searchEntryPointHtml
+            if (searchEntryPointHtml.isBlank()) {
+                groundingAttributionView.stopLoading()
+                groundingAttributionView.loadUrl("about:blank")
+                groundingAttributionView.visibility = View.GONE
+            } else {
+                groundingAttributionView.visibility = View.VISIBLE
+                groundingAttributionView.loadDataWithBaseURL(
+                    "https://www.google.com/",
+                    searchEntryPointHtml,
+                    "text/html",
+                    "UTF-8",
+                    null,
+                )
+            }
+        }
         this.status = status
         this.style = style
         this.wordLimit = wordLimit?.takeIf { it in WORD_LIMITS }
@@ -501,7 +557,11 @@ internal class AiAssistantPanelView(
     fun destroy() {
         promptInput.text?.clear()
         answer = ""
+        searchEntryPointHtml = ""
         status = ""
+        groundingAttributionView.stopLoading()
+        groundingAttributionView.loadUrl("about:blank")
+        groundingAttributionView.destroy()
         (parent as? ViewGroup)?.removeView(this)
     }
 

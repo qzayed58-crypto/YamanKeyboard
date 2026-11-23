@@ -47,6 +47,11 @@ class VoiceTranscriptionApiKeyStore(context: Context, private val provider: Voic
         state.keys.firstOrNull { it.id == state.selectedId }?.key
     }
 
+    /** Internal migration bridge; callers must re-encrypt keys before retaining them. */
+    internal fun allKeysForMigration(): List<String> = synchronized(lock) {
+        readState().keys.map { it.key }
+    }
+
     /** Adds the key securely; selection changes only through the explicit [select] call. */
     fun addKey(rawKey: String): String = synchronized(lock) {
         val key = rawKey.trim()
