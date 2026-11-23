@@ -20,6 +20,7 @@ class KeyboardView(context: android.content.Context) : View(context) {
 
     interface Listener {
         fun onKey(action: KeyAction)
+        fun onKeyLongPress(action: KeyAction, behavior: KeyLongPressAction)
         fun onLetterLongPress(letter: String, variants: List<String>, centerXInWindow: Int, topInWindow: Int)
     }
     private class KeyRect(val key: Key, val rect: RectF)
@@ -68,6 +69,7 @@ class KeyboardView(context: android.content.Context) : View(context) {
     private var popupLeft = 0f
     private var popupTop = 0f
     private var longPressHandled = false
+    private var repeatIntervalMs = KeyboardTiming.BACKSPACE_REPEAT_INTERVAL_MS
     private var harakatTouchActive = false
     private var pressedHarakatIndex: Int? = null
     private var spaceStartX: Float? = null
@@ -100,6 +102,21 @@ class KeyboardView(context: android.content.Context) : View(context) {
             invalidate()
             return@Runnable
         }
+        val target = LongPressKeyTarget.fromKeyAction(p.key.action)
+        if (target != null) {
+            longPressHandled = true
+            performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            val behavior = KeyboardPreferences.longPressAction(target, preferences)
+            listener?.onKeyLongPress(p.key.action, behavior)
+            if (behavior == KeyLongPressAction.PROGRESSIVE_DELETE) {
+                val speed = KeyboardPreferences.longPressSpeed(target, preferences)
+                repeatIntervalMs = (1000L / speed).coerceAtLeast(1L)
+                repeating = true
+                h.postDelayed(repeat, repeatIntervalMs)
+            }
+            invalidate()
+            return@Runnable
+        }
         if (p.key.popup.isEmpty()) return@Runnable
         popupItems = (listOf(p.key.label) + p.key.popup).map {
             if (shift != ShiftState.OFF && layout.id != "ar") it.uppercase() else it
@@ -114,10 +131,10 @@ class KeyboardView(context: android.content.Context) : View(context) {
 
     private val repeat = object : Runnable {
         override fun run() {
-            if (!repeating || pressed?.key?.action != KeyAction.Backspace) return
+            if (!repeating || LongPressKeyTarget.fromKeyAction(pressed?.key?.action ?: return) == null) return
             listener?.onKey(KeyAction.Backspace)
-            if (repeating && pressed?.key?.action == KeyAction.Backspace) {
-                h.postDelayed(this, KeyboardTiming.BACKSPACE_REPEAT_INTERVAL_MS)
+            if (repeating && LongPressKeyTarget.fromKeyAction(pressed?.key?.action ?: return) != null) {
+                h.postDelayed(this, repeatIntervalMs)
             }
         }
     }
@@ -365,11 +382,10 @@ class KeyboardView(context: android.content.Context) : View(context) {
                 performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                 if (kr.key.action == KeyAction.Backspace) {
                     listener?.onKey(KeyAction.Backspace)
-                    repeating = true
-                    h.postDelayed(repeat, KeyboardTiming.BACKSPACE_INITIAL_HOLD_MS)
                 } else if (kr.key.action == KeyAction.Space) {
                     spaceStartX = e.x
-                } else if (kr.key.popup.isNotEmpty() || isLetterKey(kr.key)) {
+                }
+                if (LongPressKeyTarget.fromKeyAction(kr.key.action) != null || kr.key.popup.isNotEmpty() || isLetterKey(kr.key)) {
                     h.postDelayed(longPress, 400)
                 }
                 invalidate()
@@ -403,7 +419,7 @@ class KeyboardView(context: android.content.Context) : View(context) {
                     KeyboardLanguagePolicy.shouldSwitchOnSpaceSwipe(e.x - spaceStartX!!, dp(40f), languageSwitchEnabled)
                 if (popupItems.isNotEmpty()) listener?.onKey(KeyAction.Text(popupItems[popupIndex]))
                 else if (switchLanguage) listener?.onKey(KeyAction.SwitchLanguage)
-                else if (p != null && !repeating && !longPressHandled) listener?.onKey(p.key.action)
+                else if (p != null && p.key.action != KeyAction.Backspace && !repeating && !longPressHandled) listener?.onKey(p.key.action)
                 cancelPress()
             }
             MotionEvent.ACTION_CANCEL -> cancelPress()

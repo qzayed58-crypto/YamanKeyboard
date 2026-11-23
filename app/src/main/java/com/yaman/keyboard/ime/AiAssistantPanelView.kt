@@ -450,6 +450,13 @@ internal class AiAssistantPanelView(
         onPromptInputActivated()
     }
 
+    fun clearPrompt() {
+        promptInput.text?.clear()
+        promptInput.setSelection(0)
+        promptInput.requestFocus()
+        onPromptInputActivated()
+    }
+
     fun replaceSuggestionAtCursor(value: String) {
         if (value.isBlank()) return
         val editable = promptInput.text

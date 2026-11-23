@@ -14,6 +14,8 @@ internal object SyncPayloadPolicy {
     const val VERSION = 1
     val settingKeys = setOf("key_height", "key_gap", "font_size", "font_weight", "theme", "default_language",
         "enabled_keyboard_languages", "app_language", "learn_words", "seven_suggestions", "toolbar_order", "google_search_url",
+        "long_press_space_action", "long_press_enter_action", "long_press_backspace_action",
+        "long_press_space_speed", "long_press_enter_speed", "long_press_backspace_speed",
         "translate_target", "recent_translate_targets", "recent_emojis", "quran_history",
         "suppressed_suggestions")
     val learningKeys = buildSet {
@@ -61,7 +63,9 @@ internal object SyncPayloadPolicy {
             if (!json.has(key)) return@forEach
             when (key) {
                 "learn_words", "seven_suggestions" -> editor.putBoolean(key, json.optBoolean(key))
-                "key_height", "key_gap", "font_size", "font_weight" -> if (json.opt(key) is Number) editor.putInt(key, json.getInt(key))
+                "key_height", "key_gap", "font_size", "font_weight",
+                "long_press_space_speed", "long_press_enter_speed", "long_press_backspace_speed" ->
+                    if (json.opt(key) is Number) editor.putInt(key, json.getInt(key))
                 "enabled_keyboard_languages", "toolbar_order", "recent_translate_targets", "suppressed_suggestions" -> {
                     val arr = json.optJSONArray(key)
                     if (arr != null && arr.length() <= 200) editor.putStringSet(key, (0 until arr.length()).mapNotNull { arr.optString(it).takeIf { x -> x.length <= 512 } }.toSet())

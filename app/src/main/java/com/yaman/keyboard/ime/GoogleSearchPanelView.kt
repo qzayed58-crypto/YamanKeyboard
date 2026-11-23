@@ -336,6 +336,14 @@ internal class GoogleSearchPanelView(
         queryInput.requestFocus()
     }
 
+    fun clearQuery() {
+        if (destroyed) return
+        queryInput.text?.clear()
+        queryInput.setSelection(0)
+        queryInput.requestFocus()
+        onSearchInputActivated()
+    }
+
     fun setQuery(value: String) {
         if (destroyed) return
         queryInput.setText(value)

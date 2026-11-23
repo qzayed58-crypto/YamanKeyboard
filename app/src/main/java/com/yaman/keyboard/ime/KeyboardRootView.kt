@@ -26,6 +26,7 @@ import android.widget.ImageView
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.PopupWindow
+import android.widget.SeekBar
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.core.view.doOnNextLayout
@@ -156,6 +157,11 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
                 else if (quranSearchFocused) handleQuranSearchKey(action)
                 else if (selectedPanel == "google_search_url" && googleSearchUrlInputFocused) handleGoogleSearchUrlInput(action)
                 else this@KeyboardRootView.listener.onKey(action)
+            }
+            override fun onKeyLongPress(action: KeyAction, behavior: KeyLongPressAction) {
+                LongPressKeyTarget.fromKeyAction(action)?.let {
+                    this@KeyboardRootView.listener.onUiAction("key_long_press", it.id)
+                }
             }
             override fun onLetterLongPress(letter: String, variants: List<String>, centerXInWindow: Int, topInWindow: Int) {
                 if (!letterShortcutEditorOpen) showLetterShortcutPopup(letter, variants, centerXInWindow, topInWindow)
@@ -545,6 +551,7 @@ private val specialColor get() = colors.special
 
     fun appendAiPromptText(text: String) { aiAssistantPanel?.appendText(text) }
     fun deleteAiPromptBackward() { aiAssistantPanel?.deleteBackward() }
+    fun clearAiPromptInput() { aiAssistantPanel?.clearPrompt() }
     fun setAiPrompt(text: String) { aiAssistantPanel?.setPrompt(text) }
     fun applyAiSuggestion(suggestion: String) { aiAssistantPanel?.replaceSuggestionAtCursor(suggestion) }
     fun submitAiPrompt() { aiAssistantPanel?.submit() }
@@ -642,6 +649,60 @@ private val specialColor get() = colors.special
             KeyAction.Enter -> googleSearchUrlSaveButton?.performClick()
             else -> Unit
         }
+    }
+
+    /** Clears a focused keyboard-owned editor; false means the host app owns the input. */
+    fun deleteFocusedInputBackward(): Boolean {
+        if (letterShortcutEditorOpen) {
+            handleLetterShortcutEditorKey(KeyAction.Backspace)
+            return true
+        }
+        if (quranSearchFocused) {
+            handleQuranSearchKey(KeyAction.Backspace)
+            return true
+        }
+        if (selectedPanel == "google_search_url" && googleSearchUrlInputFocused) {
+            handleGoogleSearchUrlInput(KeyAction.Backspace)
+            return true
+        }
+        return false
+    }
+
+    fun clearFocusedInput(): Boolean {
+        if (googleSearchUrlInputFocused) {
+            googleSearchUrlInput?.text?.clear()
+            googleSearchUrlErrorView?.visibility = GONE
+            return true
+        }
+        if (quranSearchFocused && quranSearchInput?.hasFocus() == true) {
+            quranSearchInput?.text?.clear()
+            return true
+        }
+        if (aiAssistantPanel?.promptInputForTesting?.hasFocus() == true) {
+            aiAssistantPanel?.clearPrompt()
+            return true
+        }
+        if (googleSearchPanel?.queryInputForTesting?.hasFocus() == true) {
+            googleSearchPanel?.clearQuery()
+            return true
+        }
+        if (voiceSettingsPopup?.isKeyInputFocused == true) {
+            voiceSettingsPopup?.keyInputForTesting?.text?.clear()
+            return true
+        }
+        if (aiApiKeySettingsPopup?.isKeyInputFocused == true) {
+            aiApiKeySettingsPopup?.keyInputForTesting?.text?.clear()
+            return true
+        }
+        if (translationApiKeyInputFocused) {
+            translationApiKeyInput?.text?.clear()
+            return true
+        }
+        if (selectedPanel == "calculator") {
+            clearCalculatorInput()
+            return true
+        }
+        return false
     }
 
     fun appendGoogleSearchText(text: String) {
@@ -1674,6 +1735,7 @@ private val specialColor get() = colors.special
         when (settingsSubpanel) {
             "letters" -> { lettersSettingsPanel(panel); return }
             "languages" -> { languagesSettingsPanel(panel); return }
+            "properties" -> { propertiesSettingsPanel(panel); return }
             null -> Unit
             else -> { settingsChoices(panel, settingsSubpanel!!); return }
         }
@@ -1718,6 +1780,10 @@ private val specialColor get() = colors.special
         )
         panel.addView(sevenSuggestionsToggleCard(), LayoutParams(LayoutParams.MATCH_PARENT, dp(74)).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) })
         panel.addView(lettersSectionCard(), LayoutParams(LayoutParams.MATCH_PARENT, dp(74)).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) })
+        panel.addView(
+            settingCard(SettingCard("properties", "⌨", label("خصائص", "Properties"), label("تخصيص الضغط المطوّل على الأزرار", "Customize key long-press actions"))),
+            LayoutParams(LayoutParams.MATCH_PARENT, dp(82)).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) },
+        )
 
         panel.addView(settingsSectionHeading(label("المظهر", "Appearance")), LayoutParams(LayoutParams.MATCH_PARENT, dp(34)))
         panel.addView(
@@ -1751,6 +1817,146 @@ private val specialColor get() = colors.special
         textSize = 15f
         typeface = Typeface.DEFAULT_BOLD
         setPadding(dp(6), dp(4), dp(6), 0)
+    }
+
+    private fun propertiesSettingsPanel(panel: LinearLayout) {
+        settingsSubpanelHeader(panel, label("خصائص", "Properties")) {
+            settingsSubpanel = null
+            settingsParentSubpanel = null
+            renderBody()
+        }
+        panel.addView(title(label(
+            "اختر ما يفعله كل زر عند الضغط المطوّل. لكل زر إعداد مستقل، ويمكن اختيار الفعل نفسه لأكثر من زر.",
+            "Choose what each key does when held. Each key is independent, and the same action may be assigned to multiple keys.",
+        )).apply {
+            textSize = 12f
+            setTextColor(mutedColor)
+            setPadding(dp(4), dp(2), dp(4), dp(8))
+        }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        LongPressKeyTarget.values().forEach { target ->
+            panel.addView(
+                longPressKeySettingsCard(target),
+                LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                    setMargins(dp(4), dp(5), dp(4), dp(5))
+                },
+            )
+        }
+    }
+
+    private fun longPressKeySettingsCard(target: LongPressKeyTarget): View {
+        val currentAction = KeyboardPreferences.longPressAction(target, lastPrefs)
+        val currentSpeed = KeyboardPreferences.longPressSpeed(target, lastPrefs)
+        val card = LinearLayout(context).apply {
+            orientation = VERTICAL
+            layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+            setPadding(dp(10), dp(8), dp(10), dp(10))
+            background = roundedStroke(keyColor, 14, withAlpha(textColor, 30), dp(1))
+        }
+        val header = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val keyPreview = FrameLayout(context).apply {
+            background = roundedStroke(specialColor, 9, withAlpha(textColor, 45), dp(1))
+            contentDescription = label("زر لوحة المفاتيح", "Keyboard key")
+        }
+        val keyCaption = when (target) {
+            LongPressKeyTarget.SPACE -> "‹ $spaceText ›"
+            LongPressKeyTarget.ENTER -> enterText
+            LongPressKeyTarget.BACKSPACE -> "⌫"
+        }
+        keyPreview.addView(TextView(context).apply {
+            text = keyCaption
+            textSize = if (target == LongPressKeyTarget.SPACE) 10f else 18f
+            gravity = Gravity.CENTER
+            setTextColor(textColor)
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        }, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        header.addView(keyPreview, LayoutParams(if (target == LongPressKeyTarget.SPACE) dp(78) else dp(58), dp(44)))
+        header.addView(title(label(target.arabicName, target.englishName)).apply {
+            textSize = 14f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.RIGHT or Gravity.CENTER_VERTICAL
+            setPadding(dp(10), 0, dp(4), 0)
+        }, LayoutParams(0, dp(44), 1f))
+        card.addView(header, LayoutParams(LayoutParams.MATCH_PARENT, dp(48)))
+        card.addView(title(label("عند الضغط المطوّل", "On long press")).apply {
+            textSize = 12f
+            setTextColor(mutedColor)
+            gravity = Gravity.CENTER
+            setPadding(0, dp(3), 0, dp(5))
+        }, LayoutParams(LayoutParams.MATCH_PARENT, dp(30)))
+
+        KeyLongPressAction.values().forEach { action ->
+            val selected = action == currentAction
+            val caption = when (action) {
+                KeyLongPressAction.DELETE_BEFORE_CURSOR -> label("حذف ما قبل المؤشر", "Delete before cursor")
+                KeyLongPressAction.CLEAR_INPUT -> label("تنظيف الكل", "Clear all")
+                KeyLongPressAction.PROGRESSIVE_DELETE -> label("حذف تدريجي", "Progressive delete")
+            }
+            card.addView(TextView(context).apply {
+                text = if (selected) "✓  $caption" else caption
+                textSize = 13f
+                gravity = Gravity.CENTER
+                setTextColor(textColor)
+                background = roundedStroke(
+                    if (selected) withAlpha(accent, 42) else keyColor,
+                    10,
+                    if (selected) accent else withAlpha(textColor, 25),
+                    dp(if (selected) 2 else 1),
+                )
+                isClickable = true
+                isFocusable = true
+                setOnClickListener {
+                    listener.onUiAction("setting", "${target.actionPreferenceKey}|${action.storedValue}")
+                }
+            }, LayoutParams(LayoutParams.MATCH_PARENT, dp(42)).apply { setMargins(dp(3), dp(3), dp(3), dp(3)) })
+        }
+
+        if (currentAction == KeyLongPressAction.PROGRESSIVE_DELETE) {
+            val speedText = title(label("$currentSpeed حرفًا في الثانية", "$currentSpeed characters per second")).apply {
+                textSize = 12f
+                gravity = Gravity.CENTER
+                setTextColor(mutedColor)
+            }
+            card.addView(speedText, LayoutParams(LayoutParams.MATCH_PARENT, dp(28)))
+            val slider = SeekBar(context).apply {
+                layoutDirection = View.LAYOUT_DIRECTION_LTR
+                max = KeyLongPressSettings.speedOptions.lastIndex
+                progress = KeyLongPressSettings.speedOptions.indexOf(currentSpeed).coerceAtLeast(0)
+                progressTintList = ColorStateList.valueOf(Color.parseColor("#2878F0"))
+                thumbTintList = ColorStateList.valueOf(Color.parseColor("#2878F0"))
+                progressBackgroundTintList = ColorStateList.valueOf(withAlpha(Color.parseColor("#2878F0"), 70))
+            }
+            slider.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                private fun chosenSpeed(progress: Int) = KeyLongPressSettings.speedOptions[progress.coerceIn(0, KeyLongPressSettings.speedOptions.lastIndex)]
+                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    val speed = chosenSpeed(progress)
+                    speedText.text = label("$speed حرفًا في الثانية", "$speed characters per second")
+                }
+                override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+                override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                    val speed = chosenSpeed(seekBar?.progress ?: 0)
+                    listener.onUiAction("setting", "${target.speedPreferenceKey}|$speed")
+                }
+            })
+            card.addView(slider, LayoutParams(LayoutParams.MATCH_PARENT, dp(42)))
+            val speedLabels = LinearLayout(context).apply {
+                orientation = HORIZONTAL
+                layoutDirection = View.LAYOUT_DIRECTION_LTR
+            }
+            KeyLongPressSettings.speedOptions.forEach { speed ->
+                speedLabels.addView(title(speed.toString()).apply {
+                    textSize = 11f
+                    gravity = Gravity.CENTER
+                    setTextColor(mutedColor)
+                }, LayoutParams(0, dp(22), 1f))
+            }
+            card.addView(speedLabels, LayoutParams(LayoutParams.MATCH_PARENT, dp(22)))
+        }
+        return card
     }
 
     private fun sevenSuggestionsToggleCard(): View {

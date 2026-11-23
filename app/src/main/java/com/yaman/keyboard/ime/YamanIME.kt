@@ -486,6 +486,44 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         if (!keepEmojiPanel || keepTranslationPanelVisible) refresh()
     }
 
+    private fun performConfiguredLongPress(targetId: String) {
+        val target = LongPressKeyTarget.fromId(targetId) ?: return
+        when (KeyboardPreferences.longPressAction(target, KeyboardPreferences.read(this))) {
+            KeyLongPressAction.DELETE_BEFORE_CURSOR -> {
+                if (root?.deleteFocusedInputBackward() != true) onKey(KeyAction.Backspace)
+            }
+            KeyLongPressAction.CLEAR_INPUT -> clearActiveInput()
+            KeyLongPressAction.PROGRESSIVE_DELETE -> Unit // KeyboardView repeats Backspace at this key's saved rate.
+        }
+    }
+
+    private fun clearActiveInput() {
+        if (activePanel == "translate") {
+            cancelTranslation()
+            translationDraft = ""
+            translationSelectionStart = 0
+            translationSelectionEnd = 0
+            translationStatus = ""
+            lastTranslationOutput = ""
+            refresh()
+            return
+        }
+        if (root?.clearFocusedInput() == true) {
+            refresh()
+            return
+        }
+        val input = currentInputConnection ?: return
+        input.beginBatchEdit()
+        try {
+            input.performContextMenuAction(android.R.id.selectAll)
+            input.commitText("", 1)
+        } finally {
+            input.endBatchEdit()
+        }
+        suggestionSuppression.resetManualProgress()
+        refresh()
+    }
+
     private fun recordManualSuggestionKey(action: KeyAction, insertedText: String? = null) = synchronized(YamanSync.identityLock) {
         val changed = when (action) {
             is KeyAction.Text -> suggestionSuppression.noteManualInput(insertedText ?: action.text)
@@ -890,6 +928,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                     if (prefs.appLanguage == "ar") "تعذّر حذف المفتاح." else "Could not delete that key."
                 }
             }
+            "key_long_press" -> performConfiguredLongPress(value)
             "setting" -> {
                 val key = value.substringBefore('|')
                 val v = value.substringAfter('|', "")
@@ -2610,6 +2649,8 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
 internal object ImeSyncPolicy {
     private val settings = setOf("key_height", "key_gap", "font_size", "font_weight", "theme", "default_language",
         "enabled_keyboard_languages", "app_language", "learn_words", "seven_suggestions", "toolbar_order", "google_search_url",
+        "long_press_space_action", "long_press_enter_action", "long_press_backspace_action",
+        "long_press_space_speed", "long_press_enter_speed", "long_press_backspace_speed",
         "translate_target", "recent_translate_targets", "recent_emojis", "quran_history", "suppressed_suggestions")
     fun isSyncablePreference(key: String): Boolean = key in settings ||
         key.matches(Regex("learned_(words|next_words|recent_next_words|emoji_contexts)_(en|ar)")) ||

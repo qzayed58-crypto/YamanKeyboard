@@ -1,0 +1,46 @@
+package com.yaman.keyboard.ime
+
+import com.yaman.keyboard.sync.SyncPayloadPolicy
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class KeyLongPressSettingsTest {
+    @Test fun eachKeyHasAnIndependentDefaultAndSpeedChoices() {
+        assertEquals(KeyLongPressAction.DELETE_BEFORE_CURSOR, KeyLongPressSettings.defaultAction(LongPressKeyTarget.SPACE))
+        assertEquals(KeyLongPressAction.DELETE_BEFORE_CURSOR, KeyLongPressSettings.defaultAction(LongPressKeyTarget.ENTER))
+        assertEquals(KeyLongPressAction.PROGRESSIVE_DELETE, KeyLongPressSettings.defaultAction(LongPressKeyTarget.BACKSPACE))
+        assertEquals(listOf(10, 50, 100), KeyLongPressSettings.speedOptions)
+        assertEquals(10, KeyLongPressSettings.normalizeSpeed(10))
+        assertEquals(50, KeyLongPressSettings.normalizeSpeed(47))
+        assertEquals(100, KeyLongPressSettings.normalizeSpeed(100))
+    }
+
+    @Test fun unknownStoredActionsFallBackToDeleteBeforeCursor() {
+        assertEquals(KeyLongPressAction.DELETE_BEFORE_CURSOR, KeyLongPressAction.fromStored("unknown"))
+        assertEquals(KeyLongPressAction.CLEAR_INPUT, KeyLongPressAction.fromStored("clear_input"))
+    }
+
+    @Test fun allLongPressPreferencesAreSyncablePersonalizationNotSecrets() {
+        val keys = LongPressKeyTarget.values().flatMap { listOf(it.actionPreferenceKey, it.speedPreferenceKey) }
+        keys.forEach {
+            assertTrue(ImeSyncPolicy.isSyncablePreference(it))
+            assertTrue("missing from payload: $it", it in SyncPayloadPolicy.keys)
+        }
+        assertFalse("API keys must remain private", "api_key" in SyncPayloadPolicy.keys)
+    }
+
+    @Test fun payloadRetainsActionStringsAndPerKeySpeeds() {
+        val payload = SyncPayloadPolicy.captureMap(mapOf(
+            LongPressKeyTarget.SPACE.actionPreferenceKey to "clear_input",
+            LongPressKeyTarget.SPACE.speedPreferenceKey to 50,
+            LongPressKeyTarget.BACKSPACE.actionPreferenceKey to "progressive_delete",
+            LongPressKeyTarget.BACKSPACE.speedPreferenceKey to 100,
+        ))
+        assertEquals("clear_input", payload.getString(LongPressKeyTarget.SPACE.actionPreferenceKey))
+        assertEquals(50, payload.getInt(LongPressKeyTarget.SPACE.speedPreferenceKey))
+        assertEquals("progressive_delete", payload.getString(LongPressKeyTarget.BACKSPACE.actionPreferenceKey))
+        assertEquals(100, payload.getInt(LongPressKeyTarget.BACKSPACE.speedPreferenceKey))
+    }
+}

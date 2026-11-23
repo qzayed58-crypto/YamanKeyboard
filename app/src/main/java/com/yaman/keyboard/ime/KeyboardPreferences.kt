@@ -21,6 +21,12 @@ data class KeyboardPreferences(
     val sevenSuggestions: Boolean = true,
     val toolbarOrder: List<String> = DEFAULT_TOOLBAR,
     val googleSearchUrl: String = GoogleSearchUrlPolicy.DEFAULT_URL,
+    val spaceLongPressAction: KeyLongPressAction = KeyLongPressSettings.defaultAction(LongPressKeyTarget.SPACE),
+    val enterLongPressAction: KeyLongPressAction = KeyLongPressSettings.defaultAction(LongPressKeyTarget.ENTER),
+    val backspaceLongPressAction: KeyLongPressAction = KeyLongPressSettings.defaultAction(LongPressKeyTarget.BACKSPACE),
+    val spaceLongPressSpeed: Int = 10,
+    val enterLongPressSpeed: Int = 10,
+    val backspaceLongPressSpeed: Int = 10,
 ) {
     companion object {
         const val FILE = "yaman_prefs"
@@ -52,7 +58,28 @@ data class KeyboardPreferences(
                 toolbarOrder = normalizeToolbarOrder(order),
                 googleSearchUrl = GoogleSearchUrlPolicy.normalize(p.getString("google_search_url", GoogleSearchUrlPolicy.DEFAULT_URL))
                     ?: GoogleSearchUrlPolicy.DEFAULT_URL,
+                spaceLongPressAction = KeyLongPressAction.fromStored(p.getString(LongPressKeyTarget.SPACE.actionPreferenceKey,
+                    KeyLongPressSettings.defaultAction(LongPressKeyTarget.SPACE).storedValue)),
+                enterLongPressAction = KeyLongPressAction.fromStored(p.getString(LongPressKeyTarget.ENTER.actionPreferenceKey,
+                    KeyLongPressSettings.defaultAction(LongPressKeyTarget.ENTER).storedValue)),
+                backspaceLongPressAction = KeyLongPressAction.fromStored(p.getString(LongPressKeyTarget.BACKSPACE.actionPreferenceKey,
+                    KeyLongPressSettings.defaultAction(LongPressKeyTarget.BACKSPACE).storedValue)),
+                spaceLongPressSpeed = KeyLongPressSettings.normalizeSpeed(p.getInt(LongPressKeyTarget.SPACE.speedPreferenceKey, 10)),
+                enterLongPressSpeed = KeyLongPressSettings.normalizeSpeed(p.getInt(LongPressKeyTarget.ENTER.speedPreferenceKey, 10)),
+                backspaceLongPressSpeed = KeyLongPressSettings.normalizeSpeed(p.getInt(LongPressKeyTarget.BACKSPACE.speedPreferenceKey, 10)),
             )
+        }
+
+        fun longPressAction(target: LongPressKeyTarget, preferences: KeyboardPreferences): KeyLongPressAction = when (target) {
+            LongPressKeyTarget.SPACE -> preferences.spaceLongPressAction
+            LongPressKeyTarget.ENTER -> preferences.enterLongPressAction
+            LongPressKeyTarget.BACKSPACE -> preferences.backspaceLongPressAction
+        }
+
+        fun longPressSpeed(target: LongPressKeyTarget, preferences: KeyboardPreferences): Int = when (target) {
+            LongPressKeyTarget.SPACE -> preferences.spaceLongPressSpeed
+            LongPressKeyTarget.ENTER -> preferences.enterLongPressSpeed
+            LongPressKeyTarget.BACKSPACE -> preferences.backspaceLongPressSpeed
         }
 
         fun set(context: Context, key: String, value: String) {
@@ -61,7 +88,10 @@ data class KeyboardPreferences(
         }
 
         private val SYNCABLE_KEYS = setOf("key_height", "key_gap", "font_size", "font_weight", "theme", "default_language",
-            "enabled_keyboard_languages", "app_language", "learn_words", "seven_suggestions", "toolbar_order", "google_search_url")
+            "enabled_keyboard_languages", "app_language", "learn_words", "seven_suggestions", "toolbar_order", "google_search_url",
+            LongPressKeyTarget.SPACE.actionPreferenceKey, LongPressKeyTarget.ENTER.actionPreferenceKey,
+            LongPressKeyTarget.BACKSPACE.actionPreferenceKey, LongPressKeyTarget.SPACE.speedPreferenceKey,
+            LongPressKeyTarget.ENTER.speedPreferenceKey, LongPressKeyTarget.BACKSPACE.speedPreferenceKey)
 
         private fun setUnlocked(context: Context, key: String, value: String) {
             val preferences = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
@@ -75,6 +105,13 @@ data class KeyboardPreferences(
                 "community_sharing" -> e.putBoolean(key, false)
                 "community_notice_shown" -> e.putBoolean(key, value == "true")
                 "seven_suggestions" -> e.putBoolean(key, value == "true")
+                LongPressKeyTarget.SPACE.actionPreferenceKey,
+                LongPressKeyTarget.ENTER.actionPreferenceKey,
+                LongPressKeyTarget.BACKSPACE.actionPreferenceKey -> e.putString(key, KeyLongPressAction.fromStored(value).storedValue)
+                LongPressKeyTarget.SPACE.speedPreferenceKey,
+                LongPressKeyTarget.ENTER.speedPreferenceKey,
+                LongPressKeyTarget.BACKSPACE.speedPreferenceKey -> e.putInt(key,
+                    KeyLongPressSettings.normalizeSpeed(value.toIntOrNull() ?: 10))
                 "default_language" -> {
                     val enabled = KeyboardLanguagePolicy.normalizeEnabled(
                         preferences.getString("enabled_keyboard_languages", null)?.split(','), value,
