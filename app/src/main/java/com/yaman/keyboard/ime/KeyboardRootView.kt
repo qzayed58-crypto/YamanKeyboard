@@ -36,6 +36,7 @@ import com.yaman.keyboard.translate.TranslationApiKeySummary
 import com.yaman.keyboard.translate.TranslationLanguages
 import com.yaman.keyboard.ai.AiApiKeySummary
 import com.yaman.keyboard.ai.AiAnswerStyle
+import com.yaman.keyboard.voice.VoiceTranscriptionApiKeySummary
 import org.json.JSONObject
 import java.util.Locale
 import kotlin.math.abs
@@ -131,6 +132,7 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
             return text.substring(0, cursor)
         }
     val aiApiKeyInputFocused: Boolean get() = aiApiKeySettingsPopup?.isKeyInputFocused == true
+    val voiceApiKeyInputFocused: Boolean get() = voiceSettingsPopup?.isKeyInputFocused == true
     internal val aiApiKeyInputForTesting: EditText? get() = aiApiKeySettingsPopup?.keyInputForTesting
     internal val aiApiKeyEntryPopupShowingForTesting: Boolean get() = aiApiKeySettingsPopup?.isEntryPopupShowingForTesting == true
     internal val aiApiKeySettingsPopupShowingForTesting: Boolean get() = aiApiKeySettingsPopup?.isSettingsPopupShowingForTesting == true
@@ -204,6 +206,11 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
     private var translationKeysPopup: PopupWindow? = null
     private var translationKeysPopupContent: LinearLayout? = null
     private var translationKeysPopupRequested = false
+    private var voiceProvider = "android"
+    private var voiceGroqKeys: List<VoiceTranscriptionApiKeySummary> = emptyList()
+    private var voiceGeminiKeys: List<VoiceTranscriptionApiKeySummary> = emptyList()
+    private var voiceSettingsStatus = ""
+    private var voiceSettingsPopup: VoiceTranscriptionSettingsPopup? = null
     private var translationKeyEntryPopup: PopupWindow? = null
     private var translationApiKeyInput: EditText? = null
     private var translationApiKeyDoneButton: View? = null
@@ -379,6 +386,10 @@ private val specialColor get() = colors.special
         aiStyle: AiAnswerStyle = AiAnswerStyle.AUTO,
         aiTargetWordCount: Int? = null,
         aiKeyboardVisible: Boolean = true,
+        voiceTranscriptionProvider: String = "android",
+        voiceGroqApiKeys: List<VoiceTranscriptionApiKeySummary> = emptyList(),
+        voiceGeminiApiKeys: List<VoiceTranscriptionApiKeySummary> = emptyList(),
+        voiceTranscriptionStatus: String = "",
     ) {
         lastPrefs = prefs
         if (!prefs.sevenSuggestions) expandedSuggestionMode = false
@@ -406,6 +417,11 @@ private val specialColor get() = colors.special
         aiAnswerStyle = aiStyle
         aiWordLimit = aiTargetWordCount
         this.aiKeyboardVisible = aiKeyboardVisible
+        voiceProvider = voiceTranscriptionProvider
+        voiceGroqKeys = voiceGroqApiKeys
+        voiceGeminiKeys = voiceGeminiApiKeys
+        voiceSettingsStatus = voiceTranscriptionStatus
+        voiceSettingsPopup?.update(voiceProvider, voiceGroqKeys, voiceGeminiKeys, voiceSettingsStatus)
         micListening = listening
         dictationTarget = listeningTarget
         if (!heightMode) heightPreview = prefs.keyHeight
@@ -457,6 +473,10 @@ private val specialColor get() = colors.special
         if (panel != "ai_api_keys") {
             aiApiKeySettingsPopup?.destroy()
             aiApiKeySettingsPopup = null
+        }
+        if (panel != "set") {
+            voiceSettingsPopup?.destroy()
+            voiceSettingsPopup = null
         }
         if (panel != "quran") {
             quranSearchFocused = false
@@ -538,6 +558,37 @@ private val specialColor get() = colors.special
         aiApiKeySummaries = keys
         aiApiKeyStatus = status
         aiApiKeySettingsPopup?.update(keys, status)
+    }
+
+    fun showVoiceTranscriptionSettings() {
+        val popup = voiceSettingsPopup ?: VoiceTranscriptionSettingsPopup(
+            context = context,
+            anchor = keyboard,
+            onClose = { listener.onUiAction("voice_settings_close") },
+            onSelectProvider = { listener.onUiAction("voice_provider_select", it) },
+            onAddKey = { provider, key -> listener.onUiAction("voice_key_add", "$provider|$key") },
+            onSelectKey = { provider, id -> listener.onUiAction("voice_key_select", "$provider|$id") },
+            onDeleteKey = { provider, id -> listener.onUiAction("voice_key_delete", "$provider|$id") },
+        ).also { voiceSettingsPopup = it }
+        popup.update(voiceProvider, voiceGroqKeys, voiceGeminiKeys, voiceSettingsStatus)
+        popup.show()
+    }
+
+    fun updateVoiceTranscriptionSettings(
+        provider: String,
+        groqKeys: List<VoiceTranscriptionApiKeySummary>,
+        geminiKeys: List<VoiceTranscriptionApiKeySummary>,
+        status: String,
+    ) {
+        voiceProvider = provider
+        voiceGroqKeys = groqKeys
+        voiceGeminiKeys = geminiKeys
+        voiceSettingsStatus = status
+        voiceSettingsPopup?.update(provider, groqKeys, geminiKeys, status)
+    }
+
+    fun handleVoiceApiKeyInput(action: KeyAction) {
+        voiceSettingsPopup?.handleKey(action)
     }
 
     fun handleAiApiKeyInput(action: KeyAction) {
@@ -1635,6 +1686,19 @@ private val specialColor get() = colors.special
             settingCard(SettingCard("ai_api_keys", "AI", label("مفاتيح AI", "AI API keys"), label("مفاتيح Gemini محفوظة محليًا", "Gemini keys stored on this device"))),
             LayoutParams(LayoutParams.MATCH_PARENT, dp(82)).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) },
         )
+        panel.addView(
+            settingCard(SettingCard(
+                "voice_transcription",
+                "♫",
+                label("الصوت", "Voice"),
+                when (voiceProvider) {
+                    "groq" -> "Groq API"
+                    "gemini" -> "Gemini API"
+                    else -> label("الافتراضي (Android)", "Default (Android)")
+                },
+            )),
+            LayoutParams(LayoutParams.MATCH_PARENT, dp(82)).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) },
+        )
         panel.addView(settingsSectionHeading(label("إعدادات لوحة المفاتيح", "Keyboard settings")), LayoutParams(LayoutParams.MATCH_PARENT, dp(34)))
         panel.addView(
             settingCard(SettingCard("key_height", "↕", label("ارتفاع المفاتيح", "Key height"), lastPrefs.keyHeight.toString())),
@@ -1948,6 +2012,7 @@ private val specialColor get() = colors.special
                 "translation_keys" -> listener.onUiAction("translation_keys_open")
                 "google_search_url" -> listener.onUiAction("google_search_url_open")
                 "ai_api_keys" -> listener.onUiAction("ai_keys_open")
+                "voice_transcription" -> listener.onUiAction("voice_settings_open")
                 else -> {
                     settingsParentSubpanel = settingsSubpanel?.takeIf { it == "letters" || it == "languages" }
                     settingsSubpanel = item.key

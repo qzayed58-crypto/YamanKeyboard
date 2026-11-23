@@ -34,6 +34,16 @@ import com.yaman.keyboard.ai.AiApiKeyStore
 import com.yaman.keyboard.ai.AiApiKeySummary
 import com.yaman.keyboard.ai.AiAnswerStyle
 import com.yaman.keyboard.ai.GeminiAiClient
+import com.yaman.keyboard.voice.GeminiTranscriptionClient
+import com.yaman.keyboard.voice.GeminiTranscriptionException
+import com.yaman.keyboard.voice.GroqTranscriptionClient
+import com.yaman.keyboard.voice.GroqTranscriptionException
+import com.yaman.keyboard.voice.VoiceAudioRecorder
+import com.yaman.keyboard.voice.VoiceTranscriptionApiKeyProvider
+import com.yaman.keyboard.voice.VoiceTranscriptionApiKeyStore
+import com.yaman.keyboard.voice.VoiceTranscriptionApiKeySummary
+import com.yaman.keyboard.voice.VoiceTranscriptionProvider
+import com.yaman.keyboard.voice.VoiceTranscriptionProviderPolicy
 import com.yaman.keyboard.sync.YamanSync
 import org.json.JSONArray
 import org.json.JSONObject
@@ -98,6 +108,24 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     }
     private var speechRecognizer: SpeechRecognizer? = null
     private var dictationActive = false
+    private var voiceAudioRecorder: VoiceAudioRecorder? = null
+    private var voiceRecordingProvider = VoiceTranscriptionProvider.ANDROID
+    private var voiceRecordingTarget = TARGET_HOST
+    private var voiceRecordingEditorIdentity: String? = null
+    private var voiceRecordingPanel: String? = null
+    private var voiceRecordingApiKey: String? = null
+    private var voiceTranscriptionInFlight = false
+    private var voiceTranscriptionGeneration = 0
+    private var voiceTranscriptionTask: Future<*>? = null
+    private var cachedGroqVoiceApiKeys: List<VoiceTranscriptionApiKeySummary> = emptyList()
+    private var cachedGeminiVoiceApiKeys: List<VoiceTranscriptionApiKeySummary> = emptyList()
+    private var voiceSettingsStatus = ""
+    private val voiceTranscriptionExecutor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "yaman-voice-transcription").apply {
+            isDaemon = true
+            priority = (Thread.NORM_PRIORITY - 1).coerceAtLeast(Thread.MIN_PRIORITY)
+        }
+    }
     private var offlineNotice: Snackbar? = null
     private var offlineNoticeTimeout: Runnable? = null
     private var dictationTarget = TARGET_HOST
@@ -132,6 +160,8 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private var skipNextCompletedWordAfterShortcut = false
     private val prefs get() = KeyboardPreferences.read(this)
     private val localPrefs by lazy { getSharedPreferences(KeyboardPreferences.FILE, Context.MODE_PRIVATE) }
+    private val groqVoiceApiKeyStore by lazy { VoiceTranscriptionApiKeyStore(this, VoiceTranscriptionApiKeyProvider.GROQ) }
+    private val geminiVoiceApiKeyStore by lazy { VoiceTranscriptionApiKeyStore(this, VoiceTranscriptionApiKeyProvider.GEMINI) }
 
     private data class ClipEntry(val text: String, var pinned: Boolean = false, val time: Long = System.currentTimeMillis())
 
@@ -198,6 +228,12 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         translationSelectionFocusGuard.clear()
         val editorIdentity = listOf(info.packageName.orEmpty(), info.fieldId.toString(), info.fieldName.orEmpty(), info.inputType.toString()).joinToString("|")
         val isGoogleSearchHost = GoogleSearchSession.active && googleSearchHostIdentity == editorIdentity
+        if (voiceAudioRecorder != null && activeEditorIdentity != null && activeEditorIdentity != editorIdentity) {
+            stopDictation(refreshUi = false)
+        }
+        if (voiceTranscriptionInFlight && activeEditorIdentity != null && activeEditorIdentity != editorIdentity) {
+            cancelVoiceTranscription()
+        }
         if (GoogleSearchSession.active && !isGoogleSearchHost) {
             closeGoogleSearch(refreshUi = false)
         }
@@ -282,6 +318,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             cancelAiRequest()
             activePanel = null
         }
+        if (voiceTranscriptionInFlight) cancelVoiceTranscription()
         if (!permissionRequestInProgress) stopDictation(refreshUi = false)
         super.onFinishInputView(finishingInput)
     }
@@ -305,6 +342,11 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         imeDestroyed = true
         YamanSync.onRestoreApplied(null)
         stopDictation(refreshUi = false)
+        voiceTranscriptionGeneration++
+        voiceTranscriptionTask?.cancel(true)
+        voiceTranscriptionTask = null
+        voiceTranscriptionInFlight = false
+        voiceTranscriptionExecutor.shutdownNow()
         translationKeyManagerGeneration++
         cancelTranslation()
         translationKeyLookupExecutor.shutdownNow()
@@ -325,6 +367,16 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     }
 
     override fun onKey(action: KeyAction) {
+        if (root?.voiceApiKeyInputFocused == true) {
+            root?.handleVoiceApiKeyInput(action)
+            refresh()
+            return
+        }
+        if (action == KeyAction.Enter && voiceAudioRecorder != null) {
+            finishVoiceRecording()
+            refresh()
+            return
+        }
         if (googleSearchUiActive || (activePanel == "google_search_url" && root?.googleSearchUrlInputIsFocused == true)) {
             handleGoogleSearchKey(action)
             refresh()
@@ -612,6 +664,12 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
 
     override fun onUiAction(action: String, value: String) {
         var showOfflineNotice = false
+        val leavesVoiceDestination = (action == "tool" && value != "mic") || action == "ai_close" ||
+            action == "translation_clear" || action == "close_panel" || action == "google_search_close"
+        if (leavesVoiceDestination) {
+            if (voiceAudioRecorder != null) stopDictation(refreshUi = false)
+            if (voiceTranscriptionInFlight) cancelVoiceTranscription()
+        }
         val panelWhenActionBegan = activePanel
         when (action) {
             "translation_selection" -> {
@@ -739,6 +797,23 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 }
                 if (deleted && cachedAiApiKeySummaries.none { it.selected }) cancelAiRequest()
                 root?.updateAiApiKeySettings(cachedAiApiKeySummaries, aiApiKeyStatus)
+            }
+            "voice_settings_open" -> {
+                voiceSettingsStatus = ""
+                reloadVoiceApiKeySummaries()
+                updateVoiceSettingsPopup()
+                root?.showVoiceTranscriptionSettings()
+            }
+            "voice_settings_close" -> Unit
+            "voice_provider_select" -> selectVoiceProvider(value)
+            "voice_key_add" -> value.split('|', limit = 2).takeIf { it.size == 2 }?.let { parts ->
+                addVoiceApiKey(parts[0], parts[1])
+            }
+            "voice_key_select" -> value.split('|', limit = 2).takeIf { it.size == 2 }?.let { parts ->
+                selectVoiceApiKey(parts[0], parts[1])
+            }
+            "voice_key_delete" -> value.split('|', limit = 2).takeIf { it.size == 2 }?.let { parts ->
+                deleteVoiceApiKey(parts[0], parts[1])
             }
             "google_search_url_open" -> activePanel = "google_search_url"
             "google_search_url_save" -> {
@@ -999,7 +1074,11 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             aiRequestInFlight = aiRequestInFlight,
             aiStyle = aiAnswerStyle,
             aiTargetWordCount = aiTargetWordCount,
-            aiKeyboardVisible = aiKeyboardVisible)
+            aiKeyboardVisible = aiKeyboardVisible,
+            voiceTranscriptionProvider = selectedVoiceProvider().storedValue,
+            voiceGroqApiKeys = cachedGroqVoiceApiKeys,
+            voiceGeminiApiKeys = cachedGeminiVoiceApiKeys,
+            voiceTranscriptionStatus = voiceSettingsStatus)
         v.setGoogleSearchMode(googleSearchUiActive)
         v.setPanel(activePanel)
         v.setExpandedSuggestionMode(
@@ -1762,7 +1841,102 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         else -> if (prefs.appLanguage == "ar") "تعذّر التحقق من المفتاح." else "Could not validate the key."
     }
 
+    private fun selectedVoiceProvider(): VoiceTranscriptionProvider =
+        VoiceTranscriptionProviderPolicy.fromStored(localPrefs.getString(VoiceTranscriptionProviderPolicy.PREFERENCE_KEY, null))
+
+    private fun voiceKeyStore(provider: String): VoiceTranscriptionApiKeyStore? = when (provider) {
+        VoiceTranscriptionProvider.GROQ.storedValue -> groqVoiceApiKeyStore
+        VoiceTranscriptionProvider.GEMINI.storedValue -> geminiVoiceApiKeyStore
+        else -> null
+    }
+
+    private fun reloadVoiceApiKeySummaries() {
+        val groq = runCatching { groqVoiceApiKeyStore.summaries() }
+        val gemini = runCatching { geminiVoiceApiKeyStore.summaries() }
+        cachedGroqVoiceApiKeys = groq.getOrDefault(emptyList())
+        cachedGeminiVoiceApiKeys = gemini.getOrDefault(emptyList())
+        if (groq.isFailure || gemini.isFailure) {
+            voiceSettingsStatus = if (prefs.appLanguage == "ar") "تعذّر قراءة أحد مخازن المفاتيح المشفّرة." else "Could not read an encrypted API-key store."
+        }
+    }
+
+    private fun updateVoiceSettingsPopup() {
+        root?.updateVoiceTranscriptionSettings(
+            provider = selectedVoiceProvider().storedValue,
+            groqKeys = cachedGroqVoiceApiKeys,
+            geminiKeys = cachedGeminiVoiceApiKeys,
+            status = voiceSettingsStatus,
+        )
+    }
+
+    private fun selectVoiceProvider(value: String) {
+        val provider = VoiceTranscriptionProvider.values().firstOrNull { it.storedValue == value } ?: return
+        val hasKey = voiceKeyStore(value)?.let { runCatching { it.selectedKey() }.getOrNull() != null } ?: false
+        if (!VoiceTranscriptionProviderPolicy.canSelect(provider, hasKey)) {
+            voiceSettingsStatus = if (prefs.appLanguage == "ar") "أضف مفتاحًا واختره لهذا المزوّد أولًا." else "Add and select a key for this provider first."
+            updateVoiceSettingsPopup()
+            return
+        }
+        localPrefs.edit().putString(VoiceTranscriptionProviderPolicy.PREFERENCE_KEY, provider.storedValue).apply()
+        voiceSettingsStatus = when (provider) {
+            VoiceTranscriptionProvider.ANDROID -> if (prefs.appLanguage == "ar") "تم تفعيل الخيار الافتراضي فقط." else "Only the default provider is active."
+            VoiceTranscriptionProvider.GROQ -> if (prefs.appLanguage == "ar") "تم تفعيل Groq فقط. لا يوجد تبديل تلقائي للمفاتيح." else "Groq alone is active. API keys never rotate automatically."
+            VoiceTranscriptionProvider.GEMINI -> if (prefs.appLanguage == "ar") "تم تفعيل Gemini فقط. راجع تنبيه الخصوصية والحصة أدناه." else "Gemini alone is active. Review the privacy and quota note below."
+        }
+        updateVoiceSettingsPopup()
+    }
+
+    private fun addVoiceApiKey(provider: String, rawKey: String) {
+        val store = voiceKeyStore(provider)
+        if (store == null || rawKey.isBlank()) {
+            voiceSettingsStatus = if (prefs.appLanguage == "ar") "أدخل مفتاح API صالحًا." else "Enter a valid API key."
+            updateVoiceSettingsPopup()
+            return
+        }
+        val result = runCatching { store.addKey(rawKey) }
+        reloadVoiceApiKeySummaries()
+        if (result.isSuccess) {
+            voiceSettingsStatus = if (prefs.appLanguage == "ar") "حُفظ المفتاح مشفّرًا محليًا فقط. اختره يدويًا؛ لم يُرسل طلب تحقق." else "Key saved encrypted on this device. Select it manually; no validation request was sent."
+        } else {
+            voiceSettingsStatus = if (prefs.appLanguage == "ar") "تعذّر حفظ المفتاح المشفّر." else "Could not save the encrypted key."
+        }
+        updateVoiceSettingsPopup()
+    }
+
+    private fun selectVoiceApiKey(provider: String, id: String) {
+        val selected = voiceKeyStore(provider)?.let { runCatching { it.select(id) }.getOrDefault(false) } ?: false
+        reloadVoiceApiKeySummaries()
+        voiceSettingsStatus = if (selected) {
+            if (prefs.appLanguage == "ar") "تم اختيار المفتاح يدويًا؛ لن تُدوّر المفاتيح تلقائيًا." else "Key selected manually; keys will not rotate automatically."
+        } else {
+            if (prefs.appLanguage == "ar") "تعذّر اختيار المفتاح." else "Could not select that key."
+        }
+        updateVoiceSettingsPopup()
+    }
+
+    private fun deleteVoiceApiKey(provider: String, id: String) {
+        val deleted = voiceKeyStore(provider)?.let { runCatching { it.delete(id) }.getOrDefault(false) } ?: false
+        reloadVoiceApiKeySummaries()
+        voiceSettingsStatus = if (deleted) {
+            if (prefs.appLanguage == "ar") "حُذف المفتاح. إذا كان المحدد، اختر مفتاحًا آخر يدويًا." else "Key deleted. If it was selected, choose another key manually."
+        } else {
+            if (prefs.appLanguage == "ar") "تعذّر حذف المفتاح." else "Could not delete that key."
+        }
+        updateVoiceSettingsPopup()
+    }
+
     private fun toggleDictation(target: String) {
+        if (voiceTranscriptionInFlight) {
+            Toast.makeText(this, if (prefs.appLanguage == "ar") "انتظر انتهاء تفريغ التسجيل الحالي." else "Wait for the current transcription to finish.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (voiceAudioRecorder != null) {
+            if (voiceRecordingTarget == target) {
+                finishVoiceRecording()
+                return
+            }
+            stopDictation(refreshUi = false)
+        }
         if (dictationActive) {
             if (dictationTarget == target) stopDictation()
             else { dictationTarget = target; restartSpeechRecognizer() }
@@ -1783,7 +1957,10 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             }
             return
         }
-        beginDictation()
+        when (val provider = selectedVoiceProvider()) {
+            VoiceTranscriptionProvider.ANDROID -> beginDictation()
+            VoiceTranscriptionProvider.GROQ, VoiceTranscriptionProvider.GEMINI -> beginCloudDictation(provider, target)
+        }
     }
 
     private fun beginDictation() {
@@ -1797,6 +1974,54 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         }
         startSpeechSession()
         refresh()
+    }
+
+    private fun beginCloudDictation(provider: VoiceTranscriptionProvider, target: String) {
+        if (!hasInternetConnection()) {
+            Toast.makeText(this, if (prefs.appLanguage == "ar") "يلزم اتصال بالإنترنت لهذا المزوّد." else "This provider requires an internet connection.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val key = voiceKeyStore(provider.storedValue)?.let { runCatching { it.selectedKey() }.getOrNull() }
+        if (key.isNullOrBlank()) {
+            Toast.makeText(this, if (prefs.appLanguage == "ar") "أضف مفتاحًا واختره من الإعدادات ← الصوت." else "Add and select a key in Settings → Voice.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val maxAudioBytes = when (provider) {
+            VoiceTranscriptionProvider.GROQ -> GroqTranscriptionClient.MAX_AUDIO_BYTES
+            VoiceTranscriptionProvider.GEMINI -> GeminiTranscriptionClient.MAX_AUDIO_BYTES
+            VoiceTranscriptionProvider.ANDROID -> return
+        }
+        val recorder = VoiceAudioRecorder(this, maxAudioBytes)
+        try {
+            voiceRecordingProvider = provider
+            voiceRecordingTarget = target
+            voiceRecordingEditorIdentity = activeEditorIdentity
+            voiceRecordingPanel = activePanel
+            voiceRecordingApiKey = key
+            voiceAudioRecorder = recorder
+            dictationTarget = target
+            dictationActive = true
+            if (target == TARGET_TRANSLATION) {
+                translationStatus = if (prefs.appLanguage == "ar") "جارٍ الاستماع… اضغط تم أو الميكروفون للتفريغ." else "Listening… tap Done or the microphone to transcribe."
+            }
+            recorder.start {
+                mainHandler.post {
+                    if (voiceAudioRecorder === recorder) finishVoiceRecording()
+                }
+            }
+            if (target != TARGET_TRANSLATION) {
+                Toast.makeText(this, if (prefs.appLanguage == "ar") "جارٍ التسجيل؛ اضغط تم أو زر الميكروفون لإدراج التفريغ." else "Recording; tap Done or the microphone to insert the transcript.", Toast.LENGTH_LONG).show()
+            }
+            refresh()
+        } catch (_: Exception) {
+            recorder.cancel()
+            voiceAudioRecorder = null
+            voiceRecordingApiKey = null
+            dictationActive = false
+            if (target == TARGET_TRANSLATION) translationStatus = ""
+            Toast.makeText(this, if (prefs.appLanguage == "ar") "تعذّر بدء التسجيل الصوتي." else "Could not start audio recording.", Toast.LENGTH_LONG).show()
+            refresh()
+        }
     }
 
     private fun startSpeechSession() {
@@ -1868,6 +2093,10 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
 
     private fun stopDictation(refreshUi: Boolean = true) {
         val wasActive = dictationActive
+        val hadCloudRecording = voiceAudioRecorder != null
+        voiceAudioRecorder?.cancel()
+        voiceAudioRecorder = null
+        voiceRecordingApiKey = null
         dictationActive = false
         speechRestartRunnable?.let(mainHandler::removeCallbacks)
         speechRestartRunnable = null
@@ -1875,22 +2104,176 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         runCatching { speechRecognizer?.cancel() }
         speechRecognizer?.destroy()
         speechRecognizer = null
-        if (dictationTarget == TARGET_TRANSLATION && translationStatus.contains("Listening", true) ||
-            dictationTarget == TARGET_TRANSLATION && translationStatus.contains("الاستماع", true)) translationStatus = ""
-        if (wasActive && refreshUi) refresh()
+        if (dictationTarget == TARGET_TRANSLATION &&
+            (translationStatus.contains("Listening", true) || translationStatus.contains("الاستماع", true))) translationStatus = ""
+        if ((wasActive || hadCloudRecording) && refreshUi) refresh()
     }
 
-    private fun onSpeechText(text: String) {
+    private fun finishVoiceRecording() {
+        val recorder = voiceAudioRecorder ?: return
+        val provider = voiceRecordingProvider
+        val target = voiceRecordingTarget
+        val editorIdentity = voiceRecordingEditorIdentity
+        val panel = voiceRecordingPanel
+        val apiKey = voiceRecordingApiKey
+        voiceAudioRecorder = null
+        voiceRecordingApiKey = null
+        dictationActive = false
+        val audioFile = recorder.stop()
+        if (target == TARGET_TRANSLATION) {
+            translationStatus = if (prefs.appLanguage == "ar") "جارٍ تفريغ التسجيل…" else "Transcribing recording…"
+        }
+        refresh()
+        if (audioFile == null) {
+            if (target == TARGET_TRANSLATION) translationStatus = if (prefs.appLanguage == "ar") "لم يُلتقط صوت صالح للتفريغ." else "No usable audio was recorded."
+            else Toast.makeText(this, if (prefs.appLanguage == "ar") "لم يُلتقط صوت صالح للتفريغ." else "No usable audio was recorded.", Toast.LENGTH_LONG).show()
+            refresh()
+            return
+        }
+        if (apiKey.isNullOrBlank()) {
+            audioFile.delete()
+            if (target == TARGET_TRANSLATION) translationStatus = if (prefs.appLanguage == "ar") "لا يوجد مفتاح محدد لهذا المزوّد." else "No key is selected for this provider."
+            else Toast.makeText(this, if (prefs.appLanguage == "ar") "لا يوجد مفتاح محدد لهذا المزوّد." else "No key is selected for this provider.", Toast.LENGTH_LONG).show()
+            refresh()
+            return
+        }
+
+        val generation = ++voiceTranscriptionGeneration
+        voiceTranscriptionInFlight = true
+        if (target != TARGET_TRANSLATION) {
+            Toast.makeText(this, if (prefs.appLanguage == "ar") "جارٍ تفريغ التسجيل…" else "Transcribing recording…", Toast.LENGTH_LONG).show()
+        }
+        voiceTranscriptionTask = try {
+            voiceTranscriptionExecutor.submit {
+                var transcript: String? = null
+                var errorCode: String? = null
+                try {
+                    if (Thread.currentThread().isInterrupted) throw InterruptedException()
+                    transcript = when (provider) {
+                        VoiceTranscriptionProvider.GROQ -> GroqTranscriptionClient().transcribe(audioFile, apiKey)
+                        VoiceTranscriptionProvider.GEMINI -> GeminiTranscriptionClient().transcribe(audioFile, apiKey)
+                        VoiceTranscriptionProvider.ANDROID -> null
+                    }
+                    if (transcript.isNullOrBlank()) errorCode = "empty_transcript"
+                } catch (error: GroqTranscriptionException) {
+                    errorCode = error.code
+                } catch (error: GeminiTranscriptionException) {
+                    errorCode = error.code
+                } catch (_: InterruptedException) {
+                    errorCode = "cancelled"
+                    Thread.currentThread().interrupt()
+                } catch (_: Exception) {
+                    errorCode = "network_error"
+                } finally {
+                    audioFile.delete()
+                }
+                mainHandler.post {
+                    if (imeDestroyed || generation != voiceTranscriptionGeneration) return@post
+                    voiceTranscriptionTask = null
+                    voiceTranscriptionInFlight = false
+                    val finalText = transcript?.trim().orEmpty()
+                    if (errorCode == null && finalText.isNotBlank()) {
+                        if (isVoiceDestinationCurrent(target, editorIdentity, panel)) {
+                            onSpeechText(finalText, target)
+                            if (target == TARGET_TRANSLATION) translationStatus = ""
+                        } else {
+                            val message = if (prefs.appLanguage == "ar") "تغيّر الحقل؛ أُهمل التفريغ لمنع إدراجه في مكان آخر." else "The input changed; the transcript was discarded to prevent inserting it elsewhere."
+                            if (target == TARGET_TRANSLATION) translationStatus = message
+                            else Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+                        }
+                    } else if (errorCode != "cancelled") {
+                        val message = voiceTranscriptionErrorText(provider, errorCode ?: "empty_transcript")
+                        if (target == TARGET_TRANSLATION) translationStatus = message
+                        else Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+                    }
+                    refresh()
+                }
+            }
+        } catch (_: Exception) {
+            audioFile.delete()
+            voiceTranscriptionInFlight = false
+            voiceTranscriptionTask = null
+            val message = if (prefs.appLanguage == "ar") "تعذّر بدء التفريغ. لم يُجرَ تبديل تلقائي للمزوّد." else "Could not start transcription. No automatic provider fallback was used."
+            if (target == TARGET_TRANSLATION) translationStatus = message
+            else Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+            refresh()
+            null
+        }
+    }
+
+    private fun cancelVoiceTranscription() {
+        if (!voiceTranscriptionInFlight) return
+        voiceTranscriptionGeneration++
+        voiceTranscriptionTask?.cancel(true)
+        voiceTranscriptionTask = null
+        if (translationStatus.contains("Transcribing", true) || translationStatus.contains("تفريغ", true)) {
+            translationStatus = if (prefs.appLanguage == "ar") "جارٍ إلغاء التفريغ…" else "Cancelling transcription…"
+        }
+        val cancellationGeneration = voiceTranscriptionGeneration
+        try {
+            voiceTranscriptionExecutor.execute {
+                mainHandler.post {
+                    if (!imeDestroyed && cancellationGeneration == voiceTranscriptionGeneration && voiceTranscriptionInFlight) {
+                        voiceTranscriptionInFlight = false
+                        voiceTranscriptionTask = null
+                        if (translationStatus.contains("Cancelling", true) || translationStatus.contains("إلغاء التفريغ", true)) translationStatus = ""
+                        refresh()
+                    }
+                }
+            }
+        } catch (_: Exception) {
+            voiceTranscriptionInFlight = false
+            voiceTranscriptionTask = null
+        }
+    }
+
+    private fun isVoiceDestinationCurrent(target: String, editorIdentity: String?, panel: String?): Boolean {
+        if (activeEditorIdentity != editorIdentity) return false
+        return when (target) {
+            TARGET_TRANSLATION -> activePanel == "translate"
+            TARGET_AI -> activePanel == "ai"
+            else -> activePanel == panel && currentInputConnection != null
+        }
+    }
+
+    private fun voiceTranscriptionErrorText(provider: VoiceTranscriptionProvider, error: String): String {
+        val ar = prefs.appLanguage == "ar"
+        val providerName = when (provider) {
+            VoiceTranscriptionProvider.GROQ -> "Groq"
+            VoiceTranscriptionProvider.GEMINI -> "Gemini"
+            VoiceTranscriptionProvider.ANDROID -> "Android"
+        }
+        return when (error) {
+            "quota_exhausted" -> if (ar) "تم بلوغ حصة المزوّد. توقّف التفريغ؛ لا تدوير للمفاتيح أو تبديل مدفوع." else "Provider quota reached. Transcription stopped; no key rotation or paid fallback was used."
+            "invalid_api_key", "missing_api_key" -> if (ar) "رفض المزوّد المفتاح المحدد. راجعه في إعدادات الصوت." else "The provider rejected the selected key. Check it in Voice settings."
+            "file_too_large" -> if (ar) "تجاوز التسجيل الحد المسموح لهذا المزوّد؛ لم يُرسل." else "The recording exceeded this provider's size limit and was not sent."
+            "empty_audio", "audio_read_failed" -> if (ar) "تعذّر قراءة التسجيل الصوتي." else "The audio recording could not be read."
+            "empty_transcript" -> if (ar) "لم يتعرّف المزوّد على كلام في التسجيل." else "The provider returned no recognized speech."
+            "request_timeout" -> if (ar) "انتهت مهلة التفريغ. لم يُعاد الطلب تلقائيًا." else "Transcription timed out. The request was not retried automatically."
+            "request_rejected" -> if (ar) "رفض المزوّد تنسيق التسجيل أو الطلب." else "The provider rejected the audio or request format."
+            "cancelled" -> if (ar) "أُلغي التفريغ." else "Transcription was cancelled."
+            else -> if (ar) "تعذّر الاتصال بـ $providerName. لم يُجرَ تبديل تلقائي." else "Could not reach $providerName. No automatic fallback was used."
+        }
+    }
+
+    private fun onSpeechText(
+        text: String,
+        target: String = dictationTarget,
+        appendTrailingSpace: Boolean = target != TARGET_TRANSLATION,
+    ) {
+        val cleanText = text.trim()
+        if (cleanText.isEmpty()) return
+        val insertionText = cleanText + if (appendTrailingSpace) " " else ""
         suggestionSuppression.resetManualProgress()
-        if (dictationTarget == TARGET_TRANSLATION) {
+        if (target == TARGET_TRANSLATION) {
             val insertionPoint = minOf(translationSelectionStart, translationSelectionEnd)
                 .coerceIn(0, translationDraft.length)
             val separator = if (insertionPoint > 0 && !translationDraft[insertionPoint - 1].isWhitespace()) " " else ""
-            replaceTranslationSelection(separator + text.trim())
-        } else if (dictationTarget == TARGET_AI) {
-            root?.appendAiPromptText(text.trim() + " ")
+            replaceTranslationSelection(separator + insertionText)
+        } else if (target == TARGET_AI) {
+            root?.appendAiPromptText(insertionText)
         } else {
-            currentInputConnection?.commitText(text.trim() + " ", 1)
+            currentInputConnection?.commitText(insertionText, 1)
             refresh()
         }
     }

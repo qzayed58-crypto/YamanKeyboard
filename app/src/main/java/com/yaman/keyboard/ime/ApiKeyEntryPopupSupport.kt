@@ -38,3 +38,16 @@ internal fun PopupWindow.showAboveKeyboard(keyboard: View) {
     setOverlapAnchor(true)
     showAsDropDown(keyboard, 0, -popupHeight, Gravity.CENTER_HORIZONTAL)
 }
+
+/** Shows a non-modal key-entry window near the screen top while leaving the keyboard visible below. */
+internal fun PopupWindow.showTopCentered(anchor: View, topInsetDp: Int = 32) {
+    val popupWidth = width.takeIf { it > 0 } ?: anchor.width
+    if (popupWidth <= 0) return
+    contentView.measure(
+        View.MeasureSpec.makeMeasureSpec(popupWidth, View.MeasureSpec.EXACTLY),
+        View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+    )
+    isFocusable = false
+    val topInset = (topInsetDp * anchor.resources.displayMetrics.density + 0.5f).toInt()
+    showAtLocation(anchor, Gravity.TOP or Gravity.CENTER_HORIZONTAL, 0, topInset)
+}
