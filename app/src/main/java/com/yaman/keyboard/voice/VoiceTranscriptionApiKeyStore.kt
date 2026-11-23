@@ -110,7 +110,7 @@ class VoiceTranscriptionApiKeyStore(context: Context, private val provider: Voic
                 if (keys.any { it.id == id }) throw IllegalStateException("Encrypted $provider key store contains duplicate IDs")
                 keys += Entry(id, key)
             }
-            val selected = json.optString("selectedId").takeIf(String::isNotBlank)
+            val selected = if (json.isNull("selectedId")) null else json.optString("selectedId").takeIf(String::isNotBlank)
             if (selected != null && keys.none { it.id == selected }) {
                 throw IllegalStateException("Encrypted $provider key store has an invalid selected ID")
             }
