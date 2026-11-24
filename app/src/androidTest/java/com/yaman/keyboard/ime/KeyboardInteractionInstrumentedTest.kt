@@ -91,7 +91,7 @@ class KeyboardInteractionInstrumentedTest {
     }
 
     @Test(timeout = 60_000L)
-    fun longPressingAlifMaqsuraOffersItsBaseAndHamzaOnYehOnce() {
+    fun longPressingAlifMaqsuraOffersOnlyHamzaOnYeh() {
         val scenario = ActivityScenario.launch(GoogleSearchTestHostActivity::class.java)
         val callback = CountDownLatch(1)
         val captured = mutableListOf<String>()
@@ -175,7 +175,7 @@ class KeyboardInteractionInstrumentedTest {
                     up.recycle()
                 }
             }
-            assertEquals(listOf("ى", "ئ"), captured)
+            assertEquals(listOf("ئ"), captured)
         } finally {
             runCatching { scenario.close() }
         }

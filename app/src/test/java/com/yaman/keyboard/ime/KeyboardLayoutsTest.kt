@@ -26,13 +26,11 @@ class KeyboardLayoutsTest {
         assertEquals(l.id, l.texts().size, l.texts().toSet().size)
     }
 
-    @Test fun longPressPopupsNeverRepeatVisibleKeys() = all.forEach { layout ->
-        val visibleCharacters = layout.texts().toSet()
+    @Test fun longPressPopupsNeverRepeatTheirOwnKeys() = all.forEach { layout ->
         layout.keys().forEach { key ->
+            val baseCharacter = (key.action as? KeyAction.Text)?.text ?: key.label
             assertEquals("${layout.id}: duplicate options for ${key.label}", key.popup.size, key.popup.toSet().size)
-            key.popup.forEach { option ->
-                assertFalse("${layout.id}: $option is already a regular key", option in visibleCharacters)
-            }
+            assertFalse("${layout.id}: ${key.label} repeats itself in its popup", baseCharacter in key.popup)
         }
     }
 
@@ -49,7 +47,7 @@ class KeyboardLayoutsTest {
         assertFalse("ؤ belongs under waw, not alif", "ؤ" in alif.popup)
     }
 
-    @Test fun arabicLongPressKeepsOnlyMissingAlifAndYehVariants() {
+    @Test fun arabicLongPressKeepsDistinctVariantsWithoutRepeatingItsBase() {
         val layout = KeyboardLayouts.arabic
         fun popupFor(character: String) = layout.keys()
             .single { (it.action as? KeyAction.Text)?.text == character }
@@ -57,9 +55,10 @@ class KeyboardLayoutsTest {
 
         assertEquals(listOf("إ", "آ"), popupFor("ا"))
         assertEquals(listOf("ئ"), popupFor("ى"))
+        assertEquals(listOf("ة"), popupFor("ه"))
         assertEquals(emptyList<String>(), popupFor("ي"))
-        assertEquals(emptyList<String>(), popupFor("ه"))
         assertTrue("أ remains a regular key", "أ" in layout.texts())
+        assertTrue("ة stays as a distinct variant under ه", "ة" in layout.texts())
         assertTrue("ء remains a regular key", "ء" in layout.texts())
         assertFalse("ئ is a long-press variant, not a regular key", "ئ" in layout.texts())
     }

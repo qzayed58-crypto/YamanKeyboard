@@ -88,6 +88,13 @@ class KeyboardView(context: android.content.Context) : View(context) {
     private val gap get() = dp(preferences.keyGap.toFloat())
     private val popupItemW get() = dp(44f)
 
+    private fun popupOptions(key: Key): List<String> {
+        val uppercase = shift != ShiftState.OFF && layout.id != "ar"
+        val display: (String) -> String = { if (uppercase) it.uppercase() else it }
+        val baseCharacter = display((key.action as? KeyAction.Text)?.text ?: key.label)
+        return key.popup.map(display).filterNot { it == baseCharacter }.distinct()
+    }
+
     private val longPress = Runnable {
         val p = pressed ?: return@Runnable
         if (isLetterKey(p.key)) {
@@ -95,10 +102,10 @@ class KeyboardView(context: android.content.Context) : View(context) {
             val location = IntArray(2)
             getLocationInWindow(location)
             val letter = (p.key.action as KeyAction.Text).text
-            val variants = listOf(p.key.label) + p.key.popup
+            val variants = popupOptions(p.key)
             listener?.onLetterLongPress(
                 letter,
-                if (shift != ShiftState.OFF && layout.id != "ar") variants.map { it.uppercase() } else variants,
+                variants,
                 location[0] + p.rect.centerX().toInt(),
                 location[1] + p.rect.top.toInt(),
             )
@@ -121,9 +128,8 @@ class KeyboardView(context: android.content.Context) : View(context) {
             return@Runnable
         }
         if (p.key.popup.isEmpty()) return@Runnable
-        popupItems = (listOf(p.key.label) + p.key.popup).map {
-            if (shift != ShiftState.OFF && layout.id != "ar") it.uppercase() else it
-        }
+        popupItems = popupOptions(p.key)
+        if (popupItems.isEmpty()) return@Runnable
         popupIndex = 0
         val total = popupItems.size * popupItemW
         popupLeft = (p.rect.centerX() - total / 2).coerceIn(0f, (width - total).coerceAtLeast(0f))

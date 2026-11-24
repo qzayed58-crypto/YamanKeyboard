@@ -64,13 +64,11 @@ object KeyboardLayouts {
     private fun letters(chars: String, popups: Map<String, List<String>> = emptyMap()) =
         chars.map { ch(it.toString(), popups[it.toString()].orEmpty()) }
 
-    private fun removePrimaryPopupDuplicates(layout: KeyboardLayout): KeyboardLayout {
-        val primaryCharacters = layout.rows.flatten()
-            .mapNotNull { (it.action as? KeyAction.Text)?.text }
-            .toSet()
+    private fun removeSelfPopupDuplicates(layout: KeyboardLayout): KeyboardLayout {
         val rows = layout.rows.map { row ->
             row.map { key ->
-                key.copy(popup = key.popup.filterNot { it in primaryCharacters }.distinct())
+                val baseCharacter = (key.action as? KeyAction.Text)?.text ?: key.label
+                key.copy(popup = key.popup.filterNot { it == baseCharacter }.distinct())
             }
         }
         return layout.copy(rows = rows)
@@ -117,7 +115,7 @@ object KeyboardLayouts {
         Key("⏎", KeyAction.Enter, 1.5f, special = true),
     )
 
-    val english = removePrimaryPopupDuplicates(KeyboardLayout("en", listOf(
+    val english = removeSelfPopupDuplicates(KeyboardLayout("en", listOf(
         numberRow(true),
         letters("qwertyuiop", latinPopups),
         letters("asdfghjkl", latinPopups),
@@ -125,7 +123,7 @@ object KeyboardLayouts {
         bottomRow(",", listOf("'", "\""), listOf("!", "?", ";", ":", "…")),
     )))
 
-    val arabic = removePrimaryPopupDuplicates(KeyboardLayout("ar", listOf(
+    val arabic = removeSelfPopupDuplicates(KeyboardLayout("ar", listOf(
         numberRow(true),
         letters("ضصثقفغعهخحج", arabicPopups),
         letters("شسيبلاتنمكط", arabicPopups),
@@ -188,7 +186,7 @@ object KeyboardLayouts {
         val arrowKey = Key("⇧", KeyAction.ToggleSymbolShift, 1.35f, special = true)
         val pageKey = Key(if (symbolPage == 0) "=\\<" else "123", KeyAction.ToggleSymbolPage, 1.35f, special = true)
         val rowId = if (symbolPage == 1) "symbols-2" else "symbols"
-        return removePrimaryPopupDuplicates(KeyboardLayout(if (shifted) "$rowId-shifted" else rowId, listOf(
+        return removeSelfPopupDuplicates(KeyboardLayout(if (shifted) "$rowId-shifted" else rowId, listOf(
             numberRow(true),
             arabicDigitRow(),
             if (arabic) punctuation.reversed() else punctuation,
