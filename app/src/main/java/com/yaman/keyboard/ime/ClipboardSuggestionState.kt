@@ -8,7 +8,10 @@ internal class ClipboardSuggestionState {
     private var typedSinceShown = false
 
     fun onClipboardCopied(text: String, keyboardVisible: Boolean) {
-        if (text.isBlank()) return
+        if (text.isBlank()) {
+            onClipboardUnavailable()
+            return
+        }
         pendingText = text
         if (keyboardVisible) {
             visibleText = pendingText
@@ -47,6 +50,9 @@ internal class ClipboardSuggestionState {
         visibleText = null
         typedSinceShown = false
     }
+
+    /** Never show a stale suggestion after a clip we cannot safely read. */
+    fun onClipboardUnavailable() = onPasted()
 
     /** A displayed suggestion is never replayed after this keyboard appearance ends. */
     fun onKeyboardDismissed() {

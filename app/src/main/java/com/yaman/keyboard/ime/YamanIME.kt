@@ -2523,28 +2523,45 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         }
         if (imeDestroyed) return
         val keyboardVisible = isInputViewShown
+        val previouslyVisible = clipboardSuggestionState.visibleText
+        // A notification is a new copy even when its text matches the previous clip.
+        lastClipboardFingerprint = null
         capturePrimaryClip(
             updateSuggestion = keyboardVisible,
             inputIsSensitive = isSensitiveInput(),
         )
+        if (keyboardVisible && previouslyVisible != null && clipboardSuggestionState.visibleText == null) refresh()
     }
 
     private fun capturePrimaryClip(updateSuggestion: Boolean, inputIsSensitive: Boolean) {
-        if (inputIsSensitive) return
+        fun invalidateSuggestion() {
+            lastClipboardFingerprint = null
+            clipboardSuggestionState.onClipboardUnavailable()
+        }
+        if (inputIsSensitive) {
+            invalidateSuggestion()
+            return
+        }
         try {
-            val clip = clipboard.primaryClip ?: return
-            if (clip.itemCount < 1) return
+            val clip = clipboard.primaryClip ?: run { invalidateSuggestion(); return }
+            if (clip.itemCount < 1) { invalidateSuggestion(); return }
             val description = clip.description
-            if (description.extras?.getBoolean("android.content.extra.IS_SENSITIVE") == true) return
+            if (description.extras?.getBoolean("android.content.extra.IS_SENSITIVE") == true) {
+                invalidateSuggestion()
+                return
+            }
             if (!description.hasMimeType(ClipDescription.MIMETYPE_TEXT_PLAIN) &&
-                !description.hasMimeType(ClipDescription.MIMETYPE_TEXT_HTML)) return
+                !description.hasMimeType(ClipDescription.MIMETYPE_TEXT_HTML)) {
+                invalidateSuggestion()
+                return
+            }
 
             val copiedTexts = (0 until clip.itemCount).mapNotNull { index ->
                 val item = clip.getItemAt(index)
                 item.text?.toString()
                     ?: item.htmlText?.let { Html.fromHtml(it, Html.FROM_HTML_MODE_LEGACY).toString() }
             }.filter { it.isNotBlank() }.map { it.take(8000) }
-            if (copiedTexts.isEmpty()) return
+            if (copiedTexts.isEmpty()) { invalidateSuggestion(); return }
 
             var historyChanged = false
             copiedTexts.forEach { text ->
@@ -2571,8 +2588,10 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             if ((historyChanged && activePanel == "clip") || (updateSuggestion && isNewClipboardEvent)) refresh()
         } catch (_: SecurityException) {
             // Android may deny reads when the IME is not the active input method or focused editor.
+            invalidateSuggestion()
         } catch (_: RuntimeException) {
             // Some clipboard providers expose content that is unavailable to this IME process.
+            invalidateSuggestion()
         }
     }
 
