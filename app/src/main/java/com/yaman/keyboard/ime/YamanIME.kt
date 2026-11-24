@@ -167,6 +167,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private val favoriteArabicPhrases = linkedMapOf<String, Int>()
     private val acceptedArabicPhrasePrefixes = linkedSetOf<List<String>>()
     private val acceptedArabicSuggestionTrail = mutableListOf<String>()
+    private var profanityReminderVisible = false
     private val learnedWords: LinkedHashMap<String, Int> get() = learnedWordsByLanguage.getValue(lang)
     private val learnedNextWords: LinkedHashMap<String, LinkedHashMap<String, Int>> get() = learnedNextWordsByLanguage.getValue(lang)
     private val learnedRecentNextWords: LinkedHashMap<String, MutableList<String>> get() = learnedRecentNextWordsByLanguage.getValue(lang)
@@ -513,26 +514,36 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         when (action) {
             is KeyAction.Text -> {
                 val t = if (shift != ShiftState.OFF && lang.latin) action.text.uppercase() else action.text
-                if (isWordBoundary(t)) learnCompletedWord()
+                val boundary = isWordBoundary(t)
+                var maskedBlockedWord = false
+                if (boundary) {
+                    learnCompletedWord()
+                    maskedBlockedWord = maskCompletedWordBeforeBoundary()
+                }
                 if (t.length == 1 && t in listOf(",", ".", "!", "?", ":", ";", "،", "؛", "؟") &&
                     ic.getTextBeforeCursor(1, 0)?.toString() == " ") ic.deleteSurroundingText(1, 0)
                 ic.commitText(t, 1)
+                if (maskedBlockedWord) profanityReminderVisible = true
+                else if (!boundary) updateProfanityReminderForCurrentWord()
                 recordManualSuggestionKey(action, t)
                 if (shift == ShiftState.ON) shift = ShiftState.OFF
                 autoCap()
             }
             KeyAction.Space -> {
                 learnCompletedWord()
+                if (maskCompletedWordBeforeBoundary()) profanityReminderVisible = true
                 ic.commitText(" ", 1)
                 recordManualSuggestionKey(action, " ")
                 autoCap()
             }
             KeyAction.Backspace -> {
+                profanityReminderVisible = false
                 recordManualSuggestionKey(action)
                 sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
             }
             KeyAction.Enter -> {
                 learnCompletedWord()
+                if (maskCompletedWordBeforeBoundary()) profanityReminderVisible = true
                 recordManualSuggestionKey(action, "\n")
                 handleEnter()
                 clipboardSuggestionState.onSent()
@@ -1408,10 +1419,20 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             language = lang,
             learned = if (prefs.learnWords) learnedEmojiContextsByLanguage.getValue(lang) else emptyMap(),
         )
-        return (wordSuggestions + emojiSuggestions).distinct()
+        val candidates = (wordSuggestions + emojiSuggestions).distinct()
             .filterNot(suggestionSuppression::isSuppressed).take(
             if (aiPromptActive) 4 else if (prefs.sevenSuggestions) 7 else if (lang == Lang.AR) 4 else 3,
         )
+        if (profanityReminderVisible && !aiPromptActive) {
+            val alternatives = (wordSuggestions + emojiSuggestions).asSequence()
+                .filter { it != SharedSuggestionPolicy.REMINDER_PHRASE }
+                .filterNot(suggestionSuppression::isSuppressed)
+                .distinct()
+                .take(2)
+                .toList()
+            return listOf(SharedSuggestionPolicy.REMINDER_PHRASE) + alternatives
+        }
+        return candidates
     }
 
     private fun suggestionsForText(
@@ -1443,6 +1464,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     }
 
     private fun acceptSuggestion(word: String) {
+        profanityReminderVisible = false
         suggestionSuppression.resetManualProgress()
         if (isSensitiveInput()) return
         if (EmojiContextSuggestions.isEligibleEmoji(word)) {
@@ -1491,6 +1513,33 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         if (isSensitiveInput()) return
         val before = currentInputConnection?.getTextBeforeCursor(120, 0)?.toString().orEmpty()
         rememberLastWordBeforeCursor(before)
+    }
+
+    private fun maskCompletedWordBeforeBoundary(): Boolean {
+        if (isSensitiveInput()) return false
+        val input = currentInputConnection ?: return false
+        val before = input.getTextBeforeCursor(120, 0)?.toString().orEmpty()
+        val mask = SharedSuggestionPolicy.completedWordMaskAtEnd(before) ?: return false
+        input.beginBatchEdit()
+        return try {
+            if (!input.deleteSurroundingText(mask.original.length, 0)) return false
+            if (!input.commitText(mask.replacement, 1)) {
+                input.commitText(mask.original, 1)
+                return false
+            }
+            true
+        } finally {
+            input.endBatchEdit()
+        }
+    }
+
+    private fun updateProfanityReminderForCurrentWord() {
+        if (isSensitiveInput()) {
+            profanityReminderVisible = false
+            return
+        }
+        val before = currentInputConnection?.getTextBeforeCursor(120, 0)?.toString().orEmpty()
+        profanityReminderVisible = SharedSuggestionPolicy.completedWordMaskAtEnd(before) != null
     }
 
     private fun learnCompletedTranslationWord() {

@@ -49,13 +49,21 @@ class SuggestionEngine private constructor(
         val recentContextKeys = linkedSetOf<String>()
         val corpusResultKeys = linkedSetOf<String>()
 
-        fun add(word: String, score: Double, priority: Int = 1, allowArabicPhrase: Boolean = false, allowRepeat: Boolean = false): Boolean {
+        fun add(
+            word: String,
+            score: Double,
+            priority: Int = 1,
+            allowArabicPhrase: Boolean = false,
+            allowRepeat: Boolean = false,
+            allowPersonalWords: Boolean = false,
+        ): Boolean {
             val candidate = word.trim().lowercase(Locale.ROOT)
             val validLongArabicPhrase = allowArabicPhrase && language == Lang.AR &&
                 candidate.split(Regex("\\s+")).filter(String::isNotBlank).let { parts ->
                     parts.size in 1..MAX_ARABIC_PHRASE_WORDS && parts.all { isSuggestionLanguageText(it, Lang.AR) }
                 }
             if (candidate.isBlank() || candidate in suppressedCandidates ||
+                (!allowPersonalWords && SharedSuggestionPolicy.containsBlockedWord(candidate)) ||
                 (!isSuggestionCandidateForLanguage(candidate, language) && !validLongArabicPhrase) ||
                 (p.isNotEmpty() && !startsWithSuggestionPrefix(candidate, p, language)) ||
                 (p.isEmpty() && candidate == previous && !allowRepeat)) return false
@@ -84,7 +92,14 @@ class SuggestionEngine private constructor(
             var matched = false
             recent.forEachIndexed { index, word ->
                 val candidate = word.trim().lowercase(Locale.ROOT)
-                if (add(candidate, firstScore - index * 20.0, priority = 5, allowArabicPhrase = language == Lang.AR) && candidate in scores) {
+                if (add(
+                        candidate,
+                        firstScore - index * 20.0,
+                        priority = 5,
+                        allowArabicPhrase = language == Lang.AR,
+                        allowPersonalWords = true,
+                    ) && candidate in scores
+                ) {
                     if (priorities[candidate] == 5) recentContextKeys += candidate
                     matched = true
                 }
@@ -97,21 +112,21 @@ class SuggestionEngine private constructor(
                 if (previousThree.isNotEmpty() && previousThree != previousTwo) {
                     if (!addRecentContext(previousThree, 2600.0)) {
                         learnedNextWords[previousThree].orEmpty().forEach { (word, count) ->
-                            add(word, 1200.0 + count.coerceAtMost(50) * 22.0, priority = 3)
+                            add(word, 1200.0 + count.coerceAtMost(50) * 22.0, priority = 3, allowPersonalWords = true)
                         }
                     }
                 }
                 if (previousTwo.isNotEmpty()) {
                     if (!addRecentContext(previousTwo, 2400.0)) {
                         learnedNextWords[previousTwo].orEmpty().forEach { (word, count) ->
-                            add(word, if (language == Lang.AR) 1000.0 + count.coerceAtMost(50) * 20.0 else 280.0 + count.coerceAtMost(50) * 8.0, priority = 3)
+                            add(word, if (language == Lang.AR) 1000.0 + count.coerceAtMost(50) * 20.0 else 280.0 + count.coerceAtMost(50) * 8.0, priority = 3, allowPersonalWords = true)
                         }
                     }
                 }
                 if (previous.isNotEmpty() && previous != previousTwo) {
                     if (!addRecentContext(previous, 2200.0)) {
                         learnedNextWords[previous].orEmpty().forEach { (word, count) ->
-                            add(word, if (language == Lang.AR) 950.0 + count.coerceAtMost(50) * 16.0 else 220.0 + count.coerceAtMost(50) * 6.0, priority = 3)
+                            add(word, if (language == Lang.AR) 950.0 + count.coerceAtMost(50) * 16.0 else 220.0 + count.coerceAtMost(50) * 6.0, priority = 3, allowPersonalWords = true)
                         }
                     }
                 }
@@ -119,19 +134,19 @@ class SuggestionEngine private constructor(
                 if (previousThree.isNotEmpty() && previousThree != previousTwo) {
                     if (!addRecentContext(previousThree, 4400.0)) {
                         learnedNextWords[previousThree].orEmpty().forEach { (word, count) ->
-                            add(word, 1000.0 + count.coerceAtMost(50) * 20.0, priority = 3)
+                            add(word, 1000.0 + count.coerceAtMost(50) * 20.0, priority = 3, allowPersonalWords = true)
                         }
                     }
                 }
                 if (!addRecentContext(previousTwo, 4200.0)) {
                     learnedNextWords[previousTwo].orEmpty().forEach { (word, count) ->
-                        add(word, if (language == Lang.AR) 850.0 + count.coerceAtMost(50) * 18.0 else 70.0 + count.coerceAtMost(50) * 5.0, priority = 3)
+                        add(word, if (language == Lang.AR) 850.0 + count.coerceAtMost(50) * 18.0 else 70.0 + count.coerceAtMost(50) * 5.0, priority = 3, allowPersonalWords = true)
                     }
                 }
                 if (previous.isNotEmpty() && previous != previousTwo) {
                     if (!addRecentContext(previous, 4000.0)) {
                         learnedNextWords[previous].orEmpty().forEach { (word, count) ->
-                            add(word, if (language == Lang.AR) 1100.0 + count.coerceAtMost(50) * 14.0 else 50.0 + count.coerceAtMost(50) * 4.0, priority = 3)
+                        add(word, if (language == Lang.AR) 1100.0 + count.coerceAtMost(50) * 14.0 else 50.0 + count.coerceAtMost(50) * 4.0, priority = 3, allowPersonalWords = true)
                         }
                     }
                 }
@@ -221,13 +236,13 @@ class SuggestionEngine private constructor(
             val normalized = word.lowercase(Locale.ROOT)
             if (startsWithSuggestionPrefix(normalized, p, language) && (p.isNotEmpty() || count >= 2)) {
                 val prefixScore = if (language == Lang.AR) 2500.0 else 2500.0 + count.coerceAtMost(100) * 6.0
-                add(normalized, if (p.isNotEmpty()) prefixScore else 1000.0 + count.coerceAtMost(100) * 6.0, priority = 3)
+                add(normalized, if (p.isNotEmpty()) prefixScore else 1000.0 + count.coerceAtMost(100) * 6.0, priority = 3, allowPersonalWords = true)
             }
         }
 
         if (enabled && language == Lang.AR && p.isNotEmpty() && sentenceStart) {
             personalArabicPhrases.entries.sortedByDescending { it.value }.forEach { (phrase, count) ->
-                add(phrase, 6000.0 + count.coerceAtMost(100) * 40.0, priority = 4, allowArabicPhrase = true)
+                add(phrase, 6000.0 + count.coerceAtMost(100) * 40.0, priority = 4, allowArabicPhrase = true, allowPersonalWords = true)
             }
         }
 
@@ -266,7 +281,9 @@ class SuggestionEngine private constructor(
                 it.key !in selectedPersonal && it.key !in selectedCorpus
             }
         } else rankedEntries
-        return orderedEntries.take(limit).map { format(it.key, prefix, sentenceStart) }
+        return orderedEntries.take(limit).map {
+            format(SharedSuggestionPolicy.maskText(it.key), prefix, sentenceStart)
+        }
     }
 
     private fun format(word: String, prefix: String, sentenceStart: Boolean): String {
@@ -302,7 +319,7 @@ class SuggestionEngine private constructor(
 
         private fun readWords(context: Context, asset: String, fallback: List<String>): List<String> = runCatching {
             context.assets.open(asset).bufferedReader().useLines { lines ->
-                lines.map { it.trim() }.filter { it.isNotEmpty() }.toList()
+                lines.map { it.trim() }.filter { it.isNotEmpty() && !SharedSuggestionPolicy.containsBlockedWord(it) }.toList()
             }
         }.getOrDefault(fallback)
 
@@ -312,7 +329,10 @@ class SuggestionEngine private constructor(
             buildMap<String, List<String>> {
                 obj.keys().forEach { key ->
                     val arr = obj.getJSONArray(key)
-                    put(key, (0 until arr.length()).map { arr.getString(it) })
+                    if (!SharedSuggestionPolicy.containsBlockedWord(key)) {
+                        put(key, (0 until arr.length()).map { arr.getString(it) }
+                            .filterNot(SharedSuggestionPolicy::containsBlockedWord))
+                    }
                 }
             }
         }.getOrDefault(emptyMap())
@@ -321,13 +341,14 @@ class SuggestionEngine private constructor(
             dialectSuggestions: ArabicDialectSuggestions = ArabicDialectSuggestions.empty(),
             corpusNextWords: Map<String, List<String>> = emptyMap(),
             arabicCorpusWords: List<String> = emptyList(),
+            englishWords: List<String> = listOf("the", "to", "there", "their", "then", "this", "thanks", "think", "hello", "help", "world", "work"),
             englishNextWords: Map<String, List<String>> = mapOf(
                 "^" to listOf("i", "the", "what"),
                 "i" to listOf("am", "have", "was"),
                 "thank you" to listOf("for", "so", "very"),
             ),
         ) = SuggestionEngine(
-            listOf("the", "to", "there", "their", "then", "this", "thanks", "think", "hello", "help", "world", "work"),
+            englishWords,
             englishNextWords,
             listOf("أنا", "أريد", "أحتاج", "أحب", "أذهب", "أدرس", "أعمل", "بخير", "اليوم", "هذا", "هذه", "كيف", "ماذا", "هل", "نعم", "لا"),
             mapOf("^" to listOf("أنا", "هذا", "هذه", "كيف", "ماذا"), "أنا" to listOf("بخير", "أريد", "أحب", "أحتاج", "أعمل"), "شكرا لك" to listOf("جزيلا", "كثيرا", "على", "يا")),

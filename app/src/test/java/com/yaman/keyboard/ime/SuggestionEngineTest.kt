@@ -2,6 +2,7 @@ package com.yaman.keyboard.ime
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -400,5 +401,73 @@ class SuggestionEngineTest {
         assertEquals("مريم", result.first())
         assertTrue(result.count { it in corpusWords } <= 4)
         assertTrue(result.none { ' ' in it })
+    }
+
+    @Test fun sharedEnglishSuggestionsHideStrongProfanityButKeepMildWordsAndNeutralConcepts() {
+        val candidates = listOf(
+            "fuck", "fucking", "bitch", "bitches", "shit", "whore", "slut", "adulteress",
+            "idiot", "stupid", "adultery", "damn", "hell",
+        )
+        val indexed = SuggestionEngine.defaultForTests(
+            englishWords = candidates,
+            englishNextWords = mapOf("^" to candidates),
+        )
+
+        val result = indexed.suggest("", "", enabled = false, language = Lang.EN, maxSuggestions = 7)
+        assertTrue(result.none(SharedSuggestionPolicy::containsBlockedWord))
+        listOf("idiot", "stupid", "adultery", "damn", "hell").forEach { safe ->
+            assertTrue("Expected neutral/mild word $safe to remain available", result.any { it.equals(safe, ignoreCase = true) })
+        }
+        listOf("fuck", "bitch", "adulteress").forEach { blocked ->
+            assertTrue(SharedSuggestionPolicy.containsBlockedWord(blocked))
+        }
+    }
+
+    @Test fun blockedWordsAreMaskedOnlyWhenTheCompleteWordHasBeenTyped() {
+        assertEquals("Allah watches you.", SharedSuggestionPolicy.REMINDER_PHRASE)
+        assertEquals(
+            SharedSuggestionPolicy.CompletedWordMask("fuck", "f**k"),
+            SharedSuggestionPolicy.completedWordMaskAtEnd("fuck"),
+        )
+        assertEquals("fuck", SharedSuggestionPolicy.completedWordMaskAtEnd("I said fuck")?.original)
+        assertEquals("b***h", SharedSuggestionPolicy.maskText("bitch"))
+        assertEquals("ا*****ة", SharedSuggestionPolicy.maskText("الزانية"))
+        assertNull(SharedSuggestionPolicy.completedWordMaskAtEnd("fu"))
+        assertNull(SharedSuggestionPolicy.completedWordMaskAtEnd("fucki"))
+        assertNull(SharedSuggestionPolicy.completedWordMaskAtEnd("fuck "))
+        assertNull(SharedSuggestionPolicy.completedWordMaskAtEnd("truck"))
+        assertNull(SharedSuggestionPolicy.completedWordMaskAtEnd("fuck!"))
+        assertFalse(SharedSuggestionPolicy.containsBlockedWord("fucki"))
+    }
+
+    @Test fun severeTermsStayPersonalWhenTheyWereLearnedFromTheUsersOwnTyping() {
+        val indexed = SuggestionEngine.defaultForTests(englishWords = listOf("fuck", "fucking"))
+
+        val sharedOnly = indexed.suggest("fuck", "", enabled = false, language = Lang.EN)
+        val personal = indexed.suggest("fuck", "", learned = mapOf("fuck" to 1), enabled = true, language = Lang.EN)
+
+        assertFalse(sharedOnly.contains("fuck"))
+        assertEquals(listOf("f**k"), personal)
+        assertTrue(isLearnableSuggestionWord("fuck", Lang.EN))
+    }
+
+    @Test fun arabicPersonalAndSharedSuggestionsDistinguishTheInsultFromTheNeutralConcept() {
+        assertTrue(SharedSuggestionPolicy.containsBlockedWord("الزانية"))
+        assertTrue(SharedSuggestionPolicy.containsBlockedWord("والزانية"))
+        assertFalse(SharedSuggestionPolicy.containsBlockedWord("الزنا"))
+        assertFalse(SharedSuggestionPolicy.containsBlockedWord("زنا"))
+
+        val indexed = SuggestionEngine.defaultForTests(
+            corpusNextWords = mapOf("أنا" to listOf("الزانية", "الزنا")),
+        )
+        val shared = indexed.suggest("", "أنا ", enabled = false, language = Lang.AR)
+        val personal = indexed.suggest(
+            "ال", "", learned = mapOf("الزانية" to 1), enabled = true, language = Lang.AR,
+        )
+
+        assertFalse(shared.contains("الزانية"))
+        assertTrue(shared.contains("الزنا"))
+        assertTrue(personal.contains("ا*****ة"))
+        assertFalse(personal.contains("الزانية"))
     }
 }
