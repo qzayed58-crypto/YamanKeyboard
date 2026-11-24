@@ -1,6 +1,7 @@
 package com.yaman.keyboard.ime
 
 import android.Manifest
+import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
@@ -13,6 +14,7 @@ import android.os.SystemClock
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
+import android.text.Html
 import android.text.InputType
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
@@ -140,6 +142,11 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private var speechRestartRunnable: Runnable? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private lateinit var clipboard: ClipboardManager
+    private val clipboardSuggestionState = ClipboardSuggestionState()
+    private var lastClipboardFingerprint: String? = null
+    private val clipboardChangedListener = ClipboardManager.OnPrimaryClipChangedListener {
+        handlePrimaryClipboardChanged()
+    }
     private val clips = mutableListOf<ClipEntry>()
     private val recentEmojis = mutableListOf<String>()
     private val quranHistory = mutableListOf<String>()
@@ -180,6 +187,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     override fun onCreate() {
         super.onCreate()
         clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.addPrimaryClipChangedListener(clipboardChangedListener)
         CommunitySuggestions.disable(this)
         synchronized(YamanSync.identityLock) {
             // Register the listener and load the initial account profile under the same gate. This
@@ -303,6 +311,9 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         }
         activeEditorIdentity = editorIdentity
         autoCap()
+        val sensitiveEditor = isSensitiveInputType(info.inputType)
+        capturePrimaryClip(updateSuggestion = false, inputIsSensitive = sensitiveEditor)
+        clipboardSuggestionState.onKeyboardAppeared(allowSuggestion = !sensitiveEditor)
         refresh()
     }
 
@@ -328,11 +339,19 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             root?.setTranslationInputFocused(false)
         }
         clearTranslationDraftAfterHostSent(newSelStart == newSelEnd)
+        val hostInputIsEmpty = currentInputConnection?.let { input ->
+            runCatching {
+                input.getTextBeforeCursor(1, 0).isNullOrEmpty() && input.getTextAfterCursor(1, 0).isNullOrEmpty()
+            }.getOrDefault(false)
+        } ?: false
+        if (!hostInputIsEmpty) clipboardSuggestionState.onTypedInput()
+        clipboardSuggestionState.onHostInputCleared(hostInputIsEmpty)
         refresh()
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
         harakat = false
+        clipboardSuggestionState.onKeyboardDismissed()
         if (GoogleSearchSession.active) closeGoogleSearch(refreshUi = false)
         if (activePanel == "ai") {
             cancelAiRequest()
@@ -360,6 +379,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
 
     override fun onDestroy() {
         imeDestroyed = true
+        runCatching { clipboard.removePrimaryClipChangedListener(clipboardChangedListener) }
         YamanSync.onRestoreApplied(null)
         stopDictation(refreshUi = false)
         voiceTranscriptionGeneration++
@@ -446,6 +466,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         if (action is KeyAction.Text || action == KeyAction.Space || action == KeyAction.Backspace || action == KeyAction.Enter) {
             suggestionToolbarDismissed = false
         }
+        if (action is KeyAction.Text || action == KeyAction.Space) clipboardSuggestionState.onTypedInput()
         if (activePanel == "translate" && (root?.translationInputFocused == true || action == KeyAction.Enter)) {
             handleTranslationKey(action)
             recordManualSuggestionKey(action)
@@ -483,6 +504,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 learnCompletedWord()
                 recordManualSuggestionKey(action, "\n")
                 handleEnter()
+                clipboardSuggestionState.onSent()
             }
             KeyAction.Shift -> {
                 val now = SystemClock.uptimeMillis()
@@ -1056,6 +1078,15 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 suggestionSuppression.resetManualProgress()
                 acceptSuggestion(value)
             }
+            "clipboard_suggestion" -> {
+                clipboardSuggestionState.onPasted()
+                if (!isSensitiveInput()) {
+                    suggestionSuppression.resetManualProgress()
+                    val input = currentInputConnection
+                    val before = input?.getTextBeforeCursor(120, 0)?.toString().orEmpty()
+                    if (input?.commitText(value, 1) == true) learnPastedText(value, before)
+                }
+            }
             "suggest_translation" -> {
                 suggestionSuppression.resetManualProgress()
                 activePanel = "translate"
@@ -1233,7 +1264,8 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             voiceTranscriptionProvider = selectedVoiceProvider().storedValue,
             voiceGroqApiKeys = cachedGroqVoiceApiKeys,
             voiceGeminiApiKeys = cachedGeminiVoiceApiKeys,
-            voiceTranscriptionStatus = voiceSettingsStatus)
+            voiceTranscriptionStatus = voiceSettingsStatus,
+            clipboardSuggestion = clipboardSuggestionState.visibleText)
         v.setGoogleSearchMode(googleSearchUiActive)
         v.setPanel(activePanel)
         v.setExpandedSuggestionMode(
@@ -2484,23 +2516,68 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private fun visibleClips(): List<ClipEntry> = clips.sortedWith(compareByDescending<ClipEntry> { it.pinned }.thenByDescending { it.time })
     private fun clipAt(index: Int?): ClipEntry? = index?.let { visibleClips().getOrNull(it) }
 
-    private fun savePrimaryClip() {
+    private fun handlePrimaryClipboardChanged() {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            mainHandler.post { handlePrimaryClipboardChanged() }
+            return
+        }
+        if (imeDestroyed) return
+        val keyboardVisible = isInputViewShown
+        capturePrimaryClip(
+            updateSuggestion = keyboardVisible,
+            inputIsSensitive = isSensitiveInput(),
+        )
+    }
+
+    private fun capturePrimaryClip(updateSuggestion: Boolean, inputIsSensitive: Boolean) {
+        if (inputIsSensitive) return
         try {
-            if (isSensitiveInput()) return
             val clip = clipboard.primaryClip ?: return
             if (clip.itemCount < 1) return
-            if (Build.VERSION.SDK_INT >= 33 && clip.description.extras?.getBoolean("android.content.extra.IS_SENSITIVE") == true) return
-            val text = clip.getItemAt(0).coerceToText(this)?.toString()?.trim()?.take(8000).orEmpty()
-            if (text.isBlank() || clips.lastOrNull()?.text == text) return
-            clips.add(ClipEntry(text))
-            while (clips.size > 100) {
-                val removeAt = clips.indexOfFirst { !it.pinned }
-                if (removeAt < 0) break
-                clips.removeAt(removeAt)
+            val description = clip.description
+            if (description.extras?.getBoolean("android.content.extra.IS_SENSITIVE") == true) return
+            if (!description.hasMimeType(ClipDescription.MIMETYPE_TEXT_PLAIN) &&
+                !description.hasMimeType(ClipDescription.MIMETYPE_TEXT_HTML)) return
+
+            val copiedTexts = (0 until clip.itemCount).mapNotNull { index ->
+                val item = clip.getItemAt(index)
+                item.text?.toString()
+                    ?: item.htmlText?.let { Html.fromHtml(it, Html.FROM_HTML_MODE_LEGACY).toString() }
+            }.filter { it.isNotBlank() }.map { it.take(8000) }
+            if (copiedTexts.isEmpty()) return
+
+            var historyChanged = false
+            copiedTexts.forEach { text ->
+                if (clips.lastOrNull()?.text == text) return@forEach
+                clips.add(ClipEntry(text))
+                historyChanged = true
+                while (clips.size > 100) {
+                    val removeAt = clips.indexOfFirst { !it.pinned }
+                    if (removeAt < 0) break
+                    clips.removeAt(removeAt)
+                }
             }
-            saveClips()
-            if (activePanel == "clip") refresh()
-        } catch (_: SecurityException) { /* Android restricts clipboard reads outside the active IME/user gesture. */ }
+            if (historyChanged) saveClips()
+
+            val timestamp = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) description.timestamp else 0L
+            val fingerprint = if (timestamp > 0L) {
+                "$timestamp\u0000${copiedTexts.joinToString("\u0000")}"
+            } else copiedTexts.joinToString("\u0000")
+            val isNewClipboardEvent = fingerprint != lastClipboardFingerprint
+            if (isNewClipboardEvent) {
+                lastClipboardFingerprint = fingerprint
+                clipboardSuggestionState.onClipboardCopied(copiedTexts.first(), keyboardVisible = updateSuggestion)
+            }
+            if ((historyChanged && activePanel == "clip") || (updateSuggestion && isNewClipboardEvent)) refresh()
+        } catch (_: SecurityException) {
+            // Android may deny reads when the IME is not the active input method or focused editor.
+        } catch (_: RuntimeException) {
+            // Some clipboard providers expose content that is unavailable to this IME process.
+        }
+    }
+
+    private fun savePrimaryClip() {
+        capturePrimaryClip(updateSuggestion = false, inputIsSensitive = isSensitiveInput())
     }
 
     private fun saveClips() {
