@@ -26,6 +26,16 @@ class KeyboardLayoutsTest {
         assertEquals(l.id, l.texts().size, l.texts().toSet().size)
     }
 
+    @Test fun longPressPopupsNeverRepeatVisibleKeys() = all.forEach { layout ->
+        val visibleCharacters = layout.texts().toSet()
+        layout.keys().forEach { key ->
+            assertEquals("${layout.id}: duplicate options for ${key.label}", key.popup.size, key.popup.toSet().size)
+            key.popup.forEach { option ->
+                assertFalse("${layout.id}: $option is already a regular key", option in visibleCharacters)
+            }
+        }
+    }
+
     @Test fun arabicHasAll28BaseLetters() {
         val present = KeyboardLayouts.arabic.texts().toSet()
         "ابتثجحخدذرزسشصضطظعغفقكلمنهوي".forEach { assertTrue("missing $it", it.toString() in present) }
@@ -39,15 +49,30 @@ class KeyboardLayoutsTest {
         assertFalse("ؤ belongs under waw, not alif", "ؤ" in alif.popup)
     }
 
-    @Test fun arabicLetterRowsMoveDdadAndReplaceStandaloneHamza() {
+    @Test fun arabicLongPressKeepsOnlyMissingAlifAndYehVariants() {
+        val layout = KeyboardLayouts.arabic
+        fun popupFor(character: String) = layout.keys()
+            .single { (it.action as? KeyAction.Text)?.text == character }
+            .popup
+
+        assertEquals(listOf("إ", "آ"), popupFor("ا"))
+        assertEquals(listOf("ئ"), popupFor("ى"))
+        assertEquals(emptyList<String>(), popupFor("ي"))
+        assertEquals(emptyList<String>(), popupFor("ه"))
+        assertTrue("أ remains a regular key", "أ" in layout.texts())
+        assertTrue("ء remains a regular key", "ء" in layout.texts())
+        assertFalse("ئ is a long-press variant, not a regular key", "ئ" in layout.texts())
+    }
+
+    @Test fun arabicLetterRowsKeepDdadAndMatchRequestedBottomSequence() {
         val layout = KeyboardLayouts.arabic
         fun textRow(index: Int) = layout.rows[index]
             .filter { it.action is KeyAction.Text }
             .joinToString("") { it.label }
 
-        assertEquals("صثقفغعهخحج", textRow(1))
+        assertEquals("ضصثقفغعهخحج", textRow(1))
         assertEquals("شسيبلاتنمكط", textRow(2))
-        assertEquals("ظزرذدأئىةوض", textRow(3))
+        assertEquals("زرذدأىءةوظ", textRow(3))
     }
 
     @Test fun arabicLetterRowKeepsWideBackspaceAfterDdadIsAdded() {
@@ -55,7 +80,7 @@ class KeyboardLayoutsTest {
         val backspace = row.last()
         assertEquals(KeyAction.Backspace, backspace.action)
         assertEquals(2.5f, backspace.weight)
-        assertEquals(13.5f, row.sumOf { it.weight.toDouble() }.toFloat())
+        assertEquals(12.5f, row.sumOf { it.weight.toDouble() }.toFloat())
     }
 
     @Test fun englishHasAll26Letters() {

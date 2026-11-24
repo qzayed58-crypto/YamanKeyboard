@@ -64,6 +64,18 @@ object KeyboardLayouts {
     private fun letters(chars: String, popups: Map<String, List<String>> = emptyMap()) =
         chars.map { ch(it.toString(), popups[it.toString()].orEmpty()) }
 
+    private fun removePrimaryPopupDuplicates(layout: KeyboardLayout): KeyboardLayout {
+        val primaryCharacters = layout.rows.flatten()
+            .mapNotNull { (it.action as? KeyAction.Text)?.text }
+            .toSet()
+        val rows = layout.rows.map { row ->
+            row.map { key ->
+                key.copy(popup = key.popup.filterNot { it in primaryCharacters }.distinct())
+            }
+        }
+        return layout.copy(rows = rows)
+    }
+
     private val latinPopups = mapOf(
         "a" to listOf("à", "á", "â", "ä", "ã", "å", "æ"),
         "e" to listOf("è", "é", "ê", "ë", "ē"),
@@ -75,8 +87,8 @@ object KeyboardLayouts {
     )
 
     private val arabicPopups = mapOf(
-        "ا" to listOf("أ", "إ", "آ", "ء"),
-        "ي" to listOf("ى", "ئ"),
+        "ا" to listOf("إ", "آ"),
+        "ى" to listOf("ئ"),
         "و" to listOf("ؤ"),
         "ه" to listOf("ة"),
     )
@@ -105,21 +117,21 @@ object KeyboardLayouts {
         Key("⏎", KeyAction.Enter, 1.5f, special = true),
     )
 
-    val english = KeyboardLayout("en", listOf(
+    val english = removePrimaryPopupDuplicates(KeyboardLayout("en", listOf(
         numberRow(true),
         letters("qwertyuiop", latinPopups),
         letters("asdfghjkl", latinPopups),
         listOf(Key("⇧", KeyAction.Shift, 1.5f, special = true)) + letters("zxcvbnm", latinPopups) + back,
         bottomRow(",", listOf("'", "\""), listOf("!", "?", ";", ":", "…")),
-    ))
+    )))
 
-    val arabic = KeyboardLayout("ar", listOf(
+    val arabic = removePrimaryPopupDuplicates(KeyboardLayout("ar", listOf(
         numberRow(true),
-        letters("صثقفغعهخحج", arabicPopups),
+        letters("ضصثقفغعهخحج", arabicPopups),
         letters("شسيبلاتنمكط", arabicPopups),
-        letters("ظزرذدأئىةوض", arabicPopups) + arabicLetterRowBack,
+        letters("زرذدأىءةوظ", arabicPopups) + arabicLetterRowBack,
         bottomRow("،", listOf("؛", "\"", ".", "؟", "!", ":", "…"), emptyList(), harakat = true),
-    ))
+    )))
 
     val symbols = symbolsLayout(arabic = false, page = 0, shifted = false)
     private val arabicSymbols = symbolsLayout(arabic = true, page = 0, shifted = false)
@@ -176,13 +188,13 @@ object KeyboardLayouts {
         val arrowKey = Key("⇧", KeyAction.ToggleSymbolShift, 1.35f, special = true)
         val pageKey = Key(if (symbolPage == 0) "=\\<" else "123", KeyAction.ToggleSymbolPage, 1.35f, special = true)
         val rowId = if (symbolPage == 1) "symbols-2" else "symbols"
-        return KeyboardLayout(if (shifted) "$rowId-shifted" else rowId, listOf(
+        return removePrimaryPopupDuplicates(KeyboardLayout(if (shifted) "$rowId-shifted" else rowId, listOf(
             numberRow(true),
             arabicDigitRow(),
             if (arabic) punctuation.reversed() else punctuation,
             listOf(pageKey) + (if (arabic) operators.reversed() else operators) + arrowKey + back,
             symbolsBottomRow(arabic),
-        ))
+        )))
     }
 
     /** Direct Arabic diacritics, ordered right-to-left; the shorter third row is centered. */

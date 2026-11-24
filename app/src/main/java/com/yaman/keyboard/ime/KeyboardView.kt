@@ -279,7 +279,24 @@ class KeyboardView(context: android.content.Context) : View(context) {
     }
 
     private fun drawMarkLabel(canvas: Canvas, mark: String, centerX: Float, centerY: Float, size: Float) {
-        textPaint.textSize = dp(size)
+        val upperMark = when (mark) {
+            "\u0651\u064E" -> "\u064E"
+            "\u0651\u064F" -> "\u064F"
+            "\u0651\u064B" -> "\u064B"
+            "\u0651\u064C" -> "\u064C"
+            else -> null
+        }
+        textPaint.textSize = dp(if (upperMark == null) size else size * 0.82f)
+        if (upperMark != null) {
+            val upperMarkOffset = dp(size * 0.43f)
+            drawCenteredMark(canvas, upperMark, centerX, centerY - upperMarkOffset)
+            drawCenteredMark(canvas, "\u0651", centerX, centerY)
+            return
+        }
+        drawCenteredMark(canvas, mark, centerX, centerY)
+    }
+
+    private fun drawCenteredMark(canvas: Canvas, mark: String, centerX: Float, centerY: Float) {
         val fm = textPaint.fontMetrics
         canvas.drawText(mark, centerX, centerY - (fm.ascent + fm.descent) / 2, textPaint)
     }

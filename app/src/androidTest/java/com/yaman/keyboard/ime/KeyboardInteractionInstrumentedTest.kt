@@ -13,6 +13,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 @RunWith(AndroidJUnit4::class)
 class KeyboardInteractionInstrumentedTest {
@@ -83,6 +85,97 @@ class KeyboardInteractionInstrumentedTest {
                     )
                 }
             }
+        } finally {
+            runCatching { scenario.close() }
+        }
+    }
+
+    @Test(timeout = 60_000L)
+    fun longPressingAlifMaqsuraOffersItsBaseAndHamzaOnYehOnce() {
+        val scenario = ActivityScenario.launch(GoogleSearchTestHostActivity::class.java)
+        val callback = CountDownLatch(1)
+        val captured = mutableListOf<String>()
+        var keyboard: KeyboardView? = null
+        try {
+            scenario.onActivity { activity ->
+                val view = KeyboardView(activity).apply {
+                    listener = object : KeyboardView.Listener {
+                        override fun onKey(action: KeyAction) = Unit
+                        override fun onKeyLongPress(action: KeyAction, behavior: KeyLongPressAction) = Unit
+                        override fun onLetterLongPress(
+                            letter: String,
+                            variants: List<String>,
+                            centerXInWindow: Int,
+                            topInWindow: Int,
+                        ) {
+                            if (letter == "ى") {
+                                captured += variants
+                                callback.countDown()
+                            }
+                        }
+                    }
+                    layout = KeyboardLayouts.arabic
+                }
+                keyboard = view
+                activity.setContentView(view)
+            }
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+
+            var touchX = 0f
+            var touchY = 0f
+            scenario.onActivity { activity ->
+                val view = checkNotNull(keyboard)
+                val prefs = KeyboardPreferences()
+                view.preferences = prefs
+                val density = activity.resources.displayMetrics.density
+                val padding = 4f * density
+                val gap = prefs.keyGap * density
+                val keyHeight = prefs.keyHeight * density
+                val width = activity.resources.displayMetrics.widthPixels
+                view.measure(
+                    View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(2_000, View.MeasureSpec.AT_MOST),
+                )
+                view.layout(0, 0, view.measuredWidth, view.measuredHeight)
+
+                val row = KeyboardLayouts.arabic.rows[3]
+                val targetIndex = row.indexOfFirst { (it.action as? KeyAction.Text)?.text == "ى" }
+                assertTrue("The Arabic bottom row should contain ى", targetIndex >= 0)
+                val totalWeight = row.sumOf { it.weight.toDouble() }.toFloat()
+                val available = view.width - 2f * padding - gap * (row.size - 1)
+                var left = padding
+                row.take(targetIndex).forEach { key ->
+                    left += available * key.weight / totalWeight + gap
+                }
+                val target = row[targetIndex]
+                val targetWidth = available * target.weight / totalWeight
+                touchX = left + targetWidth / 2f
+                touchY = padding + 3 * (keyHeight + gap) + keyHeight / 2f
+            }
+
+            val view = checkNotNull(keyboard)
+            val downTime = SystemClock.uptimeMillis()
+            val down = MotionEvent.obtain(downTime, downTime, MotionEvent.ACTION_DOWN, touchX, touchY, 0)
+            try {
+                InstrumentationRegistry.getInstrumentation().runOnMainSync { view.onTouchEvent(down) }
+                assertTrue("Long-press callback should arrive", callback.await(10, TimeUnit.SECONDS))
+            } finally {
+                val up = MotionEvent.obtain(
+                    downTime,
+                    SystemClock.uptimeMillis(),
+                    MotionEvent.ACTION_UP,
+                    touchX,
+                    touchY,
+                    0,
+                )
+                try {
+                    InstrumentationRegistry.getInstrumentation().runOnMainSync { view.onTouchEvent(up) }
+                } finally {
+                    down.recycle()
+                    up.recycle()
+                }
+            }
+            assertEquals(listOf("ى", "ئ"), captured)
         } finally {
             runCatching { scenario.close() }
         }
