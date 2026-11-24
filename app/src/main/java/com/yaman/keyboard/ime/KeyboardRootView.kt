@@ -238,6 +238,7 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
     private var translationApiKeyPasteButton: View? = null
     private var translationApiKeyInputFocused = false
     private var suggestionsNow: List<String> = emptyList()
+    private var clipboardSuggestionNow: String? = null
     private var expandedSuggestionMode = false
     private var keyboardLayout: KeyboardLayout = KeyboardLayouts.english
     private var shiftState = ShiftState.OFF
@@ -458,6 +459,7 @@ private val specialColor get() = colors.special
         voiceGroqApiKeys: List<VoiceTranscriptionApiKeySummary> = emptyList(),
         voiceGeminiApiKeys: List<VoiceTranscriptionApiKeySummary> = emptyList(),
         voiceTranscriptionStatus: String = "",
+        clipboardSuggestion: String? = null,
     ) {
         lastPrefs = prefs
         if (!prefs.sevenSuggestions) expandedSuggestionMode = false
@@ -467,6 +469,7 @@ private val specialColor get() = colors.special
         enterText = enterLabel
         spaceText = lang.displayName
         suggestionsNow = suggested
+        clipboardSuggestionNow = clipboardSuggestion
         lastClipRows = clipItems
         lastRecents = recentItems
         quranHistory = quranHistoryItems.take(QuranSearch.HISTORY_LIMIT)
@@ -1029,7 +1032,8 @@ private val specialColor get() = colors.special
     private fun renderSuggestions() {
         suggestions.removeAllViews()
         val aiMode = !googleSearchMode && selectedPanel == "ai"
-        suggestions.visibility = if (googleSearchMode && !googleSearchKeyboardVisible) View.GONE else if (googleSearchMode || aiMode) View.VISIBLE else if (suggestionsNow.isEmpty() || keyboardLayout.id !in setOf("en", "ar") || (selectedPanel != null && selectedPanel != "translate")) View.GONE else View.VISIBLE
+        val showClipboardSuggestion = !googleSearchMode && !aiMode && selectedPanel == null && !clipboardSuggestionNow.isNullOrBlank()
+        suggestions.visibility = if (googleSearchMode && !googleSearchKeyboardVisible) View.GONE else if (googleSearchMode || aiMode) View.VISIBLE else if ((suggestionsNow.isEmpty() && !showClipboardSuggestion) || (keyboardLayout.id !in setOf("en", "ar") && !showClipboardSuggestion) || (selectedPanel != null && selectedPanel != "translate")) View.GONE else View.VISIBLE
         if (suggestions.visibility == View.GONE) return
         val arabicSuggestions = keyboardLayout.id == "ar"
         val translationSuggestionsActive = !googleSearchMode && selectedPanel == "translate" && translationFieldFocused
@@ -1045,25 +1049,31 @@ private val specialColor get() = colors.special
         } else {
             topSuggestionCandidates(suggestionsNow, lastPrefs.sevenSuggestions, suggestionCount)
         }
-        val displaySuggestions = compactSuggestions.toMutableList()
-        if (!translationSuggestionsActive && arabicSuggestions && (!lastPrefs.sevenSuggestions || suggestionsNow.size <= 4) && displaySuggestions.isNotEmpty()) {
-            val preferred = displaySuggestions.removeAt(0)
-            displaySuggestions.add(minOf(1, displaySuggestions.size), preferred)
+        val normalDisplaySuggestions = compactSuggestions.toMutableList()
+        if (!translationSuggestionsActive && arabicSuggestions && (!lastPrefs.sevenSuggestions || suggestionsNow.size <= 4) && normalDisplaySuggestions.isNotEmpty()) {
+            val preferred = normalDisplaySuggestions.removeAt(0)
+            normalDisplaySuggestions.add(minOf(1, normalDisplaySuggestions.size), preferred)
         }
+        val displaySuggestions = if (showClipboardSuggestion) {
+            listOf(clipboardSuggestionNow.orEmpty()) + normalDisplaySuggestions.take(suggestionCount - 1)
+        } else normalDisplaySuggestions
         repeat(suggestionCount) { index ->
             val word = displaySuggestions.getOrNull(index).orEmpty()
+            val isClipboardSuggestion = showClipboardSuggestion && index == 0
             val v = TextView(context).apply {
                 text = word
                 textSize = if (arabicSuggestions) 14f else 16f
                 gravity = Gravity.CENTER
                 setTextColor(textColor)
                 isClickable = word.isNotEmpty()
+                contentDescription = if (isClipboardSuggestion) label("لصق النص المنسوخ", "Paste copied text") else null
                 maxLines = 1
                 ellipsize = android.text.TextUtils.TruncateAt.END
                 setOnClickListener {
                     if (word.isNotEmpty()) {
-                        if (acceptShortcutEditorSuggestion(word)) return@setOnClickListener
-                        if (googleSearchMode) listener.onUiAction("google_suggestion", word)
+                        if (isClipboardSuggestion) listener.onUiAction("clipboard_suggestion", clipboardSuggestionNow.orEmpty())
+                        else if (acceptShortcutEditorSuggestion(word)) return@setOnClickListener
+                        else if (googleSearchMode) listener.onUiAction("google_suggestion", word)
                         else if (aiMode) listener.onUiAction("ai_suggestion", word)
                         else listener.onUiAction(
                             suggestionActionForRow(isTopRow = true, translationInputActive = translationSuggestionsActive),
@@ -1071,8 +1081,9 @@ private val specialColor get() = colors.special
                         )
                     }
                 }
-                setOnLongClickListener { showSuggestionDeletePopup(this, word) }
-                if (index == 1) background = rounded(withAlpha(specialColor, 80), 8)
+                setOnLongClickListener { if (isClipboardSuggestion) false else showSuggestionDeletePopup(this, word) }
+                if (isClipboardSuggestion) background = rounded(withAlpha(accent, 72), 8)
+                else if (index == if (showClipboardSuggestion) 2 else 1) background = rounded(withAlpha(specialColor, 80), 8)
             }
             val horizontalMargin = if (arabicSuggestions) dp(1) else dp(3)
             suggestions.addView(v, LayoutParams(0, dp(30), 1f).apply { setMargins(horizontalMargin, 0, horizontalMargin, 0) })
@@ -2883,7 +2894,7 @@ private val specialColor get() = colors.special
 
     private fun clipboardPanel(panel: LinearLayout) {
         if (lastClipRows.isEmpty()) {
-            panel.addView(title(label("الحافظة فارغة. انسخ نصاً ثم افتحها هنا.", "Clipboard is empty. Copy text, then open it here.")), LayoutParams(LayoutParams.MATCH_PARENT, dp(56)))
+            panel.addView(title(label("تُحفظ النصوص المنسوخة تلقائيًا عندما يسمح Android. الصور والمحتوى غير النصي لا يظهران هنا.", "Copied text is saved automatically when Android allows it. Images and non-text items are not shown here.")), LayoutParams(LayoutParams.MATCH_PARENT, dp(72)))
             return
         }
         lastClipRows.forEachIndexed { index, (text, pinned) ->
