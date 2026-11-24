@@ -19,6 +19,11 @@ on:
         required: false
         default: false
         type: boolean
+      skip_emulator:
+        description: Skip the emulator only when explicitly authorized for this release
+        required: false
+        default: false
+        type: boolean
 
 concurrency:
   group: android-ci-${{ github.ref }}
@@ -50,6 +55,7 @@ jobs:
         run: gradle testDebugUnitTest assembleDebug --stacktrace
 
       - name: Enable KVM group perms for Android Emulator
+        if: github.event_name != 'workflow_dispatch' || inputs.skip_emulator != true
         run: |
           sudo modprobe kvm
           if grep -qw vmx /proc/cpuinfo; then
@@ -78,6 +84,7 @@ jobs:
           ls -l /dev/kvm
 
       - name: Reclaim unused Android SDK payloads before emulator
+        if: github.event_name != 'workflow_dispatch' || inputs.skip_emulator != true
         run: |
           set -euo pipefail
           sdk_root="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
@@ -161,6 +168,7 @@ jobs:
 
       - name: Google search panel emulator smoke test
         id: emulator_smoke
+        if: github.event_name != 'workflow_dispatch' || inputs.skip_emulator != true
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
