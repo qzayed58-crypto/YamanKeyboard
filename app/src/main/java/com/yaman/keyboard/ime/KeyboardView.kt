@@ -5,6 +5,7 @@ import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
@@ -277,7 +278,7 @@ class KeyboardView(context: android.content.Context) : View(context) {
                 keyPaint.style = Paint.Style.FILL
                 textPaint.color = Color.WHITE
                 textPaint.typeface = Typeface.create("sans-serif", Typeface.BOLD)
-                drawMarkLabel(canvas, cell.mark, cell.bounds.centerX(), cell.bounds.centerY(), (preferences.fontSize * 1.6f).coerceAtLeast(30f))
+                drawMarkLabel(canvas, cell.mark, cell.bounds.centerX(), cell.bounds.centerY(), (preferences.fontSize * 1.6f).coerceAtLeast(30f), cell.bounds)
             }
         }
     }
@@ -286,7 +287,7 @@ class KeyboardView(context: android.content.Context) : View(context) {
         it in '\u064B'..'\u0658' || it == '\u0670'
     }
 
-    private fun drawMarkLabel(canvas: Canvas, mark: String, centerX: Float, centerY: Float, size: Float) {
+    private fun drawMarkLabel(canvas: Canvas, mark: String, centerX: Float, centerY: Float, size: Float, bounds: RectF? = null) {
         val upperMark = when (mark) {
             "\u0651\u064E" -> "\u064E"
             "\u0651\u064F" -> "\u064F"
@@ -297,17 +298,33 @@ class KeyboardView(context: android.content.Context) : View(context) {
         textPaint.textSize = dp(if (upperMark == null) size else size * 0.70f)
         if (upperMark != null) {
             val upperMarkOffset = dp(size * 0.32f)
-            val shaddaOffset = dp(size * 0.24f)
+            // The previous adjustment moved the shadda down by 0.24×size; add about twice
+            // that movement again, but keep the visible glyph ink inside its keycap.
+            val shaddaOffset = dp(size * 0.72f)
             drawCenteredMark(canvas, upperMark, centerX, centerY - upperMarkOffset)
-            drawCenteredMark(canvas, "\u0651", centerX, centerY + shaddaOffset)
+            drawCenteredMark(canvas, "\u0651", centerX, centerY + shaddaOffset, bounds)
             return
         }
         drawCenteredMark(canvas, mark, centerX, centerY)
     }
 
-    private fun drawCenteredMark(canvas: Canvas, mark: String, centerX: Float, centerY: Float) {
+    private fun drawCenteredMark(canvas: Canvas, mark: String, centerX: Float, centerY: Float, bounds: RectF? = null) {
         val fm = textPaint.fontMetrics
-        canvas.drawText(mark, centerX, centerY - (fm.ascent + fm.descent) / 2, textPaint)
+        val baselineOffset = -(fm.ascent + fm.descent) / 2
+        var visibleCenterY = centerY
+        if (bounds != null) {
+            val inkBounds = Rect()
+            textPaint.getTextBounds(mark, 0, mark.length, inkBounds)
+            val topOffset = baselineOffset + inkBounds.top
+            val bottomOffset = baselineOffset + inkBounds.bottom
+            val inset = dp(2f)
+            val minimumCenterY = bounds.top + inset - topOffset
+            val maximumCenterY = bounds.bottom - inset - bottomOffset
+            if (minimumCenterY <= maximumCenterY) {
+                visibleCenterY = visibleCenterY.coerceIn(minimumCenterY, maximumCenterY)
+            }
+        }
+        canvas.drawText(mark, centerX, visibleCenterY + baselineOffset, textPaint)
     }
 
     private fun drawShiftGlyph(canvas: Canvas, rect: RectF, color: Int, caps: Boolean) {
@@ -412,17 +429,17 @@ class KeyboardView(context: android.content.Context) : View(context) {
             MotionEvent.ACTION_DOWN -> {
                 if (rects.isEmpty()) computeRects()
                 if (harakatPopupVisible) {
+                    val markIndex = harakatPalette()?.itemAt(e.x, e.y)
+                    if (markIndex != null) {
+                        harakatTouchActive = true
+                        pressedHarakatIndex = markIndex
+                        performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                        invalidate()
+                        return true
+                    }
                     cancelPress()
                     dismissingHarakatTouch = true
                     listener?.onHarakatDismissed()
-                    return true
-                }
-                val palette = harakatPalette()
-                if (palette?.bounds?.contains(e.x, e.y) == true) {
-                    harakatTouchActive = true
-                    pressedHarakatIndex = palette.itemAt(e.x, e.y)
-                    if (pressedHarakatIndex != null) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                    invalidate()
                     return true
                 }
                 val kr = hit(e.x, e.y) ?: return true
@@ -472,7 +489,10 @@ class KeyboardView(context: android.content.Context) : View(context) {
                 if (harakatTouchActive) {
                     val index = harakatPalette()?.itemAt(e.x, e.y)
                     val mark = index?.let { harakatPalette()?.cells?.getOrNull(it)?.mark }
-                    if (mark != null) listener?.onKey(KeyAction.Text(mark))
+                    if (mark != null) {
+                        harakatPopupVisible = false
+                        listener?.onKey(KeyAction.Text(mark))
+                    }
                     harakatTouchActive = false
                     pressedHarakatIndex = null
                     invalidate()

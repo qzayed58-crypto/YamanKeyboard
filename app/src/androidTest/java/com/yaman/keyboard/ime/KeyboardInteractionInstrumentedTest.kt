@@ -91,7 +91,7 @@ class KeyboardInteractionInstrumentedTest {
     }
 
     @Test(timeout = 60_000L)
-    fun anyTapWhileHarakatPaletteIsOpenOnlyDismissesIt() {
+    fun selectingHarakatInsertsChosenMarkAndOtherKeyboardTapOnlyDismissesIt() {
         val scenario = ActivityScenario.launch(GoogleSearchTestHostActivity::class.java)
         val delivered = mutableListOf<KeyAction>()
         var dismissCount = 0
@@ -126,17 +126,70 @@ class KeyboardInteractionInstrumentedTest {
 
                 val markCell = checkNotNull(keyboard.harakatCellCenterForTesting(rowIndex = 1, markIndex = 3))
                 tap(keyboard, markCell.first, markCell.second)
-                assertEquals("Tapping a diacritic cell only dismisses the palette", 1, dismissCount)
-                assertTrue("Tapping a diacritic cell must not insert its mark", delivered.isEmpty())
+                assertEquals("Tapping a diacritic cell inserts its selected mark", listOf(KeyAction.Text("\u0651\u064B")), delivered)
+                assertEquals("Choosing a mark is not a dismissal-only tap", 0, dismissCount)
                 assertTrue("The palette should be hidden", !keyboard.harakatPopupVisible)
 
                 keyboard.harakatPopupVisible = true
                 val density = activity.resources.displayMetrics.density
                 val topDigitCenterY = 4f * density + prefs.keyHeight * density / 2f
                 tap(keyboard, width * 0.05f, topDigitCenterY)
-                assertEquals("Tapping another keyboard key only dismisses the palette", 2, dismissCount)
-                assertTrue("The underlying key must not receive the dismissing tap", delivered.isEmpty())
+                assertEquals("Tapping another keyboard key only dismisses the palette", 1, dismissCount)
+                assertEquals("The underlying key must not receive the dismissing tap", listOf(KeyAction.Text("\u0651\u064B")), delivered)
                 assertTrue("The palette should remain hidden", !keyboard.harakatPopupVisible)
+            }
+        } finally {
+            runCatching { scenario.close() }
+        }
+    }
+
+    @Test(timeout = 60_000L)
+    fun tappingHarakatCellThroughRootInsertsMarkAndClosesPalette() {
+        val scenario = ActivityScenario.launch(GoogleSearchTestHostActivity::class.java)
+        val delivered = mutableListOf<KeyAction>()
+        val uiActions = mutableListOf<Pair<String, String>>()
+        lateinit var root: KeyboardRootView
+        try {
+            scenario.onActivity { activity ->
+                root = KeyboardRootView(activity, object : KeyboardRootView.Listener {
+                    override fun onKey(action: KeyAction) { delivered += action }
+                    override fun onUiAction(action: String, value: String) { uiActions += action to value }
+                })
+                activity.setContentView(root)
+                root.render(
+                    prefs = KeyboardPreferences(appLanguage = "en"),
+                    layout = KeyboardLayouts.arabic,
+                    shift = ShiftState.OFF,
+                    enterLabel = "Enter",
+                    lang = Lang.AR,
+                    suggested = emptyList(),
+                    clipItems = emptyList(),
+                    recentItems = emptyList(),
+                    quranHistoryItems = emptyList(),
+                    draft = "",
+                    selectionStart = 0,
+                    selectionEnd = 0,
+                    translateStatus = "",
+                    listening = false,
+                    listeningTarget = "host",
+                    harakatPopupOpen = true,
+                )
+            }
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+            scenario.onActivity {
+                val keyboard = root.keyboardForTesting
+                val cell = checkNotNull(keyboard.harakatCellCenterForTesting(rowIndex = 2, markIndex = 0))
+                val rootLocation = IntArray(2)
+                val keyboardLocation = IntArray(2)
+                root.getLocationOnScreen(rootLocation)
+                keyboard.getLocationOnScreen(keyboardLocation)
+                val x = keyboardLocation[0] - rootLocation[0] + cell.first
+                val y = keyboardLocation[1] - rootLocation[1] + cell.second
+                tap(root, x, y)
+
+                assertEquals("The root must route a palette-cell tap to its mark", listOf(KeyAction.Text("\u0651\u064E")), delivered)
+                assertTrue("The palette should close after selection", !keyboard.harakatPopupVisible)
+                assertTrue("Selecting a mark should not be treated as a blank dismissal", uiActions.isEmpty())
             }
         } finally {
             runCatching { scenario.close() }
@@ -341,13 +394,13 @@ class KeyboardInteractionInstrumentedTest {
         }
     }
 
-    private fun tap(view: KeyboardView, x: Float, y: Float) {
+    private fun tap(view: View, x: Float, y: Float) {
         val downTime = SystemClock.uptimeMillis()
         val down = MotionEvent.obtain(downTime, downTime, MotionEvent.ACTION_DOWN, x, y, 0)
         val up = MotionEvent.obtain(downTime, downTime + 1, MotionEvent.ACTION_UP, x, y, 0)
         try {
-            assertTrue(view.onTouchEvent(down))
-            assertTrue(view.onTouchEvent(up))
+            assertTrue(view.dispatchTouchEvent(down))
+            assertTrue(view.dispatchTouchEvent(up))
         } finally {
             down.recycle()
             up.recycle()

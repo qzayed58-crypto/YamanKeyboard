@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Color
+import android.graphics.Rect
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
@@ -285,6 +286,7 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
     internal val shortcutEditorDraftForTesting: String get() = shortcutEditorDraft
     internal val suggestionRowForTesting: View get() = suggestions
     internal val toolbarForTesting: ViewGroup get() = toolbar
+    internal val keyboardForTesting: KeyboardView get() = keyboard
     internal fun showLetterShortcutPopupForTesting() {
         val origin = IntArray(2)
         getLocationInWindow(origin)
@@ -319,7 +321,11 @@ private val specialColor get() = colors.special
     }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
-        if (event.actionMasked == MotionEvent.ACTION_DOWN && keyboard.dismissHarakatPopupFromRootTouch()) {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN &&
+            keyboard.harakatPopupVisible &&
+            !isTouchInsideKeyboard(event.x, event.y) &&
+            keyboard.dismissHarakatPopupFromRootTouch()
+        ) {
             dismissingHarakatRootTouch = true
             return true
         }
@@ -330,6 +336,13 @@ private val specialColor get() = colors.special
             return true
         }
         return super.dispatchTouchEvent(event)
+    }
+
+    private fun isTouchInsideKeyboard(x: Float, y: Float): Boolean {
+        if (keyboard.width <= 0 || keyboard.height <= 0) return false
+        val bounds = Rect(0, 0, keyboard.width, keyboard.height)
+        offsetDescendantRectToMyCoords(keyboard, bounds)
+        return bounds.contains(x.toInt(), y.toInt())
     }
 
     private fun buildTranslationBar() {

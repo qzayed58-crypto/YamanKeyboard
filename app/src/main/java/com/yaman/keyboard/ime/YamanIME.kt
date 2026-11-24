@@ -391,6 +391,9 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     }
 
     override fun onKey(action: KeyAction) {
+        if (action is KeyAction.Text && action.text in KeyboardLayouts.harakatMarks) {
+            harakat = false
+        }
         if (root?.voiceApiKeyInputFocused == true) {
             root?.handleVoiceApiKeyInput(action)
             refresh()
