@@ -17,8 +17,8 @@ android {
         ndk {
             abiFilters += if (emulatorTestAbi) listOf("x86_64") else listOf("armeabi-v7a", "arm64-v8a")
         }
-        versionCode = providers.gradleProperty("versionCode").orElse("134").get().toInt()
-        versionName = providers.gradleProperty("versionName").orElse("0.1.104").get()
+        versionCode = providers.gradleProperty("versionCode").orElse("141").get().toInt()
+        versionName = providers.gradleProperty("versionName").orElse("0.1.111").get()
     }
 
     // Release signing is only configured when these env vars exist (CI secrets).
