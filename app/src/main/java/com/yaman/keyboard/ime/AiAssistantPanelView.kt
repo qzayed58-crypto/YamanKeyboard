@@ -162,6 +162,7 @@ internal class AiAssistantPanelView(
         dictatePromptButton = ImageView(context).apply {
             setImageResource(com.yaman.keyboard.R.drawable.ic_tool_microphone)
             imageTintList = ColorStateList.valueOf(textColor)
+            setPadding(dp(4), dp(4), dp(4), dp(4))
             contentDescription = label("إملاء طلب الذكاء الاصطناعي", "Dictate AI prompt")
             isClickable = true
             isFocusable = true
@@ -428,6 +429,7 @@ internal class AiAssistantPanelView(
         keyboardVisible: Boolean,
         colors: KeyboardColors,
         searchEntryPointHtml: String = "",
+        isRecording: Boolean = false,
     ) {
         val answerChanged = this.answer != answer
         this.answer = answer
@@ -460,8 +462,8 @@ internal class AiAssistantPanelView(
         this.keyColor = colors.key
         this.accent = colors.accent
         this.keyboardVisible = keyboardVisible
-        dictatePromptButton.imageTintList = ColorStateList.valueOf(textColor)
-        dictatePromptButton.background = outlinedBackground()
+        dictatePromptButton.imageTintList = ColorStateList.valueOf(if (isRecording) Color.WHITE else textColor)
+        dictatePromptButton.background = if (isRecording) rounded(Color.parseColor("#E5484D"), 9) else outlinedBackground()
         layoutDirection = direction()
         promptInput.layoutDirection = direction()
         promptInput.hint = label("اكتب طلبك للذكاء الاصطناعي…", "Write a request for AI…")

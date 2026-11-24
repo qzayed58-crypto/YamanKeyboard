@@ -1327,6 +1327,7 @@ private val specialColor get() = colors.special
             keyboardVisible = aiKeyboardVisible,
             colors = colors,
             searchEntryPointHtml = aiSearchEntryPointHtml,
+            isRecording = micListening && dictationTarget == "ai",
         )
 
         val existingBody = aiAssistantBody

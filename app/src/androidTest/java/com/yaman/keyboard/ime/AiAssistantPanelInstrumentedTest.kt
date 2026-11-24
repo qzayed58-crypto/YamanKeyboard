@@ -1,6 +1,8 @@
 package com.yaman.keyboard.ime
 
 import android.graphics.Typeface
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.ViewGroup
 import androidx.test.core.app.ActivityScenario
@@ -37,6 +39,30 @@ class AiAssistantPanelInstrumentedTest {
                 )
                 activity.setContentView(view)
                 assertEquals("إملاء طلب الذكاء الاصطناعي", view.dictatePromptButtonForTesting.contentDescription)
+                val colors = KeyboardThemes.resolve(activity, "")
+                fun renderRecordingState(isRecording: Boolean) {
+                    view.setState(
+                        answer = "",
+                        status = "",
+                        style = AiAnswerStyle.AUTO,
+                        wordLimit = null,
+                        isArabic = true,
+                        answerIsArabic = true,
+                        requestInFlight = false,
+                        keyboardVisible = true,
+                        colors = colors,
+                        isRecording = isRecording,
+                    )
+                }
+                assertTrue(view.dictatePromptButtonForTesting.paddingLeft > 0)
+                renderRecordingState(true)
+                val recordingBackground = view.dictatePromptButtonForTesting.background as GradientDrawable
+                assertEquals(Color.parseColor("#E5484D"), recordingBackground.color?.defaultColor)
+                assertEquals(Color.WHITE, view.dictatePromptButtonForTesting.imageTintList?.defaultColor)
+                renderRecordingState(false)
+                val idleBackground = view.dictatePromptButtonForTesting.background as GradientDrawable
+                assertEquals(colors.key, idleBackground.color?.defaultColor)
+                assertEquals(colors.text, view.dictatePromptButtonForTesting.imageTintList?.defaultColor)
                 view.dictatePromptButtonForTesting.performClick()
             }
             assertEquals(1, dictateCount)
