@@ -22,7 +22,7 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class VoiceTranscriptionSettingsInstrumentedTest {
     @Test(timeout = 60_000L)
-    fun voiceSettingsAndKeyEntryStayAboveUsableKeyboardAcrossRefreshes() {
+    fun voiceSettingsScrollAndKeyEntryFloatsAboveKeyboardAcrossRefreshes() {
         val scenario = ActivityScenario.launch(GoogleSearchTestHostActivity::class.java)
         lateinit var root: KeyboardRootView
         try {
@@ -58,30 +58,40 @@ class VoiceTranscriptionSettingsInstrumentedTest {
 
             InstrumentationRegistry.getInstrumentation().waitForIdleSync()
             scenario.onActivity { activity ->
-                assertTrue("Opening voice settings must leave Yaman's keyboard available", root.yamanKeyboardVisibleForTesting)
-                assertTrue("Voice settings should remain open after the action refresh", root.voiceApiKeySettingsPopupShowingForTesting)
-                assertAboveKeyboard(root, checkNotNull(root.voiceApiKeySettingsContentForTesting), "voice settings")
+                assertFalse("The settings page should replace the keyboard until key entry", root.yamanKeyboardVisibleForTesting)
+                assertTrue("Voice settings should be attached as a page", root.voiceApiKeySettingsPopupShowingForTesting)
+                val settings = checkNotNull(root.voiceApiKeySettingsContentForTesting) as ViewGroup
+                val scroll = settings.getChildAt(1) as? android.widget.ScrollView
+                assertTrue("Voice settings should use a vertical scroll area", scroll != null)
+                assertTrue("The page should be vertically scrollable", checkNotNull(scroll).canScrollVertically(1))
 
-                // Production refresh() updates popup data and re-renders the root immediately after actions.
+                val groqRow = findExactText(settings, "Groq API").parent as View
+                val geminiRow = findExactText(settings, "Gemini API").parent as View
+                assertTrue("Groq and Gemini should be in separate API cards", groqRow.parent !== geminiRow.parent)
+                val addButton = findExactText(settings, "Add +")
+                assertTrue("The add action should be prominent", addButton.layoutParams.width >= (140 * activity.resources.displayMetrics.density).toInt())
+
+                // Production refresh() updates page data and re-renders the root immediately after actions.
                 renderRoot(root)
                 root.setPanel("voice_transcription")
-                assertTrue("Refreshing the settings must not dismiss the voice options", root.voiceApiKeySettingsPopupShowingForTesting)
-                assertTrue("Refreshing must not detach the keyboard", root.yamanKeyboardVisibleForTesting)
+                assertTrue("Refreshing must keep the voice settings page attached", root.voiceApiKeySettingsPopupShowingForTesting)
+                assertFalse("Refreshing must not bring the keyboard over the settings page", root.yamanKeyboardVisibleForTesting)
 
-                findExactText(checkNotNull(root.voiceApiKeySettingsContentForTesting) as ViewGroup, "Add +")
-                    .performClick()
-                assertTrue("Voice settings must stay attached behind key entry", root.voiceApiKeySettingsPopupShowingForTesting)
-                assertEquals("The settings content should be hidden without dismissing its focused window", View.INVISIBLE,
-                    checkNotNull(root.voiceApiKeySettingsContentForTesting).visibility)
-                assertTrue("The key-entry popup should stay open above the keyboard", root.voiceApiKeyEntryPopupShowingForTesting)
+                addButton.performClick()
+                assertFalse("The settings page should yield to the keyboard while entering a key", root.voiceApiKeySettingsPopupShowingForTesting)
                 assertFalse("Key entry must not take focus away from Yaman's keyboard", root.voiceApiKeyEntryFocusableForTesting)
-                assertTrue("Yaman's keyboard must remain visible while entering a key", root.yamanKeyboardVisibleForTesting)
+                assertTrue("Yaman's keyboard must be available while entering a key", root.yamanKeyboardVisibleForTesting)
+            }
+
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+            scenario.onActivity { activity ->
+                assertTrue("The add-key popup should appear above the keyboard", root.voiceApiKeyEntryPopupShowingForTesting)
                 assertAboveKeyboard(root, checkNotNull(root.voiceApiKeyEntryContentForTesting), "voice key entry")
 
-                // Exercise the production refresh path while both popup windows are active.
+                // Exercise the production refresh path while the key-entry popup is active.
                 renderRoot(root)
                 root.setPanel("voice_transcription")
-                assertTrue("Refreshing must not dismiss the settings window underneath", root.voiceApiKeySettingsPopupShowingForTesting)
+                assertFalse("Refreshing must keep the settings page out of the keyboard area", root.voiceApiKeySettingsPopupShowingForTesting)
                 assertTrue("Refreshing must not dismiss the key-entry window", root.voiceApiKeyEntryPopupShowingForTesting)
                 assertTrue("Refreshing must not detach the keyboard", root.yamanKeyboardVisibleForTesting)
 
@@ -99,13 +109,11 @@ class VoiceTranscriptionSettingsInstrumentedTest {
 
                 checkNotNull(root.voiceApiKeyDoneButtonForTesting).performClick()
                 assertFalse("Done should close key entry", root.voiceApiKeyEntryPopupShowingForTesting)
-                assertTrue("Saving a key should restore the voice options", root.voiceApiKeySettingsPopupShowingForTesting)
-                assertEquals("The voice settings should be visible again after entry", View.VISIBLE,
-                    checkNotNull(root.voiceApiKeySettingsContentForTesting).visibility)
-                assertTrue("The keyboard should remain available after saving", root.yamanKeyboardVisibleForTesting)
+                assertTrue("Saving a key should restore the voice settings page", root.voiceApiKeySettingsPopupShowingForTesting)
+                assertFalse("The page should replace the keyboard after saving", root.yamanKeyboardVisibleForTesting)
                 findExactText(checkNotNull(root.voiceApiKeySettingsContentForTesting) as ViewGroup, "×")
                     .performClick()
-                assertFalse("Closing voice options should dismiss the settings popup", root.voiceApiKeySettingsPopupShowingForTesting)
+                assertFalse("Closing voice settings should detach the settings page", root.voiceApiKeySettingsPopupShowingForTesting)
             }
         } finally {
             runCatching { scenario.onActivity { root.setPanel(null) } }
@@ -139,9 +147,10 @@ class VoiceTranscriptionSettingsInstrumentedTest {
     private fun assertAboveKeyboard(root: KeyboardRootView, popup: View, label: String) {
         val location = IntArray(2)
         popup.getLocationOnScreen(location)
+        val gap = root.yamanKeyboardTopOnScreenForTesting - (location[1] + popup.height)
         assertTrue(
-            "$label must sit completely above the keyboard (popup bottom=${location[1] + popup.height}, keyboard top=${root.yamanKeyboardTopOnScreenForTesting})",
-            location[1] + popup.height <= root.yamanKeyboardTopOnScreenForTesting,
+            "$label must sit just above the keyboard with a small gap (gap=$gap px)",
+            gap in 1..(12 * root.resources.displayMetrics.density).toInt(),
         )
     }
 

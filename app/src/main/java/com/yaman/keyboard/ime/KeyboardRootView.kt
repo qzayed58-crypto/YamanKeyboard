@@ -147,7 +147,7 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
     internal val aiApiKeyEntryFocusableForTesting: Boolean get() = aiApiKeySettingsPopup?.isEntryPopupFocusableForTesting == true
     internal val voiceApiKeyInputForTesting: EditText? get() = voiceSettingsPopup?.keyInputForTesting
     internal val voiceApiKeyEntryPopupShowingForTesting: Boolean get() = voiceSettingsPopup?.isEntryPopupShowingForTesting == true
-    internal val voiceApiKeySettingsPopupShowingForTesting: Boolean get() = voiceSettingsPopup?.isSettingsPopupShowingForTesting == true
+    internal val voiceApiKeySettingsPopupShowingForTesting: Boolean get() = voiceSettingsPopup?.isSettingsViewAttachedForTesting == true
     internal val voiceApiKeyEntryContentForTesting: View? get() = voiceSettingsPopup?.entryContentForTesting
     internal val voiceApiKeySettingsContentForTesting: View? get() = voiceSettingsPopup?.settingsContentForTesting
     internal val voiceApiKeyDoneButtonForTesting: View? get() = voiceSettingsPopup?.doneButtonForTesting
@@ -231,6 +231,7 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
     private var voiceGroqKeys: List<VoiceTranscriptionApiKeySummary> = emptyList()
     private var voiceGeminiKeys: List<VoiceTranscriptionApiKeySummary> = emptyList()
     private var voiceSettingsStatus = ""
+    private var voiceKeyEntryMode = false
     private var voiceSettingsPopup: VoiceTranscriptionSettingsPopup? = null
     private var translationKeyEntryPopup: PopupWindow? = null
     private var translationApiKeyInput: EditText? = null
@@ -549,6 +550,7 @@ private val specialColor get() = colors.special
             aiApiKeySettingsPopup = null
         }
         if (panel != "voice_transcription") {
+            voiceKeyEntryMode = false
             voiceSettingsPopup?.destroy()
             voiceSettingsPopup = null
         }
@@ -639,22 +641,36 @@ private val specialColor get() = colors.special
     }
 
     fun showVoiceTranscriptionSettings() {
-        val popup = voiceSettingsPopup ?: VoiceTranscriptionSettingsPopup(
-            context = context,
-            anchor = keyboard,
-            onClose = { listener.onUiAction("voice_settings_close") },
-            onSelectProvider = { listener.onUiAction("voice_provider_select", it) },
-            onAddKey = { provider, key -> listener.onUiAction("voice_key_add", "$provider|$key") },
-            onSelectKey = { provider, id -> listener.onUiAction("voice_key_select", "$provider|$id") },
-            onDeleteKey = { provider, id -> listener.onUiAction("voice_key_delete", "$provider|$id") },
-        ).also { voiceSettingsPopup = it }
+        val popup = ensureVoiceSettingsPopup()
         popup.update(voiceProvider, voiceGroqKeys, voiceGeminiKeys, voiceSettingsStatus)
-        val showPopup = Runnable {
-            if (voiceSettingsPopup === popup && selectedPanel == "voice_transcription") popup.show()
+        popup.contentView()
+        if (selectedPanel == "voice_transcription" && !voiceKeyEntryMode &&
+            popup.settingsContentForTesting?.parent !== body
+        ) {
+            renderBody()
         }
-        if (keyboard.isLaidOut && !keyboard.isLayoutRequested) showPopup.run()
-        else keyboard.post(showPopup)
     }
+
+    private fun ensureVoiceSettingsPopup(): VoiceTranscriptionSettingsPopup = voiceSettingsPopup ?: VoiceTranscriptionSettingsPopup(
+        context = context,
+        anchor = keyboard,
+        popupHost = this,
+        onClose = { listener.onUiAction("voice_settings_close") },
+        onSelectProvider = { listener.onUiAction("voice_provider_select", it) },
+        onAddKey = { provider, key -> listener.onUiAction("voice_key_add", "$provider|$key") },
+        onSelectKey = { provider, id -> listener.onUiAction("voice_key_select", "$provider|$id") },
+        onDeleteKey = { provider, id -> listener.onUiAction("voice_key_delete", "$provider|$id") },
+        onEntryOpened = {
+            voiceKeyEntryMode = true
+            if (selectedPanel == "voice_transcription") renderBody()
+        },
+        onEntryClosed = {
+            if (voiceKeyEntryMode) {
+                voiceKeyEntryMode = false
+                if (selectedPanel == "voice_transcription") renderBody()
+            }
+        },
+    ).also { voiceSettingsPopup = it }
 
     fun updateVoiceTranscriptionSettings(
         provider: String,
@@ -1375,7 +1391,11 @@ private val specialColor get() = colors.special
         val keepPicker = selectedPanel == "translate" && targetPickerOpen &&
             targetPickerView != null && body.childCount == 2 && body.getChildAt(1) === targetPickerView
         if (keepPicker) return
-        val keepKeyboard = !heightMode && (selectedPanel == null || selectedPanel == "translate" || selectedPanel == "translation_keys" || selectedPanel == "ai_api_keys" || selectedPanel == "voice_transcription")
+        if (!heightMode && selectedPanel == "voice_transcription" && !voiceKeyEntryMode &&
+            voiceSettingsPopup?.settingsContentForTesting?.parent === body
+        ) return
+        val keepKeyboard = !heightMode && (selectedPanel == null || selectedPanel == "translate" || selectedPanel == "translation_keys" || selectedPanel == "ai_api_keys" ||
+            (selectedPanel == "voice_transcription" && voiceKeyEntryMode))
         targetPickerView = null
         if (keepKeyboard) {
             // Detaching this View during a key callback cancels ACTION_DOWN and breaks held-key repeat.
@@ -1417,9 +1437,17 @@ private val specialColor get() = colors.special
             selectedPanel == "calculator" -> calculatorPanel()
             selectedPanel == "clip" -> renderScrollPanel(::clipboardPanel)
             selectedPanel == "emo" -> emojiPanel()
+            selectedPanel == "voice_transcription" -> renderVoiceSettingsBody()
             selectedPanel == "quran" -> quranPanel(baseHeight)
             else -> showKeyboard()
         }
+    }
+
+    private fun renderVoiceSettingsBody() {
+        val settings = ensureVoiceSettingsPopup().contentView()
+        (settings.parent as? ViewGroup)?.removeView(settings)
+        body.addView(settings, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        addFloatingKeyboardButton()
     }
 
     private fun quranPanel(baseHeight: Int) {

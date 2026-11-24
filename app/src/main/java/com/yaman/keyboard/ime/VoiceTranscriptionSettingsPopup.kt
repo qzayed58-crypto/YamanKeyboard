@@ -18,11 +18,14 @@ import com.yaman.keyboard.voice.VoiceTranscriptionApiKeySummary
 internal class VoiceTranscriptionSettingsPopup(
     private val context: Context,
     private val anchor: View,
+    private val popupHost: View,
     private val onClose: () -> Unit,
     private val onSelectProvider: (String) -> Unit,
     private val onAddKey: (String, String) -> Unit,
     private val onSelectKey: (String, String) -> Unit,
     private val onDeleteKey: (String, String) -> Unit,
+    private val onEntryOpened: () -> Unit,
+    private val onEntryClosed: () -> Unit,
 ) {
     private val arabic: Boolean
         get() {
@@ -42,7 +45,8 @@ internal class VoiceTranscriptionSettingsPopup(
     private var geminiKeys: List<VoiceTranscriptionApiKeySummary> = emptyList()
     private var status = ""
     private var content: LinearLayout? = null
-    private var popup: PopupWindow? = null
+    private var settingsScroll: ScrollView? = null
+    private var settingsBody: LinearLayout? = null
     private var entryPopup: PopupWindow? = null
     private var keyInput: EditText? = null
     private var keyInputProvider = "groq"
@@ -56,8 +60,8 @@ internal class VoiceTranscriptionSettingsPopup(
     internal val doneButtonForTesting: View? get() = doneButton
     internal val pasteButtonForTesting: View? get() = pasteButton
     internal val isEntryPopupShowingForTesting: Boolean get() = entryPopup?.isShowing == true
-    internal val isSettingsPopupShowingForTesting: Boolean get() = popup?.isShowing == true
-    internal val settingsContentForTesting: View? get() = popup?.contentView
+    internal val isSettingsViewAttachedForTesting: Boolean get() = content?.parent != null
+    internal val settingsContentForTesting: View? get() = content
     internal val entryContentForTesting: View? get() = entryPopup?.contentView
     internal val isEntryPopupFocusableForTesting: Boolean get() = entryPopup?.isFocusable == true
 
@@ -75,40 +79,47 @@ internal class VoiceTranscriptionSettingsPopup(
         this.groqKeys = groqKeys
         this.geminiKeys = geminiKeys
         this.status = status
-        if (popup?.isShowing == true && entryPopup?.isShowing != true) render()
+        if (content?.parent != null && entryPopup?.isShowing != true) render()
     }
 
-    fun show() {
-        if (popup?.isShowing == true) {
-            render()
-            return
-        }
-        val panel = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutDirection = direction()
-            setPadding(dp(12), dp(10), dp(12), dp(10))
-            background = rounded(colors.background, 18, withAlpha(colors.text, 60), dp(1))
-        }
-        content = panel
-        val width = minOf(dp(360), context.resources.displayMetrics.widthPixels - dp(24)).coerceAtLeast(dp(240))
-        val anchorLocation = IntArray(2)
-        anchor.getLocationOnScreen(anchorLocation)
-        val availableHeight = (anchorLocation[1] - dp(24)).coerceAtLeast(dp(220))
-        val maxHeight = minOf(dp(560), availableHeight)
-        popup = PopupWindow(panel, width, maxHeight, true).apply {
-            isOutsideTouchable = true
-            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-            elevation = dp(12).toFloat()
-            setOnDismissListener {
-                if (!suppressDismiss) {
-                    if (entryPopup?.isShowing == true) entryPopup?.dismiss()
-                    onClose()
-                }
+    fun contentView(): View {
+        if (content == null) {
+            val panel = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutDirection = direction()
+                setPadding(dp(8), dp(4), dp(8), dp(6))
+                setBackgroundColor(colors.background)
             }
+            val heading = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                layoutDirection = direction()
+            }
+            heading.addView(text(label("الصوت", "Voice"), 17, true).apply { gravity = Gravity.CENTER },
+                LinearLayout.LayoutParams(0, dp(40), 1f))
+            heading.addView(actionButton("×", colors.special, colors.text) { close() },
+                LinearLayout.LayoutParams(dp(42), dp(36)))
+            val scroll = ScrollView(context).apply {
+                isFillViewport = true
+                clipToPadding = false
+                isVerticalScrollBarEnabled = true
+            }
+            val body = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutDirection = direction()
+            }
+            scroll.addView(body, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ))
+            panel.addView(heading, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(42)))
+            panel.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+            content = panel
+            settingsScroll = scroll
+            settingsBody = body
         }
         render()
-        popup?.setOverlapAnchor(true)
-        popup?.showAsDropDown(anchor, 0, -maxHeight, Gravity.CENTER_HORIZONTAL)
+        return checkNotNull(content)
     }
 
     fun handleKey(action: KeyAction) {
@@ -139,10 +150,10 @@ internal class VoiceTranscriptionSettingsPopup(
     fun destroy() {
         suppressDismiss = true
         entryPopup?.dismiss()
-        popup?.dismiss()
         entryPopup = null
-        popup = null
         content = null
+        settingsScroll = null
+        settingsBody = null
         keyInput?.text?.clear()
         keyInput = null
         doneButton = null
@@ -151,28 +162,11 @@ internal class VoiceTranscriptionSettingsPopup(
     }
 
     private fun render() {
-        val target = content ?: return
+        val target = settingsBody ?: return
+        val scroll = settingsScroll ?: return
+        val previousScroll = scroll.scrollY
         target.removeAllViews()
-        val heading = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            layoutDirection = direction()
-        }
-        heading.addView(text(label("الصوت", "Voice"), 17, true).apply { gravity = Gravity.CENTER },
-            LinearLayout.LayoutParams(0, dp(40), 1f))
-        heading.addView(actionButton("×", colors.special, colors.text) { close() }, LinearLayout.LayoutParams(dp(42), dp(36)))
-        target.addView(heading, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(42)))
-
-        val scroll = ScrollView(context).apply {
-            isFillViewport = false
-            clipToPadding = false
-            isVerticalScrollBarEnabled = true
-        }
-        val body = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutDirection = direction()
-        }
-        body.addView(text(
+        target.addView(text(
             label(
                 "يُفعّل خيار واحد فقط من الخيارات الثلاثة. مع Groq أو Gemini، يُرسل التسجيل الكامل إلى API المختار بعد الضغط على تم أو زر الميكروفون. خيار Android يبقي التعرّف الحالي عبر النظام. لا يبدأ AI أو الترجمة تلقائيًا.",
                 "Exactly one of the three providers is active. With Groq or Gemini, the complete recording is sent to that API after Done or the microphone button. Android keeps the existing system recognizer. AI and translation are never started automatically.",
@@ -180,33 +174,54 @@ internal class VoiceTranscriptionSettingsPopup(
         ).apply { gravity = Gravity.CENTER; setPadding(dp(4), dp(2), dp(4), dp(7)) },
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
 
-        providerRow(body, "android", label("الافتراضي الحالي (Android)", "Current default (Android)"), label("التعرّف الحالي عبر النظام", "Existing Android recognizer"), provider == "android")
-        providerRow(body, "groq", "Groq API", label("تفريغ الصوت عبر Groq", "Transcribe through Groq"), provider == "groq")
-        keySection(body, "groq", groqKeys)
-        body.addView(text(
-            label(
-                "حدود Groq المجانية المنشورة: 20 طلبًا/دقيقة، 2,000/يوم، 7,200 ثانية صوت/ساعة، و28,800/يوم؛ الحد الأقصى للملف 25 MB. قد تختلف الحصة حسب الحساب. عند رفض الحصة يتوقف الطلب بلا إعادة أو تدوير للمفاتيح.",
-                "Published Groq Free limits: 20 requests/minute, 2,000/day, 7,200 audio seconds/hour, and 28,800/day; maximum file size is 25 MB. Account limits vary. Quota errors stop the request without retry or key rotation.",
-            ), 10,
-        ).apply { setTextColor(mutedColor()); gravity = if (arabic) Gravity.RIGHT else Gravity.LEFT; setPadding(dp(6), dp(2), dp(6), dp(5)) },
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-        providerRow(body, "gemini", "Gemini API", label("تفريغ الصوت عبر Gemini", "Transcribe through Gemini"), provider == "gemini")
-        keySection(body, "gemini", geminiKeys)
-        body.addView(text(
-            label(
-                "خصوصية Gemini: يُرسل الصوت ضمن الطلب، دون Files API أو ملف محفوظ 48 ساعة. قد تستخدم Google مدخلات الخطة المجانية لتحسين منتجاتها. المجاني بلا رسوم؛ التقدير المدفوع نحو 0.005 دولار/دقيقة. لا يستطيع Yaman فرض الخطة المجانية؛ استخدم مشروعًا بلا فوترة لتجنب الرسوم. لا يوجد تبديل مدفوع تلقائيًا، وعند رفض الحصة يتوقف الطلب.",
-                "Gemini privacy: audio is inline in the request, without Files API or a file stored for 48 hours. Google may use Free-tier inputs to improve its products. Free tier is no charge; the paid estimate is about $0.005/minute. Yaman cannot enforce the Free tier; use a project without billing to avoid charges. There is no automatic paid fallback, and quota errors stop the request.",
-            ), 10,
-        ).apply { setTextColor(mutedColor()); gravity = if (arabic) Gravity.RIGHT else Gravity.LEFT; setPadding(dp(4), dp(8), dp(4), dp(4)) },
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-        if (status.isNotBlank()) body.addView(text(status, 11).apply {
+        providerRow(target, "android", label("الافتراضي الحالي (Android)", "Current default (Android)"), label("التعرّف الحالي عبر النظام", "Existing Android recognizer"), provider == "android")
+        providerSection(target, provider == "groq") { card ->
+            providerRow(card, "groq", "Groq API", label("تفريغ الصوت عبر Groq", "Transcribe through Groq"), provider == "groq")
+            keySection(card, "groq", groqKeys)
+            card.addView(text(
+                label(
+                    "حدود Groq المجانية المنشورة: 20 طلبًا/دقيقة، 2,000/يوم، 7,200 ثانية صوت/ساعة، و28,800/يوم؛ الحد الأقصى للملف 25 MB. قد تختلف الحصة حسب الحساب. عند رفض الحصة يتوقف الطلب بلا إعادة أو تدوير للمفاتيح.",
+                    "Published Groq Free limits: 20 requests/minute, 2,000/day, 7,200 audio seconds/hour, and 28,800/day; maximum file size is 25 MB. Account limits vary. Quota errors stop the request without retry or key rotation.",
+                ), 10,
+            ).apply { setTextColor(mutedColor()); gravity = if (arabic) Gravity.RIGHT else Gravity.LEFT; setPadding(dp(6), dp(5), dp(6), dp(3)) },
+                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        }
+        providerSection(target, provider == "gemini") { card ->
+            providerRow(card, "gemini", "Gemini API", label("تفريغ الصوت عبر Gemini", "Transcribe through Gemini"), provider == "gemini")
+            keySection(card, "gemini", geminiKeys)
+            card.addView(text(
+                label(
+                    "خصوصية Gemini: يُرسل الصوت ضمن الطلب، دون Files API أو ملف محفوظ 48 ساعة. قد تستخدم Google مدخلات الخطة المجانية لتحسين منتجاتها. المجاني بلا رسوم؛ التقدير المدفوع نحو 0.005 دولار/دقيقة. لا يستطيع Yaman فرض الخطة المجانية؛ استخدم مشروعًا بلا فوترة لتجنب الرسوم. لا يوجد تبديل مدفوع تلقائيًا، وعند رفض الحصة يتوقف الطلب.",
+                    "Gemini privacy: audio is inline in the request, without Files API or a file stored for 48 hours. Google may use Free-tier inputs to improve its products. Free tier is no charge; the paid estimate is about $0.005/minute. Yaman cannot enforce the Free tier; use a project without billing to avoid charges. There is no automatic paid fallback, and quota errors stop the request.",
+                ), 10,
+            ).apply { setTextColor(mutedColor()); gravity = if (arabic) Gravity.RIGHT else Gravity.LEFT; setPadding(dp(4), dp(5), dp(4), dp(3)) },
+                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        }
+        if (status.isNotBlank()) target.addView(text(status, 11).apply {
             gravity = Gravity.CENTER
             setTextColor(colors.accent)
             setPadding(dp(3), dp(7), dp(3), dp(5))
         }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-        scroll.addView(body, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-        target.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
-        popup?.takeIf { it.isShowing }?.update()
+        scroll.post { scroll.scrollTo(0, previousScroll) }
+    }
+
+    private fun providerSection(target: LinearLayout, selected: Boolean, content: (LinearLayout) -> Unit) {
+        val card = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = direction()
+            setPadding(dp(8), dp(7), dp(8), dp(7))
+            background = rounded(
+                if (selected) withAlpha(colors.accent, 28) else colors.key,
+                14,
+                if (selected) colors.accent else withAlpha(colors.text, 55),
+                dp(if (selected) 2 else 1),
+            )
+        }
+        content(card)
+        target.addView(card, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+        ).apply { setMargins(dp(2), dp(5), dp(2), dp(5)) })
     }
 
     private fun providerRow(target: LinearLayout, id: String, title: String, subtitle: String, selected: Boolean) {
@@ -244,17 +259,15 @@ internal class VoiceTranscriptionSettingsPopup(
 
     private fun keySection(target: LinearLayout, api: String, keys: List<VoiceTranscriptionApiKeySummary>) {
         val title = if (api == "groq") "Groq" else "Gemini"
-        val header = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            layoutDirection = direction()
-            setPadding(dp(3), dp(3), dp(3), dp(1))
-        }
-        header.addView(text(label("مفاتيح $title", "$title keys"), 11, true),
-            LinearLayout.LayoutParams(0, dp(34), 1f))
-        header.addView(actionButton(label("إضافة +", "Add +"), colors.special, colors.text) { showKeyEntry(api) },
-            LinearLayout.LayoutParams(dp(78), dp(30)))
-        target.addView(header, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(36)))
+        target.addView(text(label("مفاتيح $title", "$title keys"), 12, true).apply {
+            gravity = Gravity.CENTER
+            setPadding(dp(3), dp(3), dp(3), 0)
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(32)))
+        val addButton = actionButton(label("إضافة +", "Add +"), colors.accent, Color.WHITE) { showKeyEntry(api) }
+        target.addView(addButton, LinearLayout.LayoutParams(dp(150), dp(42)).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            setMargins(0, dp(2), 0, dp(5))
+        })
         if (keys.isEmpty()) {
             target.addView(text(
                 label("لا توجد مفاتيح محفوظة.", "No keys saved."), 10,
@@ -292,7 +305,7 @@ internal class VoiceTranscriptionSettingsPopup(
     private fun showKeyEntry(api: String) {
         if (entryPopup?.isShowing == true) return
         keyInputProvider = api
-        popup?.takeIf { it.isShowing }?.contentView?.visibility = View.INVISIBLE
+        onEntryOpened()
         val panel = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = direction()
@@ -355,37 +368,50 @@ internal class VoiceTranscriptionSettingsPopup(
                 doneButton = null
                 pasteButton = null
                 entryPopup = null
-                if (!suppressDismiss && popup?.isShowing == true) {
-                    popup?.contentView?.visibility = View.VISIBLE
-                    render()
-                }
+                if (!suppressDismiss) onEntryClosed()
             }
         }
-        entryPopup?.showAboveKeyboard(anchor)
+        val window = checkNotNull(entryPopup)
+        popupHost.post {
+            if (entryPopup === window && !window.isShowing && popupHost.isAttachedToWindow) {
+                showEntryLikeLetterShortcut(window)
+            }
+        }
         input.requestFocus()
         keyInputFocused = true
+    }
+
+    private fun showEntryLikeLetterShortcut(window: PopupWindow) {
+        val width = window.width.takeIf { it > 0 } ?: return
+        if (anchor.width <= 0 || popupHost.width <= 0) return
+        window.contentView.measure(
+            View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+        )
+        val height = window.contentView.measuredHeight.coerceAtLeast(1)
+        val anchorLocation = IntArray(2)
+        val hostLocation = IntArray(2)
+        anchor.getLocationInWindow(anchorLocation)
+        popupHost.getLocationInWindow(hostLocation)
+        val leftLimit = (popupHost.width - width - dp(4)).coerceAtLeast(dp(4))
+        val left = (anchorLocation[0] - hostLocation[0] + anchor.width / 2 - width / 2)
+            .coerceIn(dp(4), leftLimit)
+        val topLimit = (popupHost.height - height - dp(4)).coerceAtLeast(dp(4))
+        val top = (anchorLocation[1] - hostLocation[1] - height - dp(6))
+            .coerceIn(dp(4), topLimit)
+        window.showAtLocation(popupHost, Gravity.TOP or Gravity.LEFT, left, top)
     }
 
     private fun finishKeyEntry() {
         val entered = keyInput?.text?.toString().orEmpty()
         val provider = keyInputProvider
-        keyInput?.text?.clear()
-        keyInputFocused = false
         val active = entryPopup
-        entryPopup = null
-        keyInput = null
-        doneButton = null
-        pasteButton = null
         active?.dismiss()
         if (entered.isNotBlank()) onAddKey(provider, entered)
-        if (popup?.isShowing == true) render()
+        if (content?.parent != null) render()
     }
 
     private fun close() {
-        suppressDismiss = true
-        popup?.dismiss()
-        popup = null
-        content = null
         onClose()
     }
 
