@@ -3193,8 +3193,11 @@ private val specialColor get() = colors.special
     private fun letterShortcutPopupPosition(popupHeight: Int): Pair<Int, Int> {
         if (shortcutEditorOpen) {
             val metrics = resources.displayMetrics
-            val upperThirdBottom = metrics.heightPixels / 3
-            val screenTop = ((upperThirdBottom - popupHeight) / 2).coerceAtLeast(dp(12))
+            val desiredTop = (metrics.heightPixels * 0.42f).toInt()
+            val keyboardLocation = IntArray(2)
+            keyboard.getLocationOnScreen(keyboardLocation)
+            val highestSafeTop = (keyboardLocation[1] - popupHeight - dp(8)).coerceAtLeast(dp(12))
+            val screenTop = desiredTop.coerceAtMost(highestSafeTop).coerceAtLeast(dp(12))
             val screenLeft = ((metrics.widthPixels - letterShortcutPopupWidth) / 2).coerceAtLeast(0)
             return windowPositionForScreenPoint(screenLeft, screenTop)
         }
@@ -3299,6 +3302,7 @@ private val specialColor get() = colors.special
             content.addView(field, LayoutParams(LayoutParams.MATCH_PARENT, dp(54)).apply {
                 setMargins(dp(2), dp(3), dp(2), dp(3))
             })
+            if (shortcutEditorInputFocused) field.requestFocus()
             if (shortcutEditorError.isNotEmpty()) {
                 val errorView = TextView(context).apply {
                     text = shortcutEditorError
@@ -3311,10 +3315,7 @@ private val specialColor get() = colors.special
             }
             val actions = LinearLayout(context).apply { orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
             actions.addView(actionButton(shortcutLabel("إلغاء", "Cancel"), specialColor, textColor) {
-                shortcutEditorOpen = false
-                shortcutEditorDraft = ""
-                shortcutEditorError = ""
-                renderLetterShortcutPopup()
+                dismissLetterShortcutPopup()
             }, LayoutParams(0, dp(34), 1f).apply { setMargins(dp(2), dp(3), dp(2), 0) })
             actions.addView(actionButton(shortcutLabel("حفظ", "Save"), accent, Color.WHITE) {
                 saveShortcutEditorPhrase()
@@ -3360,6 +3361,7 @@ private val specialColor get() = colors.special
         if (popup != null && popup.isShowing) {
             val height = shortcutPopupHeight()
             val position = letterShortcutPopupPosition(height)
+            popup.isOutsideTouchable = !shortcutEditorOpen
             popup.setClippingEnabled(!shortcutEditorOpen)
             popup.update(position.first, position.second, letterShortcutPopupWidth, height)
         }
@@ -3455,7 +3457,7 @@ private val specialColor get() = colors.special
 
     private fun openShortcutEditor() {
         shortcutEditorOpen = true
-        shortcutEditorInputFocused = false
+        shortcutEditorInputFocused = true
         shortcutEditorDraft = ""
         shortcutEditorError = ""
         pendingShortcutDelete = null
@@ -3464,15 +3466,7 @@ private val specialColor get() = colors.special
 
     private fun saveShortcutEditorPhrase() {
         when (letterShortcutStore.add(activeShortcutLanguage, activeShortcutLetter, shortcutEditorDraft)) {
-            LetterShortcutStore.AddResult.ADDED -> {
-                shortcutEditorOpen = false
-                shortcutEditorInputFocused = false
-                shortcutEditorDraft = ""
-                shortcutEditorError = ""
-                pendingShortcutDelete = null
-                shortcutScrollY = Int.MAX_VALUE
-                renderLetterShortcutPopup()
-            }
+            LetterShortcutStore.AddResult.ADDED -> dismissLetterShortcutPopup()
             LetterShortcutStore.AddResult.EMPTY -> shortcutEditorError = shortcutLabel("اكتب عبارة أولاً", "Enter a phrase first")
             LetterShortcutStore.AddResult.ALREADY_EXISTS -> shortcutEditorError = shortcutLabel("هذه العبارة موجودة", "This phrase already exists")
             LetterShortcutStore.AddResult.TOO_LONG -> shortcutEditorError = shortcutLabel("العبارة طويلة جدًا", "Phrase is too long")
