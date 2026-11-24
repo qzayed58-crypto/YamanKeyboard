@@ -26,9 +26,11 @@ import android.widget.Toast
 import androidx.core.content.ContextCompat
 import com.google.android.material.snackbar.Snackbar
 import com.yaman.keyboard.translate.GeminiTranslationClient
+import com.yaman.keyboard.translate.GroqTranslationClient
 import com.yaman.keyboard.translate.LocalTranslationEngine
 import com.yaman.keyboard.translate.TranslationApiKeySummary
 import com.yaman.keyboard.translate.TranslationApiKeyStore
+import com.yaman.keyboard.translate.TranslationApiProvider
 import com.yaman.keyboard.translate.TranslationLanguages
 import com.yaman.keyboard.translate.TranslationProvider
 import com.yaman.keyboard.translate.TranslationProviderPolicy
@@ -108,8 +110,12 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private var suggestionToolbarDismissed = false
     private var translationEngine: LocalTranslationEngine? = null
     private var geminiTranslationClient: GeminiTranslationClient? = null
+    private var groqTranslationClient: GroqTranslationClient? = null
     private val translationApiKeyStore by lazy { TranslationApiKeyStore(this) }
+    private val groqTranslationApiKeyStore by lazy { TranslationApiKeyStore(this, TranslationApiProvider.GROQ) }
     private var cachedTranslationApiKeySummaries: List<TranslationApiKeySummary> = emptyList()
+    private var cachedGeminiTranslationApiKeySummaries: List<TranslationApiKeySummary> = emptyList()
+    private var cachedGroqTranslationApiKeySummaries: List<TranslationApiKeySummary> = emptyList()
     private var translationKeyLookupTask: Future<*>? = null
     private val translationKeyLookupExecutor = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "yaman-translation-key-lookup").apply {
@@ -404,6 +410,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         runCatching { clipboard.removePrimaryClipChangedListener(clipboardChangedListener) }
         YamanSync.onRestoreApplied(null)
         stopDictation(refreshUi = false)
+        root?.dismissApiKeyEntryPopupsForServiceExit()
         voiceTranscriptionGeneration++
         voiceTranscriptionTask?.cancel(true)
         voiceTranscriptionTask = null
@@ -418,6 +425,8 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         translationEngine = null
         geminiTranslationClient?.close()
         geminiTranslationClient = null
+        groqTranslationClient?.close()
+        groqTranslationClient = null
         geminiAiClient?.close()
         geminiAiClient = null
         groundedGeminiAiClient?.close()
@@ -842,7 +851,6 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             if (voiceAudioRecorder != null) stopDictation(refreshUi = false)
             if (voiceTranscriptionInFlight) cancelVoiceTranscription()
         }
-        val panelWhenActionBegan = activePanel
         when (action) {
             "translation_selection" -> {
                 val parts = value.split('|', limit = 2)
@@ -1041,20 +1049,43 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                     .putBoolean("translation_api_free_tier_ack_v1", value == "true")
                     .apply()
             }
+            "translation_provider_select" -> {
+                val provider = TranslationApiProvider.fromStored(value)
+                cancelTranslation()
+                localPrefs.edit().putString(TranslationApiProvider.PREFERENCE_KEY, provider.storedValue).apply()
+                translationApiKeyStatus = if (prefs.appLanguage == "ar") {
+                    "تم اختيار ${provider.displayName}. لن تُرسل الطلبات إلى المزوّد الآخر."
+                } else {
+                    "${provider.displayName} selected. Requests will not be sent to the other provider."
+                }
+                reloadTranslationApiKeySummaries()
+            }
             "translation_key_add" -> {
-                val enteredKey = value.trim()
+                val parts = value.split('|', limit = 2)
+                val provider = if (parts.size == 2) TranslationApiProvider.fromStored(parts[0]) else selectedTranslationApiProvider()
+                val enteredKey = (if (parts.size == 2) parts[1] else parts[0]).trim()
                 if (enteredKey.isEmpty()) {
                     translationApiKeyStatus = if (prefs.appLanguage == "ar") "أدخل مفتاح API أولاً." else "Enter an API key first."
                 } else {
                     translationApiKeyStatus = if (prefs.appLanguage == "ar") "جارٍ التحقق من المفتاح…" else "Validating key…"
                     val managerGeneration = translationKeyManagerGeneration
-                    ensureGeminiTranslationClient().validateKey(enteredKey) { valid, error ->
+                    val validate: ((Boolean, String?) -> Unit) -> Unit = { callback ->
+                        when (provider) {
+                            TranslationApiProvider.GEMINI -> ensureGeminiTranslationClient().validateKey(enteredKey, callback)
+                            TranslationApiProvider.GROQ -> ensureGroqTranslationClient().validateKey(enteredKey, callback)
+                        }
+                    }
+                    validate { valid, error ->
                         mainHandler.post {
-                            if (managerGeneration != translationKeyManagerGeneration || activePanel != "translation_keys") return@post
+                            if (managerGeneration != translationKeyManagerGeneration || imeDestroyed) return@post
                             if (valid) {
-                                runCatching { translationApiKeyStore.addVerifiedKey(enteredKey) }
+                                runCatching { translationKeyStore(provider).addVerifiedKey(enteredKey) }
                                     .onSuccess {
-                                        translationApiKeyStatus = if (prefs.appLanguage == "ar") "تم التحقق واختيار المفتاح." else "Key validated and selected."
+                                        translationApiKeyStatus = if (prefs.appLanguage == "ar") {
+                                            "تم التحقق من مفتاح ${provider.displayName} واختياره."
+                                        } else {
+                                            "${provider.displayName} key validated and selected."
+                                        }
                                         reloadTranslationApiKeySummaries()
                                     }
                                     .onFailure {
@@ -1069,7 +1100,10 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 }
             }
             "translation_key_select" -> {
-                val selected = runCatching { translationApiKeyStore.select(value) }.getOrDefault(false)
+                val parts = value.split('|', limit = 2)
+                val provider = if (parts.size == 2) TranslationApiProvider.fromStored(parts[0]) else selectedTranslationApiProvider()
+                val id = if (parts.size == 2) parts[1] else parts[0]
+                val selected = runCatching { translationKeyStore(provider).select(id) }.getOrDefault(false)
                 if (selected) reloadTranslationApiKeySummaries()
                 translationApiKeyStatus = if (selected) {
                     if (prefs.appLanguage == "ar") "تم اختيار المفتاح." else "Key selected."
@@ -1078,7 +1112,10 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 }
             }
             "translation_key_delete" -> {
-                val deleted = runCatching { translationApiKeyStore.delete(value) }.getOrDefault(false)
+                val parts = value.split('|', limit = 2)
+                val provider = if (parts.size == 2) TranslationApiProvider.fromStored(parts[0]) else selectedTranslationApiProvider()
+                val id = if (parts.size == 2) parts[1] else parts[0]
+                val deleted = runCatching { translationKeyStore(provider).delete(id) }.getOrDefault(false)
                 if (deleted) reloadTranslationApiKeySummaries()
                 translationApiKeyStatus = if (deleted) {
                     if (prefs.appLanguage == "ar") "تم حذف المفتاح." else "Key deleted."
@@ -1233,9 +1270,6 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             "dismiss_harakat" -> harakat = false
             "close_panel" -> activePanel = null
         }
-        if (panelWhenActionBegan == "translation_keys" && activePanel != "translation_keys") {
-            translationKeyManagerGeneration++
-        }
         refresh()
         if (showOfflineNotice) showOfflineTranslationNotice()
     }
@@ -1283,6 +1317,9 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             apiKeys = cachedTranslationApiKeySummaries,
             apiKeyStatus = translationApiKeyStatus,
             apiFreeTierAcknowledged = localPrefs.getBoolean("translation_api_free_tier_ack_v1", false),
+            translationGeminiApiKeys = cachedGeminiTranslationApiKeySummaries,
+            translationGroqApiKeys = cachedGroqTranslationApiKeySummaries,
+            translationApiProvider = selectedTranslationApiProvider(),
             aiKeys = cachedAiApiKeySummaries,
             aiGeminiKeys = cachedGeminiAiApiKeySummaries,
             aiGroqKeys = cachedGroqAiApiKeySummaries,
@@ -1805,13 +1842,14 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         val targetTag = targetLanguage
         val targetName = TranslationLanguages.all.firstOrNull { it.code.equals(targetLanguage, ignoreCase = true) }
             ?.name ?: targetLanguage
+        val selectedApiProvider = selectedTranslationApiProvider()
         val hasAcknowledgedFreeTier = localPrefs.getBoolean("translation_api_free_tier_ack_v1", false)
         translationStatus = if (prefs.appLanguage == "ar") "جارٍ الترجمة…" else "Translating…"
         refresh()
 
         translationKeyLookupTask = try {
             translationKeyLookupExecutor.submit {
-                val selectedKey = runCatching { translationApiKeyStore.selectedKey() }
+                val selectedKey = runCatching { translationKeyStore(selectedApiProvider).selectedKey() }
                 mainHandler.post {
                     if (generation != translationGeneration || activePanel != "translate") return@post
                     if (selectedKey.isFailure) {
@@ -1825,8 +1863,9 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                     }
                     val key = selectedKey.getOrNull()
                     val provider = TranslationProviderPolicy.provider(
-                        hasSelectedValidatedKey = key != null,
-                        hasAcknowledgedFreeTier = hasAcknowledgedFreeTier,
+                        selectedApiProvider = selectedApiProvider,
+                        hasSelectedKey = key != null,
+                        hasAcknowledgedGeminiFreeTier = hasAcknowledgedFreeTier,
                     )
                     if (provider == TranslationProvider.ACKNOWLEDGEMENT_REQUIRED) {
                         translationStatus = if (prefs.appLanguage == "ar") {
@@ -1838,7 +1877,8 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                         return@post
                     }
                     translationStatus = when (provider) {
-                        TranslationProvider.USER_API -> if (prefs.appLanguage == "ar") "جارٍ الترجمة…" else "Translating…"
+                        TranslationProvider.GEMINI_API, TranslationProvider.GROQ_API ->
+                            if (prefs.appLanguage == "ar") "جارٍ الترجمة…" else "Translating…"
                         TranslationProvider.ACKNOWLEDGEMENT_REQUIRED -> return@post
                         TranslationProvider.MYMEMORY -> if (prefs.appLanguage == "ar") "جارٍ تحديد اللغة…" else "Detecting language…"
                     }
@@ -1872,6 +1912,11 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         showOfflineToast: Boolean,
         finishAfterTranslation: Boolean,
     ) {
+        val apiProvider = when (provider) {
+            TranslationProvider.GEMINI_API -> TranslationApiProvider.GEMINI
+            TranslationProvider.GROQ_API -> TranslationApiProvider.GROQ
+            else -> null
+        }
         val complete: (String?, String?) -> Unit = { translated, error ->
             mainHandler.post {
                 if (generation != translationGeneration || activePanel != "translate") return@post
@@ -1888,15 +1933,29 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                     translationStatus = ""
                     showOfflineNotice = showOfflineToast
                 } else {
-                    translationStatus = translationErrorText(error ?: "translation_failed")
+                    translationStatus = translationErrorText(error ?: "translation_failed", apiProvider)
                 }
                 refresh()
                 if (showOfflineNotice) showOfflineTranslationNotice()
             }
         }
         when (provider) {
-            TranslationProvider.USER_API -> {
+            TranslationProvider.GEMINI_API -> {
                 ensureGeminiTranslationClient().translate(
+                    key = requireNotNull(selectedKey),
+                    text = text,
+                    targetLanguage = targetName,
+                    onStatus = { state -> mainHandler.post {
+                        if (generation == translationGeneration && activePanel == "translate") {
+                            translationStatus = translationStatusText(state)
+                            refresh()
+                        }
+                    } },
+                    onComplete = complete,
+                )
+            }
+            TranslationProvider.GROQ_API -> {
+                ensureGroqTranslationClient().translate(
                     key = requireNotNull(selectedKey),
                     text = text,
                     targetLanguage = targetName,
@@ -1930,9 +1989,24 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private fun ensureTranslationEngine(): LocalTranslationEngine = translationEngine ?: LocalTranslationEngine(this).also { translationEngine = it }
     private fun ensureGeminiTranslationClient(): GeminiTranslationClient =
         geminiTranslationClient ?: GeminiTranslationClient().also { geminiTranslationClient = it }
+    private fun ensureGroqTranslationClient(): GroqTranslationClient =
+        groqTranslationClient ?: GroqTranslationClient().also { groqTranslationClient = it }
+
+    private fun selectedTranslationApiProvider(): TranslationApiProvider =
+        TranslationApiProvider.fromStored(localPrefs.getString(TranslationApiProvider.PREFERENCE_KEY, null))
+
+    private fun translationKeyStore(provider: TranslationApiProvider): TranslationApiKeyStore = when (provider) {
+        TranslationApiProvider.GEMINI -> translationApiKeyStore
+        TranslationApiProvider.GROQ -> groqTranslationApiKeyStore
+    }
 
     private fun reloadTranslationApiKeySummaries() {
-        cachedTranslationApiKeySummaries = runCatching { translationApiKeyStore.summaries() }.getOrDefault(emptyList())
+        cachedGeminiTranslationApiKeySummaries = runCatching { translationApiKeyStore.summaries() }.getOrDefault(emptyList())
+        cachedGroqTranslationApiKeySummaries = runCatching { groqTranslationApiKeyStore.summaries() }.getOrDefault(emptyList())
+        cachedTranslationApiKeySummaries = when (selectedTranslationApiProvider()) {
+            TranslationApiProvider.GEMINI -> cachedGeminiTranslationApiKeySummaries
+            TranslationApiProvider.GROQ -> cachedGroqTranslationApiKeySummaries
+        }
     }
 
     private fun cancelTranslation() {
@@ -1941,6 +2015,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         translationKeyLookupTask = null
         translationEngine?.cancel()
         geminiTranslationClient?.cancel()
+        groqTranslationClient?.cancel()
     }
 
     private fun finishTranslationDraft() {
@@ -2043,11 +2118,13 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         else -> state
     }
 
-    private fun translationErrorText(error: String): String = when (error) {
+    private fun translationErrorText(error: String, apiProvider: TranslationApiProvider? = null): String = when (error) {
         "unknown_source" -> if (prefs.appLanguage == "ar") "تعذّر تحديد لغة النص." else "Could not identify the text language."
         "unsupported_target" -> if (prefs.appLanguage == "ar") "هذه اللغة غير مدعومة." else "This language is not supported."
         "quota_exhausted" -> if (prefs.appLanguage == "ar") "تم بلوغ حد الاستخدام المتاح. توقفت الترجمة؛ أعد المحاولة بعد تجدد الحصة." else "The available quota was reached. Translation has stopped; try again after the quota resets."
-        "api_access_denied" -> if (prefs.appLanguage == "ar") "رفضت Google الطلب. تحقّق من صلاحية المفتاح وإعدادات مشروعك." else "Google rejected the request. Check the key and project access settings."
+        "api_access_denied" -> if (prefs.appLanguage == "ar") "رفض ${apiProvider?.displayName ?: "المزوّد"} الطلب. تحقّق من صلاحية المفتاح وإعداداته." else "${apiProvider?.displayName ?: "The provider"} rejected the request. Check the selected key and access settings."
+        "model_unavailable" -> if (prefs.appLanguage == "ar") "النموذج المحدد غير متاح لهذا المفتاح. لم يتم التحويل إلى مزوّد آخر." else "The selected model is unavailable for this key. No other provider was used."
+        "service_unavailable" -> if (prefs.appLanguage == "ar") "خدمة ${apiProvider?.displayName ?: "الترجمة"} غير متاحة مؤقتًا." else "${apiProvider?.displayName ?: "The translation service"} is temporarily unavailable."
         "request_timeout" -> if (prefs.appLanguage == "ar") "استغرق طلب الترجمة وقتًا أطول من المهلة المحددة. أعد المحاولة." else "The translation request timed out. Please try again."
         "request_rejected" -> if (prefs.appLanguage == "ar") "تعذّر قبول طلب الترجمة." else "The translation request was rejected."
         "network_unavailable" -> ""

@@ -55,6 +55,7 @@ internal class AiApiKeySettingsPopup(
     private var keyInput: EditText? = null
     private var keyDoneButton: View? = null
     private var keyPasteButton: View? = null
+    private var keyCancelButton: View? = null
     private var keyInputFocused = false
     private var suppressDismissCallback = false
     private var entryModeActive = false
@@ -67,6 +68,7 @@ internal class AiApiKeySettingsPopup(
     internal val entryContentForTesting: View? get() = entryPopup?.contentView
     internal val doneButtonForTesting: View? get() = keyDoneButton
     internal val pasteButtonForTesting: View? get() = keyPasteButton
+    internal val cancelButtonForTesting: View? get() = keyCancelButton
     internal val isEntryPopupFocusableForTesting: Boolean get() = entryPopup?.isFocusable == true
 
     private fun dp(value: Int) = (value * context.resources.displayMetrics.density + 0.5f).toInt()
@@ -102,8 +104,10 @@ internal class AiApiKeySettingsPopup(
         val end = maxOf(rawStart, rawEnd).coerceAtMost(editable.length)
         when (action) {
             is KeyAction.Text -> {
+                val oldLength = editable.length
                 editable.replace(start, end, action.text)
-                input.setSelection(start + action.text.length)
+                val insertedLength = editable.length - (oldLength - (end - start))
+                input.setSelection((start + insertedLength).coerceAtMost(editable.length))
             }
             KeyAction.Space -> {
                 editable.replace(start, end, " ")
@@ -135,6 +139,7 @@ internal class AiApiKeySettingsPopup(
         keyInput = null
         keyDoneButton = null
         keyPasteButton = null
+        keyCancelButton = null
         keyInputFocused = false
     }
 
@@ -331,6 +336,7 @@ internal class AiApiKeySettingsPopup(
                 android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
             imeOptions = EditorInfo.IME_ACTION_DONE
             setSingleLine(true)
+            filters = filters + ApiKeyInputFilter()
             showSoftInputOnFocus = false
             isFocusable = true
             isFocusableInTouchMode = true
@@ -374,8 +380,10 @@ internal class AiApiKeySettingsPopup(
         keyPasteButton = actionButton(label("لصق", "Paste"), colors.special, colors.text) {
             pasteLatestClipboardText(context, input)
         }
-        actions.addView(keyDoneButton, LinearLayout.LayoutParams(0, dp(38), 1f).apply { marginEnd = dp(4) })
-        actions.addView(keyPasteButton, LinearLayout.LayoutParams(0, dp(38), 1f).apply { marginStart = dp(4) })
+        keyCancelButton = actionButton(label("إلغاء", "Cancel"), colors.special, colors.text) { cancelKeyEntry() }
+        actions.addView(keyDoneButton, LinearLayout.LayoutParams(0, dp(38), 1f).apply { marginEnd = dp(3) })
+        actions.addView(keyPasteButton, LinearLayout.LayoutParams(0, dp(38), 1f).apply { setMargins(dp(3), 0, dp(3), 0) })
+        actions.addView(keyCancelButton, LinearLayout.LayoutParams(0, dp(38), 1f).apply { marginStart = dp(3) })
         panel.addView(actions, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(38)))
         val width = minOf(dp(320), context.resources.displayMetrics.widthPixels - dp(28)).coerceAtLeast(dp(220))
         val popup = PopupWindow(panel, width, LinearLayout.LayoutParams.WRAP_CONTENT, false).apply {
@@ -388,6 +396,7 @@ internal class AiApiKeySettingsPopup(
                 keyInput = null
                 keyDoneButton = null
                 keyPasteButton = null
+                keyCancelButton = null
                 entryPopup = null
                 val notify = entryModeActive
                 entryModeActive = false
@@ -411,6 +420,12 @@ internal class AiApiKeySettingsPopup(
         val activePopup = entryPopup
         activePopup?.dismiss()
         if (entered.isNotBlank()) onAddKey(entryProvider, entered)
+    }
+
+    private fun cancelKeyEntry() {
+        keyInput?.text?.clear()
+        keyInputFocused = false
+        entryPopup?.dismiss()
     }
 
     private fun actionButton(caption: String, backgroundColor: Int, foregroundColor: Int, action: () -> Unit) =

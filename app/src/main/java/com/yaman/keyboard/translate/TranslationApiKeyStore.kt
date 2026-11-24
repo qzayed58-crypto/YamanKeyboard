@@ -25,8 +25,11 @@ data class TranslationApiKeySummary(
  * Stores user-provided keys encrypted at rest with an Android Keystore AES-GCM key.
  * The ciphertext lives under noBackupFilesDir and is never written to preferences or logs.
  */
-class TranslationApiKeyStore(context: Context) {
-    private val file = File(context.noBackupFilesDir, FILE_NAME)
+class TranslationApiKeyStore(
+    context: Context,
+    private val provider: TranslationApiProvider = TranslationApiProvider.GEMINI,
+) {
+    private val file = File(context.noBackupFilesDir, provider.keyFileName)
     private val lock = Any()
 
     fun summaries(): List<TranslationApiKeySummary> = synchronized(lock) {
@@ -85,7 +88,7 @@ class TranslationApiKeyStore(context: Context) {
         val ciphertext = bytes.copyOfRange(IV_LENGTH, bytes.size)
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.DECRYPT_MODE, getOrCreateKey(), GCMParameterSpec(TAG_BITS, iv))
-        cipher.updateAAD(AAD.toByteArray(Charsets.UTF_8))
+        cipher.updateAAD(provider.keyAad.toByteArray(Charsets.UTF_8))
         val json = JSONObject(String(cipher.doFinal(ciphertext), Charsets.UTF_8))
         val keys = mutableListOf<Entry>()
         val stored = json.optJSONArray("keys") ?: JSONArray()
@@ -111,10 +114,10 @@ class TranslationApiKeyStore(context: Context) {
         }
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
-        cipher.updateAAD(AAD.toByteArray(Charsets.UTF_8))
+        cipher.updateAAD(provider.keyAad.toByteArray(Charsets.UTF_8))
         val encrypted = cipher.doFinal(json.toString().toByteArray(Charsets.UTF_8))
         val bytes = cipher.iv + encrypted
-        val temporary = File(file.parentFile, "$FILE_NAME.tmp")
+        val temporary = File(file.parentFile, "${provider.keyFileName}.tmp")
         FileOutputStream(temporary).use { stream ->
             stream.write(bytes)
             stream.fd.sync()
@@ -131,11 +134,11 @@ class TranslationApiKeyStore(context: Context) {
 
     private fun getOrCreateKey(): SecretKey = synchronized(KEY_LOCK) {
         val keyStore = KeyStore.getInstance(ANDROID_KEY_STORE).apply { load(null) }
-        (keyStore.getKey(KEY_ALIAS, null) as? SecretKey)?.let { return@synchronized it }
+        (keyStore.getKey(provider.keyAlias, null) as? SecretKey)?.let { return@synchronized it }
         val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEY_STORE)
         generator.init(
             KeyGenParameterSpec.Builder(
-                KEY_ALIAS,
+                provider.keyAlias,
                 KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
             )
                 .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
@@ -150,13 +153,10 @@ class TranslationApiKeyStore(context: Context) {
     private fun mask(key: String): String = "••••" + key.takeLast(4)
 
     companion object {
-        private const val FILE_NAME = "translation_api_keys.enc"
         private const val ANDROID_KEY_STORE = "AndroidKeyStore"
-        private const val KEY_ALIAS = "yaman_translation_api_keys_v1"
         private const val TRANSFORMATION = "AES/GCM/NoPadding"
         private const val IV_LENGTH = 12
         private const val TAG_BITS = 128
-        private const val AAD = "com.yaman.keyboard.translation-keys.v1"
         private val KEY_LOCK = Any()
     }
 }

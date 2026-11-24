@@ -47,18 +47,29 @@ class GeminiTranslationProtocolTest {
         assertEquals(null, GeminiTranslationProtocol.normalizeTranslationOnlyText(" \n "))
     }
 
-    @Test fun selectedApiKeyRequiresFreeTierAcknowledgementAndNoKeyKeepsMyMemory() {
+    @Test fun selectedGeminiKeyRequiresFreeTierAcknowledgementAndNoKeyKeepsMyMemory() {
         assertEquals(
             TranslationProvider.ACKNOWLEDGEMENT_REQUIRED,
-            TranslationProviderPolicy.provider(hasSelectedValidatedKey = true, hasAcknowledgedFreeTier = false),
+            TranslationProviderPolicy.provider(TranslationApiProvider.GEMINI, hasSelectedKey = true, hasAcknowledgedGeminiFreeTier = false),
         )
         assertEquals(
-            TranslationProvider.USER_API,
-            TranslationProviderPolicy.provider(hasSelectedValidatedKey = true, hasAcknowledgedFreeTier = true),
+            TranslationProvider.GEMINI_API,
+            TranslationProviderPolicy.provider(TranslationApiProvider.GEMINI, hasSelectedKey = true, hasAcknowledgedGeminiFreeTier = true),
         )
         assertEquals(
             TranslationProvider.MYMEMORY,
-            TranslationProviderPolicy.provider(hasSelectedValidatedKey = false, hasAcknowledgedFreeTier = false),
+            TranslationProviderPolicy.provider(TranslationApiProvider.GEMINI, hasSelectedKey = false, hasAcknowledgedGeminiFreeTier = false),
+        )
+    }
+
+    @Test fun groqIsIndependentFromGeminiAcknowledgementAndNoKeyDoesNotSelectTheOtherApiProvider() {
+        assertEquals(
+            TranslationProvider.GROQ_API,
+            TranslationProviderPolicy.provider(TranslationApiProvider.GROQ, hasSelectedKey = true, hasAcknowledgedGeminiFreeTier = false),
+        )
+        assertEquals(
+            TranslationProvider.MYMEMORY,
+            TranslationProviderPolicy.provider(TranslationApiProvider.GROQ, hasSelectedKey = false, hasAcknowledgedGeminiFreeTier = true),
         )
     }
 
@@ -67,8 +78,8 @@ class GeminiTranslationProtocolTest {
         assertEquals("quota_exhausted", GeminiTranslationProtocol.httpError(403, "RESOURCE_EXHAUSTED: quota exceeded"))
         assertEquals("api_access_denied", GeminiTranslationProtocol.httpError(403, "PERMISSION_DENIED"))
         assertEquals(
-            TranslationProvider.USER_API,
-            TranslationProviderPolicy.provider(hasSelectedValidatedKey = true, hasAcknowledgedFreeTier = true),
+            TranslationProvider.GEMINI_API,
+            TranslationProviderPolicy.provider(TranslationApiProvider.GEMINI, hasSelectedKey = true, hasAcknowledgedGeminiFreeTier = true),
         )
     }
 }

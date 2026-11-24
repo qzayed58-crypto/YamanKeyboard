@@ -36,6 +36,7 @@ import com.yaman.keyboard.ai.AiAnswerProvider
 import com.yaman.keyboard.ai.AiAnswerDirectionPolicy
 import com.yaman.keyboard.translate.LocalTranslationEngine
 import com.yaman.keyboard.translate.TranslationApiKeySummary
+import com.yaman.keyboard.translate.TranslationApiProvider
 import com.yaman.keyboard.translate.TranslationLanguages
 import com.yaman.keyboard.ai.AiApiKeySummary
 import com.yaman.keyboard.ai.AiAnswerStyle
@@ -65,6 +66,7 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
     internal val translationKeysPageForTesting: View? get() = translationKeysPage
     internal val translationApiKeyDoneButtonForTesting: View? get() = translationApiKeyDoneButton
     internal val translationApiKeyPasteButtonForTesting: View? get() = translationApiKeyPasteButton
+    internal val translationApiKeyCancelButtonForTesting: View? get() = translationApiKeyCancelButton
     internal val translationKeyEntryContentForTesting: View? get() = translationKeyEntryPopup?.contentView
     internal val translationKeyEntryFocusableForTesting: Boolean get() = translationKeyEntryPopup?.isFocusable == true
     internal fun showTranslationApiKeyEntryForTesting() = showTranslationApiKeyEntryPopup()
@@ -155,6 +157,7 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
     internal val aiApiKeyEntryContentForTesting: View? get() = aiApiKeySettingsPopup?.entryContentForTesting
     internal val aiApiKeyDoneButtonForTesting: View? get() = aiApiKeySettingsPopup?.doneButtonForTesting
     internal val aiApiKeyPasteButtonForTesting: View? get() = aiApiKeySettingsPopup?.pasteButtonForTesting
+    internal val aiApiKeyCancelButtonForTesting: View? get() = aiApiKeySettingsPopup?.cancelButtonForTesting
     internal val aiApiKeyEntryFocusableForTesting: Boolean get() = aiApiKeySettingsPopup?.isEntryPopupFocusableForTesting == true
     internal val voiceApiKeyInputForTesting: EditText? get() = voiceSettingsPopup?.keyInputForTesting
     internal val voiceApiKeyEntryPopupShowingForTesting: Boolean get() = voiceSettingsPopup?.isEntryPopupShowingForTesting == true
@@ -233,6 +236,9 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
     private var calculatorShowSteps = false
     private var calculatorTextDirection = CalculatorTextDirection.LTR
     private var translationApiKeys: List<TranslationApiKeySummary> = emptyList()
+    private var translationGeminiApiKeys: List<TranslationApiKeySummary> = emptyList()
+    private var translationGroqApiKeys: List<TranslationApiKeySummary> = emptyList()
+    private var translationApiProvider = TranslationApiProvider.GEMINI
     private var translationApiKeyStatus = ""
     private var translationApiFreeTierAcknowledged = false
     private var translationKeysPage: LinearLayout? = null
@@ -249,6 +255,8 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
     private var translationApiKeyInput: EditText? = null
     private var translationApiKeyDoneButton: View? = null
     private var translationApiKeyPasteButton: View? = null
+    private var translationApiKeyCancelButton: View? = null
+    private var translationKeyEntryProvider = TranslationApiProvider.GEMINI
     private var translationApiKeyInputFocused = false
     private var suggestionsNow: List<String> = emptyList()
     private var clipboardSuggestionNow: String? = null
@@ -458,6 +466,9 @@ private val specialColor get() = colors.special
         apiKeys: List<TranslationApiKeySummary> = emptyList(),
         apiKeyStatus: String = "",
         apiFreeTierAcknowledged: Boolean = false,
+        translationGeminiApiKeys: List<TranslationApiKeySummary> = emptyList(),
+        translationGroqApiKeys: List<TranslationApiKeySummary> = emptyList(),
+        translationApiProvider: TranslationApiProvider = TranslationApiProvider.GEMINI,
         aiKeys: List<AiApiKeySummary> = emptyList(),
         aiGeminiKeys: List<AiApiKeySummary> = emptyList(),
         aiGroqKeys: List<AiApiKeySummary> = emptyList(),
@@ -493,6 +504,13 @@ private val specialColor get() = colors.special
         translationSelectionEnd = selectionEnd.coerceIn(0, draft.length)
         translationStatus = translateStatus
         translationApiKeys = apiKeys
+        this.translationGeminiApiKeys = translationGeminiApiKeys.ifEmpty {
+            if (translationApiProvider == TranslationApiProvider.GEMINI) apiKeys else emptyList()
+        }
+        this.translationGroqApiKeys = translationGroqApiKeys.ifEmpty {
+            if (translationApiProvider == TranslationApiProvider.GROQ) apiKeys else emptyList()
+        }
+        this.translationApiProvider = translationApiProvider
         translationApiKeyStatus = apiKeyStatus
         translationApiFreeTierAcknowledged = apiFreeTierAcknowledged
         aiApiKeySummaries = aiKeys
@@ -554,19 +572,20 @@ private val specialColor get() = colors.special
             googleSearchUrlEditor = null
             googleSearchUrlEditorBody = null
         }
-        if (panel != "translation_keys") {
+        if (panel != "translation_keys" && !translationKeyEntryMode) {
             translationKeyEntryMode = false
             translationKeyEntryPopup?.dismiss()
             translationKeyEntryPopup = null
             translationApiKeyInput = null
             translationApiKeyDoneButton = null
             translationApiKeyPasteButton = null
+            translationApiKeyCancelButton = null
             translationApiKeyInputFocused = false
             translationKeysPage = null
             translationKeysPageContent = null
             translationKeysScroll = null
         }
-        if (panel != "ai_api_keys") {
+        if (panel != "ai_api_keys" && !aiKeyEntryMode) {
             aiKeyEntryMode = false
             aiApiKeySettingsPopup?.destroy()
             aiApiKeySettingsPopup = null
@@ -684,6 +703,21 @@ private val specialColor get() = colors.special
         aiAnswerProvider = provider
         aiApiKeySettingsPopup?.update(geminiKeys, groqKeys, status, provider)
         if (selectedPanel == "ai_api_keys" && !aiKeyEntryMode && aiApiKeySettingsPopup?.isSettingsPopupShowingForTesting != true) renderBody()
+    }
+
+    fun dismissApiKeyEntryPopupsForServiceExit() {
+        translationKeyEntryMode = false
+        translationApiKeyInputFocused = false
+        translationKeyEntryPopup?.dismiss()
+        translationKeyEntryPopup = null
+        translationApiKeyInput?.text?.clear()
+        translationApiKeyInput = null
+        translationApiKeyDoneButton = null
+        translationApiKeyPasteButton = null
+        translationApiKeyCancelButton = null
+        aiKeyEntryMode = false
+        aiApiKeySettingsPopup?.destroy()
+        aiApiKeySettingsPopup = null
     }
 
     fun showVoiceTranscriptionSettings() {
@@ -2662,6 +2696,15 @@ private val specialColor get() = colors.special
         val scroll = translationKeysScroll
         val oldScrollY = scroll?.scrollY ?: 0
         content.removeAllViews()
+        if (translationApiKeyStatus.isNotBlank()) {
+            content.addView(TextView(context).apply {
+                text = translationApiKeyStatus
+                textSize = 12f
+                gravity = Gravity.CENTER
+                setTextColor(mutedColor)
+                setPadding(dp(4), dp(3), dp(4), dp(5))
+            }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        }
         val card = LinearLayout(context).apply {
             orientation = VERTICAL
             layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
@@ -2673,15 +2716,12 @@ private val specialColor get() = colors.special
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
         }, LayoutParams(LayoutParams.MATCH_PARENT, dp(28)))
-        if (translationApiKeyStatus.isNotBlank()) {
-            card.addView(TextView(context).apply {
-                text = translationApiKeyStatus
-                textSize = 12f
-                gravity = Gravity.CENTER
-                setTextColor(mutedColor)
-                setPadding(dp(4), dp(3), dp(4), dp(5))
-            }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-        }
+        card.addView(actionButton(
+            if (translationApiProvider == TranslationApiProvider.GEMINI) label("✓ المزوّد النشط", "✓ Active provider") else label("استخدام Gemini", "Use Gemini"),
+            if (translationApiProvider == TranslationApiProvider.GEMINI) accent else specialColor,
+            if (translationApiProvider == TranslationApiProvider.GEMINI) Color.WHITE else textColor,
+        ) { listener.onUiAction("translation_provider_select", TranslationApiProvider.GEMINI.storedValue) },
+            LayoutParams(LayoutParams.MATCH_PARENT, dp(36)).apply { bottomMargin = dp(5) })
         card.addView(TextView(context).apply {
             text = label(
                 "يُتحقّق من المفتاح دون إرسال نص ترجمة. لا يُرسل النص إلا عند ضغط «تم» في لوحة الترجمة.",
@@ -2773,10 +2813,10 @@ private val specialColor get() = colors.special
         })
         val addRow = LinearLayout(context).apply { gravity = Gravity.CENTER }
         addRow.addView(actionButton(label("+ إضافة مفتاح", "+ Add key"), accent, Color.WHITE) {
-            showTranslationApiKeyEntryPopup()
+            showTranslationApiKeyEntryPopup(TranslationApiProvider.GEMINI)
         }, LayoutParams(dp(148), dp(36)))
         card.addView(addRow, LayoutParams(LayoutParams.MATCH_PARENT, dp(40)))
-        if (translationApiKeys.isEmpty()) {
+        if (translationGeminiApiKeys.isEmpty()) {
             card.addView(TextView(context).apply {
                 text = label("لم تتم إضافة مفاتيح بعد.", "No keys added yet.")
                 textSize = 13f
@@ -2785,7 +2825,7 @@ private val specialColor get() = colors.special
                 setPadding(dp(4), dp(9), dp(4), dp(9))
             }, LayoutParams(LayoutParams.MATCH_PARENT, dp(48)))
         } else {
-            translationApiKeys.forEach { item ->
+            translationGeminiApiKeys.forEach { item ->
                 val row = LinearLayout(context).apply {
                     orientation = HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
@@ -2799,13 +2839,13 @@ private val specialColor get() = colors.special
                     )
                     isClickable = true
                     isFocusable = true
-                    setOnClickListener { listener.onUiAction("translation_key_select", item.id) }
+                    setOnClickListener { listener.onUiAction("translation_key_select", "${TranslationApiProvider.GEMINI.storedValue}|${item.id}") }
                 }
                 row.addView(actionButton(
-                    if (item.selected) label("✓ نشط", "✓ Active") else label("اختيار", "Select"),
+                    if (item.selected) label("✓ محدد", "✓ Selected") else label("اختيار", "Select"),
                     if (item.selected) accent else specialColor,
                     if (item.selected) Color.WHITE else textColor,
-                ) { listener.onUiAction("translation_key_select", item.id) }, LayoutParams(dp(82), dp(36)))
+                ) { listener.onUiAction("translation_key_select", "${TranslationApiProvider.GEMINI.storedValue}|${item.id}") }, LayoutParams(dp(82), dp(36)))
                 row.addView(TextView(context).apply {
                     text = item.maskedKey
                     textSize = 14f
@@ -2814,7 +2854,7 @@ private val specialColor get() = colors.special
                     typeface = Typeface.MONOSPACE
                 }, LayoutParams(0, dp(42), 1f))
                 row.addView(actionButton("×", Color.TRANSPARENT, Color.parseColor("#E5484D")) {
-                    listener.onUiAction("translation_key_delete", item.id)
+                    listener.onUiAction("translation_key_delete", "${TranslationApiProvider.GEMINI.storedValue}|${item.id}")
                 }, LayoutParams(dp(38), dp(38)))
                 card.addView(row, LayoutParams(LayoutParams.MATCH_PARENT, dp(48)).apply {
                     setMargins(0, dp(2), 0, dp(2))
@@ -2824,6 +2864,7 @@ private val specialColor get() = colors.special
         content.addView(card, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
             setMargins(0, dp(3), 0, dp(4))
         })
+        renderGroqTranslationCard(content)
         scroll?.let { scrollView ->
             scrollView.post {
                 scrollView.scrollTo(0, oldScrollY.coerceAtMost((content.height - scrollView.height).coerceAtLeast(0)))
@@ -2831,8 +2872,87 @@ private val specialColor get() = colors.special
         }
     }
 
-    private fun showTranslationApiKeyEntryPopup() {
+    private fun renderGroqTranslationCard(content: LinearLayout) {
+        val active = translationApiProvider == TranslationApiProvider.GROQ
+        val card = LinearLayout(context).apply {
+            orientation = VERTICAL
+            layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+            setPadding(dp(9), dp(7), dp(9), dp(8))
+            background = roundedStroke(panelColor, 14, withAlpha(textColor, 58), dp(1))
+        }
+        card.addView(title(label("Groq API", "Groq API")).apply {
+            textSize = 14f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+        }, LayoutParams(LayoutParams.MATCH_PARENT, dp(28)))
+        card.addView(actionButton(
+            if (active) label("✓ المزوّد النشط", "✓ Active provider") else label("استخدام Groq", "Use Groq"),
+            if (active) accent else specialColor,
+            if (active) Color.WHITE else textColor,
+        ) { listener.onUiAction("translation_provider_select", TranslationApiProvider.GROQ.storedValue) },
+            LayoutParams(LayoutParams.MATCH_PARENT, dp(36)).apply { bottomMargin = dp(5) })
+        card.addView(TextView(context).apply {
+            text = label(
+                "يُتحقّق من المفتاح دون إرسال نص الترجمة. عند الاختيار، تُرسل طلبات الترجمة إلى Groq فقط؛ ولا يحدث تحويل إلى Gemini عند الخطأ.",
+                "The key is checked without sending translation text. When selected, translation requests go only to Groq; errors never switch to Gemini.",
+            )
+            textSize = 11f
+            gravity = Gravity.CENTER
+            setTextColor(mutedColor)
+            setPadding(dp(4), dp(2), dp(4), dp(6))
+        }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        val addRow = LinearLayout(context).apply { gravity = Gravity.CENTER }
+        addRow.addView(actionButton(label("+ إضافة مفتاح", "+ Add key"), accent, Color.WHITE) {
+            showTranslationApiKeyEntryPopup(TranslationApiProvider.GROQ)
+        }, LayoutParams(dp(148), dp(36)))
+        card.addView(addRow, LayoutParams(LayoutParams.MATCH_PARENT, dp(40)))
+        if (translationGroqApiKeys.isEmpty()) {
+            card.addView(TextView(context).apply {
+                text = label("لم تتم إضافة مفاتيح بعد.", "No keys added yet.")
+                textSize = 13f
+                gravity = Gravity.CENTER
+                setTextColor(mutedColor)
+                setPadding(dp(4), dp(9), dp(4), dp(9))
+            }, LayoutParams(LayoutParams.MATCH_PARENT, dp(48)))
+        } else {
+            translationGroqApiKeys.forEach { item ->
+                val row = LinearLayout(context).apply {
+                    orientation = HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+                    setPadding(dp(5), dp(3), dp(5), dp(3))
+                    background = roundedStroke(keyColor, 10, if (item.selected) accent else withAlpha(textColor, 24), dp(if (item.selected) 2 else 1))
+                    isClickable = true
+                    isFocusable = true
+                    setOnClickListener { listener.onUiAction("translation_key_select", "${TranslationApiProvider.GROQ.storedValue}|${item.id}") }
+                }
+                val selectedValue = "${TranslationApiProvider.GROQ.storedValue}|${item.id}"
+                row.addView(actionButton(
+                    if (item.selected) label("✓ محدد", "✓ Selected") else label("اختيار", "Select"),
+                    if (item.selected) accent else specialColor,
+                    if (item.selected) Color.WHITE else textColor,
+                ) { listener.onUiAction("translation_key_select", selectedValue) }, LayoutParams(dp(82), dp(36)))
+                row.addView(TextView(context).apply {
+                    text = item.maskedKey
+                    textSize = 14f
+                    gravity = Gravity.CENTER
+                    setTextColor(textColor)
+                    typeface = Typeface.MONOSPACE
+                }, LayoutParams(0, dp(42), 1f))
+                row.addView(actionButton("×", Color.TRANSPARENT, Color.parseColor("#E5484D")) {
+                    listener.onUiAction("translation_key_delete", selectedValue)
+                }, LayoutParams(dp(38), dp(38)))
+                card.addView(row, LayoutParams(LayoutParams.MATCH_PARENT, dp(48)).apply { setMargins(0, dp(2), 0, dp(2)) })
+            }
+        }
+        content.addView(card, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+            setMargins(0, dp(3), 0, dp(4))
+        })
+    }
+
+    private fun showTranslationApiKeyEntryPopup(provider: TranslationApiProvider = translationApiProvider) {
         if (translationKeyEntryPopup?.isShowing == true) return
+        translationKeyEntryProvider = provider
         translationKeyEntryMode = true
         renderBody()
         val content = LinearLayout(context).apply {
@@ -2853,6 +2973,7 @@ private val specialColor get() = colors.special
                 android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
             imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_DONE
             setSingleLine(true)
+            filters = filters + ApiKeyInputFilter()
             showSoftInputOnFocus = false
             isFocusable = true
             isFocusableInTouchMode = true
@@ -2877,15 +2998,25 @@ private val specialColor get() = colors.special
             input.text?.clear()
             translationApiKeyInputFocused = false
             translationKeyEntryPopup?.dismiss()
-            if (entered.isNotBlank()) listener.onUiAction("translation_key_add", entered)
+            if (entered.isNotBlank()) listener.onUiAction(
+                "translation_key_add",
+                "${translationKeyEntryProvider.storedValue}|$entered",
+            )
         }
         translationApiKeyDoneButton = done
         val paste = actionButton(label("لصق", "Paste"), specialColor, textColor) {
             pasteLatestClipboardText(context, input)
         }
         translationApiKeyPasteButton = paste
-        actions.addView(done, LayoutParams(0, dp(40), 1f).apply { marginEnd = dp(4) })
-        actions.addView(paste, LayoutParams(0, dp(40), 1f).apply { marginStart = dp(4) })
+        val cancel = actionButton(label("إلغاء", "Cancel"), specialColor, textColor) {
+            input.text?.clear()
+            translationApiKeyInputFocused = false
+            translationKeyEntryPopup?.dismiss()
+        }
+        translationApiKeyCancelButton = cancel
+        actions.addView(done, LayoutParams(0, dp(40), 1f).apply { marginEnd = dp(3) })
+        actions.addView(paste, LayoutParams(0, dp(40), 1f).apply { setMargins(dp(3), 0, dp(3), 0) })
+        actions.addView(cancel, LayoutParams(0, dp(40), 1f).apply { marginStart = dp(3) })
         content.addView(actions, LayoutParams(LayoutParams.MATCH_PARENT, dp(40)))
         val popupWidth = minOf(dp(330), resources.displayMetrics.widthPixels - dp(28)).coerceAtLeast(dp(220))
         val popup = PopupWindow(content, popupWidth, LayoutParams.WRAP_CONTENT, false).apply {
@@ -2900,6 +3031,7 @@ private val specialColor get() = colors.special
             translationApiKeyInput = null
             translationApiKeyDoneButton = null
             translationApiKeyPasteButton = null
+            translationApiKeyCancelButton = null
             translationKeyEntryPopup = null
             if (translationKeyEntryMode) {
                 translationKeyEntryMode = false
@@ -2924,8 +3056,10 @@ private val specialColor get() = colors.special
         val end = maxOf(input.selectionStart.coerceAtLeast(0), input.selectionEnd.coerceAtLeast(0)).coerceAtMost(editable.length)
         when (action) {
             is KeyAction.Text -> {
+                val oldLength = editable.length
                 editable.replace(start, end, action.text)
-                input.setSelection(start + action.text.length)
+                val insertedLength = editable.length - (oldLength - (end - start))
+                input.setSelection((start + insertedLength).coerceAtMost(editable.length))
             }
             KeyAction.Space -> {
                 editable.replace(start, end, " ")

@@ -2,10 +2,38 @@ package com.yaman.keyboard.ime
 
 import android.content.ClipboardManager
 import android.content.Context
+import android.text.InputFilter
+import android.text.Spanned
 import android.view.Gravity
 import android.view.View
 import android.widget.EditText
 import android.widget.PopupWindow
+
+/** Removes code points in the Arabic Unicode script, preserving all other API-key characters. */
+internal object ApiKeyInputPolicy {
+    fun withoutArabic(source: CharSequence): String {
+        val result = StringBuilder(source.length)
+        var index = 0
+        while (index < source.length) {
+            val codePoint = Character.codePointAt(source, index)
+            val count = Character.charCount(codePoint)
+            if (Character.UnicodeScript.of(codePoint) != Character.UnicodeScript.ARABIC) {
+                result.append(source, index, index + count)
+            }
+            index += count
+        }
+        return result.toString()
+    }
+}
+
+/** Android input filter used by both hardware/custom typing and clipboard replacement paths. */
+internal class ApiKeyInputFilter : InputFilter {
+    override fun filter(source: CharSequence, start: Int, end: Int, dest: Spanned, dstart: Int, dend: Int): CharSequence? {
+        val requested = source.subSequence(start, end)
+        val accepted = ApiKeyInputPolicy.withoutArabic(requested)
+        return if (accepted.length == end - start) null else accepted
+    }
+}
 
 /** Inserts clipboard text directly into a key field without routing it through the host editor. */
 internal fun pasteLatestClipboardText(context: Context, input: EditText) {
@@ -22,7 +50,7 @@ internal fun pasteLatestClipboardText(context: Context, input: EditText) {
     val start = minOf(selectionStart, selectionEnd).coerceIn(0, editable.length)
     val end = maxOf(selectionStart, selectionEnd).coerceIn(0, editable.length)
     editable.replace(start, end, text)
-    input.setSelection((start + text.length).coerceIn(0, editable.length))
+    input.setSelection((start + ApiKeyInputPolicy.withoutArabic(text).length).coerceIn(0, editable.length))
 }
 
 /** Shows the entry above the keyboard's top row, just like the phrase editor. */
