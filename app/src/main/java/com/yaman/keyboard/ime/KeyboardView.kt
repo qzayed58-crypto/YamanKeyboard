@@ -297,10 +297,10 @@ class KeyboardView(context: android.content.Context) : View(context) {
         }
         textPaint.textSize = dp(if (upperMark == null) size else size * 0.70f)
         if (upperMark != null) {
-            val upperMarkOffset = dp(size * 0.32f)
-            // The previous adjustment moved the shadda down by 0.24×size; add about twice
-            // that movement again, but keep the visible glyph ink inside its keycap.
-            val shaddaOffset = dp(size * 0.72f)
+            // Move the upper marks down one prior step (0.24×size), and keep the shadda
+            // only one step below its previous 0.24×size position.
+            val upperMarkOffset = dp(size * 0.08f)
+            val shaddaOffset = dp(size * 0.48f)
             drawCenteredMark(canvas, upperMark, centerX, centerY - upperMarkOffset)
             drawCenteredMark(canvas, "\u0651", centerX, centerY + shaddaOffset, bounds)
             return
