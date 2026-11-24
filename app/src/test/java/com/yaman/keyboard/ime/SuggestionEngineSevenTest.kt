@@ -55,6 +55,24 @@ class SuggestionEngineSevenTest {
         assertEquals(lastSeven, result)
     }
 
+    @Test fun englishBundledSuggestionsUseTheFullAvailableContextAndBackOffToLongerMatchesFirst() {
+        val context = "we are planning to visit the new museum this weekend"
+        val fullEngine = SuggestionEngine.defaultForTests(
+            englishNextWords = mapOf(
+                context to listOf("together"),
+                "museum this weekend" to listOf("again"),
+                "weekend" to listOf("soon"),
+            ),
+        )
+        val result = fullEngine.suggest(
+            prefix = "",
+            beforeWord = "$context ",
+            language = Lang.EN,
+            maxSuggestions = 7,
+        )
+        assertEquals(listOf("together", "again", "soon"), result.take(3))
+    }
+
     @Test fun hiddenRecentCandidateIsNotReintroducedFromFrequencyOrBundledSources() {
         val lastSeven = listOf("اليوم", "المدرسة", "العمل", "بخير", "جيد", "البيت", "غدا")
         val hidden = "العمل"

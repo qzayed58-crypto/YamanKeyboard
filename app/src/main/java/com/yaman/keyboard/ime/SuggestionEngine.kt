@@ -155,19 +155,33 @@ class SuggestionEngine private constructor(
         }
 
         if (p.isEmpty()) {
-            if (!sentenceStart && previousThree.isNotEmpty() && previousThree != previousTwo) {
-                nextWords[previousThree].orEmpty().forEachIndexed { i, word ->
-                    add(word, 900.0 - 20 * i)
+            if (language == Lang.AR) {
+                if (!sentenceStart && previousThree.isNotEmpty() && previousThree != previousTwo) {
+                    nextWords[previousThree].orEmpty().forEachIndexed { i, word ->
+                        add(word, 900.0 - 20 * i)
+                    }
                 }
-            }
-            if (!sentenceStart && previousTwo.isNotEmpty()) {
-                nextWords[previousTwo].orEmpty().forEachIndexed { i, word ->
-                    add(word, if (language == Lang.AR) 800.0 - 20 * i else 160.0 - 12 * i)
+                if (!sentenceStart && previousTwo.isNotEmpty()) {
+                    nextWords[previousTwo].orEmpty().forEachIndexed { i, word ->
+                        add(word, 800.0 - 20 * i)
+                    }
                 }
-            }
-            val key = if (sentenceStart) "^" else previous
-            nextWords[key].orEmpty().forEachIndexed { i, word ->
-                add(word, if (language == Lang.AR) 700.0 - 18 * i else 110.0 - 10 * i)
+                val key = if (sentenceStart) "^" else previous
+                nextWords[key].orEmpty().forEachIndexed { i, word ->
+                    add(word, 700.0 - 18 * i)
+                }
+            } else if (sentenceStart) {
+                nextWords["^"].orEmpty().forEachIndexed { i, word ->
+                    add(word, 110.0 - 10.0 * i)
+                }
+            } else {
+                for (startIndex in contextWords.indices.reversed()) {
+                    val contextLength = contextWords.size - startIndex
+                    val context = contextWords.subList(startIndex, contextWords.size).joinToString(" ")
+                    nextWords[context].orEmpty().forEachIndexed { i, word ->
+                        add(word, 900.0 + contextLength * 20.0 - 12.0 * i)
+                    }
+                }
             }
             val fallbackCount = if (language == Lang.AR) 16 else 12
             val fallbackThreshold = if (language == Lang.AR) 4 else 3
@@ -307,9 +321,14 @@ class SuggestionEngine private constructor(
             dialectSuggestions: ArabicDialectSuggestions = ArabicDialectSuggestions.empty(),
             corpusNextWords: Map<String, List<String>> = emptyMap(),
             arabicCorpusWords: List<String> = emptyList(),
+            englishNextWords: Map<String, List<String>> = mapOf(
+                "^" to listOf("i", "the", "what"),
+                "i" to listOf("am", "have", "was"),
+                "thank you" to listOf("for", "so", "very"),
+            ),
         ) = SuggestionEngine(
             listOf("the", "to", "there", "their", "then", "this", "thanks", "think", "hello", "help", "world", "work"),
-            mapOf("^" to listOf("i", "the", "what"), "i" to listOf("am", "have", "was"), "thank you" to listOf("for", "so", "very")),
+            englishNextWords,
             listOf("أنا", "أريد", "أحتاج", "أحب", "أذهب", "أدرس", "أعمل", "بخير", "اليوم", "هذا", "هذه", "كيف", "ماذا", "هل", "نعم", "لا"),
             mapOf("^" to listOf("أنا", "هذا", "هذه", "كيف", "ماذا"), "أنا" to listOf("بخير", "أريد", "أحب", "أحتاج", "أعمل"), "شكرا لك" to listOf("جزيلا", "كثيرا", "على", "يا")),
             corpusNextWords,
