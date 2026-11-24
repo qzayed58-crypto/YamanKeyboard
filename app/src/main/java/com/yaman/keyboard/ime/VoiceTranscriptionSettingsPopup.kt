@@ -19,6 +19,7 @@ internal class VoiceTranscriptionSettingsPopup(
     private val context: Context,
     private val anchor: View,
     private val popupHost: View,
+    private val topRow: () -> View,
     private val onClose: () -> Unit,
     private val onSelectProvider: (String) -> Unit,
     private val onAddKey: (String, String) -> Unit,
@@ -374,32 +375,11 @@ internal class VoiceTranscriptionSettingsPopup(
         val window = checkNotNull(entryPopup)
         popupHost.post {
             if (entryPopup === window && !window.isShowing && popupHost.isAttachedToWindow) {
-                showEntryLikeLetterShortcut(window)
+                window.showAboveKeyboard(anchor, popupHost, topRow())
             }
         }
         input.requestFocus()
         keyInputFocused = true
-    }
-
-    private fun showEntryLikeLetterShortcut(window: PopupWindow) {
-        val width = window.width.takeIf { it > 0 } ?: return
-        if (anchor.width <= 0 || popupHost.width <= 0) return
-        window.contentView.measure(
-            View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
-            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
-        )
-        val height = window.contentView.measuredHeight.coerceAtLeast(1)
-        val anchorLocation = IntArray(2)
-        val hostLocation = IntArray(2)
-        anchor.getLocationInWindow(anchorLocation)
-        popupHost.getLocationInWindow(hostLocation)
-        val leftLimit = (popupHost.width - width - dp(4)).coerceAtLeast(dp(4))
-        val left = (anchorLocation[0] - hostLocation[0] + anchor.width / 2 - width / 2)
-            .coerceIn(dp(4), leftLimit)
-        val topLimit = (popupHost.height - height - dp(4)).coerceAtLeast(dp(4))
-        val top = (anchorLocation[1] - hostLocation[1] - height - dp(6))
-            .coerceIn(dp(4), topLimit)
-        window.showAtLocation(popupHost, Gravity.TOP or Gravity.LEFT, left, top)
     }
 
     private fun finishKeyEntry() {

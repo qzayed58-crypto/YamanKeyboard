@@ -77,7 +77,7 @@ class VoiceTranscriptionSettingsInstrumentedTest {
                 assertTrue("Refreshing must keep the voice settings page attached", root.voiceApiKeySettingsPopupShowingForTesting)
                 assertFalse("Refreshing must not bring the keyboard over the settings page", root.yamanKeyboardVisibleForTesting)
 
-                addButton.performClick()
+                findExactText(checkNotNull(root.voiceApiKeySettingsContentForTesting) as ViewGroup, "Add +").performClick()
                 assertFalse("The settings page should yield to the keyboard while entering a key", root.voiceApiKeySettingsPopupShowingForTesting)
                 assertFalse("Key entry must not take focus away from Yaman's keyboard", root.voiceApiKeyEntryFocusableForTesting)
                 assertTrue("Yaman's keyboard must be available while entering a key", root.yamanKeyboardVisibleForTesting)
@@ -147,10 +147,11 @@ class VoiceTranscriptionSettingsInstrumentedTest {
     private fun assertAboveKeyboard(root: KeyboardRootView, popup: View, label: String) {
         val location = IntArray(2)
         popup.getLocationOnScreen(location)
-        val gap = root.yamanKeyboardTopOnScreenForTesting - (location[1] + popup.height)
+        val gap = root.keyboardTopRowOnScreenForTesting - (location[1] + popup.height)
+        val expectedGap = (6 * root.resources.displayMetrics.density + 0.5f).toInt()
         assertTrue(
-            "$label must sit just above the keyboard with a small gap (gap=$gap px)",
-            gap in 1..(12 * root.resources.displayMetrics.density).toInt(),
+            "$label must sit above the keyboard's top row with a small gap (gap=$gap, expected=$expectedGap)",
+            kotlin.math.abs(gap - expectedGap) <= 2,
         )
     }
 

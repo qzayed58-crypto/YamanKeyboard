@@ -25,8 +25,8 @@ internal fun pasteLatestClipboardText(context: Context, input: EditText) {
     input.setSelection((start + text.length).coerceIn(0, editable.length))
 }
 
-/** Shows a non-modal entry popup immediately above the keyboard so its keys remain tappable. */
-internal fun PopupWindow.showAboveKeyboard(keyboard: View) {
+/** Shows the entry above the keyboard's top row, just like the phrase editor. */
+internal fun PopupWindow.showAboveKeyboard(keyboard: View, popupHost: View, topRow: View) {
     val popupWidth = width.takeIf { it > 0 } ?: keyboard.width
     if (popupWidth <= 0) return
     contentView.measure(
@@ -34,7 +34,20 @@ internal fun PopupWindow.showAboveKeyboard(keyboard: View) {
         View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
     )
     val popupHeight = contentView.measuredHeight.coerceAtLeast(1)
+    val keyboardOnScreen = IntArray(2)
+    val topRowOnScreen = IntArray(2)
+    val hostOnScreen = IntArray(2)
+    val hostInWindow = IntArray(2)
+    keyboard.getLocationOnScreen(keyboardOnScreen)
+    topRow.getLocationOnScreen(topRowOnScreen)
+    popupHost.getLocationOnScreen(hostOnScreen)
+    popupHost.getLocationInWindow(hostInWindow)
+    val windowOnScreenX = hostOnScreen[0] - hostInWindow[0]
+    val windowOnScreenY = hostOnScreen[1] - hostInWindow[1]
+    val gap = (6 * keyboard.resources.displayMetrics.density + 0.5f).toInt()
+    val left = keyboardOnScreen[0] + (keyboard.width - popupWidth) / 2 - windowOnScreenX
+    val top = topRowOnScreen[1] - popupHeight - gap - windowOnScreenY
     isFocusable = false
-    setOverlapAnchor(true)
-    showAsDropDown(keyboard, 0, -popupHeight, Gravity.CENTER_HORIZONTAL)
+    setClippingEnabled(false)
+    showAtLocation(popupHost, Gravity.TOP or Gravity.LEFT, left, top)
 }

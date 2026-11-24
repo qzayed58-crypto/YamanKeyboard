@@ -166,15 +166,32 @@ class GoogleSearchSettingsInstrumentedTest {
 
             androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().waitForIdleSync()
             scenario.onActivity {
-                assertTrue("Opening AI API-key settings must leave Yaman's keyboard in the view", root.yamanKeyboardVisibleForTesting)
+                assertFalse("The scrollable AI settings page should occupy the keyboard area", root.yamanKeyboardVisibleForTesting)
                 root.showAiApiKeySettings()
-                root.showAiApiKeyEntryForTesting()
+                assertTrue("The AI settings page should be attached inside the keyboard area", root.aiApiKeySettingsPopupShowingForTesting)
+                val settings = checkNotNull(root.aiApiKeySettingsPageForTesting) as ViewGroup
+                val scroll = settings.getChildAt(1) as? android.widget.ScrollView
+                assertTrue("AI settings should use a vertical scroll area", scroll != null)
+                assertTrue("AI settings should scroll through both provider cards", checkNotNull(scroll).canScrollVertically(1))
+                val geminiCardTitle = findExactText(settings, "Gemini API")
+                val groqCardTitle = findExactText(settings, "Groq API")
+                assertTrue("Gemini and Groq keys should be in separate API frames", geminiCardTitle.parent !== groqCardTitle.parent)
+                val englishAddButtons = ArrayList<View>()
+                val arabicAddButtons = ArrayList<View>()
+                settings.findViewsWithText(englishAddButtons, "+ Add key", View.FIND_VIEWS_WITH_TEXT)
+                settings.findViewsWithText(arabicAddButtons, "+ إضافة مفتاح", View.FIND_VIEWS_WITH_TEXT)
+                assertEquals("Each AI API frame should have its own centered add button", 2, englishAddButtons.size + arabicAddButtons.size)
+                val geminiCard = geminiCardTitle.parent as ViewGroup
+                val addLabel = if (englishAddButtons.isNotEmpty()) "+ Add key" else "+ إضافة مفتاح"
+                assertTrue("Pressing Gemini Add should be handled", findExactText(geminiCard, addLabel).performClick())
+                assertTrue("The keyboard must reappear immediately after pressing Add", root.yamanKeyboardVisibleForTesting)
             }
             androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().waitForIdleSync()
             scenario.onActivity { activity ->
                 val input = checkNotNull(root.aiApiKeyInputForTesting)
                 assertTrue("The key-entry dialog should be visible", root.aiApiKeyEntryPopupShowingForTesting)
-                assertFalse("The settings list must not cover Yaman's keyboard while entering a key", root.aiApiKeySettingsPopupShowingForTesting)
+                assertFalse("The settings page should yield to the keyboard during key entry", root.aiApiKeySettingsPopupShowingForTesting)
+                assertTrue("Adding an AI key must leave Yaman's keyboard visible", root.yamanKeyboardVisibleForTesting)
                 assertFalse("The key-entry popup must leave touches available to the keyboard", root.aiApiKeyEntryFocusableForTesting)
                 assertPopupAboveKeyboard(root, checkNotNull(root.aiApiKeyEntryContentForTesting), "AI")
                 assertApiKeyActionLabels(
@@ -232,11 +249,27 @@ class GoogleSearchSettingsInstrumentedTest {
             }
             androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().waitForIdleSync()
             scenario.onActivity {
-                root.showTranslationApiKeyEntryForTesting()
+                assertFalse("The scrollable translation page should occupy the keyboard area", root.yamanKeyboardVisibleForTesting)
+                val settings = checkNotNull(root.translationKeysPageForTesting) as ViewGroup
+                val scroll = settings.getChildAt(1) as? android.widget.ScrollView
+                assertTrue("Translation settings should use a vertical scroll area", scroll != null)
+                assertTrue("The translation provider frame should scroll", checkNotNull(scroll).canScrollVertically(1))
+                val add = if (runCatching { findExactText(settings, "+ Add key") }.isSuccess) {
+                    findExactText(settings, "+ Add key")
+                } else {
+                    findExactText(settings, "+ إضافة مفتاح")
+                }
+                assertTrue(
+                    "The single translation-provider add button should be centered in its frame",
+                    add.layoutParams.width >= (140 * root.resources.displayMetrics.density).toInt(),
+                )
+                assertTrue("Pressing translation Add should be handled", add.performClick())
+                assertTrue("The keyboard must reappear immediately after pressing Add", root.yamanKeyboardVisibleForTesting)
             }
             androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().waitForIdleSync()
             scenario.onActivity { activity ->
                 val input = checkNotNull(root.translationApiKeyInputForTesting)
+                assertTrue("Adding a translation key must leave Yaman's keyboard visible", root.yamanKeyboardVisibleForTesting)
                 assertFalse("The translation key popup must leave touches available to the keyboard", root.translationKeyEntryFocusableForTesting)
                 assertPopupAboveKeyboard(root, checkNotNull(root.translationKeyEntryContentForTesting), "translation")
                 val paste = checkNotNull(root.translationApiKeyPasteButtonForTesting) as TextView
@@ -273,9 +306,11 @@ class GoogleSearchSettingsInstrumentedTest {
     private fun assertPopupAboveKeyboard(root: KeyboardRootView, popup: View, label: String) {
         val location = IntArray(2)
         popup.getLocationOnScreen(location)
+        val gap = root.keyboardTopRowOnScreenForTesting - (location[1] + popup.height)
+        val expectedGap = (6 * root.resources.displayMetrics.density + 0.5f).toInt()
         assertTrue(
-            "$label key-entry popup must sit completely above the keyboard (popup bottom=${location[1] + popup.height}, keyboard top=${root.yamanKeyboardTopOnScreenForTesting})",
-            location[1] + popup.height <= root.yamanKeyboardTopOnScreenForTesting,
+            "$label key-entry popup must sit above the keyboard's top row with a small gap (gap=$gap, expected=$expectedGap)",
+            kotlin.math.abs(gap - expectedGap) <= 2,
         )
     }
 

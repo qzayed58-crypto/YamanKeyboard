@@ -92,6 +92,8 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private var groqAiClient: GroqAiClient? = null
     private val aiGroundingUsageStore by lazy { AiGroundingUsageStore(this) }
     private var cachedAiApiKeySummaries: List<AiApiKeySummary> = emptyList()
+    private var cachedGeminiAiApiKeySummaries: List<AiApiKeySummary> = emptyList()
+    private var cachedGroqAiApiKeySummaries: List<AiApiKeySummary> = emptyList()
     private var aiApiKeyStatus = ""
     private var aiAnswerText = ""
     private var aiSearchEntryPointHtml = ""
@@ -182,6 +184,26 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
 
     private fun aiKeyStore(provider: AiAnswerProvider = selectedAiProvider()): AiApiKeyStore = AiApiKeyStore(this, provider)
 
+    private fun reloadAiApiKeySummaries() {
+        cachedGeminiAiApiKeySummaries = runCatching { aiKeyStore(AiAnswerProvider.GEMINI).summaries() }.getOrDefault(emptyList())
+        cachedGroqAiApiKeySummaries = runCatching { aiKeyStore(AiAnswerProvider.GROQ).summaries() }.getOrDefault(emptyList())
+        cachedAiApiKeySummaries = if (selectedAiProvider() == AiAnswerProvider.GROQ) {
+            cachedGroqAiApiKeySummaries
+        } else {
+            cachedGeminiAiApiKeySummaries
+        }
+    }
+
+    private fun updateAiApiKeySettingsView() {
+        root?.updateAiApiKeySettings(
+            cachedAiApiKeySummaries,
+            cachedGeminiAiApiKeySummaries,
+            cachedGroqAiApiKeySummaries,
+            aiApiKeyStatus,
+            selectedAiProvider(),
+        )
+    }
+
     private data class ClipEntry(val text: String, var pinned: Boolean = false, val time: Long = System.currentTimeMillis())
 
     override fun onCreate() {
@@ -221,7 +243,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 preferredSelectedKey = groqVoiceApiKeyStore.selectedKey(),
             )
         }
-        cachedAiApiKeySummaries = runCatching { aiKeyStore().summaries() }.getOrDefault(emptyList())
+        reloadAiApiKeySummaries()
         loadSuggestionEngineInBackground()
         active = WeakReference(this)
     }
@@ -913,8 +935,8 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 activePanel = "ai_api_keys"
                 root?.setPanel(activePanel)
                 aiApiKeyStatus = ""
-                cachedAiApiKeySummaries = runCatching { aiKeyStore().summaries() }.getOrDefault(emptyList())
-                root?.updateAiApiKeySettings(cachedAiApiKeySummaries, aiApiKeyStatus, selectedAiProvider())
+                reloadAiApiKeySummaries()
+                updateAiApiKeySettingsView()
                 root?.showAiApiKeySettings()
             }
             "ai_keys_close" -> activePanel = "set"
@@ -928,39 +950,49 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                     aiAnswerStatus = ""
                     aiApiKeyStatus = ""
                 }
-                cachedAiApiKeySummaries = runCatching { aiKeyStore(selected).summaries() }.getOrDefault(emptyList())
-                root?.updateAiApiKeySettings(cachedAiApiKeySummaries, aiApiKeyStatus, selected)
+                reloadAiApiKeySummaries()
+                updateAiApiKeySettingsView()
             }
             "ai_key_add" -> {
-                val saved = runCatching { aiKeyStore().addKey(value) }
+                val parts = value.split('|', limit = 2)
+                val targetProvider = if (parts.size == 2) AiAnswerProvider.fromStored(parts[0]) else selectedAiProvider()
+                val enteredKey = if (parts.size == 2) parts[1] else value
+                val saved = runCatching { aiKeyStore(targetProvider).addKey(enteredKey) }
+                reloadAiApiKeySummaries()
                 if (saved.isSuccess) {
-                    cachedAiApiKeySummaries = runCatching { aiKeyStore().summaries() }.getOrDefault(emptyList())
                     aiApiKeyStatus = if (prefs.appLanguage == "ar") "تم حفظ المفتاح واختياره محليًا. لم يُرسل طلب تحقق." else "Key saved and selected on this device. No validation request was sent."
                 } else {
                     aiApiKeyStatus = if (prefs.appLanguage == "ar") "تعذّر حفظ المفتاح المحمي." else "Could not save the protected key."
                 }
-                root?.updateAiApiKeySettings(cachedAiApiKeySummaries, aiApiKeyStatus, selectedAiProvider())
+                updateAiApiKeySettingsView()
             }
             "ai_key_select" -> {
-                val selected = runCatching { aiKeyStore().select(value) }.getOrDefault(false)
-                cachedAiApiKeySummaries = runCatching { aiKeyStore().summaries() }.getOrDefault(emptyList())
+                val parts = value.split('|', limit = 2)
+                val targetProvider = if (parts.size == 2) AiAnswerProvider.fromStored(parts[0]) else selectedAiProvider()
+                val keyId = if (parts.size == 2) parts[1] else value
+                val selected = runCatching { aiKeyStore(targetProvider).select(keyId) }.getOrDefault(false)
+                reloadAiApiKeySummaries()
                 aiApiKeyStatus = if (selected) {
                     if (prefs.appLanguage == "ar") "تم اختيار المفتاح النشط." else "Active key selected."
                 } else {
                     if (prefs.appLanguage == "ar") "تعذّر اختيار المفتاح." else "Could not select that key."
                 }
-                root?.updateAiApiKeySettings(cachedAiApiKeySummaries, aiApiKeyStatus, selectedAiProvider())
+                updateAiApiKeySettingsView()
             }
             "ai_key_delete" -> {
-                val deleted = runCatching { aiKeyStore().delete(value) }.getOrDefault(false)
-                cachedAiApiKeySummaries = runCatching { aiKeyStore().summaries() }.getOrDefault(emptyList())
+                val parts = value.split('|', limit = 2)
+                val targetProvider = if (parts.size == 2) AiAnswerProvider.fromStored(parts[0]) else selectedAiProvider()
+                val keyId = if (parts.size == 2) parts[1] else value
+                val deleted = runCatching { aiKeyStore(targetProvider).delete(keyId) }.getOrDefault(false)
+                reloadAiApiKeySummaries()
                 aiApiKeyStatus = if (deleted) {
                     if (prefs.appLanguage == "ar") "تم حذف المفتاح." else "Key deleted."
                 } else {
                     if (prefs.appLanguage == "ar") "تعذّر حذف المفتاح." else "Could not delete that key."
                 }
-                if (deleted && cachedAiApiKeySummaries.none { it.selected }) cancelAiRequest()
-                root?.updateAiApiKeySettings(cachedAiApiKeySummaries, aiApiKeyStatus, selectedAiProvider())
+                val sameActiveStore = (targetProvider == AiAnswerProvider.GROQ) == (selectedAiProvider() == AiAnswerProvider.GROQ)
+                if (deleted && sameActiveStore && cachedAiApiKeySummaries.none { it.selected }) cancelAiRequest()
+                updateAiApiKeySettingsView()
             }
             "voice_settings_open" -> {
                 activePanel = "voice_transcription"
@@ -1252,6 +1284,8 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             apiKeyStatus = translationApiKeyStatus,
             apiFreeTierAcknowledged = localPrefs.getBoolean("translation_api_free_tier_ack_v1", false),
             aiKeys = cachedAiApiKeySummaries,
+            aiGeminiKeys = cachedGeminiAiApiKeySummaries,
+            aiGroqKeys = cachedGroqAiApiKeySummaries,
             aiKeyStatus = aiApiKeyStatus,
             aiProvider = selectedAiProvider(),
             aiAnswer = aiAnswerText,
