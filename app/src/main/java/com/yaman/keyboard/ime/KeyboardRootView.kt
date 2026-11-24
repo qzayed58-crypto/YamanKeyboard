@@ -263,11 +263,20 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
     private var shortcutEditorOpen = false
     private var shortcutEditorDraft = ""
     private var shortcutEditorError = ""
+    private var shortcutEditorInputFocused = false
     private var pendingShortcutDelete: ShortcutEntry? = null
     private var activeShortcutLanguage = "en"
     private var activeShortcutLetter = ""
     private var activeShortcutVariants = emptyList<String>()
     val letterShortcutEditorOpen: Boolean get() = shortcutEditorOpen
+
+    internal val letterShortcutPopupContentForTesting: View? get() = letterShortcutPopup?.contentView
+    internal val shortcutEditorFieldForTesting: TextView? get() = shortcutEditorField
+    internal fun showLetterShortcutPopupForTesting() {
+        val origin = IntArray(2)
+        getLocationInWindow(origin)
+        showLetterShortcutPopup("h", emptyList(), origin[0] + width / 2, origin[1] + height / 2)
+    }
 
     private val colors get() = KeyboardThemes.resolve(context, lastPrefs.theme)
 private val accent get() = colors.accent
@@ -3128,6 +3137,7 @@ private val specialColor get() = colors.special
         letterShortcutAnchorY = topInWindow
         shortcutScrollY = 0
         shortcutEditorOpen = false
+        shortcutEditorInputFocused = false
         shortcutEditorDraft = ""
         shortcutEditorError = ""
         pendingShortcutDelete = null
@@ -3173,6 +3183,7 @@ private val specialColor get() = colors.special
         shortcutScroll = null
         shortcutEditorField = null
         shortcutEditorOpen = false
+        shortcutEditorInputFocused = false
         shortcutEditorDraft = ""
         pendingShortcutDelete = null
         popup.setOnDismissListener(null)
@@ -3180,6 +3191,14 @@ private val specialColor get() = colors.special
     }
 
     private fun letterShortcutPopupPosition(popupHeight: Int): Pair<Int, Int> {
+        if (shortcutEditorOpen) {
+            val metrics = resources.displayMetrics
+            val upperThirdBottom = metrics.heightPixels / 3
+            val screenTop = ((upperThirdBottom - popupHeight) / 2).coerceAtLeast(dp(12))
+            val screenLeft = ((metrics.widthPixels - letterShortcutPopupWidth) / 2).coerceAtLeast(0)
+            return windowPositionForScreenPoint(screenLeft, screenTop)
+        }
+
         val rootLocation = IntArray(2)
         getLocationInWindow(rootLocation)
         val leftLimit = (width - letterShortcutPopupWidth - dp(4)).coerceAtLeast(dp(4))
@@ -3187,6 +3206,16 @@ private val specialColor get() = colors.special
             .coerceIn(dp(4), leftLimit)
         val top = (letterShortcutAnchorY - rootLocation[1] - popupHeight - dp(6)).coerceAtLeast(dp(4))
         return left to top
+    }
+
+    private fun windowPositionForScreenPoint(screenX: Int, screenY: Int): Pair<Int, Int> {
+        val locationOnScreen = IntArray(2)
+        val locationInWindow = IntArray(2)
+        getLocationOnScreen(locationOnScreen)
+        getLocationInWindow(locationInWindow)
+        val windowOnScreenX = locationOnScreen[0] - locationInWindow[0]
+        val windowOnScreenY = locationOnScreen[1] - locationInWindow[1]
+        return (screenX - windowOnScreenX) to (screenY - windowOnScreenY)
     }
 
     private fun currentShortcutEntries(): List<ShortcutEntry> = buildList {
@@ -3246,8 +3275,7 @@ private val specialColor get() = colors.special
 
         if (shortcutEditorOpen) {
             val field = TextView(context).apply {
-                text = if (shortcutEditorDraft.isEmpty()) shortcutLabel("اكتب العبارة هنا…", "Type a phrase…")
-                else shortcutEditorDraft + "│"
+                text = shortcutEditorDisplayText()
                 textSize = 15f
                 gravity = (if (activeShortcutLanguage == "ar") Gravity.RIGHT else Gravity.LEFT) or Gravity.CENTER_VERTICAL
                 textDirection = if (activeShortcutLanguage == "ar") View.TEXT_DIRECTION_RTL else View.TEXT_DIRECTION_LTR
@@ -3258,7 +3286,14 @@ private val specialColor get() = colors.special
                 background = roundedStroke(keyColor, 8, accent, dp(1))
                 contentDescription = shortcutLabel("نص العبارة الجديدة", "New phrase text")
                 isClickable = true
-                setOnClickListener { shortcutEditorError = ""; updateShortcutEditorField() }
+                isFocusable = true
+                isFocusableInTouchMode = true
+                setOnClickListener {
+                    requestFocus()
+                    shortcutEditorInputFocused = true
+                    shortcutEditorError = ""
+                    updateShortcutEditorField()
+                }
             }
             shortcutEditorField = field
             content.addView(field, LayoutParams(LayoutParams.MATCH_PARENT, dp(54)).apply {
@@ -3325,6 +3360,7 @@ private val specialColor get() = colors.special
         if (popup != null && popup.isShowing) {
             val height = shortcutPopupHeight()
             val position = letterShortcutPopupPosition(height)
+            popup.setClippingEnabled(!shortcutEditorOpen)
             popup.update(position.first, position.second, letterShortcutPopupWidth, height)
         }
     }
@@ -3419,6 +3455,7 @@ private val specialColor get() = colors.special
 
     private fun openShortcutEditor() {
         shortcutEditorOpen = true
+        shortcutEditorInputFocused = false
         shortcutEditorDraft = ""
         shortcutEditorError = ""
         pendingShortcutDelete = null
@@ -3429,6 +3466,7 @@ private val specialColor get() = colors.special
         when (letterShortcutStore.add(activeShortcutLanguage, activeShortcutLetter, shortcutEditorDraft)) {
             LetterShortcutStore.AddResult.ADDED -> {
                 shortcutEditorOpen = false
+                shortcutEditorInputFocused = false
                 shortcutEditorDraft = ""
                 shortcutEditorError = ""
                 pendingShortcutDelete = null
@@ -3472,7 +3510,7 @@ private val specialColor get() = colors.special
         shortcutEditorError = ""
         shortcutEditorErrorView?.visibility = GONE
         shortcutEditorField?.apply {
-            text = if (shortcutEditorDraft.isEmpty()) shortcutLabel("اكتب العبارة هنا…", "Type a phrase…") else shortcutEditorDraft + "│"
+            text = shortcutEditorDisplayText()
             setTextColor(if (shortcutEditorDraft.isEmpty()) mutedColor else textColor)
         }
         letterShortcutPopup?.takeIf { it.isShowing }?.let { popup ->
@@ -3480,6 +3518,12 @@ private val specialColor get() = colors.special
             val position = letterShortcutPopupPosition(height)
             popup.update(position.first, position.second, letterShortcutPopupWidth, height)
         }
+    }
+
+    private fun shortcutEditorDisplayText(): String = when {
+        shortcutEditorDraft.isNotEmpty() -> shortcutEditorDraft + "│"
+        shortcutEditorInputFocused -> shortcutLabel("اكتب العبارة هنا…│", "Type a phrase…│")
+        else -> shortcutLabel("اكتب العبارة هنا…", "Type a phrase…")
     }
 
     private fun shortcutLabel(ar: String, en: String) = if (activeShortcutLanguage == "ar") ar else en
