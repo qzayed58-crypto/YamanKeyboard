@@ -364,6 +364,25 @@ class SuggestionEngineTest {
         assertTrue(result.all { ' ' !in it })
     }
 
+    @Test fun onlineDialectWordsFollowPersonalContextAndNeverBecomePhraseSuggestions() {
+        val indexed = SuggestionEngine.defaultForTests(
+            onlineArabicDialectWords = listOf("مزيون", "مسباح", "مطرح", "مزيون يا رجال"),
+        )
+        val result = indexed.suggest(
+            prefix = "م",
+            beforeWord = "أنا ",
+            enabled = true,
+            language = Lang.AR,
+            learnedRecentNextWords = mapOf("أنا" to listOf("معلّم")),
+            maxSuggestions = 4,
+        )
+
+        assertEquals("معلّم", result.first())
+        assertTrue(result.any { it in setOf("مزيون", "مسباح", "مطرح") })
+        assertFalse(result.contains("مزيون يا رجال"))
+        assertTrue(result.all { ' ' !in it })
+    }
+
     @Test fun actualCorpusContextSuggestsItsFollowingWordAndPartialCompletion() {
         val indexed = SuggestionEngine.defaultForTests(corpusNextWords = mapOf(
             "كيف حالك" to listOf("اليوم"),

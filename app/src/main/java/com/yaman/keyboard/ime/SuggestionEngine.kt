@@ -13,6 +13,7 @@ class SuggestionEngine private constructor(
     private val arabicCorpusNextWords: Map<String, List<String>> = emptyMap(),
     private val arabicDialectSuggestions: ArabicDialectSuggestions = ArabicDialectSuggestions.empty(),
     private val arabicCorpusWords: List<String> = emptyList(),
+    private val onlineArabicDialectWords: List<String> = emptyList(),
 ) {
     fun suggest(
         prefix: String,
@@ -48,6 +49,7 @@ class SuggestionEngine private constructor(
         val dialectRemainderKeys = linkedSetOf<String>()
         val recentContextKeys = linkedSetOf<String>()
         val corpusResultKeys = linkedSetOf<String>()
+        val onlineDialectResultKeys = linkedSetOf<String>()
 
         fun add(
             word: String,
@@ -83,6 +85,14 @@ class SuggestionEngine private constructor(
             if (candidate in corpusResultKeys || corpusResultKeys.size >= MAX_ARABIC_CORPUS_SUGGESTIONS) return
             if (isLearnableSuggestionWord(candidate, Lang.AR) && add(candidate, score, allowRepeat = allowRepeat)) {
                 corpusResultKeys += candidate
+            }
+        }
+
+        fun addOnlineDialectCandidate(word: String, score: Double) {
+            val candidate = word.trim().lowercase(Locale.ROOT)
+            if (candidate in onlineDialectResultKeys || onlineDialectResultKeys.size >= MAX_ONLINE_ARABIC_DIALECT_SUGGESTIONS) return
+            if (isLearnableSuggestionWord(candidate, Lang.AR) && add(candidate, score)) {
+                onlineDialectResultKeys += candidate
             }
         }
 
@@ -207,6 +217,11 @@ class SuggestionEngine private constructor(
                 .filterNot { it.lowercase(Locale.ROOT) in suppressedCandidates }
                 .forEachIndexed { index, word -> addCorpusCandidate(word, 120.0 - index * 0.001) }
 
+            onlineArabicDialectWords.asSequence()
+                .filter { startsWithSuggestionPrefix(it, p, Lang.AR) }
+                .filterNot { it.lowercase(Locale.ROOT) in suppressedCandidates }
+                .forEachIndexed { index, word -> addOnlineDialectCandidate(word, 180.0 - index * 0.001) }
+
             var matches = 0
             val maxMatches = if (language == Lang.AR) 64 else 40
             for ((index, word) in words.withIndex()) {
@@ -269,16 +284,20 @@ class SuggestionEngine private constructor(
                 recentEntries + favoriteEntries + alternativeWords + alternativePhrases + dialectRemainders.take(1)
             }
         } else sortedEntries)
-        val orderedEntries = if (language == Lang.AR && corpusResultKeys.isNotEmpty()) {
+        val orderedEntries = if (language == Lang.AR && (corpusResultKeys.isNotEmpty() || onlineDialectResultKeys.isNotEmpty())) {
             val personalSlots = if (limit >= 7) 3 else if (limit >= 4) 2 else 1
             val personalEntries = rankedEntries.filter { (priorities[it.key] ?: 0) >= 3 }.take(personalSlots)
             val selectedPersonal = personalEntries.mapTo(linkedSetOf()) { it.key }
+            val dialectEntries = rankedEntries
+                .filter { it.key in onlineDialectResultKeys && it.key !in selectedPersonal }
+                .take(MAX_ONLINE_ARABIC_DIALECT_SUGGESTIONS)
+            val selectedDialect = dialectEntries.mapTo(linkedSetOf()) { it.key }
             val corpusEntries = rankedEntries
-                .filter { it.key in corpusResultKeys && it.key !in selectedPersonal }
+                .filter { it.key in corpusResultKeys && it.key !in selectedPersonal && it.key !in selectedDialect }
                 .take(MAX_ARABIC_CORPUS_SUGGESTIONS)
-            val selectedCorpus = corpusEntries.mapTo(linkedSetOf()) { it.key }
-            personalEntries + corpusEntries + rankedEntries.filter {
-                it.key !in selectedPersonal && it.key !in selectedCorpus
+            val selectedCorpusAndDialect = selectedDialect + corpusEntries.map { it.key }
+            personalEntries + dialectEntries + corpusEntries + rankedEntries.filter {
+                it.key !in selectedPersonal && it.key !in selectedCorpusAndDialect
             }
         } else rankedEntries
         return orderedEntries.take(limit).map {
@@ -304,6 +323,7 @@ class SuggestionEngine private constructor(
         internal fun load(
             context: Context,
             arabicDialectSuggestions: ArabicDialectSuggestions,
+            onlineArabicDialectWords: List<String> = emptyList(),
         ): SuggestionEngine {
             val englishWords = readWords(context, "suggestion_words.txt", listOf("the", "to", "and", "of", "a", "in", "i", "is", "for", "that", "you", "it"))
             val englishNext = readNextWords(context, "next_words.json")
@@ -314,7 +334,10 @@ class SuggestionEngine private constructor(
                 .filter { isLearnableSuggestionWord(it, Lang.AR) }.distinct()
             val arabicNext = readNextWords(context, "next_words_ar.json")
             val corpusNext = readNextWords(context, "next_words_ar_corpus.json")
-            return SuggestionEngine(englishWords, englishNext, arabicWords, arabicNext, corpusNext, arabicDialectSuggestions, arabicCorpusWords)
+            return SuggestionEngine(
+                englishWords, englishNext, arabicWords, arabicNext, corpusNext,
+                arabicDialectSuggestions, arabicCorpusWords, onlineArabicDialectWords,
+            )
         }
 
         private fun readWords(context: Context, asset: String, fallback: List<String>): List<String> = runCatching {
@@ -347,6 +370,7 @@ class SuggestionEngine private constructor(
                 "i" to listOf("am", "have", "was"),
                 "thank you" to listOf("for", "so", "very"),
             ),
+            onlineArabicDialectWords: List<String> = emptyList(),
         ) = SuggestionEngine(
             englishWords,
             englishNextWords,
@@ -355,6 +379,7 @@ class SuggestionEngine private constructor(
             corpusNextWords,
             dialectSuggestions,
             arabicCorpusWords,
+            onlineArabicDialectWords,
         )
     }
 }
@@ -369,6 +394,7 @@ internal fun corpusContext(text: String): List<String> {
 }
 
 private const val MAX_ARABIC_CORPUS_SUGGESTIONS = 4
+private const val MAX_ONLINE_ARABIC_DIALECT_SUGGESTIONS = 2
 
 private fun startsWithSuggestionPrefix(candidate: String, prefix: String, language: Lang): Boolean {
     if (prefix.isEmpty()) return true
