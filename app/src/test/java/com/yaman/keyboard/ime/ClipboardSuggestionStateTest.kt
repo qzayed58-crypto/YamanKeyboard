@@ -40,6 +40,27 @@ class ClipboardSuggestionStateTest {
     }
 
     @Test
+    fun unavailableClipDiscardsPendingAndVisibleSuggestions() {
+        val state = ClipboardSuggestionState()
+        state.onClipboardCopied("old pending", keyboardVisible = false)
+        state.onClipboardUnavailable()
+        assertNull(state.onKeyboardAppeared())
+
+        state.onClipboardCopied("old visible", keyboardVisible = true)
+        state.onClipboardUnavailable()
+        assertNull(state.visibleText)
+        assertNull(state.onKeyboardAppeared())
+    }
+
+    @Test
+    fun blankClipDoesNotLeaveAnOldSuggestion() {
+        val state = ClipboardSuggestionState()
+        state.onClipboardCopied("old pending", keyboardVisible = false)
+        state.onClipboardCopied(" ", keyboardVisible = false)
+        assertNull(state.onKeyboardAppeared())
+    }
+
+    @Test
     fun pastingConsumesSuggestion() {
         val state = ClipboardSuggestionState()
         state.onClipboardCopied("copied text", keyboardVisible = false)
