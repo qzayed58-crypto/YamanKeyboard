@@ -4,6 +4,8 @@ import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -22,9 +24,10 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class VoiceTranscriptionSettingsInstrumentedTest {
     @Test(timeout = 60_000L)
-    fun voiceSettingsScrollAndKeyEntryFloatsAboveKeyboardAcrossRefreshes() {
+    fun voiceSettingsShowsAdjacentChoicesAndRoutesClipboardIntoOpenKeyField() {
         val scenario = ActivityScenario.launch(GoogleSearchTestHostActivity::class.java)
         lateinit var root: KeyboardRootView
+        var selectedVoiceProvider = "android"
         try {
             scenario.onActivity { activity ->
                 activity.getSharedPreferences(KeyboardPreferences.FILE, Context.MODE_PRIVATE)
@@ -39,8 +42,12 @@ class VoiceTranscriptionSettingsInstrumentedTest {
                                 root.showVoiceTranscriptionSettings()
                             }
                             "voice_settings_close" -> root.setPanel("set")
+                            "voice_provider_select" -> {
+                                selectedVoiceProvider = value
+                                root.updateVoiceTranscriptionSettings(value, emptyList(), emptyList(), "")
+                            }
                             "voice_key_add" -> root.updateVoiceTranscriptionSettings(
-                                provider = "android",
+                                provider = selectedVoiceProvider,
                                 groqKeys = emptyList(),
                                 geminiKeys = emptyList(),
                                 status = "Key saved locally.",
@@ -49,7 +56,7 @@ class VoiceTranscriptionSettingsInstrumentedTest {
                     }
                 })
                 hostKeyboardAtBottom(activity, root)
-                renderRoot(root)
+                renderRoot(root, selectedVoiceProvider)
                 root.setPanel("set")
                 findExactText(root, "Voice").let { title ->
                     (((title.parent as View).parent as View)).performClick()
@@ -61,18 +68,31 @@ class VoiceTranscriptionSettingsInstrumentedTest {
                 assertFalse("The settings page should replace the keyboard until key entry", root.yamanKeyboardVisibleForTesting)
                 assertTrue("Voice settings should be attached as a page", root.voiceApiKeySettingsPopupShowingForTesting)
                 val settings = checkNotNull(root.voiceApiKeySettingsContentForTesting) as ViewGroup
-                val scroll = settings.getChildAt(1) as? android.widget.ScrollView
-                assertTrue("Voice settings should use a vertical scroll area", scroll != null)
-                assertTrue("The page should be vertically scrollable", checkNotNull(scroll).canScrollVertically(1))
+                assertTrue("Voice settings should use a vertical scroll area", settings.getChildAt(1) is android.widget.ScrollView)
 
-                val groqRow = findExactText(settings, "Groq API").parent as View
-                val geminiRow = findExactText(settings, "Gemini API").parent as View
-                assertTrue("Groq and Gemini should be in separate API cards", groqRow.parent !== geminiRow.parent)
+                val androidChoice = findExactText(settings, "Android")
+                val geminiChoice = findExactText(settings, "Gemini")
+                val groqChoice = findExactText(settings, "Groq")
+                val choiceRow = androidChoice.parent as ViewGroup
+                assertEquals("Voice settings should show Android, Gemini, and Groq adjacent", listOf("Android", "Gemini", "Groq"),
+                    (0 until choiceRow.childCount).map { (choiceRow.getChildAt(it) as TextView).text.toString() })
+                assertProviderChoice(androidChoice, selected = true)
+                assertProviderChoice(geminiChoice, selected = false)
+                assertProviderChoice(groqChoice, selected = false)
+                assertTrue("Android default should show its own page", runCatching {
+                    findExactText(settings, "The existing Android system recognizer is the default voice provider.")
+                }.isSuccess)
+
+                groqChoice.performClick()
+                assertEquals("groq", selectedVoiceProvider)
+                assertProviderChoice(findExactText(settings, "Groq"), selected = true)
+                assertTrue("Groq selection should show its key page", runCatching { findExactText(settings, "Groq API") }.isSuccess)
+                assertTrue("Gemini key page should be hidden while Groq is selected", runCatching { findExactText(settings, "Gemini API") }.isFailure)
                 val addButton = findExactText(settings, "Add +")
                 assertTrue("The add action should be prominent", addButton.layoutParams.width >= (140 * activity.resources.displayMetrics.density).toInt())
 
                 // Production refresh() updates page data and re-renders the root immediately after actions.
-                renderRoot(root)
+                renderRoot(root, selectedVoiceProvider)
                 root.setPanel("voice_transcription")
                 assertTrue("Refreshing must keep the voice settings page attached", root.voiceApiKeySettingsPopupShowingForTesting)
                 assertFalse("Refreshing must not bring the keyboard over the settings page", root.yamanKeyboardVisibleForTesting)
@@ -89,7 +109,7 @@ class VoiceTranscriptionSettingsInstrumentedTest {
                 assertAboveKeyboard(root, checkNotNull(root.voiceApiKeyEntryContentForTesting), "voice key entry")
 
                 // Exercise the production refresh path while the key-entry popup is active.
-                renderRoot(root)
+                renderRoot(root, selectedVoiceProvider)
                 root.setPanel("voice_transcription")
                 assertFalse("Refreshing must keep the settings page out of the keyboard area", root.voiceApiKeySettingsPopupShowingForTesting)
                 assertTrue("Refreshing must not dismiss the key-entry window", root.voiceApiKeyEntryPopupShowingForTesting)
@@ -99,13 +119,17 @@ class VoiceTranscriptionSettingsInstrumentedTest {
                 input.performClick()
                 input.requestFocus()
                 assertTrue("The voice API-key field should accept Yaman keyboard input", root.voiceApiKeyInputFocused)
-                root.handleVoiceApiKeyInput(KeyAction.Text("TEST-"))
-                assertEquals("TEST-", input.text.toString())
+                root.handleVoiceApiKeyInput(KeyAction.Text("TEST-ع"))
+                assertEquals("Arabic typing should be rejected in voice key entry", "TEST-", input.text.toString())
 
                 val clipboard = activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                clipboard.setPrimaryClip(ClipData.newPlainText("test voice API key", "VOICE-KEY"))
+                clipboard.setPrimaryClip(ClipData.newPlainText("test voice API key", "VOICE-مفتاح-KEY"))
                 checkNotNull(root.voiceApiKeyPasteButtonForTesting).performClick()
-                assertEquals("Paste should insert the latest clipboard text", "TEST-VOICE-KEY", input.text.toString())
+                assertEquals("Paste should reject Arabic and retain other voice-key characters", "TEST-VOICE--KEY", input.text.toString())
+                input.text?.clear()
+                assertTrue("Clipboard suggestions should route directly to the voice API key field", root.insertClipboardTextIntoOpenApiKeyField("!@#$[]{}-مفتاح"))
+                assertEquals("Voice clipboard insertion must preserve other symbols and reject Arabic", "!@#$[]{}-", input.text.toString())
+                assertTrue("Clipboard interaction must leave voice key entry open", root.voiceApiKeyEntryPopupShowingForTesting)
 
                 checkNotNull(root.voiceApiKeyDoneButtonForTesting).performClick()
                 assertFalse("Done should close key entry", root.voiceApiKeyEntryPopupShowingForTesting)
@@ -121,7 +145,7 @@ class VoiceTranscriptionSettingsInstrumentedTest {
         }
     }
 
-    private fun renderRoot(root: KeyboardRootView) {
+    private fun renderRoot(root: KeyboardRootView, provider: String = "android") {
         root.render(
             prefs = KeyboardPreferences(appLanguage = "en"),
             layout = KeyboardLayouts.english,
@@ -138,7 +162,7 @@ class VoiceTranscriptionSettingsInstrumentedTest {
             translateStatus = "",
             listening = false,
             listeningTarget = "host",
-            voiceTranscriptionProvider = "android",
+            voiceTranscriptionProvider = provider,
             voiceGroqApiKeys = emptyList<VoiceTranscriptionApiKeySummary>(),
             voiceGeminiApiKeys = emptyList(),
         )
@@ -168,5 +192,15 @@ class VoiceTranscriptionSettingsInstrumentedTest {
         val matches = ArrayList<View>()
         root.findViewsWithText(matches, text, View.FIND_VIEWS_WITH_TEXT)
         return matches.filterIsInstance<TextView>().first { it.text.toString() == text }
+    }
+
+    private fun assertProviderChoice(choice: TextView, selected: Boolean) {
+        val color = (choice.background as GradientDrawable).color?.defaultColor
+        if (selected) {
+            assertEquals("The selected provider should always be green", ApiKeyUiPalette.SELECTED_PROVIDER_GREEN, color)
+            assertEquals("The selected provider label should remain readable", Color.WHITE, choice.currentTextColor)
+        } else {
+            assertTrue("Inactive provider choices should use the theme background, not green", color != ApiKeyUiPalette.SELECTED_PROVIDER_GREEN)
+        }
     }
 }

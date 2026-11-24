@@ -186,11 +186,13 @@ internal class AiApiKeySettingsPopup(
             gravity = Gravity.CENTER
             layoutDirection = direction()
         }
-        AiAnswerProvider.entries.forEach { option ->
+        val selectedProvider = if (provider == AiAnswerProvider.GROQ) AiAnswerProvider.GROQ else AiAnswerProvider.GEMINI
+        listOf(AiAnswerProvider.GEMINI, AiAnswerProvider.GROQ).forEach { option ->
+            val selected = option == selectedProvider
             providerRow.addView(actionButton(
                 option.displayName,
-                if (option == provider) colors.accent else colors.special,
-                if (option == provider) Color.WHITE else colors.text,
+                if (selected) ApiKeyUiPalette.SELECTED_PROVIDER_GREEN else colors.background,
+                if (selected) Color.WHITE else colors.text,
             ) { if (option != provider) onProviderSelected(option) },
                 LinearLayout.LayoutParams(0, dp(36), 1f).apply { setMargins(dp(2), 0, dp(2), 0) },
             )
@@ -202,31 +204,34 @@ internal class AiApiKeySettingsPopup(
                 setPadding(dp(4), dp(2), dp(4), dp(5))
             }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         }
-        target.addView(providerCard(
-            title = label("Gemini API", "Gemini API"),
-            storeProvider = AiAnswerProvider.GEMINI,
-            keys = geminiKeys,
-            note = if (provider == AiAnswerProvider.GEMINI_SEARCH) {
-                label(
-                    "بحث Google يستخدم Gemini 2.5 Flash-Lite: حد Free Tier هو 500 طلب/يوم مشترك مع Flash. لهذا التطبيق حد 500 يوميًا؛ التطبيقات الأخرى قد تستهلك الحصة قبل ذلك. لا يوجد تحويل مدفوع تلقائي.",
-                    "Google Search uses Gemini 2.5 Flash-Lite: Free Tier limit is 500 requests/day shared with Flash. This app caps itself at 500/day; other apps may use the shared quota sooner. No paid fallback.",
-                )
-            } else {
-                label(
-                    "مفتاح Gemini مشفّر على الجهاز. الحفظ لا يرسل طلبًا؛ يُستخدم عند الضغط على AI.",
-                    "Gemini keys are encrypted on this device. Saving sends no request; the key is used only when you press AI.",
-                )
-            },
-        ))
-        target.addView(providerCard(
-            title = label("Groq API", "Groq API"),
-            storeProvider = AiAnswerProvider.GROQ,
-            keys = groqKeys,
-            note = label(
-                "مفاتيح Groq مشفّرة على الجهاز. GPT-OSS 20B: حد Free Plan هو 1,000 طلب/يوم؛ قد تُحتسب رسوم على Developer Plan.",
-                "Groq keys are encrypted on this device. GPT-OSS 20B Free Plan limit: 1,000 requests/day; Developer Plan usage may be billed.",
-            ),
-        ))
+        if (selectedProvider == AiAnswerProvider.GEMINI) {
+            target.addView(providerCard(
+                title = label("Gemini API", "Gemini API"),
+                storeProvider = AiAnswerProvider.GEMINI,
+                keys = geminiKeys,
+                note = if (provider == AiAnswerProvider.GEMINI_SEARCH) {
+                    label(
+                        "بحث Google يستخدم Gemini 2.5 Flash-Lite: حد Free Tier هو 500 طلب/يوم مشترك مع Flash. لهذا التطبيق حد 500 يوميًا؛ التطبيقات الأخرى قد تستهلك الحصة قبل ذلك. لا يوجد تحويل مدفوع تلقائي.",
+                        "Google Search uses Gemini 2.5 Flash-Lite: Free Tier limit is 500 requests/day shared with Flash. This app caps itself at 500/day; other apps may use the shared quota sooner. No paid fallback.",
+                    )
+                } else {
+                    label(
+                        "مفتاح Gemini مشفّر على الجهاز. الحفظ لا يرسل طلبًا؛ يُستخدم عند الضغط على AI.",
+                        "Gemini keys are encrypted on this device. Saving sends no request; the key is used only when you press AI.",
+                    )
+                },
+            ))
+        } else {
+            target.addView(providerCard(
+                title = label("Groq API", "Groq API"),
+                storeProvider = AiAnswerProvider.GROQ,
+                keys = groqKeys,
+                note = label(
+                    "مفاتيح Groq مشفّرة على الجهاز. GPT-OSS 20B: حد Free Plan هو 1,000 طلب/يوم؛ قد تُحتسب رسوم على Developer Plan.",
+                    "Groq keys are encrypted on this device. GPT-OSS 20B Free Plan limit: 1,000 requests/day; Developer Plan usage may be billed.",
+                ),
+            ))
+        }
         scroll?.let { scrollView ->
             scrollView.post {
                 scrollView.scrollTo(0, oldScrollY.coerceAtMost((target.height - scrollView.height).coerceAtLeast(0)))

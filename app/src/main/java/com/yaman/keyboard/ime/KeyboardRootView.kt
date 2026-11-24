@@ -774,6 +774,18 @@ private val specialColor get() = colors.special
         aiApiKeySettingsPopup?.handleKey(action)
     }
 
+    /** Inserts clipboard text into an open API-key field before the host editor can receive it. */
+    internal fun insertClipboardTextIntoOpenApiKeyField(text: String): Boolean {
+        val input = when {
+            aiApiKeySettingsPopup?.isEntryPopupShowingForTesting == true -> aiApiKeySettingsPopup?.keyInputForTesting
+            voiceSettingsPopup?.isEntryPopupShowingForTesting == true -> voiceSettingsPopup?.keyInputForTesting
+            translationKeyEntryPopup?.isShowing == true -> translationApiKeyInput
+            else -> null
+        } ?: return false
+        insertApiKeyText(input, text)
+        return true
+    }
+
     internal fun showAiApiKeyEntryForTesting() {
         aiApiKeySettingsPopup?.showKeyEntryForTesting()
     }
@@ -2705,6 +2717,25 @@ private val specialColor get() = colors.special
                 setPadding(dp(4), dp(3), dp(4), dp(5))
             }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         }
+        val providerChoices = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER
+            layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+        }
+        listOf(TranslationApiProvider.GEMINI, TranslationApiProvider.GROQ).forEach { option ->
+            val selected = translationApiProvider == option
+            providerChoices.addView(actionButton(
+                option.displayName,
+                if (selected) ApiKeyUiPalette.SELECTED_PROVIDER_GREEN else panelColor,
+                if (selected) Color.WHITE else textColor,
+            ) { listener.onUiAction("translation_provider_select", option.storedValue) }.apply {
+                contentDescription = "${option.displayName} ${if (selected) label("محدد", "selected") else label("غير محدد", "not selected")}"
+            }, LayoutParams(0, dp(38), 1f).apply { setMargins(dp(2), 0, dp(2), 0) })
+        }
+        content.addView(providerChoices, LayoutParams(LayoutParams.MATCH_PARENT, dp(42)).apply {
+            bottomMargin = dp(4)
+        })
+        if (translationApiProvider == TranslationApiProvider.GEMINI) {
         val card = LinearLayout(context).apply {
             orientation = VERTICAL
             layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
@@ -2716,12 +2747,6 @@ private val specialColor get() = colors.special
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
         }, LayoutParams(LayoutParams.MATCH_PARENT, dp(28)))
-        card.addView(actionButton(
-            if (translationApiProvider == TranslationApiProvider.GEMINI) label("✓ المزوّد النشط", "✓ Active provider") else label("استخدام Gemini", "Use Gemini"),
-            if (translationApiProvider == TranslationApiProvider.GEMINI) accent else specialColor,
-            if (translationApiProvider == TranslationApiProvider.GEMINI) Color.WHITE else textColor,
-        ) { listener.onUiAction("translation_provider_select", TranslationApiProvider.GEMINI.storedValue) },
-            LayoutParams(LayoutParams.MATCH_PARENT, dp(36)).apply { bottomMargin = dp(5) })
         card.addView(TextView(context).apply {
             text = label(
                 "يُتحقّق من المفتاح دون إرسال نص ترجمة. لا يُرسل النص إلا عند ضغط «تم» في لوحة الترجمة.",
@@ -2864,7 +2889,9 @@ private val specialColor get() = colors.special
         content.addView(card, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
             setMargins(0, dp(3), 0, dp(4))
         })
-        renderGroqTranslationCard(content)
+        } else {
+            renderGroqTranslationCard(content)
+        }
         scroll?.let { scrollView ->
             scrollView.post {
                 scrollView.scrollTo(0, oldScrollY.coerceAtMost((content.height - scrollView.height).coerceAtLeast(0)))
@@ -2873,7 +2900,6 @@ private val specialColor get() = colors.special
     }
 
     private fun renderGroqTranslationCard(content: LinearLayout) {
-        val active = translationApiProvider == TranslationApiProvider.GROQ
         val card = LinearLayout(context).apply {
             orientation = VERTICAL
             layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
@@ -2885,12 +2911,6 @@ private val specialColor get() = colors.special
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
         }, LayoutParams(LayoutParams.MATCH_PARENT, dp(28)))
-        card.addView(actionButton(
-            if (active) label("✓ المزوّد النشط", "✓ Active provider") else label("استخدام Groq", "Use Groq"),
-            if (active) accent else specialColor,
-            if (active) Color.WHITE else textColor,
-        ) { listener.onUiAction("translation_provider_select", TranslationApiProvider.GROQ.storedValue) },
-            LayoutParams(LayoutParams.MATCH_PARENT, dp(36)).apply { bottomMargin = dp(5) })
         card.addView(TextView(context).apply {
             text = label(
                 "يُتحقّق من المفتاح دون إرسال نص الترجمة. عند الاختيار، تُرسل طلبات الترجمة إلى Groq فقط؛ ولا يحدث تحويل إلى Gemini عند الخطأ.",

@@ -167,6 +167,28 @@ internal class VoiceTranscriptionSettingsPopup(
         val scroll = settingsScroll ?: return
         val previousScroll = scroll.scrollY
         target.removeAllViews()
+        val providerChoices = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            layoutDirection = direction()
+        }
+        listOf(
+            "android" to "Android",
+            "gemini" to "Gemini",
+            "groq" to "Groq",
+        ).forEach { (id, title) ->
+            val selected = provider == id
+            providerChoices.addView(actionButton(
+                title,
+                if (selected) ApiKeyUiPalette.SELECTED_PROVIDER_GREEN else colors.background,
+                if (selected) Color.WHITE else colors.text,
+            ) {
+                if (!selected) onSelectProvider(id)
+            }.apply {
+                contentDescription = "$title ${if (selected) label("محدد", "selected") else label("غير محدد", "not selected")}"
+            }, LinearLayout.LayoutParams(0, dp(38), 1f).apply { setMargins(dp(2), 0, dp(2), 0) })
+        }
+        target.addView(providerChoices, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(42)))
         target.addView(text(
             label(
                 "يُفعّل خيار واحد فقط من الخيارات الثلاثة. مع Groq أو Gemini، يُرسل التسجيل الكامل إلى API المختار بعد الضغط على تم أو زر الميكروفون. خيار Android يبقي التعرّف الحالي عبر النظام. لا يبدأ AI أو الترجمة تلقائيًا.",
@@ -175,9 +197,16 @@ internal class VoiceTranscriptionSettingsPopup(
         ).apply { gravity = Gravity.CENTER; setPadding(dp(4), dp(2), dp(4), dp(7)) },
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
 
-        providerRow(target, "android", label("الافتراضي الحالي (Android)", "Current default (Android)"), label("التعرّف الحالي عبر النظام", "Existing Android recognizer"), provider == "android")
-        providerSection(target, provider == "groq") { card ->
-            providerRow(card, "groq", "Groq API", label("تفريغ الصوت عبر Groq", "Transcribe through Groq"), provider == "groq")
+        if (provider == "android") providerSection(target, true) { card ->
+            card.addView(text(
+                label("التعرّف الحالي عبر نظام Android هو الخيار الافتراضي.", "The existing Android system recognizer is the default voice provider."),
+                12, true,
+            ).apply { gravity = Gravity.CENTER; setPadding(dp(4), dp(5), dp(4), dp(5)) },
+                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        }
+        if (provider == "groq") providerSection(target, true) { card ->
+            card.addView(text("Groq API", 13, true).apply { gravity = Gravity.CENTER },
+                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(30)))
             keySection(card, "groq", groqKeys)
             card.addView(text(
                 label(
@@ -187,8 +216,9 @@ internal class VoiceTranscriptionSettingsPopup(
             ).apply { setTextColor(mutedColor()); gravity = if (arabic) Gravity.RIGHT else Gravity.LEFT; setPadding(dp(6), dp(5), dp(6), dp(3)) },
                 LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         }
-        providerSection(target, provider == "gemini") { card ->
-            providerRow(card, "gemini", "Gemini API", label("تفريغ الصوت عبر Gemini", "Transcribe through Gemini"), provider == "gemini")
+        if (provider == "gemini") providerSection(target, true) { card ->
+            card.addView(text("Gemini API", 13, true).apply { gravity = Gravity.CENTER },
+                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(30)))
             keySection(card, "gemini", geminiKeys)
             card.addView(text(
                 label(
@@ -223,39 +253,6 @@ internal class VoiceTranscriptionSettingsPopup(
             LinearLayout.LayoutParams.MATCH_PARENT,
             LinearLayout.LayoutParams.WRAP_CONTENT,
         ).apply { setMargins(dp(2), dp(5), dp(2), dp(5)) })
-    }
-
-    private fun providerRow(target: LinearLayout, id: String, title: String, subtitle: String, selected: Boolean) {
-        val row = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            layoutDirection = direction()
-            setPadding(dp(7), dp(5), dp(7), dp(5))
-            background = rounded(
-                if (selected) withAlpha(colors.accent, 42) else colors.key,
-                11,
-                if (selected) colors.accent else withAlpha(colors.text, 36),
-                dp(if (selected) 2 else 1),
-            )
-            isClickable = true
-            isFocusable = true
-            contentDescription = "$title ${if (selected) label("محدد", "selected") else label("غير محدد", "not selected")}"
-            setOnClickListener { onSelectProvider(id) }
-        }
-        val radio = TextView(context).apply {
-            text = if (selected) "●" else "○"
-            textSize = 20f
-            gravity = Gravity.CENTER
-            setTextColor(if (selected) colors.accent else mutedColor())
-        }
-        row.addView(radio, LinearLayout.LayoutParams(dp(30), dp(38)))
-        val labels = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; layoutDirection = direction() }
-        labels.addView(text(title, 12, true))
-        labels.addView(text(subtitle, 10).apply { setTextColor(mutedColor()) })
-        row.addView(labels, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(5), 0, dp(5), 0) })
-        target.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(56)).apply {
-            setMargins(dp(2), dp(3), dp(2), dp(3))
-        })
     }
 
     private fun keySection(target: LinearLayout, api: String, keys: List<VoiceTranscriptionApiKeySummary>) {
@@ -326,6 +323,7 @@ internal class VoiceTranscriptionSettingsPopup(
                 android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
             imeOptions = EditorInfo.IME_ACTION_DONE
             setSingleLine(true)
+            filters = filters + ApiKeyInputFilter()
             showSoftInputOnFocus = false
             isFocusable = true
             isFocusableInTouchMode = true

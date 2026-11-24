@@ -1149,7 +1149,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             }
             "clipboard_suggestion" -> {
                 clipboardSuggestionState.onPasted()
-                if (!isSensitiveInput()) {
+                if (root?.insertClipboardTextIntoOpenApiKeyField(value) != true && !isSensitiveInput()) {
                     suggestionSuppression.resetManualProgress()
                     val input = currentInputConnection
                     val before = input?.getTextBeforeCursor(120, 0)?.toString().orEmpty()
@@ -1184,19 +1184,23 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             }
             "clip_paste" -> {
                 suggestionSuppression.resetManualProgress()
+                var insertedIntoApiKey = false
                 clipAt(value.toIntOrNull())?.let { entry ->
-                    val pastedIntoShortcutEditor = root?.appendClipboardTextToShortcutEditor(entry.text) == true
-                    if (pastedIntoShortcutEditor) {
-                        root?.setPanel(null)
-                    } else {
-                        val input = currentInputConnection
-                        val before = input?.getTextBeforeCursor(120, 0)?.toString().orEmpty()
-                        if (input?.commitText(entry.text, 1) == true) {
-                            learnPastedText(entry.text, before)
-                        } else Unit
+                    insertedIntoApiKey = root?.insertClipboardTextIntoOpenApiKeyField(entry.text) == true
+                    if (!insertedIntoApiKey) {
+                        val pastedIntoShortcutEditor = root?.appendClipboardTextToShortcutEditor(entry.text) == true
+                        if (pastedIntoShortcutEditor) {
+                            root?.setPanel(null)
+                        } else {
+                            val input = currentInputConnection
+                            val before = input?.getTextBeforeCursor(120, 0)?.toString().orEmpty()
+                            if (input?.commitText(entry.text, 1) == true) {
+                                learnPastedText(entry.text, before)
+                            } else Unit
+                        }
                     }
                 }
-                activePanel = null
+                if (!insertedIntoApiKey) activePanel = null
             }
             "clip_pin" -> {
                 val entry = clipAt(value.toIntOrNull())

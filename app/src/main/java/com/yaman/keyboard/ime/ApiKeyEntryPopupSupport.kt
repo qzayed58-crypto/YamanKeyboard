@@ -11,6 +11,8 @@ import android.widget.PopupWindow
 
 /** Removes code points in the Arabic Unicode script, preserving all other API-key characters. */
 internal object ApiKeyInputPolicy {
+    data class Insertion(val text: String, val cursor: Int)
+
     fun withoutArabic(source: CharSequence): String {
         val result = StringBuilder(source.length)
         var index = 0
@@ -24,6 +26,18 @@ internal object ApiKeyInputPolicy {
         }
         return result.toString()
     }
+
+    fun replaceSelection(current: String, selectionStart: Int, selectionEnd: Int, source: CharSequence): Insertion {
+        val start = minOf(selectionStart, selectionEnd).coerceIn(0, current.length)
+        val end = maxOf(selectionStart, selectionEnd).coerceIn(0, current.length)
+        val accepted = withoutArabic(source)
+        return Insertion(current.substring(0, start) + accepted + current.substring(end), start + accepted.length)
+    }
+}
+
+internal object ApiKeyUiPalette {
+    /** Fixed green with sufficient contrast for white selected-provider labels in every theme. */
+    val SELECTED_PROVIDER_GREEN: Int = 0xFF1B7F41.toInt()
 }
 
 /** Android input filter used by both hardware/custom typing and clipboard replacement paths. */
@@ -44,13 +58,17 @@ internal fun pasteLatestClipboardText(context: Context, input: EditText) {
         ?.text
         ?.toString()
         ?: return
+    insertApiKeyText(input, text)
+}
+
+/** Inserts every non-Arabic clipboard character at the current selection and keeps the field open. */
+internal fun insertApiKeyText(input: EditText, source: CharSequence) {
     val editable = input.text ?: return
-    val selectionStart = input.selectionStart.takeIf { it >= 0 } ?: editable.length
-    val selectionEnd = input.selectionEnd.takeIf { it >= 0 } ?: selectionStart
-    val start = minOf(selectionStart, selectionEnd).coerceIn(0, editable.length)
-    val end = maxOf(selectionStart, selectionEnd).coerceIn(0, editable.length)
-    editable.replace(start, end, text)
-    input.setSelection((start + ApiKeyInputPolicy.withoutArabic(text).length).coerceIn(0, editable.length))
+    val start = input.selectionStart.takeIf { it >= 0 } ?: editable.length
+    val end = input.selectionEnd.takeIf { it >= 0 } ?: start
+    val insertion = ApiKeyInputPolicy.replaceSelection(editable.toString(), start, end, source)
+    editable.replace(0, editable.length, insertion.text)
+    input.setSelection(insertion.cursor.coerceIn(0, editable.length))
 }
 
 /** Shows the entry above the keyboard's top row, just like the phrase editor. */

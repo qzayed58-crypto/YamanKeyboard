@@ -4,6 +4,8 @@ import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -11,6 +13,7 @@ import android.widget.FrameLayout
 import android.widget.TextView
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.yaman.keyboard.ai.AiAnswerProvider
 import com.yaman.keyboard.translate.TranslationApiProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -138,11 +141,17 @@ class GoogleSearchSettingsInstrumentedTest {
     fun aiApiKeyEntryPastesAndStaysAboveUsableKeyboard() {
         val scenario = ActivityScenario.launch(GoogleSearchTestHostActivity::class.java)
         lateinit var root: KeyboardRootView
+        var selectedProvider = AiAnswerProvider.GEMINI
         try {
             scenario.onActivity { activity ->
                 root = KeyboardRootView(activity, object : KeyboardRootView.Listener {
                     override fun onKey(action: KeyAction) = Unit
-                    override fun onUiAction(action: String, value: String) = Unit
+                    override fun onUiAction(action: String, value: String) {
+                        if (action == "ai_provider_select") {
+                            selectedProvider = AiAnswerProvider.fromStored(value)
+                            root.updateAiApiKeySettings(emptyList(), emptyList(), emptyList(), "", selectedProvider)
+                        }
+                    }
                 })
                 hostKeyboardAtBottom(activity, root)
                 root.render(
@@ -173,16 +182,31 @@ class GoogleSearchSettingsInstrumentedTest {
                 val settings = checkNotNull(root.aiApiKeySettingsPageForTesting) as ViewGroup
                 val scroll = settings.getChildAt(1) as? android.widget.ScrollView
                 assertTrue("AI settings should use a vertical scroll area", scroll != null)
-                assertTrue("AI settings should scroll through both provider cards", checkNotNull(scroll).canScrollVertically(1))
-                val geminiCardTitle = findExactText(settings, "Gemini API")
-                val groqCardTitle = findExactText(settings, "Groq API")
-                assertTrue("Gemini and Groq keys should be in separate API frames", geminiCardTitle.parent !== groqCardTitle.parent)
+                val geminiChoice = findExactText(settings, "Gemini")
+                val groqChoice = findExactText(settings, "Groq")
+                assertEquals("The AI selector must contain exactly Gemini and Groq", listOf("Gemini", "Groq"),
+                    (geminiChoice.parent as ViewGroup).let { row ->
+                        (0 until row.childCount).map { (row.getChildAt(it) as TextView).text.toString() }
+                    })
+                assertProviderChoice(geminiChoice, selected = true)
+                assertProviderChoice(groqChoice, selected = false)
+                findExactText(settings, "Gemini API")
+                assertTrue("Only the selected provider key page should be shown", runCatching { findExactText(settings, "Groq API") }.isFailure)
+                assertTrue("Google Search must not appear as an AI API-key choice", runCatching { findExactText(settings, "Gemini + Search") }.isFailure)
+                groqChoice.performClick()
+                assertEquals(AiAnswerProvider.GROQ, selectedProvider)
+                assertProviderChoice(findExactText(settings, "Groq"), selected = true)
+                assertProviderChoice(findExactText(settings, "Gemini"), selected = false)
+                assertTrue("Selecting Groq opens its separate key page", runCatching { findExactText(settings, "Groq API") }.isSuccess)
+                assertTrue("The Gemini page should be hidden while Groq is selected", runCatching { findExactText(settings, "Gemini API") }.isFailure)
+                findExactText(settings, "Gemini").performClick()
+                assertEquals(AiAnswerProvider.GEMINI, selectedProvider)
+                val geminiCard = findExactText(settings, "Gemini API").parent as ViewGroup
                 val englishAddButtons = ArrayList<View>()
                 val arabicAddButtons = ArrayList<View>()
                 settings.findViewsWithText(englishAddButtons, "+ Add key", View.FIND_VIEWS_WITH_TEXT)
                 settings.findViewsWithText(arabicAddButtons, "+ إضافة مفتاح", View.FIND_VIEWS_WITH_TEXT)
-                assertEquals("Each AI API frame should have its own centered add button", 2, englishAddButtons.size + arabicAddButtons.size)
-                val geminiCard = geminiCardTitle.parent as ViewGroup
+                assertEquals("The selected AI provider page should have one centered add button", 1, englishAddButtons.size + arabicAddButtons.size)
                 val addLabel = if (englishAddButtons.isNotEmpty()) "+ Add key" else "+ إضافة مفتاح"
                 assertTrue("Pressing Gemini Add should be handled", findExactText(geminiCard, addLabel).performClick())
                 assertTrue("The keyboard must reappear immediately after pressing Add", root.yamanKeyboardVisibleForTesting)
@@ -205,13 +229,16 @@ class GoogleSearchSettingsInstrumentedTest {
                 clipboard.setPrimaryClip(ClipData.newPlainText("test API key", "TEST-مفتاح-KEY"))
                 root.aiApiKeyPasteButtonForTesting?.performClick()
                 assertEquals("Paste should reject Arabic while retaining the rest of the AI key", "TEST--KEY", input.text.toString())
+                assertTrue("Clipboard suggestions should route directly to an open AI key field", root.insertClipboardTextIntoOpenApiKeyField("!@#$[]{}-مفتاح"))
+                assertEquals("Clipboard insertion must preserve non-Arabic symbols and reject Arabic", "TEST--KEY!@#$[]{}-", input.text.toString())
+                assertTrue("Clipboard interaction must leave the AI key popup open", root.aiApiKeyEntryPopupShowingForTesting)
                 input.clearFocus()
                 input.performClick()
                 input.requestFocus()
                 assertTrue("The API-key field should receive focus", root.aiApiKeyInputFocused)
                 assertTrue("Tapping the API-key field must leave Yaman's keyboard visible", root.yamanKeyboardVisibleForTesting)
                 root.handleAiApiKeyInput(KeyAction.Text("عx"))
-                assertEquals("Yaman's keyboard should reject Arabic and keep typing", "TEST--KEYx", input.text.toString())
+                assertEquals("Yaman's keyboard should reject Arabic and keep typing", "TEST--KEY!@#$[]{}-x", input.text.toString())
                 val entryContent = checkNotNull(root.aiApiKeyEntryContentForTesting)
                 root.setPanel("calculator")
                 assertTrue("The AI key-entry popup should survive switching to Calculator", root.aiApiKeyEntryPopupShowingForTesting)
@@ -268,29 +295,28 @@ class GoogleSearchSettingsInstrumentedTest {
                 val settings = checkNotNull(root.translationKeysPageForTesting) as ViewGroup
                 val scroll = settings.getChildAt(1) as? android.widget.ScrollView
                 assertTrue("Translation settings should use a vertical scroll area", scroll != null)
-                assertTrue("The separate Gemini and Groq frames should scroll", checkNotNull(scroll).canScrollVertically(1))
-                val geminiTitle = findExactText(settings, "Gemini API")
-                val groqTitle = findExactText(settings, "Groq API")
-                assertTrue("Gemini and Groq must have separate translation frames", geminiTitle.parent !== groqTitle.parent)
-                assertTrue("Only the selected Groq provider should show active", runCatching { findExactText(groqTitle.parent as ViewGroup, "✓ Active provider") }.isSuccess)
-                assertTrue("The unselected Gemini provider should offer activation", runCatching { findExactText(geminiTitle.parent as ViewGroup, "Use Gemini") }.isSuccess)
-                findExactText(geminiTitle.parent as ViewGroup, "Use Gemini").performClick()
+                val geminiChoice = findExactText(settings, "Gemini")
+                val groqChoice = findExactText(settings, "Groq")
+                assertProviderChoice(geminiChoice, selected = false)
+                assertProviderChoice(groqChoice, selected = true)
+                assertTrue("Only the selected Groq translation key page should be shown", runCatching { findExactText(settings, "Groq API") }.isSuccess)
+                assertTrue("The Gemini translation page should be hidden", runCatching { findExactText(settings, "Gemini API") }.isFailure)
+                geminiChoice.performClick()
                 assertEquals("translation_provider_select", lastUiAction)
                 assertEquals(TranslationApiProvider.GEMINI.storedValue, lastUiValue)
                 val addButtons = ArrayList<View>()
                 settings.findViewsWithText(addButtons, "+ Add key", View.FIND_VIEWS_WITH_TEXT)
                 if (addButtons.isEmpty()) settings.findViewsWithText(addButtons, "+ إضافة مفتاح", View.FIND_VIEWS_WITH_TEXT)
-                assertEquals("Each translation provider should have its own Add key button", 2, addButtons.size)
-                val geminiCard = geminiTitle.parent as ViewGroup
-                val add = if (runCatching { findExactText(geminiCard, "+ Add key") }.isSuccess) {
-                    findExactText(geminiCard, "+ Add key")
-                } else {
-                    findExactText(geminiCard, "+ إضافة مفتاح")
-                }
+                assertEquals("Only the selected translation provider should expose its Add key button", 1, addButtons.size)
+                val groqCard = findExactText(settings, "Groq API").parent as ViewGroup
+                val add = if (runCatching { findExactText(groqCard, "+ Add key") }.isSuccess) {
+                    findExactText(groqCard, "+ Add key")
+                } else findExactText(groqCard, "+ إضافة مفتاح")
                 assertTrue(
-                    "The Gemini Add button should be centered in its frame",
+                    "The selected provider Add button should be centered in its frame",
                     add.layoutParams.width >= (140 * root.resources.displayMetrics.density).toInt(),
                 )
+                // Keep the selected Groq page active; its add action must open the matching key field.
                 assertTrue("Pressing translation Add should be handled", add.performClick())
                 assertTrue("The keyboard must reappear immediately after pressing Add", root.yamanKeyboardVisibleForTesting)
             }
@@ -314,9 +340,12 @@ class GoogleSearchSettingsInstrumentedTest {
                 clipboard.setPrimaryClip(ClipData.newPlainText("test API key", "TEST-مفتاح-TRANSLATION-KEY"))
                 paste.performClick()
                 assertEquals("Paste should reject Arabic while retaining the rest of the translation key", "TEST--TRANSLATION-KEY", input.text.toString())
+                assertTrue("Clipboard suggestions should route to the translation key field", root.insertClipboardTextIntoOpenApiKeyField("!@#$-مفتاح-[]{}"))
+                assertEquals("Translation key insertion must reject Arabic and preserve other symbols", "TEST--TRANSLATION-KEY!@#$--[]{}", input.text.toString())
+                assertTrue("Clipboard interaction must leave translation key entry open", root.translationKeyEntryContentForTesting != null)
                 assertTrue("The Yaman keyboard should remain visible for typing", root.yamanKeyboardVisibleForTesting)
                 root.handleTranslationApiKeyInput(KeyAction.Text("عx"))
-                assertEquals("Typing should reject Arabic and continue after paste", "TEST--TRANSLATION-KEYx", input.text.toString())
+                assertEquals("Typing should reject Arabic and continue after paste", "TEST--TRANSLATION-KEY!@#$--[]{}x", input.text.toString())
                 val entryContent = checkNotNull(root.translationKeyEntryContentForTesting)
                 root.setPanel("calculator")
                 assertSame("The translation key popup should survive switching to Calculator", entryContent, root.translationKeyEntryContentForTesting)
@@ -380,5 +409,15 @@ class GoogleSearchSettingsInstrumentedTest {
     private fun collectText(view: View, output: MutableList<String>) {
         if (view is TextView) view.text?.toString()?.let(output::add)
         if (view is ViewGroup) for (index in 0 until view.childCount) collectText(view.getChildAt(index), output)
+    }
+
+    private fun assertProviderChoice(choice: TextView, selected: Boolean) {
+        val color = (choice.background as GradientDrawable).color?.defaultColor
+        if (selected) {
+            assertEquals("The selected provider should always be green", ApiKeyUiPalette.SELECTED_PROVIDER_GREEN, color)
+            assertEquals("The selected provider label should remain readable", Color.WHITE, choice.currentTextColor)
+        } else {
+            assertTrue("Inactive provider choices should use the theme background, not green", color != ApiKeyUiPalette.SELECTED_PROVIDER_GREEN)
+        }
     }
 }
