@@ -25,6 +25,7 @@ class KeyboardView(context: android.content.Context) : View(context) {
         fun onKey(action: KeyAction)
         fun onKeyLongPress(action: KeyAction, behavior: KeyLongPressAction)
         fun onLetterLongPress(letter: String, variants: List<String>, centerXInWindow: Int, topInWindow: Int)
+        fun onHarakatDismissed() { onKey(KeyAction.SwitchHarakat) }
     }
     private class KeyRect(val key: Key, val rect: RectF)
     private data class HarakatCell(val mark: String, val row: Int, val bounds: RectF)
@@ -74,6 +75,7 @@ class KeyboardView(context: android.content.Context) : View(context) {
     private var longPressHandled = false
     private var repeatIntervalMs = KeyboardTiming.BACKSPACE_REPEAT_INTERVAL_MS
     private var harakatTouchActive = false
+    private var dismissingHarakatTouch = false
     private var pressedHarakatIndex: Int? = null
     private var spaceStartX: Float? = null
     private var spaceSwitched = false
@@ -292,11 +294,12 @@ class KeyboardView(context: android.content.Context) : View(context) {
             "\u0651\u064C" -> "\u064C"
             else -> null
         }
-        textPaint.textSize = dp(if (upperMark == null) size else size * 0.82f)
+        textPaint.textSize = dp(if (upperMark == null) size else size * 0.70f)
         if (upperMark != null) {
-            val upperMarkOffset = dp(size * 0.43f)
+            val upperMarkOffset = dp(size * 0.32f)
+            val shaddaOffset = dp(size * 0.24f)
             drawCenteredMark(canvas, upperMark, centerX, centerY - upperMarkOffset)
-            drawCenteredMark(canvas, "\u0651", centerX, centerY)
+            drawCenteredMark(canvas, "\u0651", centerX, centerY + shaddaOffset)
             return
         }
         drawCenteredMark(canvas, mark, centerX, centerY)
@@ -371,6 +374,20 @@ class KeyboardView(context: android.content.Context) : View(context) {
         return HarakatPalette(paletteBounds, cells)
     }
 
+    internal fun harakatCellCenterForTesting(rowIndex: Int, markIndex: Int): Pair<Float, Float>? {
+        if (rects.isEmpty() && width > 0) computeRects()
+        val mark = KeyboardLayouts.harakatRows.getOrNull(rowIndex)?.getOrNull(markIndex) ?: return null
+        val cell = harakatPalette()?.cells?.firstOrNull { it.row == rowIndex && it.mark == mark } ?: return null
+        return cell.bounds.centerX() to cell.bounds.centerY()
+    }
+
+    internal fun dismissHarakatPopupFromRootTouch(): Boolean {
+        if (!harakatPopupVisible) return false
+        cancelPress()
+        listener?.onHarakatDismissed()
+        return true
+    }
+
     private fun hit(x: Float, y: Float) = rects.firstOrNull { it.rect.contains(x, y) }
 
     private fun isLetterKey(key: Key): Boolean {
@@ -385,7 +402,7 @@ class KeyboardView(context: android.content.Context) : View(context) {
     private fun cancelPress() {
         h.removeCallbacks(longPress); h.removeCallbacks(repeat)
         pressed = null; repeating = false; popupItems = emptyList(); longPressHandled = false
-        harakatTouchActive = false; pressedHarakatIndex = null
+        harakatTouchActive = false; dismissingHarakatTouch = false; pressedHarakatIndex = null
         spaceStartX = null; spaceSwitched = false
         invalidate()
     }
@@ -394,6 +411,12 @@ class KeyboardView(context: android.content.Context) : View(context) {
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 if (rects.isEmpty()) computeRects()
+                if (harakatPopupVisible) {
+                    cancelPress()
+                    dismissingHarakatTouch = true
+                    listener?.onHarakatDismissed()
+                    return true
+                }
                 val palette = harakatPalette()
                 if (palette?.bounds?.contains(e.x, e.y) == true) {
                     harakatTouchActive = true
@@ -426,7 +449,9 @@ class KeyboardView(context: android.content.Context) : View(context) {
                 invalidate()
             }
             MotionEvent.ACTION_MOVE -> {
-                if (harakatTouchActive) {
+                if (dismissingHarakatTouch) {
+                    return true
+                } else if (harakatTouchActive) {
                     pressedHarakatIndex = harakatPalette()?.itemAt(e.x, e.y)
                     invalidate()
                 } else if (popupItems.isNotEmpty()) {
@@ -440,6 +465,10 @@ class KeyboardView(context: android.content.Context) : View(context) {
                 }
             }
             MotionEvent.ACTION_UP -> {
+                if (dismissingHarakatTouch) {
+                    dismissingHarakatTouch = false
+                    return true
+                }
                 if (harakatTouchActive) {
                     val index = harakatPalette()?.itemAt(e.x, e.y)
                     val mark = index?.let { harakatPalette()?.cells?.getOrNull(it)?.mark }

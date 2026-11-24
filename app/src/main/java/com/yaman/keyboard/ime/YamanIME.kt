@@ -315,6 +315,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         candidatesEnd: Int,
     ) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
+        harakat = false
         val generatedByTranslation = translationSelectionFocusGuard.consumeIfExpected(
             newSelStart,
             newSelEnd,
@@ -331,6 +332,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
+        harakat = false
         if (GoogleSearchSession.active) closeGoogleSearch(refreshUi = false)
         if (activePanel == "ai") {
             cancelAiRequest()
@@ -1162,6 +1164,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             ).show()
             "dictate_translation" -> toggleDictation(TARGET_TRANSLATION)
             "dictate_ai" -> toggleDictation(TARGET_AI)
+            "dismiss_harakat" -> harakat = false
             "close_panel" -> activePanel = null
         }
         if (panelWhenActionBegan == "translation_keys" && activePanel != "translation_keys") {

@@ -166,6 +166,9 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
                     this@KeyboardRootView.listener.onUiAction("key_long_press", it.id)
                 }
             }
+            override fun onHarakatDismissed() {
+                this@KeyboardRootView.listener.onUiAction("dismiss_harakat")
+            }
             override fun onLetterLongPress(letter: String, variants: List<String>, centerXInWindow: Int, topInWindow: Int) {
                 if (!letterShortcutEditorOpen) showLetterShortcutPopup(letter, variants, centerXInWindow, topInWindow)
             }
@@ -275,6 +278,7 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
     private var activeShortcutVariants = emptyList<String>()
     val letterShortcutEditorOpen: Boolean get() = shortcutEditorOpen
     internal val selectedPanelForTesting: String? get() = selectedPanel
+    private var dismissingHarakatRootTouch = false
 
     internal val letterShortcutPopupContentForTesting: View? get() = letterShortcutPopup?.contentView
     internal val shortcutEditorFieldForTesting: TextView? get() = shortcutEditorField
@@ -312,6 +316,20 @@ private val specialColor get() = colors.special
         addView(translationStatusView, LayoutParams(LayoutParams.MATCH_PARENT, dp(22)))
         addView(body, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         showKeyboard()
+    }
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN && keyboard.dismissHarakatPopupFromRootTouch()) {
+            dismissingHarakatRootTouch = true
+            return true
+        }
+        if (dismissingHarakatRootTouch) {
+            if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
+                dismissingHarakatRootTouch = false
+            }
+            return true
+        }
+        return super.dispatchTouchEvent(event)
     }
 
     private fun buildTranslationBar() {
