@@ -80,7 +80,7 @@ internal object SharedSuggestionPolicy {
         if (!arabicLetterPattern.containsMatchIn(token)) return false
 
         // Recognize common Arabic conjunction/preposition and definite-article prefixes.
-        val candidates = buildList {
+        val candidates = buildList<String> {
             add(token)
             listOf("و", "ف", "ب", "ك", "ل").forEach { prefix ->
                 if (token.startsWith(prefix) && token.length > prefix.length) add(token.drop(prefix.length))
