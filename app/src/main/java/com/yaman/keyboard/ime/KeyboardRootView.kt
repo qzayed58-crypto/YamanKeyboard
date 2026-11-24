@@ -284,7 +284,7 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
     internal val shortcutEditorFieldForTesting: TextView? get() = shortcutEditorField
     internal val shortcutEditorDraftForTesting: String get() = shortcutEditorDraft
     internal val suggestionRowForTesting: View get() = suggestions
-    internal val toolbarForTesting: View get() = toolbar
+    internal val toolbarForTesting: ViewGroup get() = toolbar
     internal fun showLetterShortcutPopupForTesting() {
         val origin = IntArray(2)
         getLocationInWindow(origin)
