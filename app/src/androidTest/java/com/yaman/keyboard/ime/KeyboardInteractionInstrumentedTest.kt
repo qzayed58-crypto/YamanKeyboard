@@ -91,6 +91,120 @@ class KeyboardInteractionInstrumentedTest {
     }
 
     @Test(timeout = 60_000L)
+    fun anyTapWhileHarakatPaletteIsOpenOnlyDismissesIt() {
+        val scenario = ActivityScenario.launch(GoogleSearchTestHostActivity::class.java)
+        val delivered = mutableListOf<KeyAction>()
+        var dismissCount = 0
+        lateinit var keyboard: KeyboardView
+        try {
+            scenario.onActivity { activity ->
+                keyboard = KeyboardView(activity).apply {
+                    listener = object : KeyboardView.Listener {
+                        override fun onKey(action: KeyAction) { delivered += action }
+                        override fun onKeyLongPress(action: KeyAction, behavior: KeyLongPressAction) = Unit
+                        override fun onLetterLongPress(letter: String, variants: List<String>, centerXInWindow: Int, topInWindow: Int) = Unit
+                        override fun onHarakatDismissed() {
+                            dismissCount++
+                            keyboard.harakatPopupVisible = false
+                        }
+                    }
+                    layout = KeyboardLayouts.arabic
+                    harakatPopupVisible = true
+                }
+                activity.setContentView(keyboard)
+            }
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+            scenario.onActivity { activity ->
+                val prefs = KeyboardPreferences()
+                val width = activity.resources.displayMetrics.widthPixels
+                keyboard.preferences = prefs
+                keyboard.measure(
+                    View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(2_000, View.MeasureSpec.AT_MOST),
+                )
+                keyboard.layout(0, 0, keyboard.measuredWidth, keyboard.measuredHeight)
+
+                val markCell = checkNotNull(keyboard.harakatCellCenterForTesting(rowIndex = 1, markIndex = 3))
+                tap(keyboard, markCell.first, markCell.second)
+                assertEquals("Tapping a diacritic cell only dismisses the palette", 1, dismissCount)
+                assertTrue("Tapping a diacritic cell must not insert its mark", delivered.isEmpty())
+                assertTrue("The palette should be hidden", !keyboard.harakatPopupVisible)
+
+                keyboard.harakatPopupVisible = true
+                val density = activity.resources.displayMetrics.density
+                val topDigitCenterY = 4f * density + prefs.keyHeight * density / 2f
+                tap(keyboard, width * 0.05f, topDigitCenterY)
+                assertEquals("Tapping another keyboard key only dismisses the palette", 2, dismissCount)
+                assertTrue("The underlying key must not receive the dismissing tap", delivered.isEmpty())
+                assertTrue("The palette should remain hidden", !keyboard.harakatPopupVisible)
+            }
+        } finally {
+            runCatching { scenario.close() }
+        }
+    }
+
+    @Test(timeout = 60_000L)
+    fun tappingToolbarWhileHarakatPaletteIsOpenOnlyDismissesIt() {
+        val scenario = ActivityScenario.launch(GoogleSearchTestHostActivity::class.java)
+        val uiActions = mutableListOf<Pair<String, String>>()
+        lateinit var root: KeyboardRootView
+        try {
+            scenario.onActivity { activity ->
+                root = KeyboardRootView(activity, object : KeyboardRootView.Listener {
+                    override fun onKey(action: KeyAction) = Unit
+                    override fun onUiAction(action: String, value: String) { uiActions += action to value }
+                })
+                activity.setContentView(root)
+                root.render(
+                    prefs = KeyboardPreferences(appLanguage = "en"),
+                    layout = KeyboardLayouts.english,
+                    shift = ShiftState.OFF,
+                    enterLabel = "Enter",
+                    lang = Lang.EN,
+                    suggested = emptyList(),
+                    clipItems = emptyList(),
+                    recentItems = emptyList(),
+                    quranHistoryItems = emptyList(),
+                    draft = "",
+                    selectionStart = 0,
+                    selectionEnd = 0,
+                    translateStatus = "",
+                    listening = false,
+                    listeningTarget = "host",
+                    harakatPopupOpen = true,
+                )
+            }
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+            scenario.onActivity {
+                val toolbar = root.toolbarForTesting
+                assertTrue("The toolbar should be visible", toolbar.visibility == View.VISIBLE)
+                assertTrue("The toolbar should have an actionable child", toolbar.childCount > 0)
+                val target = toolbar.getChildAt(0)
+                val rootLocation = IntArray(2)
+                val targetLocation = IntArray(2)
+                root.getLocationOnScreen(rootLocation)
+                target.getLocationOnScreen(targetLocation)
+                uiActions.clear()
+                val x = targetLocation[0] - rootLocation[0] + target.width / 2f
+                val y = targetLocation[1] - rootLocation[1] + target.height / 2f
+                val downTime = SystemClock.uptimeMillis()
+                val down = MotionEvent.obtain(downTime, downTime, MotionEvent.ACTION_DOWN, x, y, 0)
+                val up = MotionEvent.obtain(downTime, downTime + 1, MotionEvent.ACTION_UP, x, y, 0)
+                try {
+                    assertTrue(root.dispatchTouchEvent(down))
+                    assertTrue(root.dispatchTouchEvent(up))
+                } finally {
+                    down.recycle()
+                    up.recycle()
+                }
+            }
+            assertEquals("The first toolbar tap should only dismiss the palette", listOf("dismiss_harakat" to ""), uiActions)
+        } finally {
+            runCatching { scenario.close() }
+        }
+    }
+
+    @Test(timeout = 60_000L)
     fun longPressingAlifMaqsuraOffersOnlyHamzaOnYeh() {
         val scenario = ActivityScenario.launch(GoogleSearchTestHostActivity::class.java)
         val callback = CountDownLatch(1)
