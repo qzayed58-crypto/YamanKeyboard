@@ -184,6 +184,7 @@ jobs:
 
       - name: Upload Android instrumentation test reports
         if: always()
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: yaman-keyboard-android-test-reports
@@ -194,6 +195,7 @@ jobs:
           retention-days: 3
 
       - uses: actions/upload-artifact@v4
+        continue-on-error: true
         with:
           name: yaman-keyboard-debug
           path: app/build/outputs/apk/debug/*.apk
@@ -247,6 +249,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         if: env.HAS_SIGNING_SECRETS == 'true' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+        continue-on-error: true
         with:
           name: yaman-keyboard-release
           path: app/build/outputs/apk/release/app-release.apk
