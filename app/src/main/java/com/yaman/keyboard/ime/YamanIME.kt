@@ -1086,7 +1086,9 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                     } else {
                         val input = currentInputConnection
                         val before = input?.getTextBeforeCursor(120, 0)?.toString().orEmpty()
-                        if (input?.commitText(entry.text, 1) == true) learnPastedText(entry.text, before)
+                        if (input?.commitText(entry.text, 1) == true) {
+                            learnPastedText(entry.text, before)
+                        } else Unit
                     }
                 }
                 activePanel = null
