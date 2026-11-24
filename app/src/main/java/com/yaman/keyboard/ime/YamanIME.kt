@@ -1080,9 +1080,14 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             "clip_paste" -> {
                 suggestionSuppression.resetManualProgress()
                 clipAt(value.toIntOrNull())?.let { entry ->
-                    val input = currentInputConnection
-                    val before = input?.getTextBeforeCursor(120, 0)?.toString().orEmpty()
-                    if (input?.commitText(entry.text, 1) == true) learnPastedText(entry.text, before)
+                    val pastedIntoShortcutEditor = root?.appendClipboardTextToShortcutEditor(entry.text) == true
+                    if (pastedIntoShortcutEditor) {
+                        root?.setPanel(null)
+                    } else {
+                        val input = currentInputConnection
+                        val before = input?.getTextBeforeCursor(120, 0)?.toString().orEmpty()
+                        if (input?.commitText(entry.text, 1) == true) learnPastedText(entry.text, before)
+                    }
                 }
                 activePanel = null
             }

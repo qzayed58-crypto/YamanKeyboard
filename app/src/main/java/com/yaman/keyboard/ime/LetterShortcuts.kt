@@ -3,6 +3,7 @@ package com.yaman.keyboard.ime
 import android.content.Context
 import android.content.SharedPreferences
 import com.yaman.keyboard.sync.YamanSync
+import java.util.Locale
 
 /**
  * Letter shortcuts live in their own private preferences file, separate from clipboard,
@@ -72,20 +73,16 @@ class LetterShortcutStore internal constructor(
     enum class AddResult { ADDED, EMPTY, TOO_LONG, ALREADY_EXISTS, INVALID_LETTER }
 
     private fun entryKey(language: String, letter: String): String? {
-        val lang = language.lowercase()
+        val lang = language.lowercase(Locale.ROOT)
         val canonical = canonicalLetter(lang, letter) ?: return null
-        return "$lang-${canonical[0].code}"
+        return "$lang-${canonical.codePointAt(0)}"
     }
 
     private fun canonicalLetter(language: String, letter: String): String? {
-        if (letter.length != 1) return null
-        val canonical = if (language.equals("en", ignoreCase = true)) letter.lowercase() else letter
-        val allowed = when (language.lowercase()) {
-            "en" -> canonical.length == 1 && canonical[0] in 'a'..'z'
-            "ar" -> canonical in LetterShortcutDefaults.supportedArabicLetters
-            else -> false
-        }
-        return canonical.takeIf { allowed }
+        val lang = language.lowercase(Locale.ROOT)
+        if (lang !in setOf("en", "ar") || letter.codePointCount(0, letter.length) != 1) return null
+        val canonical = if (lang == "en") letter.lowercase(Locale.ROOT) else letter
+        return canonical.takeIf { it.codePointCount(0, it.length) == 1 }
     }
 
     private fun customKey(key: String) = "custom:$key"

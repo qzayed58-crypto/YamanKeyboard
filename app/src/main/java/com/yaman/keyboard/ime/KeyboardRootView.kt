@@ -256,6 +256,11 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
     private var letterShortcutPopupWidth = 0
     private var letterShortcutAnchorX = 0
     private var letterShortcutAnchorY = 0
+    private var lastShortcutEditorPopupPosition: Pair<Int, Int>? = null
+    private var shortcutPopupTrackingAttached = false
+    private val shortcutPopupLayoutListener = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+        repositionShortcutEditorPopup()
+    }
     private var shortcutScroll: ScrollView? = null
     private var shortcutScrollY = 0
     private var shortcutEditorField: TextView? = null
@@ -269,9 +274,13 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
     private var activeShortcutLetter = ""
     private var activeShortcutVariants = emptyList<String>()
     val letterShortcutEditorOpen: Boolean get() = shortcutEditorOpen
+    internal val selectedPanelForTesting: String? get() = selectedPanel
 
     internal val letterShortcutPopupContentForTesting: View? get() = letterShortcutPopup?.contentView
     internal val shortcutEditorFieldForTesting: TextView? get() = shortcutEditorField
+    internal val shortcutEditorDraftForTesting: String get() = shortcutEditorDraft
+    internal val suggestionRowForTesting: View get() = suggestions
+    internal val toolbarForTesting: View get() = toolbar
     internal fun showLetterShortcutPopupForTesting() {
         val origin = IntArray(2)
         getLocationInWindow(origin)
@@ -475,6 +484,7 @@ private val specialColor get() = colors.special
         renderSuggestions()
         renderBody()
         if (translationKeysPopup?.isShowing == true) renderTranslationKeysPopupContent()
+        repositionShortcutEditorPopup()
     }
 
     fun setPanel(panel: String?) {
@@ -540,6 +550,7 @@ private val specialColor get() = colors.special
         renderToolbar()
         renderSuggestions()
         renderBody()
+        repositionShortcutEditorPopup()
     }
 
     fun setGoogleSearchMode(active: Boolean) {
@@ -956,7 +967,11 @@ private val specialColor get() = colors.special
                 isFocusable = word.isNotEmpty()
                 maxLines = 1
                 ellipsize = android.text.TextUtils.TruncateAt.END
-                setOnClickListener { if (word.isNotEmpty()) listener.onUiAction(suggestionActionForRow(isTopRow = false), word) }
+                setOnClickListener {
+                    if (word.isNotEmpty() && !acceptShortcutEditorSuggestion(word)) {
+                        listener.onUiAction(suggestionActionForRow(isTopRow = false), word)
+                    }
+                }
                 setOnLongClickListener { showSuggestionDeletePopup(this, word) }
             }
             middle.addView(suggestion, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
@@ -1016,6 +1031,7 @@ private val specialColor get() = colors.special
                 ellipsize = android.text.TextUtils.TruncateAt.END
                 setOnClickListener {
                     if (word.isNotEmpty()) {
+                        if (acceptShortcutEditorSuggestion(word)) return@setOnClickListener
                         if (googleSearchMode) listener.onUiAction("google_suggestion", word)
                         else if (aiMode) listener.onUiAction("ai_suggestion", word)
                         else listener.onUiAction(
@@ -3170,6 +3186,8 @@ private val specialColor get() = colors.special
                 shortcutEditorOpen = false
                 shortcutEditorDraft = ""
                 pendingShortcutDelete = null
+                stopTrackingShortcutPopupPosition()
+                lastShortcutEditorPopupPosition = null
             }
         }
         val position = letterShortcutPopupPosition(popupHeight)
@@ -3178,6 +3196,7 @@ private val specialColor get() = colors.special
 
     private fun dismissLetterShortcutPopup() {
         val popup = letterShortcutPopup ?: return
+        stopTrackingShortcutPopupPosition()
         letterShortcutPopup = null
         letterShortcutPopupContainer = null
         shortcutScroll = null
@@ -3186,20 +3205,32 @@ private val specialColor get() = colors.special
         shortcutEditorInputFocused = false
         shortcutEditorDraft = ""
         pendingShortcutDelete = null
+        lastShortcutEditorPopupPosition = null
         popup.setOnDismissListener(null)
         popup.dismiss()
     }
 
     private fun letterShortcutPopupPosition(popupHeight: Int): Pair<Int, Int> {
         if (shortcutEditorOpen) {
+            if (!keyboard.isAttachedToWindow || keyboard.height <= 0) {
+                return lastShortcutEditorPopupPosition ?: windowPositionForScreenPoint(
+                    ((resources.displayMetrics.widthPixels - letterShortcutPopupWidth) / 2).coerceAtLeast(0),
+                    dp(12),
+                )
+            }
             val metrics = resources.displayMetrics
-            val desiredTop = (metrics.heightPixels * 0.42f).toInt()
-            val keyboardLocation = IntArray(2)
-            keyboard.getLocationOnScreen(keyboardLocation)
-            val highestSafeTop = (keyboardLocation[1] - popupHeight - dp(8)).coerceAtLeast(dp(12))
-            val screenTop = desiredTop.coerceAtMost(highestSafeTop).coerceAtLeast(dp(12))
+            val anchor = when {
+                suggestions.visibility == View.VISIBLE && suggestions.height > 0 -> suggestions
+                toolbar.visibility == View.VISIBLE && toolbar.height > 0 -> toolbar
+                else -> keyboard
+            }
+            val anchorLocation = IntArray(2)
+            anchor.getLocationOnScreen(anchorLocation)
+            val screenTop = anchorLocation[1] - popupHeight - dp(6)
             val screenLeft = ((metrics.widthPixels - letterShortcutPopupWidth) / 2).coerceAtLeast(0)
-            return windowPositionForScreenPoint(screenLeft, screenTop)
+            return windowPositionForScreenPoint(screenLeft, screenTop).also {
+                lastShortcutEditorPopupPosition = it
+            }
         }
 
         val rootLocation = IntArray(2)
@@ -3219,6 +3250,30 @@ private val specialColor get() = colors.special
         val windowOnScreenX = locationOnScreen[0] - locationInWindow[0]
         val windowOnScreenY = locationOnScreen[1] - locationInWindow[1]
         return (screenX - windowOnScreenX) to (screenY - windowOnScreenY)
+    }
+
+    private fun startTrackingShortcutPopupPosition() {
+        if (shortcutPopupTrackingAttached) return
+        shortcutPopupTrackingAttached = true
+        keyboard.addOnLayoutChangeListener(shortcutPopupLayoutListener)
+        addOnLayoutChangeListener(shortcutPopupLayoutListener)
+    }
+
+    private fun stopTrackingShortcutPopupPosition() {
+        if (!shortcutPopupTrackingAttached) return
+        shortcutPopupTrackingAttached = false
+        keyboard.removeOnLayoutChangeListener(shortcutPopupLayoutListener)
+        removeOnLayoutChangeListener(shortcutPopupLayoutListener)
+    }
+
+    private fun repositionShortcutEditorPopup() {
+        if (!shortcutEditorOpen) return
+        val popup = letterShortcutPopup?.takeIf { it.isShowing } ?: return
+        val height = shortcutPopupHeight()
+        val position = letterShortcutPopupPosition(height)
+        popup.isOutsideTouchable = false
+        popup.setClippingEnabled(false)
+        popup.update(position.first, position.second, letterShortcutPopupWidth, height)
     }
 
     private fun currentShortcutEntries(): List<ShortcutEntry> = buildList {
@@ -3461,6 +3516,7 @@ private val specialColor get() = colors.special
         shortcutEditorDraft = ""
         shortcutEditorError = ""
         pendingShortcutDelete = null
+        startTrackingShortcutPopupPosition()
         renderLetterShortcutPopup()
     }
 
@@ -3470,9 +3526,33 @@ private val specialColor get() = colors.special
             LetterShortcutStore.AddResult.EMPTY -> shortcutEditorError = shortcutLabel("اكتب عبارة أولاً", "Enter a phrase first")
             LetterShortcutStore.AddResult.ALREADY_EXISTS -> shortcutEditorError = shortcutLabel("هذه العبارة موجودة", "This phrase already exists")
             LetterShortcutStore.AddResult.TOO_LONG -> shortcutEditorError = shortcutLabel("العبارة طويلة جدًا", "Phrase is too long")
-            LetterShortcutStore.AddResult.INVALID_LETTER -> shortcutEditorError = shortcutLabel("هذا الحرف غير مدعوم", "This letter is not supported")
+            LetterShortcutStore.AddResult.INVALID_LETTER -> shortcutEditorError = shortcutLabel("تعذّر حفظ العبارة", "Could not save the phrase")
         }
         if (shortcutEditorOpen) renderLetterShortcutPopup()
+    }
+
+    internal fun appendClipboardTextToShortcutEditor(text: String): Boolean {
+        if (!shortcutEditorOpen) return false
+        if (text.isNotEmpty()) {
+            shortcutEditorDraft += text
+            updateShortcutEditorField()
+        }
+        return true
+    }
+
+    private fun acceptShortcutEditorSuggestion(suggestion: String): Boolean {
+        if (!shortcutEditorOpen) return false
+        if (suggestion.isBlank()) return true
+        val replacement = replaceSuggestionWordInText(
+            text = shortcutEditorDraft,
+            selectionStart = shortcutEditorDraft.length,
+            selectionEnd = shortcutEditorDraft.length,
+            suggestion = suggestion,
+        )
+        shortcutEditorDraft = replacement.text
+        if (shortcutEditorDraft.lastOrNull()?.isWhitespace() != true) shortcutEditorDraft += " "
+        updateShortcutEditorField()
+        return true
     }
 
     private fun handleLetterShortcutEditorKey(action: KeyAction) {

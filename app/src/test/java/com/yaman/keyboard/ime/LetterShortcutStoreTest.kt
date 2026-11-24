@@ -80,11 +80,12 @@ class LetterShortcutStoreTest {
     }
 
     @Test
-    fun blankDuplicateAndInvalidPhrasesAreRejectedWithoutChangingSavedValues() {
+    fun blankAndDuplicatePhrasesAreRejectedWhileAnySingleUnicodeKeyIsAccepted() {
         val store = store()
         assertEquals(LetterShortcutStore.AddResult.EMPTY, store.add("en", "h", "   "))
-        assertEquals(LetterShortcutStore.AddResult.INVALID_LETTER, store.add("en", "?", "Hello"))
         assertEquals(LetterShortcutStore.AddResult.INVALID_LETTER, store.add("fr", "h", "Bonjour"))
+        assertEquals(LetterShortcutStore.AddResult.ADDED, store.add("en", "?", "Hello"))
+        assertEquals(listOf("Hello"), store.customPhrases("en", "?"))
         assertEquals(LetterShortcutStore.AddResult.ADDED, store.add("en", "h", "Hello there"))
         assertEquals(LetterShortcutStore.AddResult.ALREADY_EXISTS, store.add("en", "h", "Hello there"))
         assertEquals(
@@ -92,6 +93,18 @@ class LetterShortcutStoreTest {
             store.add("en", "h", store.defaultPhrase("en", "h")!!),
         )
         assertEquals(listOf("Hello there"), store.customPhrases("en", "h"))
+    }
+
+    @Test
+    fun mixedLanguagesSymbolsAndEmojiAreSavedWithoutCharacterRestrictions() {
+        val store = store()
+        val mixedPhrase = "مرحباً hello 世界 🌍 👩🏽‍💻 #١"
+        assertEquals(LetterShortcutStore.AddResult.ADDED, store.add("ar", "أ", mixedPhrase))
+        assertEquals(listOf(mixedPhrase), store.customPhrases("ar", "أ"))
+
+        val emojiKeyPhrase = "🌈 Всё хорошо! こんにちは؟"
+        assertEquals(LetterShortcutStore.AddResult.ADDED, store.add("en", "🙂", emojiKeyPhrase))
+        assertEquals(listOf(emojiKeyPhrase), store.customPhrases("en", "🙂"))
     }
 
     @Test
