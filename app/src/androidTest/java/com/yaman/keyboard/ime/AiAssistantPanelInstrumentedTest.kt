@@ -5,6 +5,7 @@ import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.ViewGroup
+import android.widget.FrameLayout
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -221,6 +222,57 @@ class AiAssistantPanelInstrumentedTest {
                 assertEquals("Paste", panel.pasteButtonForTesting.text.toString())
                 assertEquals(Gravity.LEFT, panel.promptInputForTesting.gravity and Gravity.HORIZONTAL_GRAVITY_MASK)
             }
+        } finally {
+            runCatching { scenario.close() }
+        }
+    }
+
+    @Test(timeout = 30_000L)
+    fun answerHasNoFrameAndFloatingCopyPasteActionsStayClickable() {
+        val scenario = ActivityScenario.launch(GoogleSearchTestHostActivity::class.java)
+        val copied = mutableListOf<String>()
+        val pasted = mutableListOf<String>()
+        val answer = "إجابة مباشرة من دون إطار"
+        var panel: AiAssistantPanelView? = null
+        try {
+            scenario.onActivity { activity ->
+                val view = AiAssistantPanelView(
+                    context = activity,
+                    onReturnToKeyboard = {},
+                    onDictatePrompt = {},
+                    onPromptInputActivated = {},
+                    onPromptChanged = {},
+                    onSubmit = { _, _, _ -> },
+                    onPreferenceChanged = { _, _, _, _ -> },
+                    onCopy = { copied += it },
+                    onPaste = { pasted += it },
+                    onKeyboardVisibilityToggle = {},
+                )
+                panel = view
+                activity.setContentView(view)
+                val colors = KeyboardThemes.resolve(activity, "")
+                view.setState(answer, "", AiAnswerStyle.AUTO, null, true, true, false, false, colors)
+
+                val floatingActions = view.copyButtonForTesting.parent as ViewGroup
+                assertTrue("Copy/paste should overlay the answer area", floatingActions.parent is FrameLayout)
+                assertEquals(
+                    Gravity.TOP or Gravity.END,
+                    (floatingActions.layoutParams as FrameLayout.LayoutParams).gravity,
+                )
+                assertEquals("The answer area should not draw a frame", null, view.answerScrollForTesting.background)
+                assertTrue("The floating tray should have its own surface", floatingActions.background is GradientDrawable)
+                assertEquals(
+                    colors.accent,
+                    (view.pasteButtonForTesting.background as GradientDrawable).color?.defaultColor,
+                )
+                assertTrue("The copy control should be clickable", view.copyButtonForTesting.isClickable)
+                assertTrue("The paste control should be clickable", view.pasteButtonForTesting.isClickable)
+                view.copyButtonForTesting.performClick()
+                view.pasteButtonForTesting.performClick()
+            }
+            assertEquals(listOf(answer), copied)
+            assertEquals(listOf(answer), pasted)
+            assertEquals(answer, checkNotNull(panel).answerTextForTesting.text.toString())
         } finally {
             runCatching { scenario.close() }
         }

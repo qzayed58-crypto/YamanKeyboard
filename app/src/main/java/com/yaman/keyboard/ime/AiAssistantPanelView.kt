@@ -58,6 +58,7 @@ internal class AiAssistantPanelView(
     private var accent = Color.BLUE
     private val answerScroll: ScrollView
     private val groundingAttributionView: WebView
+    private val answerActions: LinearLayout
     private val copyButton: TextView
     private val pasteButton: TextView
     private val returnButton: TextView
@@ -208,8 +209,7 @@ internal class AiAssistantPanelView(
         answerScroll = ScrollView(context).apply {
             isFillViewport = false
             isVerticalScrollBarEnabled = true
-            background = roundedStroke(keyColor, 12, AI_FRAME_BLUE, dp(2))
-            clipToOutline = true
+            background = null
             setPadding(dp(4), dp(2), dp(4), dp(2))
         }
         answerText = TextView(context).apply {
@@ -219,7 +219,7 @@ internal class AiAssistantPanelView(
             textDirection = if (isArabic) View.TEXT_DIRECTION_RTL else View.TEXT_DIRECTION_LTR
             setTextColor(textColor)
             typeface = if (answerIsArabic) Typeface.SERIF else Typeface.DEFAULT
-            setPadding(dp(7), dp(4), dp(7), dp(4))
+            setPadding(dp(7), dp(48), dp(7), dp(4))
             setBackgroundColor(Color.TRANSPARENT)
             setTextIsSelectable(true)
             contentDescription = label("الإجابة", "Answer")
@@ -252,24 +252,32 @@ internal class AiAssistantPanelView(
         answerContent.addView(answerText, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         answerContent.addView(groundingAttributionView, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(68)))
         answerScroll.addView(answerContent, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-        column.addView(answerScroll, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f).apply {
-            setMargins(dp(2), dp(2), dp(2), dp(2))
-        })
+        val answerArea = FrameLayout(context).apply { layoutDirection = direction() }
+        answerArea.addView(answerScroll, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
 
-        val actions = LinearLayout(context).apply {
+        answerActions = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
             layoutDirection = direction()
+            setPadding(dp(4), dp(3), dp(4), dp(3))
+            background = roundedStroke(panelColor, 10, withAlpha(accent, 160), dp(1))
+            elevation = dp(3).toFloat()
         }
-        copyButton = borderedAction(label("نسخ", "Copy"), label("نسخ الإجابة", "Copy answer")) {
+        copyButton = floatingAction(label("نسخ", "Copy"), label("نسخ الإجابة", "Copy answer"), keyColor, textColor, accent) {
             if (answer.isNotBlank()) onCopy(answer)
         }
-        pasteButton = borderedAction(label("لصق", "Paste"), label("لصق الإجابة في موضع الكتابة", "Paste answer at the typing cursor")) {
+        pasteButton = floatingAction(label("لصق", "Paste"), label("لصق الإجابة في موضع الكتابة", "Paste answer at the typing cursor"), accent, Color.WHITE, accent) {
             if (answer.isNotBlank()) onPaste(answer)
         }
-        actions.addView(copyButton, LinearLayout.LayoutParams(dp(78), dp(34)).apply { setMargins(dp(3), 0, dp(3), 0) })
-        actions.addView(pasteButton, LinearLayout.LayoutParams(dp(78), dp(34)).apply { setMargins(dp(3), 0, dp(3), 0) })
-        column.addView(actions, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(38)))
+        answerActions.addView(copyButton, LinearLayout.LayoutParams(dp(78), dp(36)).apply { setMargins(dp(3), 0, dp(3), 0) })
+        answerActions.addView(pasteButton, LinearLayout.LayoutParams(dp(78), dp(36)).apply { setMargins(dp(3), 0, dp(3), 0) })
+        answerArea.addView(answerActions, FrameLayout.LayoutParams(LayoutParams.WRAP_CONTENT, dp(44), Gravity.TOP or Gravity.END).apply {
+            topMargin = dp(3)
+            marginEnd = dp(3)
+        })
+        column.addView(answerArea, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f).apply {
+            setMargins(dp(2), dp(2), dp(2), dp(2))
+        })
 
         keyboardToggleButton = TextView(context).apply {
             text = "⌄"
@@ -360,7 +368,14 @@ internal class AiAssistantPanelView(
         setOnClickListener { action() }
     }
 
-    private fun borderedAction(textValue: String, description: String, action: () -> Unit) = TextView(context).apply {
+    private fun floatingAction(
+        textValue: String,
+        description: String,
+        fillColor: Int,
+        foregroundColor: Int,
+        strokeColor: Int,
+        action: () -> Unit,
+    ) = TextView(context).apply {
         text = textValue
         textSize = 12f
         typeface = Typeface.DEFAULT_BOLD
@@ -368,8 +383,8 @@ internal class AiAssistantPanelView(
         contentDescription = description
         isClickable = true
         isFocusable = true
-        setTextColor(textColor)
-        background = roundedStroke(keyColor, 8, withAlpha(textColor, 56), dp(1))
+        setTextColor(foregroundColor)
+        background = roundedStroke(fillColor, 8, withAlpha(strokeColor, 180), dp(1))
         setOnClickListener { action() }
     }
 
@@ -477,7 +492,11 @@ internal class AiAssistantPanelView(
         answerText.typeface = if (answerIsArabic) Typeface.SERIF else Typeface.DEFAULT_BOLD
         answerText.setLineSpacing(if (answerIsArabic) 0f else dp(1).toFloat(), if (answerIsArabic) 1f else 1.08f)
         answerText.setTextColor(textColor)
-        answerScroll.background = roundedStroke(keyColor, 12, AI_FRAME_BLUE, dp(2))
+        answerActions.background = roundedStroke(panelColor, 10, withAlpha(accent, 160), dp(1))
+        copyButton.setTextColor(textColor)
+        copyButton.background = roundedStroke(keyColor, 8, withAlpha(accent, 180), dp(1))
+        pasteButton.setTextColor(Color.WHITE)
+        pasteButton.background = roundedStroke(accent, 8, withAlpha(Color.WHITE, 180), dp(1))
         keyboardToggleButton.text = if (keyboardVisible) "⌄" else "⌃"
         keyboardToggleButton.contentDescription = if (keyboardVisible) label("إخفاء لوحة المفاتيح", "Hide keyboard")
             else label("إظهار لوحة المفاتيح", "Show keyboard")
@@ -592,7 +611,6 @@ internal class AiAssistantPanelView(
             listOf(30, 50, 75, 100, 150).forEach { add(AnswerChoice(AiAnswerStyle.AUTO, it)) }
             add(AnswerChoice(AiAnswerStyle.DETAILED))
         }
-        private val AI_FRAME_BLUE = Color.parseColor("#2F80ED")
         private val WORD_LIMITS = listOf(30, 50, 75, 100, 150)
         private fun currentTheme(context: Context) = context.getSharedPreferences(KeyboardPreferences.FILE, Context.MODE_PRIVATE)
             .getString("theme", "") ?: ""
