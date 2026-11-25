@@ -258,8 +258,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private fun loadSuggestionEngineInBackground() {
         suggestionEngineLoadExecutor.execute {
             val corpus = ArabicDialectSuggestions.load(this).also { it.prepareForKeyboard() }
-            val cachedDialectWords = ArabicDialectWordSource.readCached(this)
-            val engine = SuggestionEngine.load(this, corpus, cachedDialectWords)
+            val engine = SuggestionEngine.load(this, corpus)
             mainHandler.post {
                 if (imeDestroyed) return@post
                 synchronized(YamanSync.identityLock) {
@@ -271,17 +270,6 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                     loadArabicDialectLearning()
                 }
                 refresh()
-            }
-            if (ArabicDialectWordSource.refreshIfNeeded(this)) {
-                val refreshedDialectWords = ArabicDialectWordSource.readCached(this)
-                if (refreshedDialectWords != cachedDialectWords) {
-                    val refreshedEngine = SuggestionEngine.load(this, corpus, refreshedDialectWords)
-                    mainHandler.post {
-                        if (imeDestroyed) return@post
-                        suggestionEngine = refreshedEngine
-                        refresh()
-                    }
-                }
             }
         }
     }
