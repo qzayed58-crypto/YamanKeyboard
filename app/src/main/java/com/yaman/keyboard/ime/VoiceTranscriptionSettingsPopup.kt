@@ -14,7 +14,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import com.yaman.keyboard.voice.VoiceTranscriptionApiKeySummary
 
-/** Exclusive provider selector and local key manager for all three voice-input buttons. */
+/** Exclusive Android/Groq provider selector and local key manager for all voice-input buttons. */
 internal class VoiceTranscriptionSettingsPopup(
     private val context: Context,
     private val anchor: View,
@@ -43,7 +43,6 @@ internal class VoiceTranscriptionSettingsPopup(
         }
     private var provider = "android"
     private var groqKeys: List<VoiceTranscriptionApiKeySummary> = emptyList()
-    private var geminiKeys: List<VoiceTranscriptionApiKeySummary> = emptyList()
     private var status = ""
     private var content: LinearLayout? = null
     private var settingsScroll: ScrollView? = null
@@ -73,12 +72,10 @@ internal class VoiceTranscriptionSettingsPopup(
     fun update(
         provider: String,
         groqKeys: List<VoiceTranscriptionApiKeySummary>,
-        geminiKeys: List<VoiceTranscriptionApiKeySummary>,
         status: String,
     ) {
         this.provider = provider
         this.groqKeys = groqKeys
-        this.geminiKeys = geminiKeys
         this.status = status
         if (content?.parent != null && entryPopup?.isShowing != true) render()
     }
@@ -174,7 +171,6 @@ internal class VoiceTranscriptionSettingsPopup(
         }
         listOf(
             "android" to "Android",
-            "gemini" to "Gemini",
             "groq" to "Groq",
         ).forEach { (id, title) ->
             val selected = provider == id
@@ -191,8 +187,8 @@ internal class VoiceTranscriptionSettingsPopup(
         target.addView(providerChoices, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(42)))
         target.addView(text(
             label(
-                "يُفعّل خيار واحد فقط من الخيارات الثلاثة. مع Groq أو Gemini، يُرسل التسجيل الكامل إلى API المختار بعد الضغط على تم أو زر الميكروفون. خيار Android يبقي التعرّف الحالي عبر النظام. لا يبدأ AI أو الترجمة تلقائيًا.",
-                "Exactly one of the three providers is active. With Groq or Gemini, the complete recording is sent to that API after Done or the microphone button. Android keeps the existing system recognizer. AI and translation are never started automatically.",
+                "يُفعّل خيار واحد فقط من الخيارين. مع Groq، يُرسل التسجيل الكامل إلى API بعد الضغط على تم أو زر الميكروفون. خيار Android يبقي التعرّف الحالي عبر النظام. لا يبدأ AI أو الترجمة تلقائيًا.",
+                "Exactly one of the two providers is active. With Groq, the complete recording is sent to its API after Done or the microphone button. Android keeps the existing system recognizer. AI and translation are never started automatically.",
             ), 11,
         ).apply { gravity = Gravity.CENTER; setPadding(dp(4), dp(2), dp(4), dp(7)) },
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
@@ -214,18 +210,6 @@ internal class VoiceTranscriptionSettingsPopup(
                     "Published Groq Free limits: 20 requests/minute, 2,000/day, 7,200 audio seconds/hour, and 28,800/day; maximum file size is 25 MB. Account limits vary. Quota errors stop the request without retry or key rotation.",
                 ), 10,
             ).apply { setTextColor(mutedColor()); gravity = if (arabic) Gravity.RIGHT else Gravity.LEFT; setPadding(dp(6), dp(5), dp(6), dp(3)) },
-                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-        }
-        if (provider == "gemini") providerSection(target, true) { card ->
-            card.addView(text("Gemini API", 13, true).apply { gravity = Gravity.CENTER },
-                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(30)))
-            keySection(card, "gemini", geminiKeys)
-            card.addView(text(
-                label(
-                    "خصوصية Gemini: يُرسل الصوت ضمن الطلب، دون Files API أو ملف محفوظ 48 ساعة. قد تستخدم Google مدخلات الخطة المجانية لتحسين منتجاتها. المجاني بلا رسوم؛ التقدير المدفوع نحو 0.005 دولار/دقيقة. لا يستطيع Yaman فرض الخطة المجانية؛ استخدم مشروعًا بلا فوترة لتجنب الرسوم. لا يوجد تبديل مدفوع تلقائيًا، وعند رفض الحصة يتوقف الطلب.",
-                    "Gemini privacy: audio is inline in the request, without Files API or a file stored for 48 hours. Google may use Free-tier inputs to improve its products. Free tier is no charge; the paid estimate is about $0.005/minute. Yaman cannot enforce the Free tier; use a project without billing to avoid charges. There is no automatic paid fallback, and quota errors stop the request.",
-                ), 10,
-            ).apply { setTextColor(mutedColor()); gravity = if (arabic) Gravity.RIGHT else Gravity.LEFT; setPadding(dp(4), dp(5), dp(4), dp(3)) },
                 LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         }
         if (status.isNotBlank()) target.addView(text(status, 11).apply {
@@ -256,7 +240,7 @@ internal class VoiceTranscriptionSettingsPopup(
     }
 
     private fun keySection(target: LinearLayout, api: String, keys: List<VoiceTranscriptionApiKeySummary>) {
-        val title = if (api == "groq") "Groq" else "Gemini"
+        val title = "Groq"
         target.addView(text(label("مفاتيح $title", "$title keys"), 12, true).apply {
             gravity = Gravity.CENTER
             setPadding(dp(3), dp(3), dp(3), 0)
@@ -311,7 +295,7 @@ internal class VoiceTranscriptionSettingsPopup(
             background = rounded(colors.background, 14, colors.accent, dp(2))
         }
         panel.addView(text(
-            if (api == "groq") label("مفتاح Groq API", "Groq API key") else label("مفتاح Gemini API", "Gemini API key"), 14, true,
+            label("مفتاح Groq API", "Groq API key"), 14, true,
         ).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(30)))
         val input = EditText(context).apply {
             textSize = 14f
@@ -330,7 +314,7 @@ internal class VoiceTranscriptionSettingsPopup(
             isCursorVisible = true
             background = rounded(colors.key, 10, withAlpha(colors.text, 36), dp(1))
             setPadding(dp(8), 0, dp(8), 0)
-            contentDescription = if (api == "groq") label("مفتاح Groq API", "Groq API key") else label("مفتاح Gemini API", "Gemini API key")
+            contentDescription = label("مفتاح Groq API", "Groq API key")
             if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
                 importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
             }

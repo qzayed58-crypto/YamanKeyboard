@@ -42,8 +42,6 @@ import com.yaman.keyboard.ai.AiGroundingUsageStore
 import com.yaman.keyboard.ai.GeminiAiClient
 import com.yaman.keyboard.ai.GeminiGroundedAiClient
 import com.yaman.keyboard.ai.GroqAiClient
-import com.yaman.keyboard.voice.GeminiTranscriptionClient
-import com.yaman.keyboard.voice.GeminiTranscriptionException
 import com.yaman.keyboard.voice.GroqTranscriptionClient
 import com.yaman.keyboard.voice.GroqTranscriptionException
 import com.yaman.keyboard.voice.VoiceAudioRecorder
@@ -135,7 +133,6 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private var voiceTranscriptionGeneration = 0
     private var voiceTranscriptionTask: Future<*>? = null
     private var cachedGroqVoiceApiKeys: List<VoiceTranscriptionApiKeySummary> = emptyList()
-    private var cachedGeminiVoiceApiKeys: List<VoiceTranscriptionApiKeySummary> = emptyList()
     private var voiceSettingsStatus = ""
     private val voiceTranscriptionExecutor = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "yaman-voice-transcription").apply {
@@ -184,7 +181,6 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private val prefs get() = KeyboardPreferences.read(this)
     private val localPrefs by lazy { getSharedPreferences(KeyboardPreferences.FILE, Context.MODE_PRIVATE) }
     private val groqVoiceApiKeyStore by lazy { VoiceTranscriptionApiKeyStore(this, VoiceTranscriptionApiKeyProvider.GROQ) }
-    private val geminiVoiceApiKeyStore by lazy { VoiceTranscriptionApiKeyStore(this, VoiceTranscriptionApiKeyProvider.GEMINI) }
 
     private fun selectedAiProvider(): AiAnswerProvider =
         AiAnswerProvider.fromStored(localPrefs.getString(AiAnswerProvider.PREFERENCE_KEY, null))
@@ -1349,7 +1345,6 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             aiKeyboardVisible = aiKeyboardVisible,
             voiceTranscriptionProvider = selectedVoiceProvider().storedValue,
             voiceGroqApiKeys = cachedGroqVoiceApiKeys,
-            voiceGeminiApiKeys = cachedGeminiVoiceApiKeys,
             voiceTranscriptionStatus = voiceSettingsStatus,
             clipboardSuggestion = clipboardSuggestionState.visibleText)
         v.setGoogleSearchMode(googleSearchUiActive)
@@ -2195,19 +2190,14 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private fun selectedVoiceProvider(): VoiceTranscriptionProvider =
         VoiceTranscriptionProviderPolicy.fromStored(localPrefs.getString(VoiceTranscriptionProviderPolicy.PREFERENCE_KEY, null))
 
-    private fun voiceKeyStore(provider: String): VoiceTranscriptionApiKeyStore? = when (provider) {
-        VoiceTranscriptionProvider.GROQ.storedValue -> groqVoiceApiKeyStore
-        VoiceTranscriptionProvider.GEMINI.storedValue -> geminiVoiceApiKeyStore
-        else -> null
-    }
+    private fun voiceKeyStore(provider: String): VoiceTranscriptionApiKeyStore? =
+        if (provider == VoiceTranscriptionProvider.GROQ.storedValue) groqVoiceApiKeyStore else null
 
     private fun reloadVoiceApiKeySummaries() {
         val groq = runCatching { groqVoiceApiKeyStore.summaries() }
-        val gemini = runCatching { geminiVoiceApiKeyStore.summaries() }
         cachedGroqVoiceApiKeys = groq.getOrDefault(emptyList())
-        cachedGeminiVoiceApiKeys = gemini.getOrDefault(emptyList())
-        if (groq.isFailure || gemini.isFailure) {
-            voiceSettingsStatus = if (prefs.appLanguage == "ar") "تعذّر قراءة أحد مخازن المفاتيح المشفّرة." else "Could not read an encrypted API-key store."
+        if (groq.isFailure) {
+            voiceSettingsStatus = if (prefs.appLanguage == "ar") "تعذّر قراءة مخزن المفاتيح المشفّرة." else "Could not read the encrypted API-key store."
         }
     }
 
@@ -2215,7 +2205,6 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         root?.updateVoiceTranscriptionSettings(
             provider = selectedVoiceProvider().storedValue,
             groqKeys = cachedGroqVoiceApiKeys,
-            geminiKeys = cachedGeminiVoiceApiKeys,
             status = voiceSettingsStatus,
         )
     }
@@ -2232,7 +2221,6 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         voiceSettingsStatus = when (provider) {
             VoiceTranscriptionProvider.ANDROID -> if (prefs.appLanguage == "ar") "تم تفعيل الخيار الافتراضي فقط." else "Only the default provider is active."
             VoiceTranscriptionProvider.GROQ -> if (prefs.appLanguage == "ar") "تم تفعيل Groq فقط. لا يوجد تبديل تلقائي للمفاتيح." else "Groq alone is active. API keys never rotate automatically."
-            VoiceTranscriptionProvider.GEMINI -> if (prefs.appLanguage == "ar") "تم تفعيل Gemini فقط. راجع تنبيه الخصوصية والحصة أدناه." else "Gemini alone is active. Review the privacy and quota note below."
         }
         updateVoiceSettingsPopup()
     }
@@ -2310,7 +2298,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         }
         when (val provider = selectedVoiceProvider()) {
             VoiceTranscriptionProvider.ANDROID -> beginDictation()
-            VoiceTranscriptionProvider.GROQ, VoiceTranscriptionProvider.GEMINI -> beginCloudDictation(provider, target)
+            VoiceTranscriptionProvider.GROQ -> beginCloudDictation(provider, target)
         }
     }
 
@@ -2339,7 +2327,6 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         }
         val maxAudioBytes = when (provider) {
             VoiceTranscriptionProvider.GROQ -> GroqTranscriptionClient.MAX_AUDIO_BYTES
-            VoiceTranscriptionProvider.GEMINI -> GeminiTranscriptionClient.MAX_AUDIO_BYTES
             VoiceTranscriptionProvider.ANDROID -> return
         }
         val recorder = VoiceAudioRecorder(this, maxAudioBytes)
@@ -2502,13 +2489,10 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                     if (Thread.currentThread().isInterrupted) throw InterruptedException()
                     transcript = when (provider) {
                         VoiceTranscriptionProvider.GROQ -> GroqTranscriptionClient().transcribe(audioFile, apiKey)
-                        VoiceTranscriptionProvider.GEMINI -> GeminiTranscriptionClient().transcribe(audioFile, apiKey)
                         VoiceTranscriptionProvider.ANDROID -> null
                     }
                     if (transcript.isNullOrBlank()) errorCode = "empty_transcript"
                 } catch (error: GroqTranscriptionException) {
-                    errorCode = error.code
-                } catch (error: GeminiTranscriptionException) {
                     errorCode = error.code
                 } catch (_: InterruptedException) {
                     errorCode = "cancelled"
@@ -2591,7 +2575,6 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         val ar = prefs.appLanguage == "ar"
         val providerName = when (provider) {
             VoiceTranscriptionProvider.GROQ -> "Groq"
-            VoiceTranscriptionProvider.GEMINI -> "Gemini"
             VoiceTranscriptionProvider.ANDROID -> "Android"
         }
         return when (error) {

@@ -247,7 +247,6 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
     private var translationKeyEntryMode = false
     private var voiceProvider = "android"
     private var voiceGroqKeys: List<VoiceTranscriptionApiKeySummary> = emptyList()
-    private var voiceGeminiKeys: List<VoiceTranscriptionApiKeySummary> = emptyList()
     private var voiceSettingsStatus = ""
     private var voiceKeyEntryMode = false
     private var voiceSettingsPopup: VoiceTranscriptionSettingsPopup? = null
@@ -483,7 +482,6 @@ private val specialColor get() = colors.special
         aiKeyboardVisible: Boolean = true,
         voiceTranscriptionProvider: String = "android",
         voiceGroqApiKeys: List<VoiceTranscriptionApiKeySummary> = emptyList(),
-        voiceGeminiApiKeys: List<VoiceTranscriptionApiKeySummary> = emptyList(),
         voiceTranscriptionStatus: String = "",
         clipboardSuggestion: String? = null,
     ) {
@@ -531,9 +529,8 @@ private val specialColor get() = colors.special
         this.aiKeyboardVisible = aiKeyboardVisible
         voiceProvider = voiceTranscriptionProvider
         voiceGroqKeys = voiceGroqApiKeys
-        voiceGeminiKeys = voiceGeminiApiKeys
         voiceSettingsStatus = voiceTranscriptionStatus
-        voiceSettingsPopup?.update(voiceProvider, voiceGroqKeys, voiceGeminiKeys, voiceSettingsStatus)
+        voiceSettingsPopup?.update(voiceProvider, voiceGroqKeys, voiceSettingsStatus)
         aiApiKeySettingsPopup?.update(aiGeminiApiKeySummaries, aiGroqApiKeySummaries, aiApiKeyStatus, aiAnswerProvider)
         micListening = listening
         dictationTarget = listeningTarget
@@ -722,7 +719,7 @@ private val specialColor get() = colors.special
 
     fun showVoiceTranscriptionSettings() {
         val popup = ensureVoiceSettingsPopup()
-        popup.update(voiceProvider, voiceGroqKeys, voiceGeminiKeys, voiceSettingsStatus)
+        popup.update(voiceProvider, voiceGroqKeys, voiceSettingsStatus)
         popup.contentView()
         if (selectedPanel == "voice_transcription" && !voiceKeyEntryMode &&
             popup.settingsContentForTesting?.parent !== body
@@ -756,14 +753,12 @@ private val specialColor get() = colors.special
     fun updateVoiceTranscriptionSettings(
         provider: String,
         groqKeys: List<VoiceTranscriptionApiKeySummary>,
-        geminiKeys: List<VoiceTranscriptionApiKeySummary>,
         status: String,
     ) {
         voiceProvider = provider
         voiceGroqKeys = groqKeys
-        voiceGeminiKeys = geminiKeys
         voiceSettingsStatus = status
-        voiceSettingsPopup?.update(provider, groqKeys, geminiKeys, status)
+        voiceSettingsPopup?.update(provider, groqKeys, status)
     }
 
     fun handleVoiceApiKeyInput(action: KeyAction) {

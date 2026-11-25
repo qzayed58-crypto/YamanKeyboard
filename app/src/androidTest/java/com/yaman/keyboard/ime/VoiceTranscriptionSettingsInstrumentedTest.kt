@@ -44,12 +44,11 @@ class VoiceTranscriptionSettingsInstrumentedTest {
                             "voice_settings_close" -> root.setPanel("set")
                             "voice_provider_select" -> {
                                 selectedVoiceProvider = value
-                                root.updateVoiceTranscriptionSettings(value, emptyList(), emptyList(), "")
+                                root.updateVoiceTranscriptionSettings(value, emptyList(), "")
                             }
                             "voice_key_add" -> root.updateVoiceTranscriptionSettings(
                                 provider = selectedVoiceProvider,
                                 groqKeys = emptyList(),
-                                geminiKeys = emptyList(),
                                 status = "Key saved locally.",
                             )
                         }
@@ -71,13 +70,12 @@ class VoiceTranscriptionSettingsInstrumentedTest {
                 assertTrue("Voice settings should use a vertical scroll area", settings.getChildAt(1) is android.widget.ScrollView)
 
                 val androidChoice = findExactText(settings, "Android")
-                val geminiChoice = findExactText(settings, "Gemini")
                 val groqChoice = findExactText(settings, "Groq")
+                assertTrue("Gemini should not appear in voice settings", runCatching { findExactText(settings, "Gemini") }.isFailure)
                 val choiceRow = androidChoice.parent as ViewGroup
-                assertEquals("Voice settings should show Android, Gemini, and Groq adjacent", listOf("Android", "Gemini", "Groq"),
+                assertEquals("Voice settings should show only Android and Groq adjacent", listOf("Android", "Groq"),
                     (0 until choiceRow.childCount).map { (choiceRow.getChildAt(it) as TextView).text.toString() })
                 assertProviderChoice(androidChoice, selected = true)
-                assertProviderChoice(geminiChoice, selected = false)
                 assertProviderChoice(groqChoice, selected = false)
                 assertTrue("Android default should show its own page", runCatching {
                     findExactText(settings, "The existing Android system recognizer is the default voice provider.")
@@ -87,7 +85,7 @@ class VoiceTranscriptionSettingsInstrumentedTest {
                 assertEquals("groq", selectedVoiceProvider)
                 assertProviderChoice(findExactText(settings, "Groq"), selected = true)
                 assertTrue("Groq selection should show its key page", runCatching { findExactText(settings, "Groq API") }.isSuccess)
-                assertTrue("Gemini key page should be hidden while Groq is selected", runCatching { findExactText(settings, "Gemini API") }.isFailure)
+                assertTrue("No Gemini key page should exist in voice settings", runCatching { findExactText(settings, "Gemini API") }.isFailure)
                 val addButton = findExactText(settings, "Add +")
                 assertTrue("The add action should be prominent", addButton.layoutParams.width >= (140 * activity.resources.displayMetrics.density).toInt())
 
@@ -164,7 +162,6 @@ class VoiceTranscriptionSettingsInstrumentedTest {
             listeningTarget = "host",
             voiceTranscriptionProvider = provider,
             voiceGroqApiKeys = emptyList<VoiceTranscriptionApiKeySummary>(),
-            voiceGeminiApiKeys = emptyList(),
         )
     }
 
