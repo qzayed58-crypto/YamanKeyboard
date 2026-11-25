@@ -12,7 +12,8 @@ class SuggestionEngineCorpusCoverageTest {
         val assets = findAssetsDirectory()
         val words = File(assets, "suggestion_words_ar_corpus.txt").readLines().filter(String::isNotBlank)
         val contexts = JsonStringArrayObjectParser(File(assets, "next_words_ar_corpus.json").readText()).parse()
-        assertEquals("The complete corpus word asset should contain all eligible unique words", 8043, words.size)
+        assertEquals("The merged corpus should retain all 12,538 local Arabic suggestions", 12538, words.size)
+        assertEquals("The merged corpus should contain only unique words", words.size, words.toSet().size)
         assertEquals("The complete corpus context asset should contain every generated context", 75359, contexts.size)
 
         val engine = SuggestionEngine.defaultForTests(
