@@ -5,6 +5,7 @@ import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.net.HttpURLConnection
+import java.net.SocketTimeoutException
 import java.net.URL
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.CancellationException
@@ -93,6 +94,9 @@ internal object GeminiAiProtocol {
         in 500..599 -> "service_unavailable"
         else -> "request_failed"
     }
+
+    fun ioError(error: IOException): String =
+        if (error is SocketTimeoutException) "request_timeout" else "network_unavailable"
 }
 
 /** Sends only an explicitly submitted prompt; all networking runs off the IME/UI thread. */
@@ -168,8 +172,8 @@ internal class GeminiAiClient(
                     }
                 } catch (_: CancellationException) {
                     // A newer submission, mode change, timeout or service shutdown superseded this call.
-                } catch (_: IOException) {
-                    if (!closed && request == requests.get()) onComplete(null, "network_unavailable")
+                } catch (error: IOException) {
+                    if (!closed && request == requests.get()) onComplete(null, GeminiAiProtocol.ioError(error))
                 } catch (_: Exception) {
                     if (!closed && request == requests.get()) onComplete(null, "request_failed")
                 } finally {

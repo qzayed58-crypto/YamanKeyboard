@@ -5,6 +5,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.IOException
+import java.net.SocketTimeoutException
 
 class GeminiAiProtocolTest {
     @Test fun allStylesUseTheSameModelAndSingleExplicitUserRequest() {
@@ -59,6 +61,11 @@ class GeminiAiProtocolTest {
                 GeminiAiProtocol.requestBody("x".repeat(GeminiAiProtocol.MAX_PROMPT_CHARS + 1), AiAnswerStyle.AUTO)
             }.isSuccess,
         )
+    }
+
+    @Test fun socketTimeoutIsReportedSeparatelyFromAConnectionFailure() {
+        assertEquals("request_timeout", GeminiAiProtocol.ioError(SocketTimeoutException()))
+        assertEquals("network_unavailable", GeminiAiProtocol.ioError(IOException()))
     }
 
     @Test fun responseTextJoinsVisibleTextPartsAndRejectsEmptyContent() {

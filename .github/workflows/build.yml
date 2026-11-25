@@ -59,7 +59,7 @@ jobs:
         run: gradle testDebugUnitTest assembleDebug assembleDebugAndroidTest --stacktrace
 
       - name: Enable KVM group perms for Android Emulator
-        if: github.event_name != 'workflow_dispatch' || inputs.skip_emulator != true
+        if: (github.event_name != 'workflow_dispatch' || inputs.skip_emulator != true) && !contains(toJSON(github.event.head_commit.message), '[skip-emulator]')
         run: |
           sudo modprobe kvm
           if grep -qw vmx /proc/cpuinfo; then
@@ -88,7 +88,7 @@ jobs:
           ls -l /dev/kvm
 
       - name: Reclaim unused Android SDK payloads before emulator
-        if: github.event_name != 'workflow_dispatch' || inputs.skip_emulator != true
+        if: (github.event_name != 'workflow_dispatch' || inputs.skip_emulator != true) && !contains(toJSON(github.event.head_commit.message), '[skip-emulator]')
         run: |
           set -euo pipefail
           sdk_root="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
@@ -172,7 +172,7 @@ jobs:
 
       - name: Google search panel emulator smoke test
         id: emulator_smoke
-        if: github.event_name != 'workflow_dispatch' || inputs.skip_emulator != true
+        if: (github.event_name != 'workflow_dispatch' || inputs.skip_emulator != true) && !contains(toJSON(github.event.head_commit.message), '[skip-emulator]')
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
@@ -201,6 +201,44 @@ jobs:
         with:
           name: yaman-keyboard-debug
           path: app/build/outputs/apk/debug/*.apk
+
+      - name: Verify release is newer than the published APK
+        if: env.HAS_SIGNING_SECRETS == 'true' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+        env:
+          RELEASE_VERSION_CODE: ${{ env.RELEASE_VERSION_CODE }}
+          RELEASE_VERSION_NAME: ${{ env.RELEASE_VERSION_NAME }}
+        run: |
+          set -euo pipefail
+          latest_apk="$(mktemp)"
+          trap 'rm -f "$latest_apk"' EXIT
+          curl -fsSL --retry 3 --max-time 90 \
+            https://raw.githubusercontent.com/qzayed58-crypto/YamanKeyboard-Releases/main/YamanKeyboard-latest.apk \
+            -o "$latest_apk"
+          sdk_root="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          build_tools="$(find "$sdk_root/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+          test -x "$build_tools/aapt"
+          published_metadata="$("$build_tools/aapt" dump badging "$latest_apk" | grep -m1 '^package:')"
+          published_code="$(sed -n "s/.*versionCode='\\([^']*\\)'.*/\\1/p" <<< "$published_metadata")"
+          published_name="$(sed -n "s/.*versionName='\\([^']*\\)'.*/\\1/p" <<< "$published_metadata")"
+          test -n "$published_code" && test -n "$published_name"
+          python3 - "$RELEASE_VERSION_CODE" "$RELEASE_VERSION_NAME" "$published_code" "$published_name" <<'PY'
+          import sys
+
+          new_code, new_name, old_code, old_name = sys.argv[1:]
+          def parse_version(value):
+              parts = value.split(".")
+              if len(parts) != 3 or not all(part.isdigit() for part in parts):
+                  raise SystemExit(f"Invalid versionName: {value}; expected x.y.z.")
+              return tuple(map(int, parts))
+
+          if not new_code.isdigit() or not old_code.isdigit():
+              raise SystemExit("Release and published versionCode values must be numeric.")
+          if int(new_code) <= int(old_code):
+              raise SystemExit(f"Refusing downgrade: requested versionCode {new_code} is not greater than published {old_code}.")
+          if parse_version(new_name) <= parse_version(old_name):
+              raise SystemExit(f"Refusing downgrade: requested versionName {new_name} is not greater than published {old_name}.")
+          print(f"Release version {new_name} (code {new_code}) is newer than published {old_name} (code {old_code}).")
+          PY
 
       - name: Build signed release APK
         if: env.HAS_SIGNING_SECRETS == 'true' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'

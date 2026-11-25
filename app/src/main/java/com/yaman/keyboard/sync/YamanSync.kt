@@ -161,6 +161,8 @@ object YamanSync {
     internal val identityLock = Any()
     @Volatile private var restoreListener: ((Context) -> Unit)? = null
 
+    internal data class ManualSyncRequest(val userId: String, val workId: java.util.UUID)
+
     fun onRestoreApplied(listener: ((Context) -> Unit)?) { restoreListener = listener }
     internal fun notifyRestore(context: Context) { restoreListener?.invoke(context.applicationContext) }
 
@@ -216,6 +218,24 @@ object YamanSync {
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS).build()
         WorkManager.getInstance(app).enqueueUniqueWork(workName(session.userId), ExistingWorkPolicy.REPLACE, request)
     }
+    /** Queue an immediate authenticated server check after any already-running sync; never debounce it. */
+    internal fun requestManualSync(context: Context): ManualSyncRequest? {
+        val app = context.applicationContext
+        val session = SessionStore(app).read() ?: return null
+        val requestId = java.util.UUID.randomUUID()
+        val request = OneTimeWorkRequestBuilder<YamanSyncWorker>()
+            .setId(requestId)
+            .setInputData(workDataOf("uid" to session.userId, "manual_work_id" to requestId.toString()))
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
+            .build()
+        WorkManager.getInstance(app)
+            .enqueueUniqueWork(workName(session.userId), ExistingWorkPolicy.APPEND_OR_REPLACE, request)
+            .result.get(10, TimeUnit.SECONDS)
+        return ManualSyncRequest(session.userId, request.id)
+    }
+    internal fun manualSyncWasVerified(context: Context, request: ManualSyncRequest): Boolean =
+        state(context.applicationContext).getString("manual_verified_work_${request.userId}", null) == request.workId.toString()
     fun onLocalDataChanged(context: Context) = schedule(context)
     fun signOut(context: Context) = synchronized(identityLock) {
         val app = context.applicationContext
@@ -321,9 +341,13 @@ class YamanSyncWorker(context: Context, params: WorkerParameters) : CoroutineWor
             }
         }
         if (switched) YamanSync.notifyRestore(app)
-        if (YamanConfig.PROJECT_URL.isBlank() || YamanConfig.PUBLISHABLE_KEY.isBlank()) return Result.failure()
         var activeSession = initial
+        if (YamanConfig.PROJECT_URL.isBlank() || YamanConfig.PUBLISHABLE_KEY.isBlank()) {
+            writeOwnedState(store, activeSession, state, uid) { it.putString("status_$uid", "إعداد المزامنة غير مكتمل") }
+            return Result.failure()
+        }
         return try {
+            writeOwnedState(store, activeSession, state, uid) { it.putString("status_$uid", "جاري المزامنة") }
             val refreshed = refreshIfNeeded(initial)
             if (!store.replaceIfUnchanged(initial, refreshed)) return Result.success()
             activeSession = refreshed
@@ -341,6 +365,7 @@ class YamanSyncWorker(context: Context, params: WorkerParameters) : CoroutineWor
                 if (inserted == null) return Result.retry()
                 writeOwnedState(store, activeSession, state, uid) { it.putString("baseline_$uid", inserted.optString("updated_at"))
                     .putString("baseline_payload_$uid", local.toString()).putString("status_$uid", "تم رفع بيانات هذا الحساب لأول مرة") }
+                markManualSyncVerified(store, activeSession, state, uid)
                 return Result.success()
             }
             if (remote.optInt("schema_version", -1) > SyncPayloadPolicy.VERSION) return Result.failure()
@@ -353,6 +378,7 @@ class YamanSyncWorker(context: Context, params: WorkerParameters) : CoroutineWor
                 writeOwnedState(store, activeSession, state, uid) { it.remove("prefer_local_$uid").putString("baseline_$uid", patched.optString("updated_at"))
                     .putString("baseline_payload_$uid", patched.getJSONObject("payload").toString())
                     .putString("status_$uid", "تم حفظ الاختيار المحلي") }
+                markManualSyncVerified(store, activeSession, state, uid)
                 return Result.success()
             }
             val hasBaseline = state.getString("baseline_$uid", null) != null
@@ -364,6 +390,7 @@ class YamanSyncWorker(context: Context, params: WorkerParameters) : CoroutineWor
                 YamanSync.notifyRestore(app)
                 writeOwnedState(store, activeSession, state, uid) { it.putString("baseline_$uid", remoteVersion)
                     .putString("baseline_payload_$uid", remotePayload.toString()).putString("status_$uid", "تمت استعادة بيانات التخصيص") }
+                markManualSyncVerified(store, activeSession, state, uid)
                 return Result.success()
             }
             val baseline = JSONObject(baselineText)
@@ -377,6 +404,7 @@ class YamanSyncWorker(context: Context, params: WorkerParameters) : CoroutineWor
                     val updated = patchIfVersion(refreshed, local, remoteVersion)
                     if (!isCurrent(store, refreshed)) return Result.success()
                     writeOwnedState(store, activeSession, state, uid) { it.putString("baseline_$uid", updated.optString("updated_at")).putString("baseline_payload_$uid", updated.getJSONObject("payload").toString()) }
+                    markManualSyncVerified(store, activeSession, state, uid)
                     return Result.success()
                 }
                 else -> {
@@ -385,6 +413,7 @@ class YamanSyncWorker(context: Context, params: WorkerParameters) : CoroutineWor
                     if (conflicts != null && conflicts.length() > 0) {
                         writeOwnedState(store, activeSession, state, uid) { it.putString(YamanSync.CONFLICT_LOCAL, local.toString()).putString(YamanSync.CONFLICT_REMOTE, remotePayload.toString())
                             .putString(YamanSync.CONFLICT_UID, uid).putString("conflict_version_$uid", remoteVersion) }
+                        markManualSyncVerified(store, activeSession, state, uid)
                         return Result.success()
                     }
                     patchIfVersion(refreshed, merged, remoteVersion)
@@ -394,11 +423,13 @@ class YamanSyncWorker(context: Context, params: WorkerParameters) : CoroutineWor
                     val updated = fetch(refreshed) ?: return Result.retry()
                     if (!isCurrent(store, refreshed)) return Result.success()
                     writeOwnedState(store, activeSession, state, uid) { it.putString("baseline_$uid", updated.optString("updated_at")).putString("baseline_payload_$uid", merged.toString()) }
+                    markManualSyncVerified(store, activeSession, state, uid)
                     return Result.success()
                 }
             }
             writeOwnedState(store, activeSession, state, uid) { it.putString("baseline_$uid", remoteVersion)
                 .putString("baseline_payload_$uid", remotePayload.toString()).putString("status_$uid", "متزامن") }
+            markManualSyncVerified(store, activeSession, state, uid)
             Result.success()
         } catch (_: AuthExpired) {
             writeOwnedState(store, activeSession, state, uid) { it.putString("status_$uid", "انتهت الجلسة؛ أعد تسجيل الدخول") }; Result.failure()
@@ -411,6 +442,10 @@ class YamanSyncWorker(context: Context, params: WorkerParameters) : CoroutineWor
     private fun isCurrent(store: SessionStore, expected: YamanSession): Boolean = store.read()?.let {
         it.userId == expected.userId && it.accessToken == expected.accessToken && it.refreshToken == expected.refreshToken
     } == true
+    private fun markManualSyncVerified(store: SessionStore, expected: YamanSession, state: android.content.SharedPreferences, uid: String) {
+        val workId = inputData.getString("manual_work_id") ?: return
+        writeOwnedState(store, expected, state, uid) { it.putString("manual_verified_work_$uid", workId) }
+    }
     private inline fun writeOwnedState(store: SessionStore, expected: YamanSession, state: android.content.SharedPreferences, uid: String, edit: (android.content.SharedPreferences.Editor) -> Unit) {
         synchronized(YamanSync.identityLock) {
             val current = store.read()

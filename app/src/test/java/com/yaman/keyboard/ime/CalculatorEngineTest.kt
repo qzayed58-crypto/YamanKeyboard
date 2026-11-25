@@ -72,6 +72,15 @@ class CalculatorEngineTest {
     }
 
     @Test
+    fun trailingPercentageIsEvaluatedAsACompletePostfixExpression() {
+        val result = CalculatorEngine.calculate("50%")
+
+        assertNotNull(result)
+        assertEquals("0.5", result!!.result)
+        assertEquals("50% = 0.5", result.insertionText)
+    }
+
+    @Test
     fun arabicKeyboardOutputIsRtlAndKeepsTheFinalAnswerOnOneLine() {
         val result = CalculatorEngine.calculate("12 + 3 × 4")!!
         val output = result.directionalInsertionText(CalculatorTextDirection.fromKeyboardLanguage(Lang.AR))

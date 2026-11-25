@@ -11,6 +11,7 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import com.yaman.keyboard.AccountActivity
 import com.yaman.keyboard.translate.TranslationApiKeyStore
@@ -178,7 +179,21 @@ class AccountSyncEndToEndInstrumentedTest {
             }
             assertProfile(cloudB, "account-B", 83)
             assertExcluded(cloudB)
-            keyStore.delete(accountBKeyId)
+            val beforeManual = checkNotNull(remoteSyncRecord(checkNotNull(store.read())))
+            assertTrue("Manual-sync fixture must match the current cloud payload",
+                SyncMerge.equivalent(SyncPayloadPolicy.capture(context), beforeManual.getJSONObject("payload")))
+            val manualRequest = checkNotNull(YamanSync.requestManualSync(context))
+            val manualWork = await("manual no-change sync completion", 90_000) {
+                WorkManager.getInstance(context).getWorkInfoById(manualRequest.workId).get(5, TimeUnit.SECONDS)
+                    ?.takeIf { it.state.isFinished }
+            }
+            assertEquals(WorkInfo.State.SUCCEEDED, manualWork.state)
+            assertTrue("The manual request must be confirmed by this exact worker ID", YamanSync.manualSyncWasVerified(context, manualRequest))
+            assertEquals("متزامن", YamanSync.status(context))
+            val afterManual = checkNotNull(remoteSyncRecord(checkNotNull(store.read())))
+            assertEquals("No-change manual sync must not write to the cloud", beforeManual.optString("updated_at"), afterManual.optString("updated_at"))
+            assertTrue(SyncMerge.equivalent(beforeManual.getJSONObject("payload"), afterManual.getJSONObject("payload")))
+            testKeyStore.delete(accountBKeyId)
             previousKeyIdB?.let(keyStore::select)
             assertNotNull("B should read its own row", remotePayload(sessionB))
             assertNull("RLS must hide A's row from B", remotePayload(sessionB, sessionA.userId))
@@ -362,6 +377,10 @@ class AccountSyncEndToEndInstrumentedTest {
     }
 
     private fun remotePayload(session: YamanSession, requestedUid: String = session.userId): JSONObject? {
+        return remoteSyncRecord(session, requestedUid)?.getJSONObject("payload")
+    }
+
+    private fun remoteSyncRecord(session: YamanSession, requestedUid: String = session.userId): JSONObject? {
         val url = java.net.URL(YamanConfig.PROJECT_URL.trimEnd('/') + "/rest/v1/yaman_keyboard_sync?user_id=eq." +
             java.net.URLEncoder.encode(requestedUid, "UTF-8") + "&select=user_id,schema_version,payload,updated_at")
         val connection = url.openConnection() as java.net.HttpURLConnection
@@ -372,7 +391,7 @@ class AccountSyncEndToEndInstrumentedTest {
             connection.setRequestProperty("Authorization", "Bearer ${session.accessToken}")
             if (connection.responseCode !in 200..299) error("Sync read failed with HTTP ${connection.responseCode}")
             val array = org.json.JSONArray(connection.inputStream.bufferedReader().use { it.readText() })
-            if (array.length() == 0) null else array.getJSONObject(0).getJSONObject("payload")
+            if (array.length() == 0) null else array.getJSONObject(0)
         } finally { connection.disconnect() }
     }
 

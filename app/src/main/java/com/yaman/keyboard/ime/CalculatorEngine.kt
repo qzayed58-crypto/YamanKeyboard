@@ -38,7 +38,7 @@ internal object CalculatorEngine {
 
     fun calculate(expression: String): Calculation? {
         val tokens = tokenize(expression) ?: return null
-        if (tokens.isEmpty() || tokens.last() in OPERATORS || tokens.last() == "(" || tokens.last() == "%") return null
+        if (tokens.isEmpty() || tokens.last() in OPERATORS || tokens.last() == "(") return null
 
         val initialExpression = formatTokens(tokens)
         val steps = mutableListOf<String>()
@@ -277,5 +277,5 @@ internal object CalculatorEngine {
         if (steps.lastOrNull() != step) steps.add(step)
     }
 
-    private val OPERATORS = setOf("+", "-", "×", "÷", "%")
+    private val OPERATORS = setOf("+", "-", "×", "÷")
 }

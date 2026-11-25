@@ -4257,6 +4257,9 @@ private val specialColor get() = colors.special
         googleSearchPanel?.destroy()
         googleSearchPanel = null
         googleSearchBody = null
+        aiAssistantPanel?.destroy()
+        aiAssistantPanel = null
+        aiAssistantBody = null
         googleSearchMode = false
         selectedPanel = null
         translationKeyEntryMode = false

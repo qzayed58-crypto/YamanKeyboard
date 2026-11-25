@@ -11,12 +11,15 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
+import androidx.work.WorkInfo
+import androidx.work.WorkManager
 import com.yaman.keyboard.sync.SessionStore
 import com.yaman.keyboard.sync.YamanConfig
 import com.yaman.keyboard.sync.YamanSession
 import com.yaman.keyboard.sync.YamanSync
 import java.net.UnknownHostException
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 class AccountActivity : AppCompatActivity() {
     private val executor = Executors.newSingleThreadExecutor()
@@ -31,6 +34,14 @@ class AccountActivity : AppCompatActivity() {
     @Volatile private var registering = false
     @Volatile private var busy = false
     @Volatile private var loadingSession = true
+
+    private data class SyncStatusSnapshot(
+        val userId: String,
+        val status: String,
+        val conflict: Boolean,
+        val activeWorkId: java.util.UUID?,
+        val stillCurrent: Boolean,
+    )
 
     private fun onUi(block: () -> Unit) {
         if (!isFinishing && !isDestroyed) runOnUiThread { if (!isFinishing && !isDestroyed) block() }
@@ -57,7 +68,7 @@ class AccountActivity : AppCompatActivity() {
         submit = Button(this).apply { text = "تسجيل الدخول"; isEnabled = false; setOnClickListener { authenticate() } }
         mode.isEnabled = false
         syncStatus = TextView(this)
-        refreshSync = Button(this).apply { text = "تحديث حالة المزامنة"; setOnClickListener { refreshSyncStatus() } }
+        refreshSync = Button(this).apply { text = "مزامنة الآن"; setOnClickListener { startManualSync() } }
         conflictPanel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
         conflictPanel.addView(TextView(this).apply { text = "تعارض: راجع اختيارك. حفظ نسخة هذا الهاتف سيرفع إعداداته ويستبدل النسخة السحابية؛ حفظ نسخة السحابة سيستبدل إعدادات هذا الهاتف." })
         conflictPanel.addView(Button(this).apply { text = "حفظ نسخة هذا الهاتف"; setOnClickListener { confirmConflict(false) } })
@@ -67,13 +78,13 @@ class AccountActivity : AppCompatActivity() {
         setContentView(root)
         executor.execute {
             val read = runCatching { SessionStore(applicationContext).read() }
-            val details = read.getOrNull()?.let { it to runCatching { YamanSync.status(applicationContext) }.getOrDefault("") }
+            val current = read.getOrNull()
             onUi {
                 if (read.isFailure) {
                     status.text = "تعذر التحقق من حالة الحساب؛ أعد فتح الصفحة للمحاولة مجدداً."
                 } else {
                     loadingSession = false
-                    if (details != null) showSession(details.first, details.second)
+                    if (current != null) showSession(current)
                     else { submit.isEnabled = true; mode.isEnabled = true; status.text = "" }
                 }
             }
@@ -82,10 +93,10 @@ class AccountActivity : AppCompatActivity() {
 
     private fun EditText.autofillOff() { if (android.os.Build.VERSION.SDK_INT >= 26) importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO }
 
-    private fun showSession(current: YamanSession, sync: String) {
-        status.text = "تم تسجيل الدخول: ${current.email}\n$sync"
+    private fun showSession(current: YamanSession) {
+        status.text = "تم تسجيل الدخول: ${current.email}"
         submit.visibility = View.GONE; mode.visibility = View.GONE; email.visibility = View.GONE; password.visibility = View.GONE
-        syncStatus.text = "حالة المزامنة: $sync"
+        syncStatus.text = "حالة المزامنة: جارٍ التحقق…"
         refreshSync.visibility = View.VISIBLE
         (status.parent as LinearLayout).addView(Button(this).apply {
             text = "تسجيل الخروج"
@@ -153,25 +164,108 @@ class AccountActivity : AppCompatActivity() {
     private fun refreshSyncStatus() {
         if (busy) return
         busy = true
+        refreshSync.isEnabled = false
         val context = applicationContext
         executor.execute {
-            val info = runCatching {
+            val snapshot = runCatching {
                 val store = SessionStore(context)
                 val current = store.read() ?: return@runCatching null
-                YamanSync.schedule(context)
-                val statusText = YamanSync.status(context)
-                val conflict = YamanSync.hasPendingConflict(context)
-                val stillCurrent = store.read()?.let { it.userId == current.userId && it.accessToken == current.accessToken && it.refreshToken == current.refreshToken } == true
-                Triple(current, statusText, conflict to stillCurrent)
+                val active = WorkManager.getInstance(context)
+                    .getWorkInfosForUniqueWork(YamanSync.workName(current.userId))
+                    .get(10, TimeUnit.SECONDS)
+                    .lastOrNull { !it.state.isFinished }
+                val storedStatus = YamanSync.status(context)
+                val displayStatus = when {
+                    active != null && active.runAttemptCount > 0 && storedStatus != "جاري المزامنة" -> storedStatus
+                    active != null -> "جاري المزامنة"
+                    storedStatus == "جاري المزامنة" -> "لم تكتمل المزامنة؛ اضغط «مزامنة الآن» لإعادة المحاولة."
+                    else -> storedStatus
+                }
+                SyncStatusSnapshot(
+                    userId = current.userId,
+                    status = displayStatus,
+                    conflict = YamanSync.hasPendingConflict(context),
+                    activeWorkId = active?.id,
+                    stillCurrent = store.read()?.userId == current.userId,
+                )
             }.getOrNull()
             onUi {
                 busy = false
-                if (info != null && info.third.second) {
-                    syncStatus.text = "حالة المزامنة: ${info.second}"
-                    conflictPanel.visibility = if (info.third.first) View.VISIBLE else View.GONE
+                refreshSync.isEnabled = true
+                if (snapshot == null) {
+                    syncStatus.text = "حالة المزامنة غير متاحة؛ حاول مجددًا."
+                } else if (snapshot.stillCurrent) {
+                    syncStatus.text = "حالة المزامنة: ${snapshot.status}"
+                    conflictPanel.visibility = if (snapshot.conflict) View.VISIBLE else View.GONE
+                    snapshot.activeWorkId?.let { workId ->
+                        observeSyncWork(YamanSync.ManualSyncRequest(snapshot.userId, workId), manual = false)
+                    }
                 }
             }
         }
+    }
+
+    private fun startManualSync() {
+        if (busy) return
+        busy = true
+        refreshSync.isEnabled = false
+        syncStatus.text = "حالة المزامنة: جاري المزامنة…"
+        val context = applicationContext
+        executor.execute {
+            val request = runCatching { YamanSync.requestManualSync(context) }
+            onUi {
+                val queued = request.getOrNull()
+                if (request.isFailure) {
+                    busy = false
+                    refreshSync.isEnabled = true
+                    syncStatus.text = "تعذر بدء المزامنة؛ لم يبدأ طلب جديد."
+                } else if (queued == null) {
+                    busy = false
+                    refreshSync.isEnabled = true
+                    syncStatus.text = "حالة المزامنة: غير مسجل الدخول"
+                } else {
+                    observeSyncWork(queued, manual = true)
+                }
+            }
+        }
+    }
+
+    private fun observeSyncWork(request: YamanSync.ManualSyncRequest, manual: Boolean) {
+        val workInfo = WorkManager.getInstance(applicationContext).getWorkInfoByIdLiveData(request.workId)
+        lateinit var observer: androidx.lifecycle.Observer<WorkInfo>
+        observer = androidx.lifecycle.Observer { info ->
+            if (!info.state.isFinished) {
+                if (manual) {
+                    syncStatus.text = "حالة المزامنة: جاري المزامنة…"
+                } else {
+                    syncStatus.text = "حالة المزامنة: ${YamanSync.status(applicationContext)}"
+                }
+                return@Observer
+            }
+            workInfo.removeObserver(observer)
+            val current = SessionStore(applicationContext).read()
+            val stored = YamanSync.status(applicationContext)
+            val manualVerified = manual && YamanSync.manualSyncWasVerified(applicationContext, request)
+            val conflict = YamanSync.hasPendingConflict(applicationContext)
+            val finalStatus = when {
+                current?.userId != request.userId -> "تغيّر الحساب؛ لم تُثبت نتيجة هذا الطلب."
+                info.state == WorkInfo.State.SUCCEEDED && manual && !manualVerified -> "انتهى الطلب دون إثبات فحص ناجح للخادم؛ لم نعرض نجاحاً."
+                info.state == WorkInfo.State.SUCCEEDED && conflict -> "اكتمل فحص الخادم؛ يوجد تعارض مزامنة يتطلب اختيارك."
+                info.state == WorkInfo.State.SUCCEEDED && stored != "جاري المزامنة" -> stored
+                info.state == WorkInfo.State.SUCCEEDED -> "لم تُثبت نتيجة المزامنة؛ أعد المحاولة."
+                info.state == WorkInfo.State.FAILED && manual && stored !in setOf("إعداد المزامنة غير مكتمل", "انتهت الجلسة؛ أعد تسجيل الدخول") && !stored.startsWith("تعذرت المزامنة") -> "تعذرت المزامنة؛ لم يؤكد الخادم نجاحها."
+                info.state == WorkInfo.State.FAILED && stored != "جاري المزامنة" -> stored
+                info.state == WorkInfo.State.FAILED -> "تعذرت المزامنة؛ لم يؤكد الخادم نجاحها."
+                else -> "أُلغي طلب المزامنة قبل اكتماله."
+            }
+            syncStatus.text = "حالة المزامنة: $finalStatus"
+            conflictPanel.visibility = if (YamanSync.hasPendingConflict(applicationContext)) View.VISIBLE else View.GONE
+            if (manual) {
+                busy = false
+                refreshSync.isEnabled = true
+            }
+        }
+        workInfo.observe(this, observer)
     }
 
     private fun confirmConflict(preferCloud: Boolean) {
