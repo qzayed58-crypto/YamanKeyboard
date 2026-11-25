@@ -2,6 +2,7 @@ package com.yaman.keyboard.ime
 
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -107,7 +108,7 @@ class GoogleSearchPanelViewInstrumentedTest {
                 view.submitSearch()
                 loadedUrl = view.webViewForTesting.url
                 assertEquals("The search field should not jump when submitting", inputTop, view.queryInputForTesting.top)
-                assertEquals("Provider content must stay hidden until sanitized results are ready", android.view.View.INVISIBLE, view.webViewForTesting.visibility)
+                assertEquals("Google content stays hidden until the direct page finishes loading", android.view.View.INVISIBLE, view.webViewForTesting.visibility)
                 assertEquals(android.view.View.VISIBLE, view.resultsReturnButtonForTesting.visibility)
             }
             assertEquals("http://localhost:8080/search?q=hello+world", loadedUrl)
@@ -171,57 +172,35 @@ class GoogleSearchPanelViewInstrumentedTest {
     }
 
     @Test(timeout = 30_000L)
-    fun resultsDocumentContainsOnlyEscapedSearchResultsWithoutProviderChrome() {
+    fun directGoogleResultsRenderInsideTheExistingResultsArea() {
         val scenario = ActivityScenario.launch(GoogleSearchTestHostActivity::class.java)
         var panel: GoogleSearchPanelView? = null
         try {
             scenario.onActivity { activity ->
-                val view = GoogleSearchPanelView(activity, onReturnToKeyboard = {})
+                val view = GoogleSearchPanelView(
+                    context = activity,
+                    onReturnToKeyboard = {},
+                    initialUrl = "http://localhost:8080/search?q={query}",
+                )
                 panel = view
                 activity.setContentView(view)
-                val html = view.resultsPageHtmlForTesting(
-                    """[{"title":"A <safe> result","url":"https://example.org/page?a=1&b=2","snippet":"Read <this> & more"}]""",
+                view.setQuery("real result")
+                view.submitSearch()
+                view.webViewForTesting.loadDataWithBaseURL(
+                    "http://localhost:8080/search?q=real+result",
+                    """<!doctype html><html><body><main id="search"><h3><a href="https://example.org/">Real result from Google</a></h3></main></body></html>""",
+                    "text/html",
+                    "UTF-8",
+                    null,
                 )
-                assertTrue(html.contains("A &lt;safe&gt; result"))
-                assertTrue(html.contains("https://example.org/page?a=1&amp;b=2"))
-                assertTrue(html.contains("Read &lt;this&gt; &amp; more"))
-                assertTrue(html.contains("<article class=\"result\">"))
-                assertFalse(html.contains("Google Search"))
-                assertFalse(html.contains("Sign in"))
-                assertFalse(html.contains("google-logo"))
             }
-        } finally {
-            panel?.let { view -> runCatching { scenario.onActivity { view.destroy() } } }
-            runCatching { scenario.close() }
-        }
-    }
-
-    @Test(timeout = 30_000L)
-    fun structuredGoogleExtractionPayloadParsesResultsAndOnlyAllowsSecureRetryRoute() {
-        val scenario = ActivityScenario.launch(GoogleSearchTestHostActivity::class.java)
-        var panel: GoogleSearchPanelView? = null
-        try {
-            scenario.onActivity { activity ->
-                val view = GoogleSearchPanelView(activity, onReturnToKeyboard = {})
-                panel = view
-                activity.setContentView(view)
-                val retryUrl = "https://www.google.com/httpservice/retry/enablejs?sei=abc123"
-                val summary = view.extractionSummaryForTesting(
-                    """{"results":[{"title":"A result","url":"https://example.org/","snippet":"A snippet"}],"enableJsRetryUrl":"$retryUrl"}""",
-                )
-                assertEquals(1, summary.first)
-                assertEquals(retryUrl, summary.second)
-
-                val resultHtml = view.resultsPageHtmlForTesting(
-                    """{"results":[{"title":"A result","url":"https://example.org/","snippet":"A snippet"}],"enableJsRetryUrl":"$retryUrl"}""",
-                )
-                assertTrue(resultHtml.contains("A result"))
-                assertFalse(resultHtml.contains("لم تظهر نتائج قابلة للعرض"))
-                assertTrue(view.isGoogleEnableJsRetryUrlForTesting(retryUrl))
-                assertTrue(view.isGoogleEnableJsRetryUrlForTesting("https://google.com/httpservice/retry/enablejs?sei=x"))
-                assertFalse(view.isGoogleEnableJsRetryUrlForTesting("http://www.google.com/httpservice/retry/enablejs?sei=x"))
-                assertFalse(view.isGoogleEnableJsRetryUrlForTesting("https://google.com/search?q=test"))
-                assertFalse(view.isGoogleEnableJsRetryUrlForTesting("https://google.com.evil.invalid/httpservice/retry/enablejs"))
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+            scenario.onActivity {
+                val view = checkNotNull(panel)
+                assertEquals(android.view.View.VISIBLE, view.webViewForTesting.visibility)
+                assertEquals(android.view.View.VISIBLE, view.resultsReturnButtonForTesting.visibility)
+                assertTrue("The search field should remain visible", view.queryInputForTesting.isShown)
+                assertTrue(view.webViewForTesting.url.orEmpty().contains("/search?q=real+result"))
             }
         } finally {
             panel?.let { view -> runCatching { scenario.onActivity { view.destroy() } } }
