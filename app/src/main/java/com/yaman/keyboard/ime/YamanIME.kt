@@ -159,6 +159,14 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private val learnedWordsByLanguage = Lang.values().associateWith { linkedMapOf<String, Int>() }.toMutableMap()
     private val learnedNextWordsByLanguage = Lang.values().associateWith { linkedMapOf<String, LinkedHashMap<String, Int>>() }.toMutableMap()
     private val learnedRecentNextWordsByLanguage = Lang.values().associateWith { linkedMapOf<String, MutableList<String>>() }.toMutableMap()
+    private val suggestionLearningByLanguage = Lang.values().associateWith { language ->
+        LocalSuggestionLearningData(
+            language = language,
+            words = learnedWordsByLanguage.getValue(language),
+            nextWords = learnedNextWordsByLanguage.getValue(language),
+            recentNextWords = learnedRecentNextWordsByLanguage.getValue(language),
+        )
+    }.toMutableMap()
     private val learnedEmojiContextsByLanguage = Lang.values().associateWith { linkedMapOf<String, LinkedHashMap<String, Int>>() }.toMutableMap()
     private val suggestionSuppression = SuggestionSuppressionState()
     private val arabicDialectProfile = linkedMapOf<String, Int>()
@@ -1406,15 +1414,6 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             .filterNot(suggestionSuppression::isSuppressed).take(
             if (aiPromptActive) 4 else if (prefs.sevenSuggestions) 7 else if (lang == Lang.AR) 4 else 3,
         )
-        if (profanityReminderVisible && !aiPromptActive) {
-            val alternatives = (wordSuggestions + emojiSuggestions).asSequence()
-                .filter { it != SharedSuggestionPolicy.REMINDER_PHRASE }
-                .filterNot(suggestionSuppression::isSuppressed)
-                .distinct()
-                .take(2)
-                .toList()
-            return listOf(SharedSuggestionPolicy.REMINDER_PHRASE) + alternatives
-        }
         return candidates
     }
 
@@ -1425,8 +1424,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     ): List<String> {
         val prefix = suggestionPrefix(before)
         val context = if (prefix.isEmpty()) before else before.dropLast(prefix.length)
-        val contextWords = WORD_REGEX.findAll(context).map { it.value.lowercase(Locale.ROOT) }
-            .filter { isSuggestionLanguageText(it, Lang.AR) }.toList()
+        val contextWords = suggestionContextWords(context, lang)
         val activePrefixes = activeDialectPrefixes(contextWords, acceptedArabicSuggestionTrail, acceptedArabicPhrasePrefixes)
         if (acceptedArabicPhrasePrefixes.isNotEmpty() && activePrefixes.isEmpty()) clearAcceptedDialectSuggestions()
         val engine = suggestionEngine ?: return emptyList()
@@ -1438,6 +1436,13 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             learnedNextWords = learnedNextWords,
             language = lang,
             learnedRecentNextWords = learnedRecentNextWords,
+            learnedSentenceStartNextWords = learnedNextWords.entries
+                .filter { it.key.startsWith(LocalSuggestionLearningData.SENTENCE_START_CONTEXT_PREFIX) }
+                .associate { it.key.removePrefix(LocalSuggestionLearningData.SENTENCE_START_CONTEXT_PREFIX) to it.value },
+            learnedRecentSentenceStartNextWords = learnedRecentNextWords.entries
+                .filter { it.key.startsWith(LocalSuggestionLearningData.SENTENCE_START_CONTEXT_PREFIX) }
+                .associate { it.key.removePrefix(LocalSuggestionLearningData.SENTENCE_START_CONTEXT_PREFIX) to it.value },
+            learnedRecentWords = learnedRecentNextWords[LocalSuggestionLearningData.GLOBAL_RECENT_WORDS_CONTEXT].orEmpty(),
             personalArabicPhrases = if (prefs.learnWords && lang == Lang.AR) favoriteArabicPhrases else emptyMap(),
             acceptedDialectPrefixes = if (lang == Lang.AR) activePrefixes else emptySet(),
             dialectProfile = if (prefs.learnWords && lang == Lang.AR) arabicDialectProfile else emptyMap(),
@@ -1605,38 +1610,16 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             }
             if (favorites.isNotEmpty()) persistArabicDialectLearning(favoritesChanged = true)
         }
-        if (!isSuggestionCandidateForLanguage(key, lang)) return
-        val candidateTokens = WORD_REGEX.findAll(key).map { it.value.lowercase(Locale.ROOT) }
-            .filter { isSuggestionLanguageText(it, lang) }.toList()
-        val learnedTokens = candidateTokens.distinct()
-        if (learnedTokens.isEmpty() || learnedTokens.any { !isLearnableSuggestionWord(it, lang) }) return
-        learnedTokens.forEach { token ->
-            if (token !in learnedWords && learnedWords.size >= MAX_LEARNED_WORDS) {
-                learnedWords.minByOrNull { it.value }?.key?.let(learnedWords::remove)
-            }
-            learnedWords[token] = ((learnedWords[token] ?: 0) + 1).coerceAtMost(1000)
-        }
-        val contextWords = safeContextBefore.trim().split(Regex("\\s+"))
-            .filter { isPlainLearningText(it, lang) }
-            .map { it.lowercase(Locale.ROOT) }
-            .filter { isSuggestionLanguageText(it, lang) }
-            .takeLast(if (lang == Lang.AR) 3 else 2)
+        if (!isLearnableSuggestionWord(key, lang)) return
+        val contextWords = suggestionContextWords(safeContextBefore, lang)
         if (lang == Lang.AR) {
-            arabicDialectSuggestions.evidenceFor(contextWords, candidateTokens).forEach { (dialect, weight) ->
+            arabicDialectSuggestions.evidenceFor(contextWords, listOf(key)).forEach { (dialect, weight) ->
                 arabicDialectProfile[dialect] = ((arabicDialectProfile[dialect] ?: 0) + weight).coerceAtMost(MAX_DIALECT_PROFILE_SCORE)
             }
             persistArabicDialectLearning(favoritesChanged = false)
         }
-        if (contextWords.isNotEmpty()) {
-            val context = contextWords.joinToString(" ")
-            val followers = learnedNextWords.getOrPut(context) { linkedMapOf() }
-            followers[key] = ((followers[key] ?: 0) + 1).coerceAtMost(1000)
-            val recent = learnedRecentNextWords.getOrPut(context) { mutableListOf() }
-            recent.remove(key)
-            recent.add(0, key)
-            while (recent.size > RECENT_CONTEXT_SUGGESTIONS) recent.removeAt(recent.lastIndex)
-            trimLearnedTransitions()
-        }
+        if (!suggestionLearningByLanguage.getValue(lang).remember(key, safeContextBefore)) return
+        trimLearnedTransitions()
         persistLearnedWords()
     }
 
@@ -2955,11 +2938,21 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             var total = target.values.sumOf { it.size }
             while (contexts.hasNext() && total < MAX_LEARNED_TRANSITIONS) {
                 val context = contexts.next().lowercase(Locale.ROOT)
-                val contextTokens = WORD_REGEX.findAll(context).map { it.value }.toList()
-                if (contextTokens.isEmpty() || contextTokens.size > (if (language == Lang.AR) 3 else 2) || contextTokens.any { !isSuggestionLanguageText(it, language) }) continue
+                val globalRecent = context == LocalSuggestionLearningData.GLOBAL_RECENT_WORDS_CONTEXT
+                val sentenceStart = context.startsWith(LocalSuggestionLearningData.SENTENCE_START_CONTEXT_PREFIX)
+                val contextText = if (sentenceStart) context.removePrefix(LocalSuggestionLearningData.SENTENCE_START_CONTEXT_PREFIX) else context
+                val contextTokens = WORD_REGEX.findAll(contextText).map { it.value }.toList()
+                val emptySentenceStart = sentenceStart && contextTokens.isEmpty()
+                if (!globalRecent && !emptySentenceStart && (contextTokens.isEmpty() || contextTokens.size > LocalSuggestionLearningData.DEFAULT_MAX_CONTEXT_WORDS || contextTokens.any { !isSuggestionLanguageText(it, language) })) continue
+                if (globalRecent && contextTokens.isNotEmpty()) continue
                 val source = outer.optJSONObject(context) ?: continue
                 val keys = source.keys()
-                val followers = target.getOrPut(contextTokens.joinToString(" ")) { linkedMapOf() }
+                val normalizedContext = when {
+                    globalRecent -> LocalSuggestionLearningData.GLOBAL_RECENT_WORDS_CONTEXT
+                    sentenceStart -> LocalSuggestionLearningData.SENTENCE_START_CONTEXT_PREFIX + contextTokens.joinToString(" ")
+                    else -> contextTokens.joinToString(" ")
+                }
+                val followers = target.getOrPut(normalizedContext) { linkedMapOf() }
                 while (keys.hasNext() && total < MAX_LEARNED_TRANSITIONS) {
                     val word = keys.next().lowercase(Locale.ROOT)
                     val count = source.optInt(word).coerceIn(1, 1000)
@@ -2967,7 +2960,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                     followers[word] = maxOf(followers[word] ?: 0, count)
                     total++
                 }
-                if (followers.isEmpty()) target.remove(contextTokens.joinToString(" "))
+                if (followers.isEmpty()) target.remove(normalizedContext)
             }
         }
     }
@@ -2979,8 +2972,13 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             val contexts = outer.keys()
             while (contexts.hasNext()) {
                 val context = contexts.next().lowercase(Locale.ROOT)
-                val contextTokens = WORD_REGEX.findAll(context).map { it.value }.toList()
-                if (contextTokens.isEmpty() || contextTokens.size > (if (language == Lang.AR) 3 else 2) || contextTokens.any { !isSuggestionLanguageText(it, language) }) continue
+                val globalRecent = context == LocalSuggestionLearningData.GLOBAL_RECENT_WORDS_CONTEXT
+                val sentenceStart = context.startsWith(LocalSuggestionLearningData.SENTENCE_START_CONTEXT_PREFIX)
+                val contextText = if (sentenceStart) context.removePrefix(LocalSuggestionLearningData.SENTENCE_START_CONTEXT_PREFIX) else context
+                val contextTokens = WORD_REGEX.findAll(contextText).map { it.value }.toList()
+                val emptySentenceStart = sentenceStart && contextTokens.isEmpty()
+                if (!globalRecent && !emptySentenceStart && (contextTokens.isEmpty() || contextTokens.size > LocalSuggestionLearningData.DEFAULT_MAX_CONTEXT_WORDS || contextTokens.any { !isSuggestionLanguageText(it, language) })) continue
+                if (globalRecent && contextTokens.isNotEmpty()) continue
                 val source = outer.optJSONArray(context) ?: continue
                 val recent = mutableListOf<String>()
                 for (index in 0 until source.length()) {
@@ -2988,7 +2986,12 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                     if (isSuggestionCandidateForLanguage(word, language) && word !in recent) recent.add(word)
                     if (recent.size >= RECENT_CONTEXT_SUGGESTIONS) break
                 }
-                if (recent.isNotEmpty()) target[contextTokens.joinToString(" ")] = recent
+                val normalizedContext = when {
+                    globalRecent -> LocalSuggestionLearningData.GLOBAL_RECENT_WORDS_CONTEXT
+                    sentenceStart -> LocalSuggestionLearningData.SENTENCE_START_CONTEXT_PREFIX + contextTokens.joinToString(" ")
+                    else -> contextTokens.joinToString(" ")
+                }
+                if (recent.isNotEmpty()) target[normalizedContext] = recent
             }
         }
     }

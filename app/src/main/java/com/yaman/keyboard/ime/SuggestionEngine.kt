@@ -2,6 +2,7 @@ package com.yaman.keyboard.ime
 
 import android.content.Context
 import org.json.JSONObject
+import java.text.Normalizer
 import java.util.Locale
 
 /** Offline suggestions with language-matched bundled vocabulary and on-device learned words. */
@@ -28,290 +29,228 @@ class SuggestionEngine private constructor(
         dialectProfile: Map<String, Int> = emptyMap(),
         maxSuggestions: Int = if (language == Lang.AR) 4 else 3,
         suppressedCandidates: Set<String> = emptySet(),
-    ): List<String> {
-        val p = prefix.lowercase(Locale.ROOT)
-        val suggestionLimit = maxSuggestions.coerceIn(1, 7)
-        val words = if (language == Lang.AR) arabicWords else englishWords
-        val corpusWords = if (language == Lang.AR) arabicCorpusWords else emptyList()
-        val nextWords = if (language == Lang.AR) arabicNextWords else englishNextWords
-        val corpusNextWords = if (language == Lang.AR) arabicCorpusNextWords else emptyMap()
-        val contextWords = WORD_REGEX.findAll(beforeWord)
-            .map { it.value.lowercase(Locale.ROOT) }
-            .filter { isSuggestionLanguageText(it, language) }
-            .toList()
-        val previous = contextWords.lastOrNull().orEmpty()
-        val previousTwo = if (contextWords.size > 1) contextWords.takeLast(2).joinToString(" ") else previous
-        val previousThree = if (language == Lang.AR && contextWords.size > 2) contextWords.takeLast(3).joinToString(" ") else previousTwo
-        val sentence = beforeWord.trimEnd()
-        val sentenceStart = sentence.isEmpty() || sentence.endsWith('.') || sentence.endsWith('!') ||
-            sentence.endsWith('?') || sentence.endsWith('؟') || sentence.endsWith('۔') || sentence.endsWith('\n')
-        val scores = linkedMapOf<String, Double>()
-        val priorities = linkedMapOf<String, Int>()
-        val dialectRemainderKeys = linkedSetOf<String>()
-        val recentContextKeys = linkedSetOf<String>()
-        val corpusResultKeys = linkedSetOf<String>()
-        val novelResultKeys = linkedSetOf<String>()
+        learnedSentenceStartNextWords: Map<String, Map<String, Int>> = emptyMap(),
+        learnedRecentSentenceStartNextWords: Map<String, List<String>> = emptyMap(),
+        learnedRecentWords: List<String> = emptyList(),
+    ): List<String> = suggestLanguage(
+        prefix = prefix,
+        beforeWord = beforeWord,
+        learned = learned,
+        enabled = enabled,
+        learnedNextWords = learnedNextWords,
+        learnedRecentNextWords = learnedRecentNextWords,
+        learnedSentenceStartNextWords = learnedSentenceStartNextWords,
+        learnedRecentSentenceStartNextWords = learnedRecentSentenceStartNextWords,
+        learnedRecentWords = learnedRecentWords,
+        language = language,
+        dialectProfile = dialectProfile,
+        limit = maxSuggestions.coerceIn(1, 7),
+        suppressedCandidates = suppressedCandidates,
+    )
 
-        fun add(
-            word: String,
-            score: Double,
-            priority: Int = 1,
-            allowArabicPhrase: Boolean = false,
-            allowRepeat: Boolean = false,
-            allowPersonalWords: Boolean = false,
-        ): Boolean {
-            val candidate = word.trim().lowercase(Locale.ROOT)
-            val validLongArabicPhrase = allowArabicPhrase && language == Lang.AR &&
-                candidate.split(Regex("\\s+")).filter(String::isNotBlank).let { parts ->
-                    parts.size in 1..MAX_ARABIC_PHRASE_WORDS && parts.all { isSuggestionLanguageText(it, Lang.AR) }
-                }
-            if (candidate.isBlank() || candidate in suppressedCandidates ||
-                (!allowPersonalWords && SharedSuggestionPolicy.containsBlockedWord(candidate)) ||
-                (!isSuggestionCandidateForLanguage(candidate, language) && !validLongArabicPhrase) ||
-                (p.isNotEmpty() && !startsWithSuggestionPrefix(candidate, p, language)) ||
-                (p.isEmpty() && candidate == previous && !allowRepeat)) return false
-            val existingPriority = priorities[candidate]
+    private fun suggestLanguage(
+        prefix: String,
+        beforeWord: String,
+        learned: Map<String, Int>,
+        enabled: Boolean,
+        learnedNextWords: Map<String, Map<String, Int>>,
+        learnedRecentNextWords: Map<String, List<String>>,
+        learnedSentenceStartNextWords: Map<String, Map<String, Int>>,
+        learnedRecentSentenceStartNextWords: Map<String, List<String>>,
+        learnedRecentWords: List<String>,
+        language: Lang,
+        dialectProfile: Map<String, Int>,
+        limit: Int,
+        suppressedCandidates: Set<String>,
+    ): List<String> {
+        val prefixKey = normalizeSuggestionText(prefix, language)
+        val contextWords = suggestionContextWords(beforeWord, language)
+        val ordered = linkedMapOf<String, String>()
+        val suppressed = suppressedCandidates.mapTo(hashSetOf()) { suggestionIdentityKey(it, language) }
+
+        val regularCounts = linkedMapOf<String, Map<String, Int>>()
+        val sentenceCounts = linkedMapOf<String, Map<String, Int>>()
+        learnedNextWords.forEach { (context, followers) ->
             when {
-                existingPriority == null || priority > existingPriority -> {
-                    priorities[candidate] = priority
-                    scores[candidate] = score
-                }
-                existingPriority == priority -> scores[candidate] = (scores[candidate] ?: 0.0) + score
+                context == LocalSuggestionLearningData.GLOBAL_RECENT_WORDS_CONTEXT -> Unit
+                context.startsWith(LocalSuggestionLearningData.SENTENCE_START_CONTEXT_PREFIX) ->
+                    sentenceCounts[context.removePrefix(LocalSuggestionLearningData.SENTENCE_START_CONTEXT_PREFIX)] = followers
+                else -> regularCounts[context] = followers
             }
+        }
+        sentenceCounts.putAll(learnedSentenceStartNextWords)
+
+        val regularRecent = learnedRecentNextWords.filterKeys {
+            it != LocalSuggestionLearningData.GLOBAL_RECENT_WORDS_CONTEXT &&
+                !it.startsWith(LocalSuggestionLearningData.SENTENCE_START_CONTEXT_PREFIX)
+        }
+        val sentenceRecent = linkedMapOf<String, List<String>>()
+        learnedRecentNextWords.forEach { (context, followers) ->
+            if (context.startsWith(LocalSuggestionLearningData.SENTENCE_START_CONTEXT_PREFIX)) {
+                sentenceRecent[context.removePrefix(LocalSuggestionLearningData.SENTENCE_START_CONTEXT_PREFIX)] = followers
+            }
+        }
+        sentenceRecent.putAll(learnedRecentSentenceStartNextWords)
+        val personalRecent = learnedRecentWords.ifEmpty {
+            learnedRecentNextWords[LocalSuggestionLearningData.GLOBAL_RECENT_WORDS_CONTEXT].orEmpty()
+        }
+        val staticNextWords = when (language) {
+            Lang.AR -> arabicNextWords
+            Lang.EN -> englishNextWords
+        }
+        val corpusNextWords = when (language) {
+            Lang.AR -> arabicCorpusNextWords
+            Lang.EN -> emptyMap()
+        }
+        val dictionaryWords = when (language) {
+            Lang.AR -> arabicWords
+            Lang.EN -> englishWords
+        }
+
+        fun add(candidateText: String, personal: Boolean = false): Boolean {
+            val candidate = candidateText.trim()
+            if (!isLearnableSuggestionWord(candidate, language)) return false
+            val identity = suggestionIdentityKey(candidate, language)
+            if ((prefixKey.isNotEmpty() && !identity.startsWith(prefixKey)) || identity in suppressed) return false
+            if (!personal && SharedSuggestionPolicy.containsBlockedWord(candidate)) return false
+            if (identity in ordered) return false
+            ordered[identity] = candidate
             return true
         }
 
-        fun addCorpusCandidate(word: String, score: Double, allowRepeat: Boolean = false) {
-            val candidate = word.trim().lowercase(Locale.ROOT)
-            if (candidate in corpusResultKeys || corpusResultKeys.size >= MAX_ARABIC_CORPUS_SUGGESTIONS) return
-            if (isLearnableSuggestionWord(candidate, Lang.AR) && add(candidate, score, allowRepeat = allowRepeat)) {
-                corpusResultKeys += candidate
+        fun addAll(candidates: Iterable<String>, personal: Boolean = false) {
+            for (candidate in candidates) {
+                if (ordered.size >= limit) return
+                add(candidate, personal)
             }
         }
 
-        fun addNovelCandidate(word: String, score: Double) {
-            val candidate = word.trim().lowercase(Locale.ROOT)
-            if (candidate in corpusResultKeys || candidate in novelResultKeys || novelResultKeys.size >= suggestionLimit) return
-            if (isLearnableSuggestionWord(candidate, Lang.AR) && add(candidate, score)) {
-                novelResultKeys += candidate
+        fun recentForContext(source: Map<String, List<String>>, normalizedContext: String): List<String> {
+            val unique = linkedMapOf<String, String>()
+            source.entries
+                .filter { contextKey(it.key.split(' '), language) == normalizedContext }
+                .forEach { (_, candidates) ->
+                    candidates.forEach { candidate ->
+                        val key = suggestionIdentityKey(candidate, language)
+                        if (key !in unique) unique[key] = candidate
+                    }
+                }
+            return unique.values.toList()
+        }
+
+        fun countOrderForContext(source: Map<String, Map<String, Int>>, normalizedContext: String): List<String> {
+            val candidates = linkedMapOf<String, Pair<String, Int>>()
+            source.entries
+                .filter { contextKey(it.key.split(' '), language) == normalizedContext }
+                .forEach { (_, followers) ->
+                    followers.forEach { (candidate, count) ->
+                        val key = suggestionIdentityKey(candidate, language)
+                        val old = candidates[key]
+                        if (old == null || count > old.second) candidates[key] = candidate to count
+                    }
+                }
+            return candidates.values.sortedByDescending { it.second }.map { it.first }
+        }
+
+        fun staticContextCandidates(source: Map<String, List<String>>, normalizedContext: String): List<String> =
+            source.entries
+                .filter { contextKey(it.key.split(' '), language) == normalizedContext }
+                .flatMap { it.value }
+
+        var corpusSlots = 0
+        fun addCorpusCandidates(candidates: Iterable<String>) {
+            if (language != Lang.AR) return
+            for (candidate in candidates) {
+                if (ordered.size >= limit || corpusSlots >= MAX_ARABIC_CORPUS_SUGGESTIONS) return
+                if (add(candidate)) corpusSlots++
             }
         }
 
-        fun addRecentContext(context: String, firstScore: Double): Boolean {
-            val recent = learnedRecentNextWords[context].orEmpty().take(7)
-            if (recent.isEmpty()) return false
-            var matched = false
-            recent.forEachIndexed { index, word ->
-                val candidate = word.trim().lowercase(Locale.ROOT)
-                if (add(
-                        candidate,
-                        firstScore - index * 20.0,
-                        priority = 5,
-                        allowArabicPhrase = language == Lang.AR,
-                        allowPersonalWords = true,
-                    ) && candidate in scores
-                ) {
-                    if (priorities[candidate] == 5) recentContextKeys += candidate
-                    matched = true
-                }
+        if (enabled && contextWords.isNotEmpty()) {
+            // 1. Continuations learned after the same phrase at the start of a sentence.
+            for (size in minOf(contextWords.size, LocalSuggestionLearningData.DEFAULT_MAX_CONTEXT_WORDS) downTo 1) {
+                val key = contextKey(contextWords.take(size), language)
+                addAll(recentForContext(sentenceRecent, key), personal = true)
+                addAll(countOrderForContext(sentenceCounts, key), personal = true)
             }
-            return matched
-        }
 
-        if (enabled) {
-            if (p.isEmpty()) {
-                if (previousThree.isNotEmpty() && previousThree != previousTwo) {
-                    if (!addRecentContext(previousThree, 2600.0)) {
-                        learnedNextWords[previousThree].orEmpty().forEach { (word, count) ->
-                            add(word, 1200.0 + count.coerceAtMost(50) * 22.0, priority = 3, allowPersonalWords = true)
-                        }
-                    }
-                }
-                if (previousTwo.isNotEmpty()) {
-                    if (!addRecentContext(previousTwo, 2400.0)) {
-                        learnedNextWords[previousTwo].orEmpty().forEach { (word, count) ->
-                            add(word, if (language == Lang.AR) 1000.0 + count.coerceAtMost(50) * 20.0 else 280.0 + count.coerceAtMost(50) * 8.0, priority = 3, allowPersonalWords = true)
-                        }
-                    }
-                }
-                if (previous.isNotEmpty() && previous != previousTwo) {
-                    if (!addRecentContext(previous, 2200.0)) {
-                        learnedNextWords[previous].orEmpty().forEach { (word, count) ->
-                            add(word, if (language == Lang.AR) 950.0 + count.coerceAtMost(50) * 16.0 else 220.0 + count.coerceAtMost(50) * 6.0, priority = 3, allowPersonalWords = true)
-                        }
-                    }
-                }
-            } else {
-                if (previousThree.isNotEmpty() && previousThree != previousTwo) {
-                    if (!addRecentContext(previousThree, 4400.0)) {
-                        learnedNextWords[previousThree].orEmpty().forEach { (word, count) ->
-                            add(word, 1000.0 + count.coerceAtMost(50) * 20.0, priority = 3, allowPersonalWords = true)
-                        }
-                    }
-                }
-                if (!addRecentContext(previousTwo, 4200.0)) {
-                    learnedNextWords[previousTwo].orEmpty().forEach { (word, count) ->
-                        add(word, if (language == Lang.AR) 850.0 + count.coerceAtMost(50) * 18.0 else 70.0 + count.coerceAtMost(50) * 5.0, priority = 3, allowPersonalWords = true)
-                    }
-                }
-                if (previous.isNotEmpty() && previous != previousTwo) {
-                    if (!addRecentContext(previous, 4000.0)) {
-                        learnedNextWords[previous].orEmpty().forEach { (word, count) ->
-                        add(word, if (language == Lang.AR) 1100.0 + count.coerceAtMost(50) * 14.0 else 50.0 + count.coerceAtMost(50) * 4.0, priority = 3, allowPersonalWords = true)
-                        }
-                    }
-                }
+            // 2. The same multiword phrase when it appeared elsewhere in a sentence.
+            for (size in minOf(contextWords.size, LocalSuggestionLearningData.DEFAULT_MAX_CONTEXT_WORDS) downTo 2) {
+                val key = contextKey(contextWords.takeLast(size), language)
+                addAll(recentForContext(regularRecent, key), personal = true)
+                addAll(countOrderForContext(regularCounts, key), personal = true)
             }
         }
 
-        if (language == Lang.AR && !sentenceStart) {
-            val safeContext = corpusContext(beforeWord)
-            for (n in safeContext.size downTo 1) {
-                val candidates = corpusNextWords[safeContext.takeLast(n).joinToString(" ")] ?: continue
-                val previousCorpusCount = corpusResultKeys.size
-                candidates.asSequence()
-                    .filterNot { it.trim().lowercase(Locale.ROOT) in suppressedCandidates }
-                    .filter { startsWithSuggestionPrefix(it.trim().lowercase(Locale.ROOT), p, Lang.AR) }
-                    .filter { isLearnableSuggestionWord(it, Lang.AR) }
-                    .forEachIndexed { i, word ->
-                        addCorpusCandidate(word, 1800.0 - i * 12.0, allowRepeat = true)
-                    }
-                if (corpusResultKeys.size > previousCorpusCount) break
+        if (contextWords.isEmpty()) {
+            if (enabled) {
+                addAll(recentForContext(sentenceRecent, ""), personal = true)
+                addAll(countOrderForContext(sentenceCounts, ""), personal = true)
             }
-        }
-
-        if (p.isEmpty()) {
-            if (language == Lang.AR) {
-                if (!sentenceStart && previousThree.isNotEmpty() && previousThree != previousTwo) {
-                    nextWords[previousThree].orEmpty().forEachIndexed { i, word ->
-                        add(word, 900.0 - 20 * i)
-                    }
-                }
-                if (!sentenceStart && previousTwo.isNotEmpty()) {
-                    nextWords[previousTwo].orEmpty().forEachIndexed { i, word ->
-                        add(word, 800.0 - 20 * i)
-                    }
-                }
-                val key = if (sentenceStart) "^" else previous
-                nextWords[key].orEmpty().forEachIndexed { i, word ->
-                    add(word, 700.0 - 18 * i)
-                }
-            } else if (sentenceStart) {
-                nextWords["^"].orEmpty().forEachIndexed { i, word ->
-                    add(word, 110.0 - 10.0 * i)
-                }
-            } else {
-                for (startIndex in contextWords.indices.reversed()) {
-                    val contextLength = contextWords.size - startIndex
-                    val context = contextWords.subList(startIndex, contextWords.size).joinToString(" ")
-                    nextWords[context].orEmpty().forEachIndexed { i, word ->
-                        add(word, 900.0 + contextLength * 20.0 - 12.0 * i)
-                    }
-                }
-            }
-            val fallbackCount = if (language == Lang.AR) 16 else 12
-            val fallbackThreshold = if (language == Lang.AR) 4 else 3
-            if (scores.size < fallbackThreshold) words.take(fallbackCount).forEachIndexed { i, word -> add(word, 30.0 - i) }
         } else {
-            corpusWords.asSequence()
-                .filter { startsWithSuggestionPrefix(it, p, Lang.AR) }
-                .filterNot { it.lowercase(Locale.ROOT) in suppressedCandidates }
-                .forEachIndexed { index, word -> addCorpusCandidate(word, 120.0 - index * 0.001) }
+            // 3. Words that followed the immediately preceding word.
+            val key = contextKey(listOf(contextWords.last()), language)
+            if (enabled) {
+                addAll(recentForContext(regularRecent, key), personal = true)
+                addAll(countOrderForContext(regularCounts, key), personal = true)
+            }
+        }
 
-            val novelCapacity = suggestionLimit
-            if (language == Lang.AR && novelCapacity > 0) {
-                arabicNovelWords?.candidatesForPrefix(
-                    prefix = p,
-                    maxCandidates = novelCapacity,
-                    excludedWords = suppressedCandidates + corpusResultKeys,
-                ).orEmpty().forEachIndexed { index, word ->
-                    // Existing corpus words remain authoritative. Novel candidates
-                    // fill only the remaining row after ranked personal/baseline items.
-                    addNovelCandidate(word, 100.0 - index * 0.001)
+        // 4. Newest unique personal words, then 5. the language's bundled dictionary.
+        if (enabled && ordered.size < limit) {
+            val personalWords = personalRecent + learned.entries.sortedByDescending { it.value }.map { it.key }
+            addAll(personalWords, personal = true)
+        }
+        if (ordered.size < limit) {
+            if (contextWords.isEmpty() && prefixKey.isEmpty()) {
+                addCorpusCandidates(corpusNextWords["^"].orEmpty())
+                addAll(staticNextWords["^"].orEmpty())
+            } else if (contextWords.isNotEmpty()) {
+                val queried = linkedSetOf<String>()
+                for (size in minOf(contextWords.size, LocalSuggestionLearningData.DEFAULT_MAX_CONTEXT_WORDS) downTo 1) {
+                    val key = contextKey(contextWords.take(size), language)
+                    queried += key
+                    addCorpusCandidates(staticContextCandidates(corpusNextWords, key))
+                    addAll(staticContextCandidates(staticNextWords, key))
+                }
+                val previousKey = contextKey(listOf(contextWords.last()), language)
+                if (previousKey !in queried) {
+                    addCorpusCandidates(staticContextCandidates(corpusNextWords, previousKey))
+                    addAll(staticContextCandidates(staticNextWords, previousKey))
                 }
             }
-
-            var matches = 0
-            val maxMatches = if (language == Lang.AR) 64 else 40
-            for ((index, word) in words.withIndex()) {
-                if (startsWithSuggestionPrefix(word, p, language)) {
-                    add(word, (50.0 - 3.5 * (kotlin.math.ln(index + 1.0) / kotlin.math.ln(2.0))).coerceAtLeast(3.0))
-                    matches++
-                    if (matches >= maxMatches) break
+            if (language == Lang.AR && ordered.size < limit) {
+                addAll(arabicDialectSuggestions.nextWords(contextWords, prefix, contextWords.isEmpty(), dialectProfile).map { it.text })
+            }
+        }
+        if (ordered.size < limit && prefixKey.isNotEmpty()) {
+            if (language == Lang.AR) {
+                for (word in arabicCorpusWords) {
+                    if (ordered.size >= limit || corpusSlots >= MAX_ARABIC_CORPUS_SUGGESTIONS) break
+                    if (add(word)) corpusSlots++
+                }
+                if (ordered.size < limit) {
+                    arabicNovelWords?.candidatesForPrefix(
+                        prefix = prefix,
+                        maxCandidates = maxOf(limit * 4, 28),
+                        excludedWords = suppressedCandidates + ordered.values,
+                    ).orEmpty().forEach { if (ordered.size < limit) add(it) }
                 }
             }
+            for (word in dictionaryWords) {
+                if (ordered.size >= limit) break
+                add(word)
+            }
+            if (ordered.size < limit && contextWords.isEmpty()) {
+                addCorpusCandidates(corpusNextWords["^"].orEmpty())
+                addAll(staticNextWords["^"].orEmpty())
+            }
+        } else if (ordered.size < limit) {
+            addAll(dictionaryWords)
         }
 
-        if (language == Lang.AR) {
-            arabicDialectSuggestions.nextWords(contextWords, p, sentenceStart, dialectProfile).forEachIndexed { index, candidate ->
-                add(candidate.text, 850.0 + candidate.score - index * 2.0)
-            }
-            if (!sentenceStart) {
-                arabicDialectSuggestions.remainingPhrases(contextWords, acceptedDialectPrefixes, dialectProfile)
-                    .forEach { candidate ->
-                        val normalized = candidate.text.trim().lowercase(Locale.ROOT)
-                        add(normalized, 3600.0 + candidate.score, priority = 2, allowArabicPhrase = true)
-                        dialectRemainderKeys += normalized
-                    }
-            }
-        }
-
-        if (enabled) learned.forEach { (word, count) ->
-            val normalized = word.lowercase(Locale.ROOT)
-            if (startsWithSuggestionPrefix(normalized, p, language) && (p.isNotEmpty() || count >= 2)) {
-                val prefixScore = 2500.0 + count.coerceAtMost(100) * 6.0
-                add(normalized, if (p.isNotEmpty()) prefixScore else 1000.0 + count.coerceAtMost(100) * 6.0, priority = 3, allowPersonalWords = true)
-            }
-        }
-
-        if (enabled && language == Lang.AR && p.isNotEmpty() && sentenceStart) {
-            personalArabicPhrases.entries.sortedByDescending { it.value }.forEach { (phrase, count) ->
-                add(phrase, 6000.0 + count.coerceAtMost(100) * 40.0, priority = 4, allowArabicPhrase = true, allowPersonalWords = true)
-            }
-        }
-
-        val limit = suggestionLimit
-        val sortedEntries = scores.entries.sortedWith(
-            compareByDescending<Map.Entry<String, Double>> { priorities[it.key] ?: 0 }
-                .thenByDescending { it.value },
-        )
-        val rankedEntries = (if (language == Lang.AR) {
-            val recentEntries = sortedEntries.filter { it.key in recentContextKeys }
-            val nonRecentEntries = sortedEntries.filter { it.key !in recentContextKeys }
-            val favorites = personalArabicPhrases.keys.map { it.trim().lowercase(Locale.ROOT) }.toSet()
-            val favoriteEntries = nonRecentEntries.filter { it.key in favorites }
-            val ordinaryEntries = nonRecentEntries.filter { it.key !in favorites }
-            val dialectRemainders = ordinaryEntries.filter { it.key in dialectRemainderKeys }
-            if (dialectRemainders.isEmpty()) {
-                recentEntries + favoriteEntries + ordinaryEntries
-            } else {
-                val alternatives = ordinaryEntries.filter { it.key !in dialectRemainderKeys }
-                val alternativeSlots = (limit - recentEntries.size - favoriteEntries.size - 1).coerceAtLeast(0)
-                val alternativeWords = alternatives.filter { ' ' !in it.key }.take(alternativeSlots)
-                val remainingSlots = alternativeSlots - alternativeWords.size
-                val alternativePhrases = alternatives.filter { ' ' in it.key }.take(remainingSlots)
-                recentEntries + favoriteEntries + alternativeWords + alternativePhrases + dialectRemainders.take(1)
-            }
-        } else sortedEntries)
-        val orderedEntries = if (language == Lang.AR && (corpusResultKeys.isNotEmpty() || novelResultKeys.isNotEmpty())) {
-            val personalEntries = rankedEntries.filter { (priorities[it.key] ?: 0) >= 3 }.take(limit)
-            val selectedPersonal = personalEntries.mapTo(linkedSetOf()) { it.key }
-            val corpusEntries = rankedEntries
-                .filter { it.key in corpusResultKeys && it.key !in selectedPersonal }
-                .take(MAX_ARABIC_CORPUS_SUGGESTIONS)
-            val selectedCorpus = corpusEntries.mapTo(linkedSetOf()) { it.key }
-            val remainingNovelSlots = (limit - personalEntries.size - corpusEntries.size).coerceAtLeast(0)
-            val novelEntries = rankedEntries
-                .filter { it.key in novelResultKeys && it.key !in selectedPersonal && it.key !in selectedCorpus }
-                .take(remainingNovelSlots)
-            val selectedNovel = novelEntries.mapTo(linkedSetOf()) { it.key }
-            personalEntries + corpusEntries + novelEntries + rankedEntries.filter {
-                it.key !in selectedPersonal && it.key !in selectedCorpus && it.key !in selectedNovel
-            }
-        } else rankedEntries
-        return orderedEntries.take(limit).map {
-            format(SharedSuggestionPolicy.maskText(it.key), prefix, sentenceStart)
-        }
+        val sentenceStart = contextWords.isEmpty()
+        return ordered.values.take(limit).map { format(SharedSuggestionPolicy.maskText(it), prefix, sentenceStart) }
     }
 
     private fun format(word: String, prefix: String, sentenceStart: Boolean): String {
@@ -411,8 +350,21 @@ private const val MAX_ARABIC_CORPUS_SUGGESTIONS = 4
 
 private fun startsWithSuggestionPrefix(candidate: String, prefix: String, language: Lang): Boolean {
     if (prefix.isEmpty()) return true
-    if (language != Lang.AR) return candidate.startsWith(prefix)
-    return normalizeArabicSuggestionPrefix(candidate).startsWith(normalizeArabicSuggestionPrefix(prefix))
+    return normalizeSuggestionText(candidate, language).startsWith(normalizeSuggestionText(prefix, language))
+}
+
+internal fun normalizeSuggestionText(text: String, language: Lang): String {
+    if (language == Lang.AR) return normalizeArabicSuggestionPrefix(text)
+    val decomposed = Normalizer.normalize(text.lowercase(Locale.ROOT), Normalizer.Form.NFD)
+    return buildString {
+        decomposed.forEach { char ->
+            val type = Character.getType(char.code)
+            if (type != Character.NON_SPACING_MARK.toInt() &&
+                type != Character.COMBINING_SPACING_MARK.toInt() &&
+                type != Character.ENCLOSING_MARK.toInt()
+            ) append(char)
+        }
+    }
 }
 
 internal fun normalizeArabicSuggestionPrefix(text: String): String = buildString {
@@ -432,7 +384,7 @@ internal fun normalizeArabicSuggestionPrefix(text: String): String = buildString
 
 /** True only when every letter in a candidate belongs to the selected language's script. */
 internal fun isSuggestionLanguageText(text: String, language: Lang): Boolean {
-    val script = if (language == Lang.AR) Character.UnicodeScript.ARABIC else Character.UnicodeScript.LATIN
+    val script = language.suggestionScript
     var hasLetter = false
     for (char in text) {
         when {

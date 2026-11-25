@@ -122,7 +122,7 @@ class SuggestionEngineTest {
         )
         assertTrue(afterContext.contains("لآدم"))
         assertTrue(whileTyping.contains("لآدم"))
-        assertTrue(whileTyping.contains("لآدَم"))
+        assertEquals(1, whileTyping.count { suggestionIdentityKey(it, Lang.AR) == suggestionIdentityKey("لآدم", Lang.AR) })
     }
 
     @Test fun fourTranslationSuggestionsFollowTheSameSavedArabicContextChain() {
@@ -163,12 +163,12 @@ class SuggestionEngineTest {
     }
 
     @Test fun arabicThreeWordContextKeepsItsLatestFourCompletions() {
-        val latest = listOf("بخير", "الحمد لله", "تمام", "إن شاء الله")
+        val latest = listOf("بخير", "الحمد", "تمام", "أكيد")
         val result = engine.suggest(
             prefix = "",
             beforeWord = "إن شاء الله",
             enabled = true,
-            learnedNextWords = mapOf("إن شاء الله" to mapOf("بخير" to 1, "الحمد لله" to 20, "تمام" to 50, "إن شاء الله" to 100)),
+            learnedNextWords = mapOf("إن شاء الله" to mapOf("بخير" to 1, "الحمد" to 20, "تمام" to 50, "أكيد" to 100)),
             language = Lang.AR,
             learnedRecentNextWords = mapOf("إن شاء الله" to latest),
         )
@@ -197,9 +197,9 @@ class SuggestionEngineTest {
         assertEquals(listOf("قلت"), result)
     }
 
-    @Test fun shortArabicPhrasesAreAllowedAsContextSuggestions() {
+    @Test fun legacyArabicPhraseDataNeverProducesMultiwordSuggestions() {
         assertTrue(isSuggestionLanguageCandidate("كيف أبدأ الآن", Lang.AR))
-        assertTrue(isSuggestionCandidateForLanguage("كيف أبدأ الآن", Lang.AR))
+        assertFalse(isLearnableSuggestionWord("كيف أبدأ الآن", Lang.AR))
         assertFalse(isSuggestionLanguageCandidate("how do I start", Lang.AR))
         val result = engine.suggest(
             prefix = "كيف",
@@ -207,7 +207,8 @@ class SuggestionEngineTest {
             language = Lang.AR,
             learnedRecentNextWords = mapOf("أيش" to listOf("كيف أبدأ", "قلت", "فعلت", "عملت")),
         )
-        assertEquals("كيف أبدأ", result.first())
+        assertFalse(result.contains("كيف أبدأ"))
+        assertTrue(result.all { ' ' !in it })
     }
 
     @Test fun aSingleArabicWordLearnedOnceRemainsVisibleForAnUnusualPrefix() {
@@ -309,19 +310,20 @@ class SuggestionEngineTest {
         )
         assertEquals(4, afterSecondTap.size)
         assertEquals(4, afterSecondTap.toSet().size)
-        assertEquals(1, afterSecondTap.count { ' ' in it })
-        assertEquals("يا رجال بعدين روح البيت قبل المغرب", afterSecondTap.last())
+        assertTrue(afterSecondTap.all { ' ' !in it })
     }
 
-    @Test fun aUsedArabicPhraseIsPromotedAsAPersonalFavoriteFromItsFirstTypedCharacters() {
+    @Test fun personalArabicWordsAreSuggestedButSavedPhrasesAreNeverRendered() {
         val result = engine.suggest(
             prefix = "وش",
             beforeWord = "",
             enabled = true,
             language = Lang.AR,
             personalArabicPhrases = mapOf("وش السالفة يا رجال" to 5),
+            learnedRecentWords = listOf("وش", "السالفة"),
         )
-        assertEquals("وش السالفة يا رجال", result.first())
+        assertEquals("وش", result.first())
+        assertTrue(result.all { ' ' !in it })
     }
 
     @Test fun corpusUsesTheLongestAvailableContextAndReturnsAtMostFourCorpusWords() {
@@ -409,6 +411,76 @@ class SuggestionEngineTest {
         val result = indexed.suggest("از", "", enabled = false, language = Lang.AR, maxSuggestions = 7)
         assertEquals(3, result.size)
         assertTrue(result.containsAll(listOf("إزيك", "إزاي", "إزيكم")))
+        assertTrue(result.all { ' ' !in it })
+    }
+
+    @Test fun aSingleAlefAcceptsAllSavedAlefFormsButTheNextLetterFiltersStrictly() {
+        val indexed = SuggestionEngine.defaultForTests(arabicCorpusWords = listOf("أمل", "إيمان", "آمين", "ٱمنة"))
+        val oneAlef = indexed.suggest("ا", "", enabled = false, language = Lang.AR, maxSuggestions = 4)
+        val twoLetters = indexed.suggest("أم", "", enabled = false, language = Lang.AR, maxSuggestions = 7)
+
+        assertTrue(oneAlef.containsAll(setOf("أمل", "إيمان", "آمين", "ٱمنة")))
+        assertFalse(twoLetters.contains("إيمان"))
+        assertTrue(twoLetters.all { normalizeArabicSuggestionPrefix(it).startsWith("ام") })
+        assertTrue(oneAlef.all { ' ' !in it })
+    }
+
+    @Test fun arabicDiacriticsAreIgnoredForMatchingButTheSavedSpellingIsDisplayed() {
+        val indexed = SuggestionEngine.defaultForTests(arabicCorpusWords = listOf("مُحَمَّد", "مُحَمَّدون"))
+        val result = indexed.suggest("محمد", "", enabled = false, language = Lang.AR, maxSuggestions = 7)
+        assertEquals("مُحَمَّد", result.first())
+        assertTrue(result.all { ' ' !in it })
+    }
+
+    @Test fun englishDiacriticsAreIgnoredForMatchingAndEquivalentSpellingsAreDeduplicated() {
+        val indexed = SuggestionEngine.defaultForTests(englishWords = listOf("café", "cafe", "cafeteria"))
+        val result = indexed.suggest("cafe", "", enabled = false, language = Lang.EN, maxSuggestions = 7)
+        assertEquals("café", result.first())
+        assertEquals(1, result.count { normalizeSuggestionText(it, Lang.EN) == "cafe" })
+        assertTrue(result.all { ' ' !in it })
+    }
+
+    @Test fun englishSentenceContextAndPersonalRecencyUseTheSameSingleWordRanking() {
+        val recent = linkedMapOf("hello" to listOf("friend", "there"))
+        val sentenceStart = linkedMapOf("hello" to listOf("friend", "there"))
+        val result = engine.suggest(
+            prefix = "",
+            beforeWord = "Hello",
+            enabled = true,
+            language = Lang.EN,
+            learnedRecentNextWords = recent,
+            learnedRecentSentenceStartNextWords = sentenceStart,
+            learnedRecentWords = listOf("friend", "teacher"),
+            maxSuggestions = 7,
+        )
+        assertEquals("friend", result.first())
+        assertTrue(result.all { ' ' !in it })
+    }
+
+    @Test fun genericRankingPrioritizesSentencePhraseThenOtherPhraseThenPreviousWordThenPersonalThenDictionary() {
+        val indexed = SuggestionEngine.defaultForTests(
+            englishWords = listOf("personal", "dictionary", "another"),
+            englishNextWords = emptyMap(),
+        )
+        val result = indexed.suggest(
+            prefix = "",
+            beforeWord = "Alpha beta",
+            enabled = true,
+            language = Lang.EN,
+            learnedRecentNextWords = mapOf(
+                "alpha beta" to listOf("elsewhere", "shared"),
+                "beta" to listOf("previous", "shared"),
+            ),
+            learnedRecentSentenceStartNextWords = mapOf("alpha beta" to listOf("sentence-start", "shared")),
+            learnedRecentWords = listOf("personal", "previous", "private"),
+            maxSuggestions = 7,
+        )
+
+        assertEquals(
+            listOf("sentence-start", "shared", "elsewhere", "previous", "personal", "private", "dictionary"),
+            result,
+        )
+        assertEquals(result.size, result.toSet().size)
         assertTrue(result.all { ' ' !in it })
     }
 

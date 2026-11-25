@@ -43,9 +43,9 @@ data class Key(
 
 data class KeyboardLayout(val id: String, val rows: List<List<Key>>)
 
-enum class Lang(val id: String, val displayName: String, val latin: Boolean) {
-    EN("en", "English", true),
-    AR("ar", "العربية", false);
+enum class Lang(val id: String, val displayName: String, val latin: Boolean, val suggestionScript: Character.UnicodeScript) {
+    EN("en", "English", true, Character.UnicodeScript.LATIN),
+    AR("ar", "العربية", false, Character.UnicodeScript.ARABIC);
 
     val layout: KeyboardLayout get() = if (this == EN) KeyboardLayouts.english else KeyboardLayouts.arabic
     val isRtl: Boolean get() = id in rtlLanguageIds
