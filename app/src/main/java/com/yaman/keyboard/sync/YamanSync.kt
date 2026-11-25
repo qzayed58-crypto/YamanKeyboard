@@ -35,7 +35,7 @@ internal object SyncPayloadPolicy {
             when (value) {
                 is String -> output.put(key, value)
                 is Boolean, is Int, is Long, is Float -> output.put(key, value)
-                is Set<*> -> if (value.size <= 200 && value.all { it is String && it.length <= 512 }) output.put(key, JSONArray(value.toList()))
+                is Set<*> -> if (value.size <= 200 && value.all { it is String && it.length <= 512 }) output.put(key, JSONArray(value.filterIsInstance<String>().sorted()))
             }
         } }
         val shortcuts = context.getSharedPreferences("yaman_letter_shortcuts_local_v1", Context.MODE_PRIVATE).all
@@ -49,7 +49,7 @@ internal object SyncPayloadPolicy {
         val out = JSONObject()
         keys.forEach { key -> values[key]?.let { value -> when (value) {
             is String, is Boolean, is Int, is Long, is Float -> out.put(key, value)
-            is Set<*> -> if (value.size <= 200 && value.all { it is String && it.length <= 512 }) out.put(key, JSONArray(value.toList()))
+            is Set<*> -> if (value.size <= 200 && value.all { it is String && it.length <= 512 }) out.put(key, JSONArray(value.filterIsInstance<String>().sorted()))
         } } }
         return out
     }

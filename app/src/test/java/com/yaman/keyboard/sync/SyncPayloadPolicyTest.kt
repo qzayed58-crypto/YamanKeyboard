@@ -49,6 +49,13 @@ class SyncPayloadPolicyTest {
         assertFalse(payload.has("key_gap"))
     }
 
+    @Test fun stringSetsUseStablePayloadOrder() {
+        val forward = SyncPayloadPolicy.captureMap(mapOf("enabled_keyboard_languages" to linkedSetOf("en", "ar")))
+        val reverse = SyncPayloadPolicy.captureMap(mapOf("enabled_keyboard_languages" to linkedSetOf("ar", "en")))
+        assertEquals("[\"ar\",\"en\"]", forward.getJSONArray("enabled_keyboard_languages").toString())
+        assertTrue(SyncMerge.equivalent(forward, reverse))
+    }
+
     @Test fun learnedCountsMergeByMaximumAndPreserveNestedCounts() {
         val result = SyncMerge.merge(JSONObject().put("learned_words_ar", "{\"مرحبا\":4}")
             .put("learned_next_words_ar", "{\"hi\":{\"there\":2}}"),

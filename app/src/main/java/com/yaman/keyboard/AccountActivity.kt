@@ -2,6 +2,7 @@ package com.yaman.keyboard
 
 import android.app.AlertDialog
 import android.os.Bundle
+import android.os.SystemClock
 import android.view.View
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
@@ -34,6 +35,8 @@ class AccountActivity : AppCompatActivity() {
     @Volatile private var registering = false
     @Volatile private var busy = false
     @Volatile private var loadingSession = true
+    private var manualSyncProgressStartedAt = 0L
+    private var manualSyncDisplayActive = false
 
     private data class SyncStatusSnapshot(
         val userId: String,
@@ -209,6 +212,8 @@ class AccountActivity : AppCompatActivity() {
         if (busy) return
         busy = true
         refreshSync.isEnabled = false
+        manualSyncProgressStartedAt = SystemClock.elapsedRealtime()
+        manualSyncDisplayActive = true
         syncStatus.text = "حالة المزامنة: جاري المزامنة…"
         val context = applicationContext
         executor.execute {
@@ -216,18 +221,36 @@ class AccountActivity : AppCompatActivity() {
             onUi {
                 val queued = request.getOrNull()
                 if (request.isFailure) {
-                    busy = false
-                    refreshSync.isEnabled = true
-                    syncStatus.text = "تعذر بدء المزامنة؛ لم يبدأ طلب جديد."
+                    showManualSyncResultAfterProgress {
+                        busy = false
+                        refreshSync.isEnabled = true
+                        syncStatus.text = "تعذر بدء المزامنة؛ لم يبدأ طلب جديد."
+                    }
                 } else if (queued == null) {
-                    busy = false
-                    refreshSync.isEnabled = true
-                    syncStatus.text = "حالة المزامنة: غير مسجل الدخول"
+                    showManualSyncResultAfterProgress {
+                        busy = false
+                        refreshSync.isEnabled = true
+                        syncStatus.text = "حالة المزامنة: غير مسجل الدخول"
+                    }
                 } else {
                     observeSyncWork(queued, manual = true)
                 }
             }
         }
+    }
+
+    /** Keep progress on screen for at least one visible interval; the network/worker starts immediately. */
+    private fun showManualSyncResultAfterProgress(showResult: () -> Unit) {
+        val remaining = (MANUAL_SYNC_PROGRESS_MIN_MS - (SystemClock.elapsedRealtime() - manualSyncProgressStartedAt))
+            .coerceAtLeast(0L)
+        val publish = Runnable {
+            if (!isFinishing && !isDestroyed) {
+                showResult()
+                manualSyncDisplayActive = false
+            }
+        }
+        if (remaining == 0L) publish.run()
+        else syncStatus.postDelayed(publish, remaining)
     }
 
     private fun observeSyncWork(request: YamanSync.ManualSyncRequest, manual: Boolean) {
@@ -237,33 +260,37 @@ class AccountActivity : AppCompatActivity() {
             if (!info.state.isFinished) {
                 if (manual) {
                     syncStatus.text = "حالة المزامنة: جاري المزامنة…"
-                } else {
+                } else if (!manualSyncDisplayActive) {
                     syncStatus.text = "حالة المزامنة: ${YamanSync.status(applicationContext)}"
                 }
                 return@Observer
             }
             workInfo.removeObserver(observer)
-            val current = SessionStore(applicationContext).read()
-            val stored = YamanSync.status(applicationContext)
-            val manualVerified = manual && YamanSync.manualSyncWasVerified(applicationContext, request)
-            val conflict = YamanSync.hasPendingConflict(applicationContext)
-            val finalStatus = when {
-                current?.userId != request.userId -> "تغيّر الحساب؛ لم تُثبت نتيجة هذا الطلب."
-                info.state == WorkInfo.State.SUCCEEDED && manual && !manualVerified -> "انتهى الطلب دون إثبات فحص ناجح للخادم؛ لم نعرض نجاحاً."
-                info.state == WorkInfo.State.SUCCEEDED && conflict -> "اكتمل فحص الخادم؛ يوجد تعارض مزامنة يتطلب اختيارك."
-                info.state == WorkInfo.State.SUCCEEDED && stored != "جاري المزامنة" -> stored
-                info.state == WorkInfo.State.SUCCEEDED -> "لم تُثبت نتيجة المزامنة؛ أعد المحاولة."
-                info.state == WorkInfo.State.FAILED && manual && stored !in setOf("إعداد المزامنة غير مكتمل", "انتهت الجلسة؛ أعد تسجيل الدخول") && !stored.startsWith("تعذرت المزامنة") -> "تعذرت المزامنة؛ لم يؤكد الخادم نجاحها."
-                info.state == WorkInfo.State.FAILED && stored != "جاري المزامنة" -> stored
-                info.state == WorkInfo.State.FAILED -> "تعذرت المزامنة؛ لم يؤكد الخادم نجاحها."
-                else -> "أُلغي طلب المزامنة قبل اكتماله."
+            if (!manual && manualSyncDisplayActive) return@Observer
+            val publishResult = {
+                val current = SessionStore(applicationContext).read()
+                val stored = YamanSync.status(applicationContext)
+                val manualVerified = manual && YamanSync.manualSyncWasVerified(applicationContext, request)
+                val conflict = YamanSync.hasPendingConflict(applicationContext)
+                val finalStatus = when {
+                    current?.userId != request.userId -> "تغيّر الحساب؛ لم تُثبت نتيجة هذا الطلب."
+                    info.state == WorkInfo.State.SUCCEEDED && manual && !manualVerified -> "انتهى الطلب دون إثبات فحص ناجح للخادم؛ لم نعرض نجاحاً."
+                    info.state == WorkInfo.State.SUCCEEDED && conflict -> "اكتمل فحص الخادم؛ يوجد تعارض مزامنة يتطلب اختيارك."
+                    info.state == WorkInfo.State.SUCCEEDED && stored != "جاري المزامنة" -> stored
+                    info.state == WorkInfo.State.SUCCEEDED -> "لم تُثبت نتيجة المزامنة؛ أعد المحاولة."
+                    info.state == WorkInfo.State.FAILED && manual && stored !in setOf("إعداد المزامنة غير مكتمل", "انتهت الجلسة؛ أعد تسجيل الدخول") && !stored.startsWith("تعذرت المزامنة") -> "تعذرت المزامنة؛ لم يؤكد الخادم نجاحها."
+                    info.state == WorkInfo.State.FAILED && stored != "جاري المزامنة" -> stored
+                    info.state == WorkInfo.State.FAILED -> "تعذرت المزامنة؛ لم يؤكد الخادم نجاحها."
+                    else -> "أُلغي طلب المزامنة قبل اكتماله."
+                }
+                syncStatus.text = "حالة المزامنة: $finalStatus"
+                conflictPanel.visibility = if (YamanSync.hasPendingConflict(applicationContext)) View.VISIBLE else View.GONE
+                if (manual) {
+                    busy = false
+                    refreshSync.isEnabled = true
+                }
             }
-            syncStatus.text = "حالة المزامنة: $finalStatus"
-            conflictPanel.visibility = if (YamanSync.hasPendingConflict(applicationContext)) View.VISIBLE else View.GONE
-            if (manual) {
-                busy = false
-                refreshSync.isEnabled = true
-            }
+            if (manual) showManualSyncResultAfterProgress(publishResult) else publishResult()
         }
         workInfo.observe(this, observer)
     }
@@ -308,4 +335,6 @@ class AccountActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() { if (::password.isInitialized) password.text?.clear(); executor.shutdownNow(); super.onDestroy() }
+
+    companion object { private const val MANUAL_SYNC_PROGRESS_MIN_MS = 900L }
 }

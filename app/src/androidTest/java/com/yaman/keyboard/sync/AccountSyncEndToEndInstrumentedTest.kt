@@ -14,6 +14,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import com.yaman.keyboard.AccountActivity
+import com.yaman.keyboard.SupabaseAuthClient
 import com.yaman.keyboard.translate.TranslationApiKeyStore
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -104,6 +105,133 @@ class AccountSyncEndToEndInstrumentedTest {
         testKeyStore.delete(testKeyId)
         selectedKeyBefore?.let(testKeyStore::select)
         Log.i(TAG, "Independent-device restore verified for UUID=${session.userId}")
+    }
+
+    @Test(timeout = 180_000L)
+    fun manualSyncExistingAccountNoCloudMutation() {
+        val args = InstrumentationRegistry.getArguments()
+        val email = args.getString("liveAccountEmail")
+        val password = args.getString("liveAccountPassword")
+        assumeTrue("Provide the existing account credentials through instrumentation arguments",
+            !email.isNullOrBlank() && !password.isNullOrBlank())
+        assumeTrue("This focused test requires an Android emulator",
+            android.os.Build.MODEL.contains("Android SDK", ignoreCase = true) ||
+                android.os.Build.FINGERPRINT.contains("generic", ignoreCase = true) ||
+                android.os.Build.PRODUCT.contains("sdk", ignoreCase = true))
+
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val store = SessionStore(context)
+        val prefs = context.getSharedPreferences("yaman_prefs", Context.MODE_PRIVATE)
+        val shortcuts = context.getSharedPreferences("yaman_letter_shortcuts_local_v1", Context.MODE_PRIVATE)
+        val syncState = YamanSync.state(context)
+        assertNull("Run only on a fresh disposable emulator; an existing session must not be replaced", store.read())
+        assertTrue("Run only on a fresh disposable app install", prefs.all.isEmpty() && shortcuts.all.isEmpty() && syncState.all.isEmpty())
+
+        var authenticated: YamanSession? = null
+        var beforeRecord: JSONObject? = null
+        try {
+            // Authenticate first, then read the account's existing row before installing a session
+            // or scheduling any worker. Missing rows abort before any sync request can be queued.
+            val session = SupabaseAuthClient(YamanConfig.PROJECT_URL, YamanConfig.PUBLISHABLE_KEY)
+                .authenticate(email!!, password!!, signup = false)
+            authenticated = session
+            assertEquals(email, session.email)
+            val before = remoteSyncRecord(session)
+                ?: throw AssertionError("No existing sync row for this account; stopped before installing a session or scheduling sync.")
+            beforeRecord = before
+            assertEquals("The row must belong to the authenticated account", session.userId, before.optString("user_id"))
+            assertTrue("Unsupported cloud schema; aborting before session installation", before.optInt("schema_version", -1) <= SyncPayloadPolicy.VERSION)
+
+            val cloudPayload = before.getJSONObject("payload")
+            SyncPayloadPolicy.install(context, cloudPayload)
+            val localPayload = SyncPayloadPolicy.capture(context)
+            assertTrue("Restored local snapshot does not exactly match the cloud row; aborting before session installation",
+                SyncMerge.equivalent(localPayload, cloudPayload))
+
+            val manualKey = "manual_verified_work_${session.userId}"
+            assertNull("Fresh app must not contain an earlier manual-sync proof", syncState.getString(manualKey, null))
+            check(syncState.edit()
+                .putString("local_owner_uid", session.userId)
+                .putString("baseline_${session.userId}", before.optString("updated_at"))
+                .putString("baseline_payload_${session.userId}", cloudPayload.toString())
+                .putString("status_${session.userId}", "متزامن")
+                .commit()) { "Could not seed the disposable emulator's local sync baseline" }
+
+            // The worker's no-change branch is now guaranteed: local payload == cloud payload == baseline.
+            check(YamanSync.installSessionSafely(context, session)) { "Could not install the authenticated session on the disposable emulator" }
+
+            var progressText = ""
+            var completionText = ""
+            var manualTapAt = 0L
+            var finalObservedAt = 0L
+            val intent = Intent(context, AccountActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            ActivityScenario.launch<AccountActivity>(intent).use { scenario ->
+                awaitTrue("account sync controls ready", 20_000) {
+                    var ready = false
+                    scenario.onActivity { activity ->
+                        val button = findViews(activity.window.decorView, Button::class.java).firstOrNull { it.text.toString() == "مزامنة الآن" }
+                        val statusView = findViews(activity.window.decorView, android.widget.TextView::class.java)
+                            .firstOrNull { it.text.toString().startsWith("حالة المزامنة:") }
+                        ready = button?.isShown == true && button.isEnabled && statusView != null &&
+                            !statusView.text.toString().contains("جارٍ التحقق")
+                    }
+                    ready
+                }
+                scenario.onActivity { activity ->
+                    val button = findViews(activity.window.decorView, Button::class.java)
+                        .firstOrNull { it.text.toString() == "مزامنة الآن" } ?: error("Manual sync button not found")
+                    manualTapAt = SystemClock.elapsedRealtime()
+                    button.performClick()
+                    val statusView = findViews(activity.window.decorView, android.widget.TextView::class.java)
+                        .first { it.text.toString().startsWith("حالة المزامنة:") }
+                    progressText = statusView.text.toString()
+                    assertTrue("Manual progress label must be attached to a visible UI element", statusView.isShown)
+                }
+                assertEquals("Manual sync must immediately show progress even when the row is already current",
+                    "حالة المزامنة: جاري المزامنة…", progressText)
+                awaitTrue("manual sync result shown in the account UI", 90_000) {
+                    scenario.onActivity { activity ->
+                        completionText = findViews(activity.window.decorView, android.widget.TextView::class.java)
+                            .firstOrNull { it.text.toString().startsWith("حالة المزامنة:") }?.text?.toString().orEmpty()
+                        if (completionText == "حالة المزامنة: متزامن") finalObservedAt = SystemClock.elapsedRealtime()
+                    }
+                    completionText == "حالة المزامنة: متزامن"
+                }
+            }
+            assertTrue("The visible progress label must remain until it has had time to render",
+                finalObservedAt - manualTapAt >= 850L)
+
+            val verifiedWorkId = syncState.getString(manualKey, null)
+                ?: throw AssertionError("Manual sync did not record proof for its exact worker ID")
+            val workId = UUID.fromString(verifiedWorkId)
+            val workInfo = WorkManager.getInstance(context).getWorkInfoById(workId).get(10, TimeUnit.SECONDS)
+                ?: throw AssertionError("The verified manual WorkManager request was not found")
+            assertEquals("The verified manual worker must finish successfully", WorkInfo.State.SUCCEEDED, workInfo.state)
+            assertTrue("The UI's manual request must be the exact worker verified against the server",
+                YamanSync.manualSyncWasVerified(context, YamanSync.ManualSyncRequest(session.userId, workId)))
+
+            val currentSession = store.read() ?: throw AssertionError("Session unexpectedly disappeared before final row verification")
+            val after = remoteSyncRecord(currentSession)
+                ?: throw AssertionError("Existing sync row disappeared after manual sync")
+            assertEquals("Manual no-change sync must not change updated_at", before.optString("updated_at"), after.optString("updated_at"))
+            assertEquals("Manual no-change sync must not change schema_version", before.optInt("schema_version"), after.optInt("schema_version"))
+            assertTrue("Manual no-change sync must preserve the cloud payload", SyncMerge.equivalent(cloudPayload, after.getJSONObject("payload")))
+        } finally {
+            runCatching { store.read()?.let { YamanSync.signOutSafely(context, it) } }
+            val snapshot = beforeRecord
+            val session = authenticated
+            if (snapshot != null && session != null) {
+                awaitTrue("local sync work settled before final cloud verification", 30_000) {
+                    WorkManager.getInstance(context).getWorkInfosForUniqueWork(YamanSync.workName(session.userId))
+                        .get(10, TimeUnit.SECONDS).all { it.state.isFinished }
+                }
+                val after = remoteSyncRecord(session)
+                    ?: throw AssertionError("Existing sync row disappeared during final no-write verification")
+                assertEquals("Cloud updated_at changed during the test", snapshot.optString("updated_at"), after.optString("updated_at"))
+                assertEquals("Cloud schema_version changed during the test", snapshot.optInt("schema_version"), after.optInt("schema_version"))
+                assertTrue("Cloud payload changed during the test", SyncMerge.equivalent(snapshot.getJSONObject("payload"), after.getJSONObject("payload")))
+            }
+        }
     }
 
     @Test(timeout = 300_000L)
