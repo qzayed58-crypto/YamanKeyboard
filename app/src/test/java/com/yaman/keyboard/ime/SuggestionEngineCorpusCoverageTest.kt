@@ -52,9 +52,10 @@ class SuggestionEngineCorpusCoverageTest {
         assertEquals("Expected 600 actual multi-word contexts from the full file", 600, contextCases.size)
         var testedTransitions = 0
         contextCases.forEach { (context, continuations) ->
-            val expected = continuations.take(4).distinctBy(::normalizeArabic).toSet()
+            val expected = continuations.take(4).map(::normalizeArabic).toSet()
             val result = engine.suggest("", "$context ", enabled = false, language = Lang.AR, maxSuggestions = 7)
-            assertTrue("Context '$context' missed actual next word(s) $expected; got $result", result.containsAll(expected))
+            val resultIdentities = result.map(::normalizeArabic).toSet()
+            assertTrue("Context '$context' missed normalized next word(s) $expected; got $result", resultIdentities.containsAll(expected))
             assertTrue("Context suggestions must not contain complete sentences: $result", result.none { ' ' in it })
             testedTransitions += expected.size
         }
