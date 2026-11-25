@@ -49,13 +49,14 @@ class LocalSuggestionLearningDataTest {
         assertEquals(listOf("ايمان"), learning.recentNextWords["انا"])
     }
 
-    @Test fun equivalentEnglishDiacriticFormsAreDeduplicated() {
-        val learning = LocalSuggestionLearningData(Lang.EN)
-        learning.remember("café", "I")
-        learning.remember("cafe", "I")
+    @Test fun equivalentArabicDiacriticFormsAreDeduplicatedAndNewestSpellingIsKept() {
+        val learning = LocalSuggestionLearningData(Lang.AR)
+        learning.remember("مُحَمَّد", "أنا")
+        learning.remember("محمد", "أنا")
 
         assertEquals(1, learning.words.size)
-        assertEquals(2, learning.words["cafe"])
+        assertEquals(2, learning.words["محمد"])
+        assertEquals(listOf("محمد"), learning.recentWords)
     }
 
     @Test fun phrasesAreNeverRecordedAsSingleLearnedSuggestions() {

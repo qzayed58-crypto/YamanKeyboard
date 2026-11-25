@@ -208,7 +208,7 @@ class SuggestionEngine private constructor(
             } else if (contextWords.isNotEmpty()) {
                 val queried = linkedSetOf<String>()
                 for (size in minOf(contextWords.size, LocalSuggestionLearningData.DEFAULT_MAX_CONTEXT_WORDS) downTo 1) {
-                    val key = contextKey(contextWords.take(size), language)
+                    val key = contextKey(contextWords.takeLast(size), language)
                     queried += key
                     addCorpusCandidates(staticContextCandidates(corpusNextWords, key))
                     addAll(staticContextCandidates(staticNextWords, key))

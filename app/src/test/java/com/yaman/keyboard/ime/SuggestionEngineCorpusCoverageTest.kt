@@ -24,7 +24,7 @@ class SuggestionEngineCorpusCoverageTest {
         val wordCases = wordsByTwoLetterPrefix
             .filterKeys { it.codePointCount(0, it.length) == 2 }
             .filterValues { it.size <= 4 }
-            .flatMap { (prefix, candidates) -> candidates.map { prefix to it } }
+            .flatMap { (prefix, candidates) -> candidates.distinctBy(::normalizeArabic).map { prefix to it } }
         assertTrue("Expected at least 350 distinct two-letter corpus-word cases; got ${wordCases.size}", wordCases.size >= 350)
 
         var testedWordCases = 0

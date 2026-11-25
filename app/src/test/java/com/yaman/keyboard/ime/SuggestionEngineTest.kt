@@ -471,13 +471,13 @@ class SuggestionEngineTest {
                 "alpha beta" to listOf("elsewhere", "shared"),
                 "beta" to listOf("previous", "shared"),
             ),
-            learnedRecentSentenceStartNextWords = mapOf("alpha beta" to listOf("sentence-start", "shared")),
+            learnedRecentSentenceStartNextWords = mapOf("alpha beta" to listOf("opening", "shared")),
             learnedRecentWords = listOf("personal", "previous", "private"),
             maxSuggestions = 7,
         )
 
         assertEquals(
-            listOf("sentence-start", "shared", "elsewhere", "previous", "personal", "private", "dictionary"),
+            listOf("opening", "shared", "elsewhere", "previous", "personal", "private", "dictionary"),
             result,
         )
         assertEquals(result.size, result.toSet().size)
