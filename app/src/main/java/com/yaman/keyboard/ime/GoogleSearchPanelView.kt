@@ -1,6 +1,7 @@
 package com.yaman.keyboard.ime
 
 import android.content.Context
+import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -16,6 +17,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import java.util.Locale
@@ -39,33 +41,29 @@ internal class GoogleSearchPanelView(
     context: Context,
     private val onReturnToKeyboard: () -> Unit,
     private val initialUrl: String = GoogleSearchUrlPolicy.DEFAULT_URL,
-    private val onSearchInputActivated: () -> Unit = {},
-    private val onSearchInputBlurred: () -> Unit = {},
-    private val onSearchSubmitted: () -> Unit = {},
-    private val onKeyboardVisibilityToggle: (Boolean) -> Unit = {},
-    private val onAiModeSelected: () -> Unit = {},
+    private val onDictateSearch: () -> Unit = {},
 ) : FrameLayout(context) {
     private var destroyed = false
-    private var keyboardVisible = false
+    private var voiceInputListening = false
     private var googleSignInRestrictionShown = false
     private val queryInput: EditText
     private val searchWebView: WebView
     private val infoNote: TextView
-    private val keyboardToggleButton: TextView
     private val returnButton: TextView
     private val searchButton: TextView
-    private val aiButton: TextView
+    private val voiceSearchButton: FrameLayout
+    private val voiceSearchIcon: ImageView
     private lateinit var columnLayout: LinearLayout
     private lateinit var topBarLayout: LinearLayout
 
     internal val queryTextForTesting: String get() = queryInput.text?.toString().orEmpty()
     internal val queryInputForTesting: EditText get() = queryInput
     internal val webViewForTesting: WebView get() = searchWebView
-    internal val keyboardToggleButtonForTesting: TextView get() = keyboardToggleButton
     internal val infoNoteForTesting: TextView get() = infoNote
     internal val searchButtonForTesting: TextView get() = searchButton
     internal val returnButtonForTesting: TextView get() = returnButton
-    internal val aiButtonForTesting: TextView get() = aiButton
+    internal val voiceSearchButtonForTesting: FrameLayout get() = voiceSearchButton
+    internal val topBarForTesting: LinearLayout get() = topBarLayout
 
     private val isArabic: Boolean
         get() {
@@ -93,7 +91,6 @@ internal class GoogleSearchPanelView(
             gravity = Gravity.CENTER_VERTICAL
             layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
         }
-        columnLayout.addView(topBarLayout, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(44)))
 
         returnButton = TextView(context).apply {
             text = "⌨"
@@ -124,10 +121,6 @@ internal class GoogleSearchPanelView(
             isFocusable = true
             isFocusableInTouchMode = true
             background = roundedBackground(Color.rgb(241, 243, 244), dp(24))
-            setOnFocusChangeListener { _, focused ->
-                if (focused) onSearchInputActivated() else onSearchInputBlurred()
-            }
-            setOnClickListener { onSearchInputActivated() }
             setOnEditorActionListener { _, actionId, event ->
                 val enterPressed = event?.keyCode == android.view.KeyEvent.KEYCODE_ENTER
                 if (actionId == EditorInfo.IME_ACTION_SEARCH || enterPressed) {
@@ -153,26 +146,25 @@ internal class GoogleSearchPanelView(
         }
         topBarLayout.addView(searchButton, LinearLayout.LayoutParams(dp(46), dp(38)))
 
-        aiButton = TextView(context).apply {
-            text = "AI"
-            textSize = 12f
-            typeface = Typeface.DEFAULT_BOLD
-            gravity = Gravity.CENTER
-            contentDescription = if (isArabic) "الانتقال إلى الذكاء الاصطناعي" else "Switch to AI"
+        voiceSearchButton = FrameLayout(context).apply {
+            contentDescription = voiceSearchDescription()
             isClickable = true
             isFocusable = true
-            setTextColor(Color.rgb(32, 33, 36))
-            background = roundedBackground(Color.WHITE, dp(8)).apply {
-                setStroke(dp(1), Color.rgb(218, 220, 224))
-            }
-            setOnClickListener { onAiModeSelected() }
+            background = outlinedBackground()
+            setOnClickListener { onDictateSearch() }
         }
-        topBarLayout.addView(aiButton, LinearLayout.LayoutParams(dp(38), dp(38)).apply {
+        voiceSearchIcon = ImageView(context).apply {
+            setImageResource(com.yaman.keyboard.R.drawable.ic_tool_microphone)
+            imageTintList = ColorStateList.valueOf(Color.rgb(95, 99, 104))
+            contentDescription = null
+        }
+        voiceSearchButton.addView(voiceSearchIcon, FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER))
+        topBarLayout.addView(voiceSearchButton, LinearLayout.LayoutParams(dp(38), dp(38)).apply {
             if (isArabic) setMargins(dp(4), 0, 0, 0) else setMargins(0, 0, dp(4), 0)
         })
 
         infoNote = TextView(context).apply {
-            text = if (isArabic) "اكتب عبارة البحث ثم اضغط بحث" else "Type a search, then tap Search"
+            text = ""
             textSize = 10f
             gravity = if (isArabic) Gravity.RIGHT or Gravity.CENTER_VERTICAL else Gravity.LEFT or Gravity.CENTER_VERTICAL
             maxLines = 2
@@ -180,8 +172,8 @@ internal class GoogleSearchPanelView(
             contentDescription = text
             setTextColor(Color.rgb(95, 99, 104))
             setPadding(dp(5), 0, dp(5), 0)
+            visibility = View.GONE
         }
-        columnLayout.addView(infoNote, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(20)))
 
         searchWebView = WebView(context).apply {
             setBackgroundColor(Color.WHITE)
@@ -207,33 +199,23 @@ internal class GoogleSearchPanelView(
         }
         // WebView's cookie store belongs to this app and is intentionally not copied from Chrome.
         CookieManager.getInstance().setAcceptCookie(true)
+        columnLayout.addView(infoNote, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(20)))
         columnLayout.addView(searchWebView, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
-        keyboardToggleButton = TextView(context).apply {
-            text = "⌃"
-            textSize = 17f
-            gravity = Gravity.CENTER
-            contentDescription = if (isArabic) "إظهار لوحة المفاتيح" else "Show keyboard"
-            isClickable = true
-            isFocusable = false
-            setTextColor(Color.rgb(32, 33, 36))
-            background = outlinedBackground()
-            setOnClickListener { onKeyboardVisibilityToggle(!keyboardVisible) }
-        }
-        addView(keyboardToggleButton, LayoutParams(dp(34), dp(28), Gravity.BOTTOM or Gravity.RIGHT).apply {
-            rightMargin = dp(7)
-            bottomMargin = dp(4)
-        })
+        columnLayout.addView(topBarLayout, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(44)))
     }
 
-    fun setKeyboardVisible(visible: Boolean) {
+    fun setVoiceInputListening(listening: Boolean) {
         if (destroyed) return
-        keyboardVisible = visible
-        keyboardToggleButton.text = if (visible) "⌄" else "⌃"
-        keyboardToggleButton.contentDescription = if (visible) {
-            if (isArabic) "إخفاء لوحة المفاتيح" else "Hide keyboard"
-        } else {
-            if (isArabic) "إظهار لوحة المفاتيح" else "Show keyboard"
-        }
+        voiceInputListening = listening
+        voiceSearchButton.background = if (listening) roundedBackground(Color.parseColor("#E5484D"), dp(8)) else outlinedBackground()
+        voiceSearchIcon.imageTintList = ColorStateList.valueOf(if (listening) Color.WHITE else Color.rgb(95, 99, 104))
+        voiceSearchButton.contentDescription = voiceSearchDescription()
+    }
+
+    private fun voiceSearchDescription(): String = if (isArabic) {
+        if (voiceInputListening) "إيقاف الإدخال الصوتي في البحث" else "الإدخال الصوتي في البحث"
+    } else {
+        if (voiceInputListening) "Stop voice input" else "Voice input for search"
     }
 
     fun refreshLanguage() {
@@ -247,19 +229,15 @@ internal class GoogleSearchPanelView(
         returnButton.contentDescription = if (isArabic) "العودة إلى الكتابة" else "Return to typing"
         searchButton.text = if (isArabic) "بحث" else "Go"
         searchButton.contentDescription = if (isArabic) "بحث داخل لوحة Yaman" else "Search inside Yaman"
-        aiButton.contentDescription = if (isArabic) "الانتقال إلى الذكاء الاصطناعي" else "Switch to AI"
+        voiceSearchButton.contentDescription = voiceSearchDescription()
         infoNote.text = if (googleSignInRestrictionShown) {
             if (isArabic) "صفحات تسجيل الدخول الخارجي لا تُفتح داخل نافذة البحث."
             else "External sign-in pages can't open in the search panel."
-        } else if (isArabic) "اكتب عبارة البحث ثم اضغط بحث" else "Type a search, then tap Search"
+        } else ""
+        infoNote.visibility = if (googleSignInRestrictionShown) View.VISIBLE else View.GONE
         infoNote.gravity = if (isArabic) Gravity.RIGHT or Gravity.CENTER_VERTICAL else Gravity.LEFT or Gravity.CENTER_VERTICAL
         infoNote.textAlignment = if (isArabic) View.TEXT_ALIGNMENT_VIEW_END else View.TEXT_ALIGNMENT_VIEW_START
         infoNote.contentDescription = infoNote.text
-        keyboardToggleButton.contentDescription = if (keyboardVisible) {
-            if (isArabic) "إخفاء لوحة المفاتيح" else "Hide keyboard"
-        } else {
-            if (isArabic) "إظهار لوحة المفاتيح" else "Show keyboard"
-        }
     }
 
     private fun shouldBlockNavigation(uri: Uri?): Boolean {
@@ -280,6 +258,7 @@ internal class GoogleSearchPanelView(
             "External sign-in pages can't open in the search panel."
         }
         infoNote.contentDescription = infoNote.text
+        infoNote.visibility = View.VISIBLE
     }
 
     private fun outlinedBackground() = roundedBackground(Color.WHITE, dp(24)).apply {
@@ -330,7 +309,6 @@ internal class GoogleSearchPanelView(
         queryInput.text?.clear()
         queryInput.setSelection(0)
         queryInput.requestFocus()
-        onSearchInputActivated()
     }
 
     fun setQuery(value: String) {
@@ -338,7 +316,6 @@ internal class GoogleSearchPanelView(
         queryInput.setText(value)
         queryInput.setSelection(queryInput.text.length)
         queryInput.requestFocus()
-        onSearchInputActivated()
     }
 
     fun replaceCurrentWordWithSuggestion(suggestion: String) {
@@ -350,7 +327,6 @@ internal class GoogleSearchPanelView(
         queryInput.setText(replacement.text)
         queryInput.setSelection(replacement.cursor.coerceIn(0, queryInput.text.length))
         queryInput.requestFocus()
-        onSearchInputActivated()
     }
 
     fun submitSearch() {
@@ -358,7 +334,6 @@ internal class GoogleSearchPanelView(
         val query = queryInput.text.toString().trim()
         if (query.isEmpty()) return
         val url = GoogleSearchUrlPolicy.searchUrl(initialUrl, query)
-        onSearchSubmitted()
         if (shouldBlockNavigation(Uri.parse(url))) return
         searchWebView.loadUrl(url)
     }

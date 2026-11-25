@@ -8,8 +8,6 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 
 @RunWith(AndroidJUnit4::class)
 class GoogleSearchPanelViewInstrumentedTest {
@@ -32,7 +30,7 @@ class GoogleSearchPanelViewInstrumentedTest {
                     view.refreshLanguage()
                     assertEquals("Go", view.searchButtonForTesting.text.toString())
                     assertEquals("Return to typing", view.returnButtonForTesting.contentDescription.toString())
-                    assertEquals("Switch to AI", view.aiButtonForTesting.contentDescription.toString())
+                    assertEquals("Voice input for search", view.voiceSearchButtonForTesting.contentDescription.toString())
                 } finally {
                     val edit = prefs.edit()
                     if (previousLanguage == null) edit.remove("app_language") else edit.putString("app_language", previousLanguage)
@@ -67,9 +65,8 @@ class GoogleSearchPanelViewInstrumentedTest {
     }
 
     @Test(timeout = 30_000L)
-    fun focusingSearchInputRequestsKeyboard() {
+    fun focusingSearchInputKeepsTheEmbeddedKeyboardAvailable() {
         val scenario = ActivityScenario.launch(GoogleSearchTestHostActivity::class.java)
-        val keyboardRequested = CountDownLatch(1)
         var panel: GoogleSearchPanelView? = null
         try {
             scenario.onActivity { activity ->
@@ -77,14 +74,14 @@ class GoogleSearchPanelViewInstrumentedTest {
                     context = activity,
                     onReturnToKeyboard = {},
                     initialUrl = "http://localhost:8080/",
-                    onSearchInputActivated = { keyboardRequested.countDown() },
                 )
                 panel = view
                 activity.setContentView(view)
                 view.queryInputForTesting.requestFocus()
             }
-            assertTrue("Focusing the search field should request the keyboard", keyboardRequested.await(2, TimeUnit.SECONDS))
-            assertTrue(checkNotNull(panel).queryInputForTesting.hasFocus())
+            val activePanel = checkNotNull(panel)
+            assertTrue(activePanel.queryInputForTesting.hasFocus())
+            assertFalse("The Android soft keyboard should not replace Yaman's embedded keys", activePanel.queryInputForTesting.showSoftInputOnFocus)
         } finally {
             panel?.let { view -> runCatching { scenario.onActivity { view.destroy() } } }
             runCatching { scenario.close() }
@@ -94,7 +91,6 @@ class GoogleSearchPanelViewInstrumentedTest {
     @Test(timeout = 30_000L)
     fun submittingQueryLoadsTheUrlInsideWebViewAndLeavesSearchFieldVisible() {
         val scenario = ActivityScenario.launch(GoogleSearchTestHostActivity::class.java)
-        val submitted = CountDownLatch(1)
         var panel: GoogleSearchPanelView? = null
         var loadedUrl: String? = null
         try {
@@ -103,20 +99,22 @@ class GoogleSearchPanelViewInstrumentedTest {
                     context = activity,
                     onReturnToKeyboard = {},
                     initialUrl = "http://localhost:8080/search?q={query}",
-                    onSearchSubmitted = { submitted.countDown() },
                 )
                 panel = view
                 activity.setContentView(view)
+                val inputTop = view.queryInputForTesting.top
                 view.setQuery("hello world")
                 view.submitSearch()
                 loadedUrl = view.webViewForTesting.url
+                assertEquals("The search field should not jump when submitting", inputTop, view.queryInputForTesting.top)
             }
-            assertTrue("Submitting the search should hide only the key grid", submitted.await(2, TimeUnit.SECONDS))
             assertEquals("http://localhost:8080/search?q=hello+world", loadedUrl)
             val activePanel = checkNotNull(panel)
             assertEquals("hello world", activePanel.queryTextForTesting)
             assertTrue("The search field should remain visible", activePanel.queryInputForTesting.isShown)
             assertTrue("The search field should stay attached to the panel", activePanel.queryInputForTesting.parent != null)
+            val panelColumn = activePanel.webViewForTesting.parent as android.widget.LinearLayout
+            assertTrue("Search results should stay above the fixed search field", panelColumn.indexOfChild(activePanel.webViewForTesting) < panelColumn.indexOfChild(activePanel.topBarForTesting))
         } finally {
             panel?.let { view -> runCatching { scenario.onActivity { view.destroy() } } }
             runCatching { scenario.close() }
@@ -128,14 +126,12 @@ class GoogleSearchPanelViewInstrumentedTest {
         val scenario = ActivityScenario.launch(GoogleSearchTestHostActivity::class.java)
         var panel: GoogleSearchPanelView? = null
         var loadedUrl: String? = null
-        var submitted = false
         try {
             scenario.onActivity { activity ->
                 val view = GoogleSearchPanelView(
                     context = activity,
                     onReturnToKeyboard = {},
                     initialUrl = "http://localhost:8080/",
-                    onSearchSubmitted = { submitted = true },
                 )
                 panel = view
                 activity.setContentView(view)
@@ -144,7 +140,6 @@ class GoogleSearchPanelViewInstrumentedTest {
                 loadedUrl = view.webViewForTesting.url
             }
             assertNull(loadedUrl)
-            assertFalse("An empty query should not submit", submitted)
             assertEquals("", checkNotNull(panel).queryTextForTesting)
         } finally {
             panel?.let { view -> runCatching { scenario.onActivity { view.destroy() } } }
@@ -182,28 +177,31 @@ class GoogleSearchPanelViewInstrumentedTest {
     }
 
     @Test(timeout = 30_000L)
-    fun cornerButtonRequestsKeyboardVisibilityChangesWithoutClosingSearch() {
+    fun searchMicrophoneStartsVoiceInputWithoutChangingTheFieldPosition() {
         val scenario = ActivityScenario.launch(GoogleSearchTestHostActivity::class.java)
-        val requestedVisibility = mutableListOf<Boolean>()
+        var voiceRequests = 0
         var panel: GoogleSearchPanelView? = null
+        var idleVoiceDescription = ""
         try {
             scenario.onActivity { activity ->
                 val view = GoogleSearchPanelView(
                     context = activity,
                     onReturnToKeyboard = {},
                     initialUrl = "http://localhost:8080/",
-                    onKeyboardVisibilityToggle = { visible -> requestedVisibility.add(visible); Unit },
+                    onDictateSearch = { voiceRequests++ },
                 )
                 panel = view
                 activity.setContentView(view)
-                view.setKeyboardVisible(false)
-                view.keyboardToggleButtonForTesting.performClick()
-                view.setKeyboardVisible(true)
-                view.keyboardToggleButtonForTesting.performClick()
+                val inputTop = view.queryInputForTesting.top
+                idleVoiceDescription = view.voiceSearchButtonForTesting.contentDescription.toString()
+                view.voiceSearchButtonForTesting.performClick()
+                assertEquals(inputTop, view.queryInputForTesting.top)
+                view.setVoiceInputListening(true)
             }
-            assertEquals(listOf(true, false), requestedVisibility)
-            assertEquals("", checkNotNull(panel).queryTextForTesting)
-            assertTrue("The search input remains attached", checkNotNull(panel).queryInputForTesting.parent != null)
+            val activePanel = checkNotNull(panel)
+            assertEquals(1, voiceRequests)
+            assertTrue("The listening state should be reflected accessibly", idleVoiceDescription != activePanel.voiceSearchButtonForTesting.contentDescription.toString())
+            assertTrue("The search field remains attached", activePanel.queryInputForTesting.parent != null)
         } finally {
             panel?.let { view -> runCatching { scenario.onActivity { view.destroy() } } }
             runCatching { scenario.close() }

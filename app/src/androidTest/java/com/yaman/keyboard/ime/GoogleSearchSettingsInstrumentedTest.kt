@@ -25,18 +25,18 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class GoogleSearchSettingsInstrumentedTest {
     @Test(timeout = 60_000L)
-    fun searchPanelAndQuerySurviveHidingAndShowingKeyboard() {
+    fun searchFieldStaysFixedAboveSuggestionsAndNormalToolbarWhileTypingAndSearching() {
         val scenario = ActivityScenario.launch(GoogleSearchTestHostActivity::class.java)
         try {
             scenario.onActivity { activity ->
                 lateinit var root: KeyboardRootView
+                var voiceRequests = 0
+                var toolbarMicRequests = 0
                 root = KeyboardRootView(activity, object : KeyboardRootView.Listener {
                     override fun onKey(action: KeyAction) = Unit
                     override fun onUiAction(action: String, value: String) {
-                        when (action) {
-                            "google_search_show_keyboard" -> root.setGoogleSearchKeyboardVisible(true)
-                            "google_search_hide_keyboard" -> root.setGoogleSearchKeyboardVisible(false)
-                        }
+                        if (action == "google_search_voice") voiceRequests++
+                        if (action == "tool" && value == "mic") toolbarMicRequests++
                     }
                 })
                 activity.setContentView(root)
@@ -59,25 +59,35 @@ class GoogleSearchSettingsInstrumentedTest {
                 )
                 root.setGoogleSearchMode(true)
                 val panel = checkNotNull(root.googleSearchPanelForTesting)
+                val searchBody = panel.parent as ViewGroup
+                assertSame("Search results and field belong at the top of the search stack", panel, searchBody.getChildAt(0))
+                assertSame("The normal suggestions row must follow the search field", root.suggestionRowForTesting, searchBody.getChildAt(1))
+                assertSame("The key grid must remain below suggestions", root.keyboardForTesting, searchBody.getChildAt(2))
+                val inputTop = panel.queryInputForTesting.top
                 root.setGoogleSearchQuery("saved search")
-                assertTrue("Tapping the query should show the keyboard", root.googleSearchKeyboardVisibleForTesting)
-
-                panel.keyboardToggleButtonForTesting.performClick()
-                assertFalse(root.googleSearchKeyboardVisibleForTesting)
-                assertEquals("⌃", panel.keyboardToggleButtonForTesting.text.toString())
-                assertSame("The search panel should remain attached while keys are hidden", panel, root.googleSearchPanelForTesting)
+                assertTrue("The normal key grid should remain visible", root.googleSearchKeyboardVisibleForTesting)
+                assertEquals(View.VISIBLE, root.keyboardForTesting.visibility)
+                assertEquals("No empty suggestion row should be reserved", View.GONE, root.suggestionRowForTesting.visibility)
+                val toolbarTags = (0 until root.toolbarForTesting.childCount).mapNotNull {
+                    root.toolbarForTesting.getChildAt(it).tag as? String
+                }.toSet()
+                assertTrue("Clipboard must remain available", "clip" in toolbarTags)
+                assertTrue("The keyboard voice button must remain available", "mic" in toolbarTags)
                 assertEquals("saved search", panel.queryTextForTesting)
-                assertTrue("The search field must remain visible", panel.queryInputForTesting.isShown)
-
-                panel.keyboardToggleButtonForTesting.performClick()
-                assertTrue(root.googleSearchKeyboardVisibleForTesting)
-                assertEquals("⌄", panel.keyboardToggleButtonForTesting.text.toString())
-                panel.keyboardToggleButtonForTesting.performClick()
-                assertFalse(root.googleSearchKeyboardVisibleForTesting)
                 panel.queryInputForTesting.performClick()
-                assertTrue("Tapping the search field should restore keys without closing search", root.googleSearchKeyboardVisibleForTesting)
+                root.submitGoogleSearch()
+                panel.voiceSearchButtonForTesting.performClick()
+                assertEquals(1, voiceRequests)
+                val keyboardMic = (0 until root.toolbarForTesting.childCount)
+                    .map { root.toolbarForTesting.getChildAt(it) }
+                    .first { it.tag == "mic" }
+                keyboardMic.performClick()
+                assertEquals("The regular toolbar microphone must remain actionable", 1, toolbarMicRequests)
+                assertEquals("The search field should not move after input or search", inputTop, panel.queryInputForTesting.top)
                 assertSame(panel, root.googleSearchPanelForTesting)
                 root.setGoogleSearchMode(false)
+                assertSame("The normal suggestions row must return to the root when search closes", root, root.suggestionRowForTesting.parent)
+                assertEquals(View.GONE, root.suggestionRowForTesting.visibility)
             }
         } finally {
             runCatching { scenario.close() }
@@ -85,7 +95,7 @@ class GoogleSearchSettingsInstrumentedTest {
     }
 
     @Test(timeout = 60_000L)
-    fun searchKeepsSevenSuggestionSlotsAndTappingOneFillsTheQuery() {
+    fun searchShowsFourNormalSuggestionsAndTappingOneFillsTheWholeQuery() {
         val scenario = ActivityScenario.launch(GoogleSearchTestHostActivity::class.java)
         try {
             scenario.onActivity { activity ->
@@ -93,11 +103,7 @@ class GoogleSearchSettingsInstrumentedTest {
                 root = KeyboardRootView(activity, object : KeyboardRootView.Listener {
                     override fun onKey(action: KeyAction) = Unit
                     override fun onUiAction(action: String, value: String) {
-                        when (action) {
-                            "google_suggestion" -> root.applyGoogleSearchSuggestion(value)
-                            "google_search_show_keyboard" -> root.setGoogleSearchKeyboardVisible(true)
-                            "google_search_hide_keyboard" -> root.setGoogleSearchKeyboardVisible(false)
-                        }
+                        if (action == "google_suggestion") root.applyGoogleSearchSuggestion(value)
                     }
                 })
                 activity.setContentView(root)
@@ -119,10 +125,19 @@ class GoogleSearchSettingsInstrumentedTest {
                     listeningTarget = "host",
                 )
                 root.setGoogleSearchMode(true)
-                assertEquals(4, (root.suggestionRowForTesting as ViewGroup).childCount)
-                assertEquals(3, root.toolbarForTesting.childCount)
+                val suggestionRow = root.suggestionRowForTesting as ViewGroup
+                assertEquals(4, suggestionRow.childCount)
+                assertEquals(
+                    listOf("four", "five", "six", "seven"),
+                    (0 until suggestionRow.childCount).map { (suggestionRow.getChildAt(it) as TextView).text.toString() },
+                )
+                val toolbarTags = (0 until root.toolbarForTesting.childCount).mapNotNull {
+                    root.toolbarForTesting.getChildAt(it).tag as? String
+                }.toSet()
+                assertTrue("The regular microphone control must be shown", "mic" in toolbarTags)
+                assertTrue("The regular clipboard control must be shown", "clip" in toolbarTags)
                 assertEquals(View.VISIBLE, root.keyboardForTesting.visibility)
-                val suggestion = root.toolbarForTesting.getChildAt(1) as TextView
+                val suggestion = suggestionRow.getChildAt(1) as TextView
                 root.setGoogleSearchQuery("old query")
                 suggestion.performClick()
                 assertEquals(suggestion.text.toString(), root.googleSearchPanelForTesting?.queryTextForTesting)

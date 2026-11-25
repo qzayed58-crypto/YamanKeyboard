@@ -651,6 +651,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     }
 
     private fun closeGoogleSearch(refreshUi: Boolean = true) {
+        if (dictationActive && dictationTarget == TARGET_SEARCH) stopDictation(refreshUi = false)
         GoogleSearchSession.end()
         googleSearchHostIdentity = null
         if (activePanel == "google") activePanel = null
@@ -870,7 +871,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             }
             "tool" -> {
                 if (value == "mic") {
-                    toggleDictation(TARGET_HOST)
+                    toggleDictation(if (googleSearchUiActive) TARGET_SEARCH else TARGET_HOST)
                 } else if (value == "google") {
                     if (activePanel == "ai") cancelAiRequest()
                     if (activePanel == "translate") cancelTranslation()
@@ -889,6 +890,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                         aiKeyboardVisible = true
                     }
                 } else {
+                    if (googleSearchUiActive) closeGoogleSearch(refreshUi = false)
                     val id = if (value == "tr") "translate" else value
                     if (id == "translate" && activePanel != "translate" && !hasInternetConnection()) showOfflineNotice = true
                     val nextPanel = if (activePanel == id) null else id
@@ -899,8 +901,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             }
             "google_search_close" -> closeGoogleSearch(refreshUi = false)
             "google_suggestion" -> root?.applyGoogleSearchSuggestion(value)
-            "google_search_show_keyboard" -> root?.setGoogleSearchKeyboardVisible(true)
-            "google_search_hide_keyboard" -> root?.setGoogleSearchKeyboardVisible(false)
+            "google_search_voice" -> toggleDictation(TARGET_SEARCH)
             "ai_close" -> {
                 cancelAiRequest()
                 activePanel = null
@@ -2567,6 +2568,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         return when (target) {
             TARGET_TRANSLATION -> activePanel == "translate"
             TARGET_AI -> activePanel == "ai"
+            TARGET_SEARCH -> activePanel == "google" && GoogleSearchSession.active
             else -> activePanel == panel && currentInputConnection != null
         }
     }
@@ -2606,6 +2608,8 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             replaceTranslationSelection(separator + insertionText)
         } else if (target == TARGET_AI) {
             root?.appendAiPromptText(insertionText)
+        } else if (target == TARGET_SEARCH) {
+            root?.appendGoogleSearchText(insertionText)
         } else {
             currentInputConnection?.commitText(insertionText, 1)
             refresh()
@@ -2986,6 +2990,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     companion object {
         private const val TARGET_HOST = "host"
         private const val TARGET_AI = "ai"
+        private const val TARGET_SEARCH = "search"
         private val AI_WORD_LIMITS = setOf(30, 50, 75, 100, 150)
         private const val TARGET_TRANSLATION = "translation"
         private const val OFFLINE_NOTICE_DURATION_MS = 2_000L
