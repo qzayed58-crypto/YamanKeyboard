@@ -432,6 +432,23 @@ class SuggestionEngineTest {
         assertTrue(result.all { ' ' !in it })
     }
 
+    @Test fun arabicDictionaryContextDeduplicatesDiacriticsAndKeepsTheFirstSavedSpelling() {
+        val indexed = SuggestionEngine.defaultForTests(
+            corpusNextWords = mapOf("أبدل المقاس هذا" to listOf("ضيق", "ضيّق")),
+        )
+        val result = indexed.suggest(
+            prefix = "",
+            beforeWord = "أبدل المقاس هذا ",
+            enabled = false,
+            language = Lang.AR,
+            maxSuggestions = 7,
+        )
+        val equivalentSuggestions = result.filter { suggestionIdentityKey(it, Lang.AR) == "ضيق" }
+
+        assertEquals(1, equivalentSuggestions.size)
+        assertEquals("ضيق", equivalentSuggestions.single())
+    }
+
     @Test fun englishDiacriticsAreIgnoredForMatchingAndEquivalentSpellingsAreDeduplicated() {
         val indexed = SuggestionEngine.defaultForTests(englishWords = listOf("café", "cafe", "cafeteria"))
         val result = indexed.suggest("cafe", "", enabled = false, language = Lang.EN, maxSuggestions = 7)
