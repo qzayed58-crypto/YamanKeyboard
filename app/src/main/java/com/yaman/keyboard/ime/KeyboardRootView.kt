@@ -4241,6 +4241,7 @@ private val specialColor get() = colors.special
     }
 
     private fun showKeyboard() {
+        keyboard.visibility = View.VISIBLE
         if (body.childCount == 1 && body.getChildAt(0) === keyboard) return
         detachKeyboardFromParent()
         body.removeAllViews()

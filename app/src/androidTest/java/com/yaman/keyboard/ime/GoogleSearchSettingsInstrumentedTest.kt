@@ -117,6 +117,53 @@ class GoogleSearchSettingsInstrumentedTest {
     }
 
     @Test(timeout = 60_000L)
+    fun hiddenGoogleSearchAndAiKeyboardsAreRestoredWhenReturningToNormalTyping() {
+        val scenario = ActivityScenario.launch(GoogleSearchTestHostActivity::class.java)
+        try {
+            scenario.onActivity { activity ->
+                val root = KeyboardRootView(activity, object : KeyboardRootView.Listener {
+                    override fun onKey(action: KeyAction) = Unit
+                    override fun onUiAction(action: String, value: String) = Unit
+                })
+                activity.setContentView(root)
+                root.render(
+                    prefs = KeyboardPreferences(appLanguage = "en"),
+                    layout = KeyboardLayouts.english,
+                    shift = ShiftState.OFF,
+                    enterLabel = "Enter",
+                    lang = Lang.EN,
+                    suggested = emptyList(),
+                    clipItems = emptyList(),
+                    recentItems = emptyList(),
+                    quranHistoryItems = emptyList(),
+                    draft = "",
+                    selectionStart = 0,
+                    selectionEnd = 0,
+                    translateStatus = "",
+                    listening = false,
+                    listeningTarget = "host",
+                )
+
+                root.setGoogleSearchMode(true)
+                root.setGoogleSearchKeyboardVisible(false)
+                assertEquals(View.GONE, root.keyboardForTesting.visibility)
+                root.setGoogleSearchMode(false)
+                assertEquals("Closing hidden Google Search must restore the keys", View.VISIBLE,
+                    root.keyboardForTesting.visibility)
+
+                root.setPanel("ai")
+                root.setAiKeyboardVisible(false)
+                assertEquals(View.GONE, root.keyboardForTesting.visibility)
+                root.setPanel(null)
+                assertEquals("Leaving AI must restore the reused key grid", View.VISIBLE,
+                    root.keyboardForTesting.visibility)
+            }
+        } finally {
+            runCatching { scenario.close() }
+        }
+    }
+
+    @Test(timeout = 60_000L)
     fun searchShowsFourSuggestionsAndTappingOneReplacesOnlyTheCurrentWordWithSpacing() {
         val scenario = ActivityScenario.launch(GoogleSearchTestHostActivity::class.java)
         try {
