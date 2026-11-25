@@ -452,7 +452,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             refresh()
             return
         }
-        if (googleSearchUiActive || (activePanel == "google_search_url" && root?.googleSearchUrlInputIsFocused == true)) {
+        if (googleSearchUiActive) {
             handleGoogleSearchKey(action)
             refresh()
             return
@@ -778,16 +778,15 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     }
 
     private fun handleGoogleSearchKey(action: KeyAction) {
-        val editingUrl = activePanel == "google_search_url" && root?.googleSearchUrlInputIsFocused == true
         when (action) {
             is KeyAction.Text -> {
                 val text = if (shift != ShiftState.OFF && lang.latin) action.text.uppercase() else action.text
-                if (editingUrl) root?.handleGoogleSearchUrlInput(KeyAction.Text(text)) else root?.appendGoogleSearchText(text)
+                root?.appendGoogleSearchText(text)
                 if (shift == ShiftState.ON) shift = ShiftState.OFF
             }
-            KeyAction.Space -> if (editingUrl) root?.handleGoogleSearchUrlInput(KeyAction.Space) else root?.appendGoogleSearchText(" ")
-            KeyAction.Backspace -> if (editingUrl) root?.handleGoogleSearchUrlInput(KeyAction.Backspace) else root?.deleteGoogleSearchBackward()
-            KeyAction.Enter -> if (editingUrl) root?.handleGoogleSearchUrlInput(KeyAction.Enter) else root?.submitGoogleSearch()
+            KeyAction.Space -> root?.appendGoogleSearchText(" ")
+            KeyAction.Backspace -> root?.deleteGoogleSearchBackward()
+            KeyAction.Enter -> root?.submitGoogleSearch()
             KeyAction.Shift -> {
                 val now = SystemClock.uptimeMillis()
                 shift = when {
@@ -900,6 +899,19 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 }
             }
             "google_search_close" -> closeGoogleSearch(refreshUi = false)
+            "google_search_changed" -> runCatching { JSONObject(value) }.getOrNull()?.let { payload ->
+                val searchPrefs = prefs.copy(sevenSuggestions = true)
+                googleSearchSuggestions = GoogleSearchSuggestionsPolicy.suggestionsForQuery(
+                    query = payload.optString("query"),
+                    selectionStart = payload.optInt("selectionStart", -1),
+                    selectionEnd = payload.optInt("selectionEnd", -1),
+                    initialSuggestions = { currentSuggestions(searchPrefs) },
+                    suggestionsForText = { before ->
+                        suggestionsForText(before, searchPrefs, maxSuggestions = GoogleSearchSuggestionsPolicy.VISIBLE_COUNT)
+                    },
+                )
+                refresh()
+            }
             "google_suggestion" -> root?.applyGoogleSearchSuggestion(value)
             "google_search_voice" -> toggleDictation(TARGET_SEARCH)
             "ai_close" -> {
@@ -1028,20 +1040,6 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             }
             "voice_key_delete" -> value.split('|', limit = 2).takeIf { it.size == 2 }?.let { parts ->
                 deleteVoiceApiKey(parts[0], parts[1])
-            }
-            "google_search_url_open" -> activePanel = "google_search_url"
-            "google_search_url_save" -> {
-                val normalized = GoogleSearchUrlPolicy.normalize(value)
-                if (normalized == null) {
-                    root?.showGoogleSearchUrlEditorError(
-                        if (prefs.appLanguage == "ar") "أدخل رابطاً صحيحاً يبدأ بـ http:// أو https://."
-                        else "Enter a valid http:// or https:// URL."
-                    )
-                } else {
-                    KeyboardPreferences.set(this, "google_search_url", normalized)
-                    if (ImeSyncPolicy.isSyncablePreference("google_search_url")) notifySyncDataChanged("google_search_url")
-                    activePanel = "set"
-                }
             }
             "translation_keys_open" -> {
                 cancelTranslation()
@@ -3010,7 +3008,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
 /** Exact sync scope mirrored by YamanSync's server payload allowlist. */
 internal object ImeSyncPolicy {
     private val settings = setOf("key_height", "key_gap", "font_size", "font_weight", "theme", "default_language",
-        "enabled_keyboard_languages", "app_language", "learn_words", "seven_suggestions", "toolbar_order", "google_search_url",
+        "enabled_keyboard_languages", "app_language", "learn_words", "seven_suggestions", "toolbar_order",
         "long_press_space_action", "long_press_enter_action", "long_press_backspace_action",
         "long_press_space_speed", "long_press_enter_speed", "long_press_backspace_speed",
         "translate_target", "recent_translate_targets", "recent_emojis", "quran_history", "suppressed_suggestions")

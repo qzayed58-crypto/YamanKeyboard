@@ -57,7 +57,61 @@ class GoogleSearchPanelViewInstrumentedTest {
                 view.queryInputForTesting.setSelection("search for c".length)
                 view.replaceCurrentWordWithSuggestion("coffee")
                 assertEquals("search for coffee tomorrow", view.queryTextForTesting)
-                assertEquals("search for coffee".length, view.queryInputForTesting.selectionStart)
+                assertEquals("search for coffee ".length, view.queryInputForTesting.selectionStart)
+            }
+        } finally {
+            panel?.let { view -> runCatching { scenario.onActivity { view.destroy() } } }
+            runCatching { scenario.close() }
+        }
+    }
+
+    @Test(timeout = 30_000L)
+    fun typingAndDeletingInSearchPublishesTheCurrentQueryAndCaret() {
+        val scenario = ActivityScenario.launch(GoogleSearchTestHostActivity::class.java)
+        var panel: GoogleSearchPanelView? = null
+        val queryChanges = mutableListOf<Triple<String, Int, Int>>()
+        try {
+            scenario.onActivity { activity ->
+                val view = GoogleSearchPanelView(
+                    context = activity,
+                    onReturnToKeyboard = {},
+                    initialUrl = "http://localhost:8080/",
+                    onQueryChanged = { query, start, end -> queryChanges += Triple(query, start, end) },
+                )
+                panel = view
+                activity.setContentView(view)
+                view.appendText("ca")
+                view.deleteBackward()
+                view.appendText("o")
+            }
+            assertEquals(
+                listOf(
+                    Triple("ca", 2, 2),
+                    Triple("c", 1, 1),
+                    Triple("co", 2, 2),
+                ),
+                queryChanges,
+            )
+        } finally {
+            panel?.let { view -> runCatching { scenario.onActivity { view.destroy() } } }
+            runCatching { scenario.close() }
+        }
+    }
+
+    @Test(timeout = 30_000L)
+    fun selectingSearchSuggestionReplacesOnlySelectedTextAndAddsNoDuplicateSpace() {
+        val scenario = ActivityScenario.launch(GoogleSearchTestHostActivity::class.java)
+        var panel: GoogleSearchPanelView? = null
+        try {
+            scenario.onActivity { activity ->
+                val view = GoogleSearchPanelView(activity, onReturnToKeyboard = {}, initialUrl = "http://localhost:8080/")
+                panel = view
+                activity.setContentView(view)
+                view.setQuery("one two three")
+                view.queryInputForTesting.setSelection(4, 7)
+                view.replaceCurrentWordWithSuggestion("second")
+                assertEquals("one second three", view.queryTextForTesting)
+                assertEquals("one second ".length, view.queryInputForTesting.selectionStart)
             }
         } finally {
             panel?.let { view -> runCatching { scenario.onActivity { view.destroy() } } }

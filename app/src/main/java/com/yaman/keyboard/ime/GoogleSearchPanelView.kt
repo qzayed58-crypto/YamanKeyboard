@@ -44,10 +44,12 @@ internal class GoogleSearchPanelView(
     private val onDictateSearch: () -> Unit = {},
     private val onSearchSubmitted: () -> Unit = {},
     private val onKeyboardVisibilityToggle: (Boolean) -> Unit = {},
+    private val onQueryChanged: (String, Int, Int) -> Unit = { _, _, _ -> },
 ) : FrameLayout(context) {
     private var destroyed = false
     private var voiceInputListening = false
     private var keyboardVisible = true
+    private var suppressQueryChangeDispatch = false
     private var hasSubmittedSearch = false
     private var resultsReady = false
     private var searchRequestToken = 0
@@ -153,6 +155,13 @@ internal class GoogleSearchPanelView(
                 } else false
             }
         }
+        queryInput.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+            override fun afterTextChanged(s: android.text.Editable?) {
+                if (!suppressQueryChangeDispatch) dispatchQueryChanged()
+            }
+        })
         topBarLayout.addView(queryInput, LinearLayout.LayoutParams(0, dp(40), 1f).apply {
             if (isArabic) setMargins(0, 0, dp(5), 0) else setMargins(dp(5), 0, dp(5), 0)
         })
@@ -379,61 +388,95 @@ internal class GoogleSearchPanelView(
 
     fun appendText(value: String) {
         if (destroyed || value.isEmpty()) return
-        val editable = queryInput.text
-        val selectionStart = queryInput.selectionStart
-        val selectionEnd = queryInput.selectionEnd
-        val start = if (selectionStart < 0 || selectionEnd < 0) editable.length
-            else minOf(selectionStart, selectionEnd).coerceIn(0, editable.length)
-        val end = if (selectionStart < 0 || selectionEnd < 0) editable.length
-            else maxOf(selectionStart, selectionEnd).coerceIn(0, editable.length)
-        editable.replace(start, end, value)
-        queryInput.setSelection((start + value.length).coerceAtMost(editable.length))
+        updateQuery {
+            val editable = queryInput.text
+            val selectionStart = queryInput.selectionStart
+            val selectionEnd = queryInput.selectionEnd
+            val start = if (selectionStart < 0 || selectionEnd < 0) editable.length
+                else minOf(selectionStart, selectionEnd).coerceIn(0, editable.length)
+            val end = if (selectionStart < 0 || selectionEnd < 0) editable.length
+                else maxOf(selectionStart, selectionEnd).coerceIn(0, editable.length)
+            editable.replace(start, end, value)
+            queryInput.setSelection((start + value.length).coerceAtMost(editable.length))
+        }
         queryInput.requestFocus()
     }
 
     fun deleteBackward() {
         if (destroyed) return
-        val editable = queryInput.text
-        val selectionStart = queryInput.selectionStart
-        val selectionEnd = queryInput.selectionEnd
-        val start = if (selectionStart < 0 || selectionEnd < 0) editable.length
-            else minOf(selectionStart, selectionEnd).coerceIn(0, editable.length)
-        val end = if (selectionStart < 0 || selectionEnd < 0) editable.length
-            else maxOf(selectionStart, selectionEnd).coerceIn(0, editable.length)
-        if (start != end) {
-            editable.delete(start, end)
-            queryInput.setSelection(start)
-        } else if (start > 0) {
-            val previous = Character.offsetByCodePoints(editable, start, -1)
-            editable.delete(previous, start)
-            queryInput.setSelection(previous)
+        updateQuery {
+            val editable = queryInput.text
+            val selectionStart = queryInput.selectionStart
+            val selectionEnd = queryInput.selectionEnd
+            val start = if (selectionStart < 0 || selectionEnd < 0) editable.length
+                else minOf(selectionStart, selectionEnd).coerceIn(0, editable.length)
+            val end = if (selectionStart < 0 || selectionEnd < 0) editable.length
+                else maxOf(selectionStart, selectionEnd).coerceIn(0, editable.length)
+            if (start != end) {
+                editable.delete(start, end)
+                queryInput.setSelection(start)
+            } else if (start > 0) {
+                val previous = Character.offsetByCodePoints(editable, start, -1)
+                editable.delete(previous, start)
+                queryInput.setSelection(previous)
+            }
         }
         queryInput.requestFocus()
     }
 
     fun clearQuery() {
         if (destroyed) return
-        queryInput.text?.clear()
-        queryInput.setSelection(0)
+        updateQuery {
+            queryInput.text?.clear()
+            queryInput.setSelection(0)
+        }
         queryInput.requestFocus()
     }
 
     fun setQuery(value: String) {
         if (destroyed) return
-        queryInput.setText(value)
-        queryInput.setSelection(queryInput.text.length)
+        updateQuery {
+            queryInput.setText(value)
+            queryInput.setSelection(queryInput.text.length)
+        }
         queryInput.requestFocus()
     }
 
     fun replaceCurrentWordWithSuggestion(suggestion: String) {
         if (destroyed || suggestion.isEmpty()) return
-        val text = queryInput.text?.toString().orEmpty()
-        val start = queryInput.selectionStart.takeIf { it >= 0 } ?: text.length
-        val end = queryInput.selectionEnd.takeIf { it >= 0 } ?: start
-        val replacement = replaceSuggestionWordInText(text, start, end, suggestion)
-        queryInput.setText(replacement.text)
-        queryInput.setSelection(replacement.cursor.coerceIn(0, queryInput.text.length))
+        val editable = queryInput.text
+        val text = editable.toString()
+        val range = googleSearchSuggestionRange(
+            textLength = text.length,
+            selectionStart = queryInput.selectionStart,
+            selectionEnd = queryInput.selectionEnd,
+            composingStart = android.view.inputmethod.BaseInputConnection.getComposingSpanStart(editable),
+            composingEnd = android.view.inputmethod.BaseInputConnection.getComposingSpanEnd(editable),
+        )
+        val replacement = replaceGoogleSearchSuggestionAtCursor(text, range.first, range.second, suggestion)
+        updateQuery {
+            editable.replace(replacement.replaceStart, replacement.replaceEnd, replacement.insertedText)
+            queryInput.setSelection(replacement.cursor.coerceIn(0, editable.length))
+        }
         queryInput.requestFocus()
+    }
+
+    private fun updateQuery(block: () -> Unit) {
+        suppressQueryChangeDispatch = true
+        try {
+            block()
+        } finally {
+            suppressQueryChangeDispatch = false
+        }
+        dispatchQueryChanged()
+    }
+
+    private fun dispatchQueryChanged() {
+        if (destroyed) return
+        val text = queryInput.text?.toString().orEmpty()
+        val start = queryInput.selectionStart.takeIf { it in 0..text.length } ?: text.length
+        val end = queryInput.selectionEnd.takeIf { it in 0..text.length } ?: start
+        onQueryChanged(text, start, end)
     }
 
     fun submitSearch() {

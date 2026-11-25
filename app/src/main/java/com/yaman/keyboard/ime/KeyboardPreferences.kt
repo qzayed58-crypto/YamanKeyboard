@@ -20,7 +20,6 @@ data class KeyboardPreferences(
     val communityNoticeShown: Boolean = false,
     val sevenSuggestions: Boolean = true,
     val toolbarOrder: List<String> = DEFAULT_TOOLBAR,
-    val googleSearchUrl: String = GoogleSearchUrlPolicy.DEFAULT_URL,
     val spaceLongPressAction: KeyLongPressAction = KeyLongPressSettings.defaultAction(LongPressKeyTarget.SPACE),
     val enterLongPressAction: KeyLongPressAction = KeyLongPressSettings.defaultAction(LongPressKeyTarget.ENTER),
     val backspaceLongPressAction: KeyLongPressAction = KeyLongPressSettings.defaultAction(LongPressKeyTarget.BACKSPACE),
@@ -37,6 +36,7 @@ data class KeyboardPreferences(
             if (p.getBoolean("community_sharing", false)) {
                 p.edit().putBoolean("community_sharing", false).apply()
             }
+            if (p.contains("google_search_url")) p.edit().remove("google_search_url").apply()
             val order = p.getString("toolbar_order", null)?.split(',')
             val storedDefaultLanguage = p.getString("default_language", "en") ?: "en"
             val enabledKeyboardLanguages = KeyboardLanguagePolicy.normalizeEnabled(
@@ -56,8 +56,6 @@ data class KeyboardPreferences(
                 communityNoticeShown = p.getBoolean("community_notice_shown", false),
                 sevenSuggestions = p.getBoolean("seven_suggestions", true),
                 toolbarOrder = normalizeToolbarOrder(order),
-                googleSearchUrl = GoogleSearchUrlPolicy.normalize(p.getString("google_search_url", GoogleSearchUrlPolicy.DEFAULT_URL))
-                    ?: GoogleSearchUrlPolicy.DEFAULT_URL,
                 spaceLongPressAction = KeyLongPressAction.fromStored(
                     p.getString(LongPressKeyTarget.SPACE.actionPreferenceKey, KeyLongPressSettings.defaultAction(LongPressKeyTarget.SPACE).storedValue),
                     KeyLongPressSettings.defaultAction(LongPressKeyTarget.SPACE),
@@ -94,7 +92,7 @@ data class KeyboardPreferences(
         }
 
         private val SYNCABLE_KEYS = setOf("key_height", "key_gap", "font_size", "font_weight", "theme", "default_language",
-            "enabled_keyboard_languages", "app_language", "learn_words", "seven_suggestions", "toolbar_order", "google_search_url",
+            "enabled_keyboard_languages", "app_language", "learn_words", "seven_suggestions", "toolbar_order",
             LongPressKeyTarget.SPACE.actionPreferenceKey, LongPressKeyTarget.ENTER.actionPreferenceKey,
             LongPressKeyTarget.BACKSPACE.actionPreferenceKey, LongPressKeyTarget.SPACE.speedPreferenceKey,
             LongPressKeyTarget.ENTER.speedPreferenceKey, LongPressKeyTarget.BACKSPACE.speedPreferenceKey)
@@ -140,7 +138,6 @@ data class KeyboardPreferences(
                     e.putString(key, enabled.joinToString(","))
                 }
                 "theme", "app_language" -> e.putString(key, value)
-                "google_search_url" -> GoogleSearchUrlPolicy.normalize(value)?.let { e.putString(key, it) }
                 "toolbar_order" -> {
                     val order = normalizeToolbarOrder(value.split(','))
                     if (order.size == DEFAULT_TOOLBAR.size) e.putString(key, order.joinToString(","))

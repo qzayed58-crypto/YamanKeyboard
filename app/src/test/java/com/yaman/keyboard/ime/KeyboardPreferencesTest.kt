@@ -12,7 +12,6 @@ class KeyboardPreferencesTest {
         assertEquals(17, defaults.fontSize)
         assertEquals(300, defaults.fontWeight)
         assertTrue(defaults.sevenSuggestions)
-        assertEquals(GoogleSearchUrlPolicy.DEFAULT_URL, defaults.googleSearchUrl)
     }
 
     @Test fun addingQuranAndNewToolsPreservesAnExistingToolbarOrder() {

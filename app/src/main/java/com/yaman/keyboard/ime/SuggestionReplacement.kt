@@ -23,7 +23,28 @@ internal fun suggestionContextMayContinueWord(text: String): Boolean {
         first == '\'' || first == '’'
 }
 
-internal data class SuggestionTextReplacement(val text: String, val cursor: Int)
+internal data class SuggestionTextReplacement(
+    val text: String,
+    val cursor: Int,
+    val replaceStart: Int = 0,
+    val replaceEnd: Int = 0,
+    val insertedText: String = "",
+)
+
+internal fun googleSearchSuggestionRange(
+    textLength: Int,
+    selectionStart: Int,
+    selectionEnd: Int,
+    composingStart: Int = -1,
+    composingEnd: Int = -1,
+): Pair<Int, Int> {
+    val start = selectionStart.takeIf { it in 0..textLength } ?: textLength
+    val end = selectionEnd.takeIf { it in 0..textLength } ?: start
+    if (start == end && composingStart in 0..textLength && composingEnd in 0..textLength && composingEnd > composingStart) {
+        return composingStart to composingEnd
+    }
+    return start to end
+}
 
 internal fun replaceSuggestionWordInText(
     text: String,
@@ -44,7 +65,33 @@ internal fun replaceSuggestionWordInText(
         }
     }
     val replaced = text.substring(0, start) + suggestion + text.substring(end)
-    return SuggestionTextReplacement(replaced, start + suggestion.length)
+    return SuggestionTextReplacement(replaced, start + suggestion.length, start, end, suggestion)
+}
+
+internal fun replaceGoogleSearchSuggestionAtCursor(
+    text: String,
+    selectionStart: Int,
+    selectionEnd: Int,
+    suggestion: String,
+): SuggestionTextReplacement {
+    val chosen = suggestion.trim()
+    if (chosen.isEmpty()) {
+        val cursor = maxOf(selectionStart, selectionEnd).coerceIn(0, text.length)
+        return SuggestionTextReplacement(text, cursor)
+    }
+    val replacement = replaceSuggestionWordInText(text, selectionStart, selectionEnd, chosen)
+    val hasFollowingSpace = replacement.text.getOrNull(replacement.cursor)?.isWhitespace() == true
+    val inserted = chosen + if (hasFollowingSpace) "" else " "
+    val updated = if (hasFollowingSpace) replacement.text else {
+        replacement.text.substring(0, replacement.cursor) + " " + replacement.text.substring(replacement.cursor)
+    }
+    return SuggestionTextReplacement(
+        text = updated,
+        cursor = replacement.cursor + 1,
+        replaceStart = replacement.replaceStart,
+        replaceEnd = replacement.replaceEnd,
+        insertedText = inserted,
+    )
 }
 
 internal fun replaceAiSuggestionAtCursor(

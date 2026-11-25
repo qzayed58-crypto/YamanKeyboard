@@ -30,6 +30,47 @@ class SuggestionReplacementTest {
         assertEquals("I chose colour".length, replacement.cursor)
     }
 
+    @Test fun googleSearchSuggestionReplacesOnlyTheCurrentWordAndAddsOneSpace() {
+        val text = "search for c"
+        val replacement = replaceGoogleSearchSuggestionAtCursor(text, text.length, text.length, "coffee")
+        assertEquals("search for coffee ", replacement.text)
+        assertEquals(replacement.text.length, replacement.cursor)
+    }
+
+    @Test fun googleSearchSuggestionReusesFollowingSpaceAndPreservesTheSuffix() {
+        val text = "search for c tomorrow"
+        val cursor = "search for c".length
+        val replacement = replaceGoogleSearchSuggestionAtCursor(text, cursor, cursor, "coffee")
+        assertEquals("search for coffee tomorrow", replacement.text)
+        assertEquals("search for coffee ".length, replacement.cursor)
+    }
+
+    @Test fun googleSearchSuggestionReplacesOnlyAnExplicitSelection() {
+        val text = "keep selected rest"
+        val start = "keep ".length
+        val end = "keep selected".length
+        val replacement = replaceGoogleSearchSuggestionAtCursor(text, start, end, "choice")
+        assertEquals("keep choice rest", replacement.text)
+        assertEquals("keep choice ".length, replacement.cursor)
+    }
+
+    @Test fun googleSearchSuggestionCanTargetTheActiveComposingRegion() {
+        val text = "keep typing suffix"
+        val composingStart = "keep ".length
+        val composingEnd = "keep typing".length
+        val range = googleSearchSuggestionRange(
+            textLength = text.length,
+            selectionStart = composingEnd,
+            selectionEnd = composingEnd,
+            composingStart = composingStart,
+            composingEnd = composingEnd,
+        )
+        assertEquals(composingStart to composingEnd, range)
+        val replacement = replaceGoogleSearchSuggestionAtCursor(text, range.first, range.second, "chosen")
+        assertEquals("keep chosen suffix", replacement.text)
+        assertEquals("keep chosen ".length, replacement.cursor)
+    }
+
     @Test fun anExplicitSelectionChangesOnlyThatSelection() {
         val replacement = replaceSuggestionWordInText("one two three", 4, 7, "second")
         assertEquals("one second three", replacement.text)

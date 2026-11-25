@@ -111,16 +111,6 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
     private var aiWordLimit: Int? = null
     private var aiApiKeySettingsPopup: AiApiKeySettingsPopup? = null
     private var aiKeyEntryMode = false
-    private var googleSearchUrlEditor: LinearLayout? = null
-    private var googleSearchUrlEditorBody: LinearLayout? = null
-    private var googleSearchUrlInput: EditText? = null
-    private var googleSearchUrlErrorView: TextView? = null
-    private var googleSearchUrlSaveButton: View? = null
-    private var googleSearchUrlInputFocused = false
-    val googleSearchUrlInputIsFocused: Boolean get() = googleSearchUrlInputFocused
-    internal val googleSearchUrlInputForTesting: EditText? get() = googleSearchUrlInput
-    internal val googleSearchUrlEditorKeyboardVisibleForTesting: Boolean
-        get() = googleSearchUrlEditorBody?.let { it.childCount == 2 && it.getChildAt(1) === keyboard } == true
     internal val googleSearchPanelForTesting: GoogleSearchPanelView? get() = googleSearchPanel
     internal val googleSearchKeyboardVisibleForTesting: Boolean get() = googleSearchKeyboardVisible
     internal val aiAssistantPanelForTesting: AiAssistantPanelView? get() = aiAssistantPanel
@@ -174,7 +164,6 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
             override fun onKey(action: KeyAction) {
                 if (letterShortcutEditorOpen) handleLetterShortcutEditorKey(action)
                 else if (quranSearchFocused) handleQuranSearchKey(action)
-                else if (selectedPanel == "google_search_url" && googleSearchUrlInputFocused) handleGoogleSearchUrlInput(action)
                 else this@KeyboardRootView.listener.onKey(action)
             }
             override fun onKeyLongPress(action: KeyAction, behavior: KeyLongPressAction) {
@@ -561,15 +550,6 @@ private val specialColor get() = colors.special
 
     fun setPanel(panel: String?) {
         if (panel == selectedPanel) return
-        if (panel != "google_search_url") {
-            googleSearchUrlInputFocused = false
-            googleSearchUrlInput?.text?.clear()
-            googleSearchUrlInput = null
-            googleSearchUrlErrorView = null
-            googleSearchUrlSaveButton = null
-            googleSearchUrlEditor = null
-            googleSearchUrlEditorBody = null
-        }
         if (panel != "translation_keys" && !translationKeyEntryMode) {
             translationKeyEntryMode = false
             translationKeyEntryPopup?.dismiss()
@@ -788,39 +768,6 @@ private val specialColor get() = colors.special
         aiApiKeySettingsPopup?.showKeyEntryForTesting()
     }
 
-    fun showGoogleSearchUrlEditorError(message: String) {
-        googleSearchUrlErrorView?.apply {
-            text = message
-            visibility = View.VISIBLE
-        }
-    }
-
-    fun handleGoogleSearchUrlInput(action: KeyAction) {
-        val input = googleSearchUrlInput ?: return
-        val editable = input.text ?: return
-        val start = minOf(input.selectionStart.coerceAtLeast(0), input.selectionEnd.coerceAtLeast(0)).coerceAtMost(editable.length)
-        val end = maxOf(input.selectionStart.coerceAtLeast(0), input.selectionEnd.coerceAtLeast(0)).coerceAtMost(editable.length)
-        when (action) {
-            is KeyAction.Text -> {
-                editable.replace(start, end, action.text)
-                input.setSelection(start + action.text.length)
-            }
-            KeyAction.Space -> {
-                editable.replace(start, end, " ")
-                input.setSelection(start + 1)
-            }
-            KeyAction.Backspace -> {
-                val deleteStart = if (start != end) start else if (start > 0) Character.offsetByCodePoints(editable, start, -1) else start
-                if (deleteStart < end || start == end && deleteStart < start) {
-                    editable.delete(deleteStart, end)
-                    input.setSelection(deleteStart)
-                }
-            }
-            KeyAction.Enter -> googleSearchUrlSaveButton?.performClick()
-            else -> Unit
-        }
-    }
-
     /** Clears a focused keyboard-owned editor; false means the host app owns the input. */
     fun deleteFocusedInputBackward(): Boolean {
         if (letterShortcutEditorOpen) {
@@ -831,17 +778,12 @@ private val specialColor get() = colors.special
             handleQuranSearchKey(KeyAction.Backspace)
             return true
         }
-        if (selectedPanel == "google_search_url" && googleSearchUrlInputFocused) {
-            handleGoogleSearchUrlInput(KeyAction.Backspace)
-            return true
-        }
         return false
     }
 
     /** Deletes all text before the selection start in a focused keyboard-owned editor. */
     fun deleteFocusedInputBeforeCursor(): Boolean {
         val input = (findFocus() as? EditText)
-            ?: googleSearchUrlInput?.takeIf { googleSearchUrlInputFocused }
             ?: quranSearchInput?.takeIf { quranSearchFocused && it.hasFocus() }
             ?: aiAssistantPanel?.promptInputForTesting?.takeIf { it.hasFocus() }
             ?: googleSearchPanel?.queryInputForTesting?.takeIf { it.hasFocus() }
@@ -859,11 +801,6 @@ private val specialColor get() = colors.special
     }
 
     fun clearFocusedInput(): Boolean {
-        if (googleSearchUrlInputFocused) {
-            googleSearchUrlInput?.text?.clear()
-            googleSearchUrlErrorView?.visibility = GONE
-            return true
-        }
         if (quranSearchFocused && quranSearchInput?.hasFocus() == true) {
             quranSearchInput?.text?.clear()
             return true
@@ -908,7 +845,7 @@ private val specialColor get() = colors.special
     }
 
     fun applyGoogleSearchSuggestion(suggestion: String) {
-        googleSearchPanel?.setQuery(suggestion)
+        googleSearchPanel?.replaceCurrentWordWithSuggestion(suggestion)
     }
 
     fun submitGoogleSearch() {
@@ -1254,10 +1191,20 @@ private val specialColor get() = colors.special
     private fun renderGoogleSearchBody(baseHeight: Int, panelHeight: Int) {
         val panel = googleSearchPanel ?: GoogleSearchPanelView(context, onReturnToKeyboard = {
             listener.onUiAction("google_search_close")
-        }, initialUrl = lastPrefs.googleSearchUrl,
+        }, initialUrl = GoogleSearchUrlPolicy.DEFAULT_URL,
             onDictateSearch = { listener.onUiAction("google_search_voice") },
             onSearchSubmitted = { setGoogleSearchKeyboardVisible(false) },
-            onKeyboardVisibilityToggle = { setGoogleSearchKeyboardVisible(it) })
+            onKeyboardVisibilityToggle = { setGoogleSearchKeyboardVisible(it) },
+            onQueryChanged = { query, selectionStart, selectionEnd ->
+                listener.onUiAction(
+                    "google_search_changed",
+                    JSONObject()
+                        .put("query", query)
+                        .put("selectionStart", selectionStart)
+                        .put("selectionEnd", selectionEnd)
+                        .toString(),
+                )
+            })
             .also { googleSearchPanel = it }
         val existingBody = googleSearchBody
         panel.setVoiceInputListening(micListening && dictationTarget == "search")
@@ -1368,126 +1315,6 @@ private val specialColor get() = colors.special
         aiAssistantBody = column
     }
 
-    private fun renderGoogleSearchUrlEditorBody(baseHeight: Int) {
-        val editor = googleSearchUrlEditor ?: buildGoogleSearchUrlEditor().also { googleSearchUrlEditor = it }
-        val existingBody = googleSearchUrlEditorBody
-        if (existingBody?.parent === body && existingBody.childCount == 2 &&
-            existingBody.getChildAt(0) === editor && existingBody.getChildAt(1) === keyboard
-        ) {
-            editor.layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(148))
-            keyboard.layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, baseHeight)
-            return
-        }
-        detachKeyboardFromParent()
-        (editor.parent as? ViewGroup)?.removeView(editor)
-        body.removeAllViews()
-        val column = LinearLayout(context).apply {
-            orientation = VERTICAL
-            setBackgroundColor(panelColor)
-        }
-        column.addView(editor, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(148)))
-        column.addView(keyboard, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, baseHeight))
-        body.addView(column, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-        googleSearchUrlEditorBody = column
-    }
-
-    private fun buildGoogleSearchUrlEditor(): LinearLayout {
-        val editor = LinearLayout(context).apply {
-            orientation = VERTICAL
-            gravity = Gravity.CENTER_VERTICAL
-            layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
-            setPadding(dp(8), dp(4), dp(8), dp(4))
-            setBackgroundColor(panelColor)
-        }
-        editor.addView(title(label("رابط البحث", "Search URL")).apply {
-            textSize = 14f
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(textColor)
-        }, LayoutParams(LayoutParams.MATCH_PARENT, dp(22)))
-        editor.addView(title(label("استخدم {query} موضعاً لعبارة البحث.", "Use {query} where the search text goes.")).apply {
-            textSize = 10f
-            setTextColor(mutedColor)
-            maxLines = 1
-            ellipsize = android.text.TextUtils.TruncateAt.END
-        }, LayoutParams(LayoutParams.MATCH_PARENT, dp(18)))
-        val input = EditText(context).apply {
-            textSize = 12f
-            setTextColor(textColor)
-            setHintTextColor(mutedColor)
-            hint = "https://…/{query}"
-            gravity = Gravity.LEFT or Gravity.CENTER_VERTICAL
-            layoutDirection = View.LAYOUT_DIRECTION_LTR
-            textDirection = View.TEXT_DIRECTION_LTR
-            setSingleLine(true)
-            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI or android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-            imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_DONE
-            showSoftInputOnFocus = false
-            isFocusable = true
-            isFocusableInTouchMode = true
-            setPadding(dp(8), 0, dp(8), 0)
-            background = roundedStroke(keyColor, 7, specialColor, dp(1))
-            setText(lastPrefs.googleSearchUrl)
-            setSelection(text.length)
-            contentDescription = label("رابط البحث المخصص", "Custom search URL")
-            setOnFocusChangeListener { _, focused ->
-                googleSearchUrlInputFocused = focused
-                if (focused) googleSearchUrlErrorView?.visibility = View.GONE
-                background = roundedStroke(keyColor, 7, if (focused) accent else specialColor, dp(if (focused) 2 else 1))
-            }
-            setOnClickListener {
-                googleSearchUrlInputFocused = true
-                requestFocus()
-            }
-            addTextChangedListener(object : android.text.TextWatcher {
-                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
-                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                    googleSearchUrlErrorView?.visibility = View.GONE
-                }
-                override fun afterTextChanged(s: android.text.Editable?) = Unit
-            })
-        }
-        googleSearchUrlInput = input
-        editor.addView(input, LayoutParams(LayoutParams.MATCH_PARENT, dp(34)).apply { topMargin = dp(2) })
-
-        val error = title("").apply {
-            textSize = 10f
-            setTextColor(Color.parseColor("#D93025"))
-            maxLines = 1
-            ellipsize = android.text.TextUtils.TruncateAt.END
-            visibility = View.GONE
-        }
-        googleSearchUrlErrorView = error
-        editor.addView(error, LayoutParams(LayoutParams.MATCH_PARENT, dp(16)))
-
-        val actions = LinearLayout(context).apply {
-            orientation = HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
-        }
-        fun button(text: String, filled: Boolean, onClick: () -> Unit): TextView = TextView(context).apply {
-            this.text = text
-            textSize = 11f
-            typeface = Typeface.DEFAULT_BOLD
-            gravity = Gravity.CENTER
-            setTextColor(if (filled) Color.WHITE else textColor)
-            background = if (filled) rounded(accent, 7) else roundedStroke(keyColor, 7, specialColor, dp(1))
-            isClickable = true
-            isFocusable = true
-            setOnClickListener { onClick() }
-        }
-        val save = button(label("حفظ الرابط", "Save URL"), filled = true) {
-            listener.onUiAction("google_search_url_save", input.text?.toString().orEmpty())
-        }
-        googleSearchUrlSaveButton = save
-        actions.addView(save, LayoutParams(0, dp(30), 1f).apply { setMargins(dp(2), 0, dp(2), 0) })
-        val reset = button(label("الرابط الافتراضي", "Default URL"), filled = false) {
-            listener.onUiAction("google_search_url_save", GoogleSearchUrlPolicy.DEFAULT_URL)
-        }
-        actions.addView(reset, LayoutParams(0, dp(30), 1f).apply { setMargins(dp(2), 0, dp(2), 0) })
-        editor.addView(actions, LayoutParams(LayoutParams.MATCH_PARENT, dp(32)))
-        return editor
-    }
-
     private fun renderBody() {
         rememberSettingsScrollPosition()
         translationBar.visibility = if (!googleSearchMode && selectedPanel == "translate") View.VISIBLE else View.GONE
@@ -1533,11 +1360,6 @@ private val specialColor get() = colors.special
             (if (!heightMode && selectedPanel == "quran" && quranSearchFocused) baseHeight else 0) +
             (if (!heightMode && selectedPanel == "calculator") dp(24) else 0)
         body.layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, baseHeight + extraHeight)
-        if (!heightMode && selectedPanel == "google_search_url") {
-            body.layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, baseHeight + dp(148))
-            renderGoogleSearchUrlEditorBody(baseHeight)
-            return
-        }
         val keepPicker = selectedPanel == "translate" && targetPickerOpen &&
             targetPickerView != null && body.childCount == 2 && body.getChildAt(1) === targetPickerView
         if (keepPicker) return
@@ -2039,10 +1861,6 @@ private val specialColor get() = colors.special
             LayoutParams(LayoutParams.MATCH_PARENT, dp(82)).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) },
         )
         panel.addView(
-            settingCard(SettingCard("google_search_url", "⌕", label("رابط البحث", "Search URL"), lastPrefs.googleSearchUrl)),
-            LayoutParams(LayoutParams.MATCH_PARENT, dp(82)).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) },
-        )
-        panel.addView(
             settingCard(SettingCard("ai_api_keys", "AI", label("مفاتيح AI", "AI API keys"), label("مفاتيح Gemini محفوظة محليًا", "Gemini keys stored on this device"))),
             LayoutParams(LayoutParams.MATCH_PARENT, dp(82)).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) },
         )
@@ -2515,7 +2333,6 @@ private val specialColor get() = colors.special
                 "calculator" -> listener.onUiAction("tool", "calculator")
                 "yaman_account" -> listener.onUiAction("yaman_account_open")
                 "translation_keys" -> listener.onUiAction("translation_keys_open")
-                "google_search_url" -> listener.onUiAction("google_search_url_open")
                 "ai_api_keys" -> listener.onUiAction("ai_keys_open")
                 "voice_transcription" -> listener.onUiAction("voice_settings_open")
                 else -> {

@@ -5,7 +5,7 @@ import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.util.Locale
 
-/** Validates the user's HTTP(S) search destination and builds URLs for the in-app WebView. */
+/** Builds the direct Google results URL used by the in-keyboard search WebView. */
 internal object GoogleSearchUrlPolicy {
     const val DEFAULT_URL = "https://www.google.com/"
     const val QUERY_PLACEHOLDER = "{query}"

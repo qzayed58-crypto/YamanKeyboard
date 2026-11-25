@@ -41,7 +41,7 @@ class GoogleSearchSettingsInstrumentedTest {
                 })
                 activity.setContentView(root)
                 root.render(
-                    prefs = KeyboardPreferences(appLanguage = "en", googleSearchUrl = "https://example.com/"),
+                    prefs = KeyboardPreferences(appLanguage = "en"),
                     layout = KeyboardLayouts.english,
                     shift = ShiftState.OFF,
                     enterLabel = "Enter",
@@ -115,7 +115,7 @@ class GoogleSearchSettingsInstrumentedTest {
     }
 
     @Test(timeout = 60_000L)
-    fun searchShowsFourNormalSuggestionsAndTappingOneFillsTheWholeQuery() {
+    fun searchShowsFourSuggestionsAndTappingOneReplacesOnlyTheCurrentWordWithSpacing() {
         val scenario = ActivityScenario.launch(GoogleSearchTestHostActivity::class.java)
         try {
             scenario.onActivity { activity ->
@@ -128,7 +128,7 @@ class GoogleSearchSettingsInstrumentedTest {
                 })
                 activity.setContentView(root)
                 root.render(
-                    prefs = KeyboardPreferences(appLanguage = "en", googleSearchUrl = "https://example.com/"),
+                    prefs = KeyboardPreferences(appLanguage = "en"),
                     layout = KeyboardLayouts.english,
                     shift = ShiftState.OFF,
                     enterLabel = "Enter",
@@ -166,7 +166,11 @@ class GoogleSearchSettingsInstrumentedTest {
                 val suggestion = suggestionRow.getChildAt(1) as TextView
                 root.setGoogleSearchQuery("old query")
                 suggestion.performClick()
-                assertEquals(suggestion.text.toString(), root.googleSearchPanelForTesting?.queryTextForTesting)
+                val expectedQuery = "old ${suggestion.text} "
+                assertEquals("Only the current word should be replaced, followed by one space", expectedQuery,
+                    root.googleSearchPanelForTesting?.queryTextForTesting)
+                assertEquals(expectedQuery.length, root.googleSearchPanelForTesting?.queryInputForTesting?.selectionStart)
+                assertEquals(expectedQuery.length, root.googleSearchPanelForTesting?.queryInputForTesting?.selectionEnd)
                 assertTrue(root.googleSearchPanelForTesting?.queryInputForTesting?.parent != null)
                 root.setGoogleSearchMode(false)
             }
@@ -176,14 +180,13 @@ class GoogleSearchSettingsInstrumentedTest {
     }
 
     @Test(timeout = 60_000L)
-    fun searchUrlIsFourthSettingAndItsEditorKeepsKeyboardAvailable() {
+    fun settingsDoNotExposeACustomSearchUrlAndGoogleRemainsTheDefaultProvider() {
         val scenario = ActivityScenario.launch(GoogleSearchTestHostActivity::class.java)
         try {
             scenario.onActivity { activity ->
-                var lastAction = ""
                 val root = KeyboardRootView(activity, object : KeyboardRootView.Listener {
                     override fun onKey(action: KeyAction) = Unit
-                    override fun onUiAction(action: String, value: String) { lastAction = action }
+                    override fun onUiAction(action: String, value: String) = Unit
                 })
                 activity.setContentView(root)
                 root.render(
@@ -207,21 +210,9 @@ class GoogleSearchSettingsInstrumentedTest {
 
                 val textOrder = mutableListOf<String>()
                 collectText(root, textOrder)
-                val expectedOrder = listOf("Calculator", "Yaman account", "Translation", "Search URL")
-                val positions = expectedOrder.map(textOrder::indexOf)
-                assertTrue("All four setting cards should be rendered: $textOrder", positions.all { it >= 0 })
-                assertTrue("Search URL should follow the first three cards: $textOrder", positions.zipWithNext().all { (a, b) -> a < b })
-
-                val searchTitle = findExactText(root, "Search URL")
-                val settingsCard = ((searchTitle.parent as View).parent as View)
-                settingsCard.performClick()
-                assertEquals("google_search_url_open", lastAction)
-
-                root.setPanel("google_search_url")
-                assertTrue("The URL editor should keep Yaman's keyboard under the field", root.googleSearchUrlEditorKeyboardVisibleForTesting)
-                val input = checkNotNull(root.googleSearchUrlInputForTesting)
-                input.requestFocus()
-                assertTrue("The URL input should accept keyboard input when focused", root.googleSearchUrlInputIsFocused)
+                assertFalse("The custom Search URL setting should no longer appear", textOrder.contains("Search URL"))
+                assertFalse("The Arabic custom search link setting should no longer appear", textOrder.contains("رابط البحث"))
+                assertEquals("https://www.google.com/", GoogleSearchUrlPolicy.DEFAULT_URL)
             }
         } finally {
             runCatching { scenario.close() }

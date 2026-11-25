@@ -6,11 +6,12 @@ import org.junit.Test
 
 class SyncPayloadPolicyTest {
     @Test fun payloadCoversThePersonalizationCategoriesRequestedForSync() {
-        listOf("key_height", "theme", "font_size", "toolbar_order", "google_search_url", "learned_words_ar",
+        listOf("key_height", "theme", "font_size", "toolbar_order", "learned_words_ar",
             "learned_next_words_en", "suppressed_suggestions", "recent_emojis",
             "quran_history", SyncPayloadPolicy.SHORTCUTS_KEY).forEach {
             assertTrue("missing sync personalization key: $it", it in SyncPayloadPolicy.keys)
         }
+        assertFalse("a user-editable Google Search URL must not be synced", "google_search_url" in SyncPayloadPolicy.keys)
     }
 
     @Test fun allowlistNeverIncludesClipboardOrCredentials() {
