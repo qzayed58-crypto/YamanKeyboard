@@ -29,17 +29,20 @@ class EmojiCatalogTest {
         assertEquals(1, emojiGridCellMaxLines(EmojiGridStyle.FLOWER_PAIRS))
     }
 
-    @Test fun ibdaaIsTheFirstCategoryAfterRecentAndUsesFullWidthDecorationRows() {
+    @Test fun ibdaaAndRumoozAreAdjacentAfterRecentAndBeforeFlowers() {
         assertEquals("recent", EmojiCatalog.categories[0].id)
         assertEquals("ibdaa", EmojiCatalog.categories[1].id)
         assertEquals("إبداع", EmojiCatalog.categories[1].nameAr)
+        assertEquals("rumooz", EmojiCatalog.categories[2].id)
+        assertEquals("زخارف", EmojiCatalog.categories[2].nameAr)
+        assertEquals("flowers", EmojiCatalog.categories[3].id)
         assertEquals(1, emojiGridColumnCount(EmojiGridStyle.DECORATIONS))
         assertEquals(8, emojiGridCellMaxLines(EmojiGridStyle.DECORATIONS))
     }
 
-    @Test fun decorationParserKeepsHeadingsAndExactMultilineInsertionPayloads() {
-        val sections = parseIbdaaDecorationSections(
-            "### وجوه بالزهور ###\n✿(◕‿◕)✿\n\n    ╔══╗\n    ║  ║\n    ╚══╝\n\n### فواصل وزخارف ###\n┈┈ ✿ ┈┈",
+    @Test fun decorationParserSkipsPreambleAndKeepsExactMultilineInsertionPayloads() {
+        val sections = parseDecorationSections(
+            "1000 زخرفة ووجوه رموز — انسخ ما يعجبك\n==============================\n\n### وجوه بالزهور ###\n✿(◕‿◕)✿\n\n    ╔══╗\n    ║  ║\n    ╚══╝\n\n### فواصل وزخارف ###\n┈┈ ✿ ┈┈",
         )
 
         assertEquals(listOf("وجوه بالزهور", "فواصل وزخارف"), sections.map { it.heading })

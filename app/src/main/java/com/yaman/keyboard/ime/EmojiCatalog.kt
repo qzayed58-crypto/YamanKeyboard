@@ -75,7 +75,7 @@ fun spacedEmojiSequence(value: String): String {
     return clusters.joinToString(" ")
 }
 
-internal fun parseIbdaaDecorationSections(text: String): List<EmojiSection> {
+internal fun parseDecorationSections(text: String): List<EmojiSection> {
     val sections = mutableListOf<EmojiSection>()
     val items = mutableListOf<EmojiItem>()
     val itemLines = mutableListOf<String>()
@@ -90,8 +90,10 @@ internal fun parseIbdaaDecorationSections(text: String): List<EmojiSection> {
 
     fun finishSection() {
         finishItem()
-        if (items.isNotEmpty()) {
+        if (heading.isNotBlank() && items.isNotEmpty()) {
             sections += EmojiSection(heading, EmojiGridStyle.DECORATIONS, items.toList())
+            items.clear()
+        } else if (heading.isBlank()) {
             items.clear()
         }
     }
@@ -119,6 +121,7 @@ class EmojiCatalog private constructor(private val groups: Map<String, List<Emoj
         val categories = listOf(
             EmojiCategory("recent", "🕘", "الأخيرة", "Recent"),
             EmojiCategory("ibdaa", "✿", "إبداع", "Ibdaa"),
+            EmojiCategory("rumooz", "✧", "زخارف", "Decorations"),
             EmojiCategory("flowers", "🌹", "الزهور", "Flowers"),
             EmojiCategory("hearts", "♡", "القلوب", "Hearts"),
             EmojiCategory("brackets", "【】", "الأقواس", "Brackets"),
@@ -152,11 +155,16 @@ class EmojiCatalog private constructor(private val groups: Map<String, List<Emoj
                 }
             }.getOrDefault(emptyMap())
             val allGroups = groups.toMutableMap()
-            runCatching {
-                context.assets.open("ibdaa_decorations.txt").bufferedReader().use { it.readText() }
-            }.getOrNull()?.let { text ->
-                val decorations = parseIbdaaDecorationSections(text)
-                if (decorations.isNotEmpty()) allGroups["ibdaa"] = decorations
+            listOf(
+                "ibdaa" to "ibdaa_decorations.txt",
+                "rumooz" to "rumooz_decorations.txt",
+            ).forEach { (category, assetName) ->
+                runCatching {
+                    context.assets.open(assetName).bufferedReader().use { it.readText() }
+                }.getOrNull()?.let { text ->
+                    val decorations = parseDecorationSections(text)
+                    if (decorations.isNotEmpty()) allGroups[category] = decorations
+                }
             }
             return EmojiCatalog(allGroups)
         }
