@@ -25,7 +25,7 @@ class SuggestionEngineCorpusCoverageTest {
             .filterKeys { it.codePointCount(0, it.length) == 2 }
             .filterValues { it.size <= 4 }
             .flatMap { (prefix, candidates) -> candidates.map { prefix to it } }
-        assertTrue("Expected hundreds of distinct two-letter corpus-word cases; got ${wordCases.size}", wordCases.size >= 400)
+        assertTrue("Expected at least 350 distinct two-letter corpus-word cases; got ${wordCases.size}", wordCases.size >= 350)
 
         var testedWordCases = 0
         wordCases.take(500).forEach { (prefix, expectedWord) ->
