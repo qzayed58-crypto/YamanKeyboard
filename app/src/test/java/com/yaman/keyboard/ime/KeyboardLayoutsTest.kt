@@ -185,17 +185,17 @@ class KeyboardLayoutsTest {
         }
     }
 
-    @Test fun bracketPairsKeepClosingThenOpeningOrderInEveryLanguageAndSymbolPage() {
+    @Test fun bracketPairsKeepOpeningThenClosingOrderInEveryLanguageAndSymbolPage() {
         listOf(Lang.EN, Lang.AR).forEach { language ->
             val primary = KeyboardLayouts.symbolsFor(language)
             val primaryShifted = KeyboardLayouts.symbolsFor(language, shifted = true)
-            assertEquals(listOf(")", "("), primary.rows[2].takeLast(2).map { (it.action as KeyAction.Text).text })
-            assertEquals(listOf("}", "{"), primaryShifted.rows[2].takeLast(2).map { (it.action as KeyAction.Text).text })
+            assertEquals(listOf("(", ")"), primary.rows[2].takeLast(2).map { (it.action as KeyAction.Text).text })
+            assertEquals(listOf("{", "}"), primaryShifted.rows[2].takeLast(2).map { (it.action as KeyAction.Text).text })
 
             val secondary = KeyboardLayouts.symbolsFor(language, page = 1)
-            assertEquals(listOf("}", "{", "]", "[", ">", "<"), secondary.rows[2].take(6).map { (it.action as KeyAction.Text).text })
+            assertEquals(listOf("{", "}", "[", "]", "<", ">"), secondary.rows[2].take(6).map { (it.action as KeyAction.Text).text })
             val secondaryShifted = KeyboardLayouts.symbolsFor(language, page = 1, shifted = true)
-            assertEquals(listOf("】", "【", "」", "「", "›", "‹"), secondaryShifted.rows[2].take(6).map { (it.action as KeyAction.Text).text })
+            assertEquals(listOf("【", "】", "「", "」", "‹", "›"), secondaryShifted.rows[2].take(6).map { (it.action as KeyAction.Text).text })
         }
     }
 
@@ -211,8 +211,8 @@ class KeyboardLayoutsTest {
         assertEquals("؛", textAt(arabic, 2, 3))
         assertEquals("/", textAt(english, 2, 7))
         assertEquals("\\", textAt(arabic, 2, 7))
-        assertEquals(listOf(")", "("), (8..9).map { textAt(english, 2, it) })
-        assertEquals(listOf(")", "("), (8..9).map { textAt(arabic, 2, it) })
+        assertEquals(listOf("(", ")"), (8..9).map { textAt(english, 2, it) })
+        assertEquals(listOf("(", ")"), (8..9).map { textAt(arabic, 2, it) })
         assertEquals(KeyAction.Space, english.rows.last()[3].action)
         assertEquals(KeyAction.Space, arabic.rows.last()[3].action)
     }

@@ -172,13 +172,13 @@ object KeyboardLayouts {
                 ch(if (shifted) "”" else "\""),
                 ch(if (shifted) if (arabic) "٬" else "٫" else "٫"),
                 ch(if (shifted) if (arabic) "/" else "\\" else if (arabic) "\\" else "/"),
-                ch(if (shifted) "}" else ")", listOf("]", "}", ">", "»", "】", "」", "❩", "﴿")),
                 ch(if (shifted) "{" else "(", listOf("[", "{", "<", "«", "【", "「", "❨", "﴾")),
+                ch(if (shifted) "}" else ")", listOf("]", "}", ">", "»", "】", "」", "❩", "﴿")),
             )
         } else if (shifted) {
-            listOf(ch("】"), ch("【"), ch("」"), ch("「"), ch("›"), ch("‹"), ch("↖"), ch("↗"), ch("↙"), ch("↘"))
+            listOf(ch("【"), ch("】"), ch("「"), ch("」"), ch("‹"), ch("›"), ch("↖"), ch("↗"), ch("↙"), ch("↘"))
         } else {
-            listOf(ch("}"), ch("{"), ch("]"), ch("["), ch(">"), ch("<"), ch("←"), ch("↑"), ch("↓"), ch("→"))
+            listOf(ch("{"), ch("}"), ch("["), ch("]"), ch("<"), ch(">"), ch("←"), ch("↑"), ch("↓"), ch("→"))
         }
         val operators = if (symbolPage == 0) {
             if (shifted) listOf(ch("_"), ch("−"), ch("≠"), ch("±"), ch("•"), ch("‰"), ch("©"))
