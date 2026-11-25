@@ -197,6 +197,39 @@ class GoogleSearchPanelViewInstrumentedTest {
     }
 
     @Test(timeout = 30_000L)
+    fun structuredGoogleExtractionPayloadParsesResultsAndOnlyAllowsSecureRetryRoute() {
+        val scenario = ActivityScenario.launch(GoogleSearchTestHostActivity::class.java)
+        var panel: GoogleSearchPanelView? = null
+        try {
+            scenario.onActivity { activity ->
+                val view = GoogleSearchPanelView(activity, onReturnToKeyboard = {})
+                panel = view
+                activity.setContentView(view)
+                val retryUrl = "https://www.google.com/httpservice/retry/enablejs?sei=abc123"
+                val summary = view.extractionSummaryForTesting(
+                    """{"results":[{"title":"A result","url":"https://example.org/","snippet":"A snippet"}],"enableJsRetryUrl":"$retryUrl"}""",
+                )
+                assertEquals(1, summary.first)
+                assertEquals(retryUrl, summary.second)
+
+                val resultHtml = view.resultsPageHtmlForTesting(
+                    """{"results":[{"title":"A result","url":"https://example.org/","snippet":"A snippet"}],"enableJsRetryUrl":"$retryUrl"}""",
+                )
+                assertTrue(resultHtml.contains("A result"))
+                assertFalse(resultHtml.contains("لم تظهر نتائج قابلة للعرض"))
+                assertTrue(view.isGoogleEnableJsRetryUrlForTesting(retryUrl))
+                assertTrue(view.isGoogleEnableJsRetryUrlForTesting("https://google.com/httpservice/retry/enablejs?sei=x"))
+                assertFalse(view.isGoogleEnableJsRetryUrlForTesting("http://www.google.com/httpservice/retry/enablejs?sei=x"))
+                assertFalse(view.isGoogleEnableJsRetryUrlForTesting("https://google.com/search?q=test"))
+                assertFalse(view.isGoogleEnableJsRetryUrlForTesting("https://google.com.evil.invalid/httpservice/retry/enablejs"))
+            }
+        } finally {
+            panel?.let { view -> runCatching { scenario.onActivity { view.destroy() } } }
+            runCatching { scenario.close() }
+        }
+    }
+
+    @Test(timeout = 30_000L)
     fun blankSubmissionLeavesSearchPanelEmptyUntilAQueryIsEntered() {
         val scenario = ActivityScenario.launch(GoogleSearchTestHostActivity::class.java)
         var panel: GoogleSearchPanelView? = null

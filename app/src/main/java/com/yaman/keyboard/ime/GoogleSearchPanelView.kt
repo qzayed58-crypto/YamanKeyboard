@@ -21,8 +21,11 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import org.json.JSONArray
+import org.json.JSONObject
 import org.json.JSONTokener
 import java.util.Locale
+
+private const val GOOGLE_RESULTS_EXTRACTION_DELAY_MS = 1_800L
 
 /** Active state for the in-keyboard search panel. */
 internal object GoogleSearchSession {
@@ -55,6 +58,7 @@ internal class GoogleSearchPanelView(
     private var sanitizingProviderPage = false
     private var sanitizedResultsDocumentLoading = false
     private var searchRequestToken = 0
+    private var enableJavaScriptRetryAttempted = false
     private var activeSearchUri: Uri? = null
     private var googleSignInRestrictionShown = false
     private val queryInput: EditText
@@ -90,24 +94,14 @@ internal class GoogleSearchPanelView(
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density + 0.5f).toInt()
 
+    private data class SearchPageExtraction(val results: JSONArray, val enableJsRetryUrl: String?)
+
     private val extractSearchResultsScript = """
         (() => {
-          const selectors = ['#search .MjjYud', '#rso .MjjYud', '#search .g', '#rso .g', 'main article'];
-          const nodes = [];
-          const seenNodes = new Set();
-          for (const selector of selectors) {
-            document.querySelectorAll(selector).forEach((node) => {
-              if (node.querySelector('h3') && !seenNodes.has(node)) {
-                seenNodes.add(node);
-                nodes.push(node);
-              }
-            });
-          }
           const results = [];
           const seenUrls = new Set();
-          for (const node of nodes) {
-            const heading = node.querySelector('h3');
-            const anchor = heading ? heading.closest('a[href]') : null;
+          for (const heading of document.querySelectorAll('h3')) {
+            const anchor = heading.closest('a[href]');
             if (!anchor) continue;
             let parsedUrl;
             try { parsedUrl = new URL(anchor.href); } catch (_) { continue; }
@@ -118,25 +112,40 @@ internal class GoogleSearchPanelView(
               }
             }
             if (!/^https?:$/.test(parsedUrl.protocol)) continue;
-            if (/google\.com$/i.test(parsedUrl.hostname) && parsedUrl.pathname === '/search') continue;
+            if (/(^|\.)google\.com$/i.test(parsedUrl.hostname)) continue;
             const resultUrl = parsedUrl.href;
             if (seenUrls.has(resultUrl)) continue;
             seenUrls.add(resultUrl);
-            const snippetNode = node.querySelector('.VwiC3b, .aCOpRe, .IsZvec, .s3v9rd');
+            let node = heading.closest('.MjjYud, .g, article');
+            if (!node) {
+              node = heading.parentElement;
+              for (let depth = 0; node && depth < 4 && !node.querySelector('a[href]'); depth++) node = node.parentElement;
+            }
+            const snippetNode = node ? node.querySelector('.VwiC3b, .aCOpRe, .IsZvec, .s3v9rd') : null;
             let snippet = (snippetNode ? snippetNode.innerText : '').trim();
-            if (!snippet) {
+            if (!snippet && node) {
               const clone = node.cloneNode(true);
               clone.querySelectorAll('h3, a, button, script, style, cite').forEach((part) => part.remove());
               snippet = (clone.innerText || '').trim();
             }
-            results.push({
-              title: (heading.innerText || heading.textContent || '').trim(),
-              url: resultUrl,
-              snippet: snippet.replace(/\s+/g, ' ').trim()
-            });
+            const title = (heading.innerText || heading.textContent || '').trim();
+            if (!title) continue;
+            results.push({ title, url: resultUrl, snippet: snippet.replace(/\s+/g, ' ').trim() });
             if (results.length >= 8) break;
           }
-          return results;
+          let enableJsRetryUrl = null;
+          if (results.length === 0) {
+            for (const link of document.querySelectorAll('a[href]')) {
+              try {
+                const target = new URL(link.href);
+                if (/(^|\.)google\.com$/i.test(target.hostname) && target.pathname === '/httpservice/retry/enablejs') {
+                  enableJsRetryUrl = target.href;
+                  break;
+                }
+              } catch (_) {}
+            }
+          }
+          return { results, enableJsRetryUrl };
         })()
     """.trimIndent()
 
@@ -276,21 +285,39 @@ internal class GoogleSearchPanelView(
                         return
                     }
                     val pageUri = url?.let(Uri::parse) ?: return
-                    if (!isActiveSearchResultsPage(pageUri) || sanitizingProviderPage) return
+                    if ((!isActiveSearchResultsPage(pageUri) && !isGoogleEnableJavaScriptRetryUri(pageUri)) || sanitizingProviderPage) return
                     sanitizingProviderPage = true
                     val requestToken = searchRequestToken
-                    activeView.evaluateJavascript(extractSearchResultsScript) { serializedResults ->
-                        if (destroyed || requestToken != searchRequestToken) return@evaluateJavascript
-                        val resultsHtml = buildResultsPage(serializedResults)
-                        sanitizedResultsDocumentLoading = true
-                        activeView.loadDataWithBaseURL(
-                            activeSearchUri?.toString() ?: url,
-                            resultsHtml,
-                            "text/html",
-                            "UTF-8",
-                            null,
-                        )
-                    }
+                    activeView.postDelayed({
+                        if (destroyed || requestToken != searchRequestToken) return@postDelayed
+                        val currentUri = activeView.url?.let(Uri::parse) ?: pageUri
+                        if (!isActiveSearchResultsPage(currentUri) && !isGoogleEnableJavaScriptRetryUri(currentUri)) {
+                            sanitizingProviderPage = false
+                            return@postDelayed
+                        }
+                        activeView.evaluateJavascript(extractSearchResultsScript) { serializedResults ->
+                            if (destroyed || requestToken != searchRequestToken) return@evaluateJavascript
+                            val extraction = parseSearchPageExtraction(serializedResults)
+                            val retryUri = extraction.enableJsRetryUrl?.let { runCatching { Uri.parse(it) }.getOrNull() }
+                            if (extraction.results.length() == 0 && !enableJavaScriptRetryAttempted &&
+                                retryUri != null && isGoogleEnableJavaScriptRetryUri(retryUri)
+                            ) {
+                                enableJavaScriptRetryAttempted = true
+                                sanitizingProviderPage = false
+                                activeView.loadUrl(retryUri.toString())
+                                return@evaluateJavascript
+                            }
+                            val resultsHtml = buildResultsPage(extraction.results.toString())
+                            sanitizedResultsDocumentLoading = true
+                            activeView.loadDataWithBaseURL(
+                                activeSearchUri?.toString() ?: url,
+                                resultsHtml,
+                                "text/html",
+                                "UTF-8",
+                                null,
+                            )
+                        }
+                    }, GOOGLE_RESULTS_EXTRACTION_DELAY_MS)
                 }
             }
         }
@@ -379,14 +406,42 @@ internal class GoogleSearchPanelView(
 
     private fun isGoogleHost(host: String): Boolean = host == "google.com" || host.endsWith(".google.com")
 
+    private fun isGoogleEnableJavaScriptRetryUri(uri: Uri): Boolean {
+        val scheme = uri.scheme.orEmpty().lowercase(Locale.ROOT)
+        val host = uri.host.orEmpty().lowercase(Locale.ROOT)
+        return scheme == "https" && isGoogleHost(host) && uri.path == "/httpservice/retry/enablejs"
+    }
+
+    internal fun isGoogleEnableJsRetryUrlForTesting(url: String): Boolean = runCatching {
+        isGoogleEnableJavaScriptRetryUri(Uri.parse(url))
+    }.getOrDefault(false)
+
+    private fun parseSearchPageExtraction(serialized: String?): SearchPageExtraction {
+        val raw = serialized?.takeIf { it.isNotBlank() && it != "null" } ?: "[]"
+        val firstValue = runCatching { JSONTokener(raw).nextValue() }.getOrNull()
+        val value = if (firstValue is String) {
+            runCatching { JSONTokener(firstValue).nextValue() }.getOrNull()
+        } else {
+            firstValue
+        }
+        return when (value) {
+            is JSONObject -> SearchPageExtraction(
+                results = value.optJSONArray("results") ?: JSONArray(),
+                enableJsRetryUrl = value.optString("enableJsRetryUrl")
+                    .takeIf { it.isNotBlank() && it != "null" },
+            )
+            is JSONArray -> SearchPageExtraction(value, null)
+            else -> SearchPageExtraction(JSONArray(), null)
+        }
+    }
+
+    internal fun extractionSummaryForTesting(serialized: String?): Pair<Int, String?> {
+        val extraction = parseSearchPageExtraction(serialized)
+        return extraction.results.length() to extraction.enableJsRetryUrl
+    }
+
     private fun buildResultsPage(serializedResults: String?): String {
-        val results = runCatching {
-            when (val parsed = JSONTokener(serializedResults?.takeIf { it.isNotBlank() && it != "null" } ?: "[]").nextValue()) {
-                is JSONArray -> parsed
-                is String -> JSONArray(parsed)
-                else -> JSONArray()
-            }
-        }.getOrElse { JSONArray() }
+        val results = parseSearchPageExtraction(serializedResults).results
         val cards = buildString {
             repeat(results.length()) { index ->
                 val result = results.optJSONObject(index) ?: return@repeat
@@ -562,6 +617,7 @@ internal class GoogleSearchPanelView(
         resultsReady = false
         sanitizingProviderPage = false
         sanitizedResultsDocumentLoading = false
+        enableJavaScriptRetryAttempted = false
         hasSubmittedSearch = true
         searchWebView.stopLoading()
         setKeyboardVisible(false)
