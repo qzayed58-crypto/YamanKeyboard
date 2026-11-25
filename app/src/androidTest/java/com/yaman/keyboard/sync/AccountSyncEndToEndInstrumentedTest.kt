@@ -193,7 +193,7 @@ class AccountSyncEndToEndInstrumentedTest {
             val afterManual = checkNotNull(remoteSyncRecord(checkNotNull(store.read())))
             assertEquals("No-change manual sync must not write to the cloud", beforeManual.optString("updated_at"), afterManual.optString("updated_at"))
             assertTrue(SyncMerge.equivalent(beforeManual.getJSONObject("payload"), afterManual.getJSONObject("payload")))
-            testKeyStore.delete(accountBKeyId)
+            keyStore.delete(accountBKeyId)
             previousKeyIdB?.let(keyStore::select)
             assertNotNull("B should read its own row", remotePayload(sessionB))
             assertNull("RLS must hide A's row from B", remotePayload(sessionB, sessionA.userId))
