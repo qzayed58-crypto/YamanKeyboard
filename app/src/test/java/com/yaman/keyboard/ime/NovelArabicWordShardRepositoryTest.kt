@@ -73,7 +73,7 @@ class NovelArabicWordShardRepositoryTest {
     }
 
     @Test
-    fun novelWordIsNotForcedWhenBaselineCorpusAlreadyHasFourMatches() {
+    fun novelWordFillsRemainingSlotWhenBaselineCorpusAlreadyHasFourMatches() {
         val path = "novel_words_ar/two/0627_0628.txt.gz"
         val assets = mapOf(path to gzipLines(listOf("إبراهيم")))
         val repository = NovelArabicWordShardRepository { ByteArrayInputStream(assets.getValue(it)) }
@@ -85,7 +85,8 @@ class NovelArabicWordShardRepositoryTest {
         val suggestions = engine.suggest(prefix = "أب", beforeWord = "", language = Lang.AR, maxSuggestions = 7)
 
         assertTrue(suggestions.containsAll(listOf("أبجد", "أبصار", "أبناء", "أبراج")))
-        assertTrue(!suggestions.contains("إبراهيم"))
+        assertEquals(listOf("أبجد", "أبصار", "أبناء", "أبراج"), suggestions.take(4))
+        assertTrue(suggestions.contains("إبراهيم"))
     }
 
     @Test
@@ -107,6 +108,28 @@ class NovelArabicWordShardRepositoryTest {
         )
 
         assertEquals("أبناء", suggestions.first())
+    }
+
+    @Test
+    fun matchingNovelPrefixFillsSevenSlotsAndLongerMismatchingPrefixReturnsNone() {
+        val words = listOf("أبرار", "أبراج", "أبصار", "أبناء", "أبجد", "أبهر", "أبلة", "أبكم")
+        val path = "novel_words_ar/two/0627_0628.txt.gz"
+        val assets = mapOf(path to gzipLines(words))
+        val repository = NovelArabicWordShardRepository { ByteArrayInputStream(assets.getValue(it)) }
+        val engine = SuggestionEngine.defaultForTests(novelArabicWords = repository)
+
+        val broadPrefix = engine.suggest(prefix = "أب", beforeWord = "", language = Lang.AR, maxSuggestions = 7)
+        assertEquals(7, broadPrefix.size)
+        assertTrue(broadPrefix.all { normalizeArabicSuggestionPrefix(it).startsWith(normalizeArabicSuggestionPrefix("أب")) })
+
+        val narrowerPrefix = engine.suggest(prefix = "أبر", beforeWord = "", language = Lang.AR, maxSuggestions = 7)
+        assertEquals(listOf("أبرار", "أبراج"), narrowerPrefix)
+
+        val unknownPrefix = engine.suggest(prefix = "أبز", beforeWord = "", language = Lang.AR, maxSuggestions = 7)
+        assertTrue(unknownPrefix.isEmpty())
+
+        val afterBackspace = engine.suggest(prefix = "أب", beforeWord = "", language = Lang.AR, maxSuggestions = 7)
+        assertEquals(broadPrefix, afterBackspace)
     }
 
     private fun gzipLines(lines: List<String>): ByteArray {

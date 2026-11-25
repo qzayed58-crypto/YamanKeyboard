@@ -30,6 +30,7 @@ class SuggestionEngine private constructor(
         suppressedCandidates: Set<String> = emptySet(),
     ): List<String> {
         val p = prefix.lowercase(Locale.ROOT)
+        val suggestionLimit = maxSuggestions.coerceIn(1, 7)
         val words = if (language == Lang.AR) arabicWords else englishWords
         val corpusWords = if (language == Lang.AR) arabicCorpusWords else emptyList()
         val nextWords = if (language == Lang.AR) arabicNextWords else englishNextWords
@@ -49,6 +50,7 @@ class SuggestionEngine private constructor(
         val dialectRemainderKeys = linkedSetOf<String>()
         val recentContextKeys = linkedSetOf<String>()
         val corpusResultKeys = linkedSetOf<String>()
+        val novelResultKeys = linkedSetOf<String>()
 
         fun add(
             word: String,
@@ -84,6 +86,14 @@ class SuggestionEngine private constructor(
             if (candidate in corpusResultKeys || corpusResultKeys.size >= MAX_ARABIC_CORPUS_SUGGESTIONS) return
             if (isLearnableSuggestionWord(candidate, Lang.AR) && add(candidate, score, allowRepeat = allowRepeat)) {
                 corpusResultKeys += candidate
+            }
+        }
+
+        fun addNovelCandidate(word: String, score: Double) {
+            val candidate = word.trim().lowercase(Locale.ROOT)
+            if (candidate in corpusResultKeys || candidate in novelResultKeys || novelResultKeys.size >= suggestionLimit) return
+            if (isLearnableSuggestionWord(candidate, Lang.AR) && add(candidate, score)) {
+                novelResultKeys += candidate
             }
         }
 
@@ -208,7 +218,7 @@ class SuggestionEngine private constructor(
                 .filterNot { it.lowercase(Locale.ROOT) in suppressedCandidates }
                 .forEachIndexed { index, word -> addCorpusCandidate(word, 120.0 - index * 0.001) }
 
-            val novelCapacity = (MAX_ARABIC_CORPUS_SUGGESTIONS - corpusResultKeys.size).coerceAtLeast(0)
+            val novelCapacity = suggestionLimit
             if (language == Lang.AR && novelCapacity > 0) {
                 arabicNovelWords?.candidatesForPrefix(
                     prefix = p,
@@ -216,8 +226,8 @@ class SuggestionEngine private constructor(
                     excludedWords = suppressedCandidates + corpusResultKeys,
                 ).orEmpty().forEachIndexed { index, word ->
                     // Existing corpus words remain authoritative. Novel candidates
-                    // can fill unused corpus capacity but never displace them.
-                    addCorpusCandidate(word, 100.0 - index * 0.001)
+                    // fill only the remaining row after ranked personal/baseline items.
+                    addNovelCandidate(word, 100.0 - index * 0.001)
                 }
             }
 
@@ -260,7 +270,7 @@ class SuggestionEngine private constructor(
             }
         }
 
-        val limit = maxSuggestions.coerceIn(1, 7)
+        val limit = suggestionLimit
         val sortedEntries = scores.entries.sortedWith(
             compareByDescending<Map.Entry<String, Double>> { priorities[it.key] ?: 0 }
                 .thenByDescending { it.value },
@@ -283,16 +293,20 @@ class SuggestionEngine private constructor(
                 recentEntries + favoriteEntries + alternativeWords + alternativePhrases + dialectRemainders.take(1)
             }
         } else sortedEntries)
-        val orderedEntries = if (language == Lang.AR && corpusResultKeys.isNotEmpty()) {
-            val personalSlots = if (limit >= 7) 3 else if (limit >= 4) 2 else 1
-            val personalEntries = rankedEntries.filter { (priorities[it.key] ?: 0) >= 3 }.take(personalSlots)
+        val orderedEntries = if (language == Lang.AR && (corpusResultKeys.isNotEmpty() || novelResultKeys.isNotEmpty())) {
+            val personalEntries = rankedEntries.filter { (priorities[it.key] ?: 0) >= 3 }.take(limit)
             val selectedPersonal = personalEntries.mapTo(linkedSetOf()) { it.key }
             val corpusEntries = rankedEntries
                 .filter { it.key in corpusResultKeys && it.key !in selectedPersonal }
                 .take(MAX_ARABIC_CORPUS_SUGGESTIONS)
             val selectedCorpus = corpusEntries.mapTo(linkedSetOf()) { it.key }
-            personalEntries + corpusEntries + rankedEntries.filter {
-                it.key !in selectedPersonal && it.key !in selectedCorpus
+            val remainingNovelSlots = (limit - personalEntries.size - corpusEntries.size).coerceAtLeast(0)
+            val novelEntries = rankedEntries
+                .filter { it.key in novelResultKeys && it.key !in selectedPersonal && it.key !in selectedCorpus }
+                .take(remainingNovelSlots)
+            val selectedNovel = novelEntries.mapTo(linkedSetOf()) { it.key }
+            personalEntries + corpusEntries + novelEntries + rankedEntries.filter {
+                it.key !in selectedPersonal && it.key !in selectedCorpus && it.key !in selectedNovel
             }
         } else rankedEntries
         return orderedEntries.take(limit).map {
