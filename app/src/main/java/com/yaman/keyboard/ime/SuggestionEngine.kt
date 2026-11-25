@@ -259,7 +259,7 @@ class SuggestionEngine private constructor(
         if (enabled) learned.forEach { (word, count) ->
             val normalized = word.lowercase(Locale.ROOT)
             if (startsWithSuggestionPrefix(normalized, p, language) && (p.isNotEmpty() || count >= 2)) {
-                val prefixScore = if (language == Lang.AR) 2500.0 else 2500.0 + count.coerceAtMost(100) * 6.0
+                val prefixScore = 2500.0 + count.coerceAtMost(100) * 6.0
                 add(normalized, if (p.isNotEmpty()) prefixScore else 1000.0 + count.coerceAtMost(100) * 6.0, priority = 3, allowPersonalWords = true)
             }
         }

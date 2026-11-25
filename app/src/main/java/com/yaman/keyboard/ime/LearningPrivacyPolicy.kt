@@ -11,9 +11,16 @@ internal object LearningPrivacyPolicy {
     )
     private val longTokenCandidate = Regex("""\b[A-Za-z0-9_+/-]{18,}={0,2}\b""")
     private val longAlphabeticCandidate = Regex("""\b[A-Za-z]{16,}\b""")
+    private val bidiFormattingControls = setOf(
+        '\u061C', '\u200E', '\u200F', '\u202A', '\u202B', '\u202C', '\u202D', '\u202E',
+        '\u2066', '\u2067', '\u2068', '\u2069',
+    )
+    private val trailingWordRegex = Regex("[\\p{L}][\\p{L}\\p{M}'’]*$")
+
+    data class CompletedWordAtCursor(val word: String, val contextBefore: String)
 
     fun sanitizeForLearning(text: String): String {
-        var result = text
+        var result = text.filterNot { it in bidiFormattingControls }
             .replace(credentialAssignment, " ")
             .replace(bearerCredential, " ")
             .replace(knownApiKey, " ")
@@ -33,6 +40,12 @@ internal object LearningPrivacyPolicy {
             if ((hasLower && hasInternalUpper) || token.length >= 24) " " else token
         }
         return result
+    }
+
+    fun completedWordAtCursor(text: String): CompletedWordAtCursor? {
+        val safeText = sanitizeForLearning(text)
+        val match = trailingWordRegex.find(safeText) ?: return null
+        return CompletedWordAtCursor(match.value, safeText.dropLast(match.value.length))
     }
 
     fun containsCredentialLikeText(text: String): Boolean =

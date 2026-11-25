@@ -32,4 +32,20 @@ class InputPrivacyTest {
         assertFalse(isPlainLearningText("مرحبا1", Lang.AR))
         assertFalse(isPlainLearningText("مرحبا!", Lang.AR))
     }
+
+    @Test fun completedArabicWordSurvivesDirectionalMarksAndKeepsDiacriticsDistinct() {
+        val plain = "لآدم"
+        val vocalized = "لآدَم"
+        assertTrue(isPlainLearningText(plain, Lang.AR))
+        assertTrue(isPlainLearningText(vocalized, Lang.AR))
+        assertTrue(isLearnableSuggestionWord(plain, Lang.AR))
+        assertTrue(isLearnableSuggestionWord(vocalized, Lang.AR))
+        assertTrue(LearningPrivacyPolicy.sanitizeForLearning(plain) == plain)
+        assertTrue(LearningPrivacyPolicy.sanitizeForLearning(vocalized) == vocalized)
+        assertTrue(plain != vocalized)
+
+        val completed = LearningPrivacyPolicy.completedWordAtCursor("تراب\u200F $plain\u200F")
+        assertTrue(completed?.word == plain)
+        assertTrue(completed?.contextBefore == "تراب ")
+    }
 }

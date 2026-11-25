@@ -148,6 +148,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private val mainHandler = Handler(Looper.getMainLooper())
     private lateinit var clipboard: ClipboardManager
     private val clipboardSuggestionState = ClipboardSuggestionState()
+    private var clipboardSuggestionExpiry: Runnable? = null
     private var lastClipboardFingerprint: String? = null
     private val clipboardChangedListener = ClipboardManager.OnPrimaryClipChangedListener {
         handlePrimaryClipboardChanged()
@@ -339,6 +340,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         val sensitiveEditor = isSensitiveInputType(info.inputType)
         capturePrimaryClip(updateSuggestion = false, inputIsSensitive = sensitiveEditor)
         clipboardSuggestionState.onKeyboardAppeared(allowSuggestion = !sensitiveEditor)
+        if (clipboardSuggestionState.visibleText == null) clearClipboardSuggestionExpiry()
         refresh()
     }
 
@@ -377,6 +379,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     override fun onFinishInputView(finishingInput: Boolean) {
         harakat = false
         clipboardSuggestionState.onKeyboardDismissed()
+        clearClipboardSuggestionExpiry()
         if (GoogleSearchSession.active) closeGoogleSearch(refreshUi = false)
         if (activePanel == "ai") {
             cancelAiRequest()
@@ -404,6 +407,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
 
     override fun onDestroy() {
         imeDestroyed = true
+        clearClipboardSuggestionExpiry()
         runCatching { clipboard.removePrimaryClipChangedListener(clipboardChangedListener) }
         YamanSync.onRestoreApplied(null)
         stopDictation(refreshUi = false)
@@ -442,6 +446,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         if (action is KeyAction.Text && action.text in KeyboardLayouts.harakatMarks) {
             harakat = false
         }
+        discardIgnoredClipboardSuggestion()
         if (root?.voiceApiKeyInputFocused == true) {
             root?.handleVoiceApiKeyInput(action)
             refresh()
@@ -851,6 +856,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     }
 
     override fun onUiAction(action: String, value: String) {
+        if (action != "clipboard_suggestion") discardIgnoredClipboardSuggestion()
         var showOfflineNotice = false
         val leavesVoiceDestination = (action == "tool" && value != "mic") || action == "ai_close" ||
             action == "translation_clear" || action == "close_panel" || action == "google_search_close"
@@ -1137,6 +1143,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             }
             "clipboard_suggestion" -> {
                 clipboardSuggestionState.onPasted()
+                clearClipboardSuggestionExpiry()
                 if (root?.insertClipboardTextIntoOpenApiKeyField(value) != true && !isSensitiveInput()) {
                     suggestionSuppression.resetManualProgress()
                     val input = currentInputConnection
@@ -1525,10 +1532,8 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     }
 
     private fun rememberLastWordBeforeCursor(before: String) {
-        val safeBefore = LearningPrivacyPolicy.sanitizeForLearning(before)
-        val match = Regex("[\\p{L}][\\p{L}\\p{M}'’]*$").find(safeBefore) ?: return
-        val contextBefore = safeBefore.dropLast(match.value.length)
-        remember(match.value, contextBefore)
+        val completed = LearningPrivacyPolicy.completedWordAtCursor(before) ?: return
+        remember(completed.word, completed.contextBefore)
     }
 
     private fun learnAiPromptDraft(prompt: String, includeFinalWord: Boolean) {
@@ -2647,6 +2652,28 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private fun visibleClips(): List<ClipEntry> = clips.sortedWith(compareByDescending<ClipEntry> { it.pinned }.thenByDescending { it.time })
     private fun clipAt(index: Int?): ClipEntry? = index?.let { visibleClips().getOrNull(it) }
 
+    private fun clearClipboardSuggestionExpiry() {
+        clipboardSuggestionExpiry?.let(mainHandler::removeCallbacks)
+        clipboardSuggestionExpiry = null
+    }
+
+    private fun scheduleClipboardSuggestionExpiry() {
+        clearClipboardSuggestionExpiry()
+        val delayMillis = clipboardSuggestionState.millisUntilExpiry() ?: return
+        val expiry = Runnable {
+            clipboardSuggestionExpiry = null
+            if (clipboardSuggestionState.expireIfStale() && !imeDestroyed && isInputViewShown) refresh()
+        }
+        clipboardSuggestionExpiry = expiry
+        mainHandler.postDelayed(expiry, delayMillis)
+    }
+
+    private fun discardIgnoredClipboardSuggestion() {
+        if (clipboardSuggestionState.visibleText == null) return
+        clipboardSuggestionState.onSuggestionIgnored()
+        clearClipboardSuggestionExpiry()
+    }
+
     private fun handlePrimaryClipboardChanged() {
         if (Looper.myLooper() != Looper.getMainLooper()) {
             mainHandler.post { handlePrimaryClipboardChanged() }
@@ -2668,6 +2695,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         fun invalidateSuggestion() {
             lastClipboardFingerprint = null
             clipboardSuggestionState.onClipboardUnavailable()
+            clearClipboardSuggestionExpiry()
         }
         if (inputIsSensitive) {
             invalidateSuggestion()
@@ -2708,13 +2736,21 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             if (historyChanged) saveClips()
 
             val timestamp = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) description.timestamp else 0L
+            val ageAtObservationMillis = if (timestamp > 0L) {
+                (System.currentTimeMillis() - timestamp).coerceAtLeast(0L)
+            } else 0L
             val fingerprint = if (timestamp > 0L) {
                 "$timestamp\u0000${copiedTexts.joinToString("\u0000")}"
             } else copiedTexts.joinToString("\u0000")
             val isNewClipboardEvent = fingerprint != lastClipboardFingerprint
             if (isNewClipboardEvent) {
                 lastClipboardFingerprint = fingerprint
-                clipboardSuggestionState.onClipboardCopied(copiedTexts.first(), keyboardVisible = updateSuggestion)
+                clipboardSuggestionState.onClipboardCopied(
+                    copiedTexts.first(),
+                    keyboardVisible = updateSuggestion,
+                    ageAtObservationMillis = ageAtObservationMillis,
+                )
+                scheduleClipboardSuggestionExpiry()
             }
             if ((historyChanged && activePanel == "clip") || (updateSuggestion && isNewClipboardEvent)) refresh()
         } catch (_: SecurityException) {

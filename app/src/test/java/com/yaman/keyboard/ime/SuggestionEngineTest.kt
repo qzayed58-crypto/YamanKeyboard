@@ -77,6 +77,54 @@ class SuggestionEngineTest {
         assertTrue(result.all { isSuggestionLanguageText(it, Lang.AR) })
     }
 
+    @Test fun repeatedArabicLearnedWordRisesAboveOtherWordsWithTheSameShortPrefix() {
+        val learned = linkedMapOf(
+            "لبن" to 1,
+            "لغة" to 1,
+            "لعب" to 1,
+            "لعبة" to 1,
+            "لآدم" to 6,
+        )
+        val result = engine.suggest(
+            prefix = "ل",
+            beforeWord = "",
+            learned = learned,
+            enabled = true,
+            language = Lang.AR,
+            maxSuggestions = 4,
+        )
+        assertTrue("Repeated personal word should outrank less-used prefix matches", result.contains("لآدم"))
+    }
+
+    @Test fun learnedArabicAlefMaddaWordIsSuggestedFromItsSavedContextAndVocalizedFormStaysDistinct() {
+        val learned = linkedMapOf("لآدم" to 6, "لآدَم" to 1)
+        val next = mapOf("تراب" to mapOf("لآدم" to 6, "لآدَم" to 1))
+        val recent = mapOf("تراب" to listOf("لآدم", "لآدَم"))
+        val afterContext = engine.suggest(
+            prefix = "",
+            beforeWord = "تراب",
+            learned = learned,
+            enabled = true,
+            learnedNextWords = next,
+            language = Lang.AR,
+            learnedRecentNextWords = recent,
+            maxSuggestions = 7,
+        )
+        val whileTyping = engine.suggest(
+            prefix = "لآ",
+            beforeWord = "تراب ",
+            learned = learned,
+            enabled = true,
+            learnedNextWords = next,
+            language = Lang.AR,
+            learnedRecentNextWords = recent,
+            maxSuggestions = 7,
+        )
+        assertTrue(afterContext.contains("لآدم"))
+        assertTrue(whileTyping.contains("لآدم"))
+        assertTrue(whileTyping.contains("لآدَم"))
+    }
+
     @Test fun fourTranslationSuggestionsFollowTheSameSavedArabicContextChain() {
         val recent = mapOf(
             "السلام" to listOf("عليكم", "ورحمة", "الله", "وبركاته"),
