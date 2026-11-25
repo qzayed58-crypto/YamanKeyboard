@@ -150,14 +150,14 @@ class KeyboardLayoutsTest {
         listOf("?", "!", ":", ";", "'", "\"", "٫", "/", "(", ")", "+", "-", "=", "÷", "×", "%", "@", ",").forEach {
             assertTrue("English symbol missing: $it", it in englishSymbols)
         }
-        listOf("؟", "!", ":", "؛", "'", "\"", "٫", "/", "(", ")", "+", "-", "=", "÷", "×", "%", "@", "،").forEach {
+        listOf("؟", "!", ":", "؛", "'", "\"", "٫", "\\", ")", "(", "+", "-", "=", "÷", "×", "%", "@", "،").forEach {
             assertTrue("Arabic symbol missing: $it", it in arabicSymbols)
         }
         assertEquals("?", (english.rows[2].first().action as KeyAction.Text).text)
-        assertEquals("؟", (arabic.rows[2].last().action as KeyAction.Text).text)
+        assertEquals("؟", (arabic.rows[2].first().action as KeyAction.Text).text)
         assertEquals(",", (english.rows.last()[2].action as KeyAction.Text).text)
-        assertEquals("،", (arabic.rows.last()[3].action as KeyAction.Text).text)
-        assertEquals(KeyAction.Space, arabic.rows.last()[2].action)
+        assertEquals("،", (arabic.rows.last()[2].action as KeyAction.Text).text)
+        assertEquals(KeyAction.Space, arabic.rows.last()[3].action)
     }
 
     @Test fun symbolControlsSwitchPagesAndShiftAlternateMarks() {
@@ -171,6 +171,50 @@ class KeyboardLayoutsTest {
         assertTrue(other.texts().containsAll(listOf("[", "]", "{", "}", "←", "↑", "↓", "→")))
         assertTrue(shifted.texts().containsAll(listOf("¿", "¡", "≠", "±")))
         assertTrue(main.rows[3].any { it.action == KeyAction.ToggleSymbolShift })
+    }
+
+    @Test fun secondSymbolPageReplacesBothDigitRowsWithTwentyDistinctSymbols() {
+        listOf(Lang.EN, Lang.AR).forEach { language ->
+            listOf(false, true).forEach { shifted ->
+                val top = KeyboardLayouts.symbolsFor(language, page = 1, shifted = shifted).rows
+                    .take(2).flatten().map { (it.action as KeyAction.Text).text }
+                assertEquals("${language.id}, shifted=$shifted", 20, top.size)
+                assertEquals("${language.id}, shifted=$shifted", 20, top.toSet().size)
+                assertTrue("${language.id}, shifted=$shifted", top.none { it in "0123456789٠١٢٣٤٥٦٧٨٩" })
+            }
+        }
+    }
+
+    @Test fun bracketPairsKeepClosingThenOpeningOrderInEveryLanguageAndSymbolPage() {
+        listOf(Lang.EN, Lang.AR).forEach { language ->
+            val primary = KeyboardLayouts.symbolsFor(language)
+            val primaryShifted = KeyboardLayouts.symbolsFor(language, shifted = true)
+            assertEquals(listOf(")", "("), primary.rows[2].takeLast(2).map { (it.action as KeyAction.Text).text })
+            assertEquals(listOf("}", "{"), primaryShifted.rows[2].takeLast(2).map { (it.action as KeyAction.Text).text })
+
+            val secondary = KeyboardLayouts.symbolsFor(language, page = 1)
+            assertEquals(listOf("}", "{", "]", "[", ">", "<"), secondary.rows[2].take(6).map { (it.action as KeyAction.Text).text })
+            val secondaryShifted = KeyboardLayouts.symbolsFor(language, page = 1, shifted = true)
+            assertEquals(listOf("】", "【", "」", "「", "›", "‹"), secondaryShifted.rows[2].take(6).map { (it.action as KeyAction.Text).text })
+        }
+    }
+
+    @Test fun languageSpecificSymbolsChangeInPlaceWithoutReversingRows() {
+        val english = KeyboardLayouts.symbolsFor(Lang.EN)
+        val arabic = KeyboardLayouts.symbolsFor(Lang.AR)
+        fun textAt(layout: KeyboardLayout, row: Int, column: Int) =
+            (layout.rows[row][column].action as KeyAction.Text).text
+
+        assertEquals("?", textAt(english, 2, 0))
+        assertEquals("؟", textAt(arabic, 2, 0))
+        assertEquals(";", textAt(english, 2, 3))
+        assertEquals("؛", textAt(arabic, 2, 3))
+        assertEquals("/", textAt(english, 2, 7))
+        assertEquals("\\", textAt(arabic, 2, 7))
+        assertEquals(listOf(")", "("), (8..9).map { textAt(english, 2, it) })
+        assertEquals(listOf(")", "("), (8..9).map { textAt(arabic, 2, it) })
+        assertEquals(KeyAction.Space, english.rows.last()[3].action)
+        assertEquals(KeyAction.Space, arabic.rows.last()[3].action)
     }
 
     @Test fun harakatPaletteRowsMatchTheApprovedRightToLeftOrder() {

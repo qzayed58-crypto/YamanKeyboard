@@ -140,17 +140,10 @@ object KeyboardLayouts {
             symbolsLayout(arabic = language.isRtl, page = page, shifted = shifted)
         }
 
-    private fun symbolsBottomRow(arabic: Boolean) = if (arabic) listOf(
+    private fun symbolsBottomRow(arabic: Boolean) = listOf(
         Key("ABC", KeyAction.SwitchLetters, 1.5f, special = true),
         Key("🌐", KeyAction.SwitchLanguage, 1.2f, special = true),
-        Key(" ", KeyAction.Space, 4f),
-        ch("،", listOf(",")),
-        ch("."),
-        Key("⏎", KeyAction.Enter, 1.5f, special = true),
-    ) else listOf(
-        Key("ABC", KeyAction.SwitchLetters, 1.5f, special = true),
-        Key("🌐", KeyAction.SwitchLanguage, 1.2f, special = true),
-        ch(",", listOf("،")),
+        ch(if (arabic) "،" else ",", listOf(if (arabic) "," else "،")),
         Key(" ", KeyAction.Space, 4f),
         ch("."),
         Key("⏎", KeyAction.Enter, 1.5f, special = true),
@@ -158,23 +151,34 @@ object KeyboardLayouts {
 
     private fun symbolsLayout(arabic: Boolean, page: Int, shifted: Boolean): KeyboardLayout {
         val symbolPage = page.coerceIn(0, 1)
+        val topRows = when {
+            symbolPage == 0 -> listOf(numberRow(true), arabicDigitRow())
+            shifted -> listOf(
+                letters("§†‡¶•‰№℗℮ℓ"),
+                letters("¼½¾⅓⅔⅛⅜⅝⅞∞"),
+            )
+            else -> listOf(
+                letters("§°©®™¢£¥€₹"),
+                letters("₽₩₫₴₦₱₲₵₺₭"),
+            )
+        }
         val punctuation = if (symbolPage == 0) {
             listOf(
                 ch(if (shifted) if (arabic) "?" else "¿" else if (arabic) "؟" else "?", listOf(if (arabic) "?" else "؟")),
                 ch(if (shifted) "¡" else "!"),
                 ch(if (shifted) "…" else ":"),
-                ch(if (shifted) if (arabic) ";" else "؛" else if (arabic) "؛" else ";"),
+                ch(if (arabic) "؛" else ";"),
                 ch(if (shifted) "‘" else "'"),
                 ch(if (shifted) "”" else "\""),
                 ch(if (shifted) if (arabic) "٬" else "٫" else "٫"),
-                ch(if (shifted) "\\" else "/"),
-                ch(if (shifted) "{" else "(", listOf("[", "{", "<", "«", "【", "「", "❨", "﴾")),
+                ch(if (shifted) if (arabic) "/" else "\\" else if (arabic) "\\" else "/"),
                 ch(if (shifted) "}" else ")", listOf("]", "}", ">", "»", "】", "」", "❩", "﴿")),
+                ch(if (shifted) "{" else "(", listOf("[", "{", "<", "«", "【", "「", "❨", "﴾")),
             )
         } else if (shifted) {
-            listOf(ch("【"), ch("】"), ch("「"), ch("」"), ch("‹"), ch("›"), ch("↖"), ch("↗"), ch("↙"), ch("↘"))
+            listOf(ch("】"), ch("【"), ch("」"), ch("「"), ch("›"), ch("‹"), ch("↖"), ch("↗"), ch("↙"), ch("↘"))
         } else {
-            listOf(ch("["), ch("]"), ch("{"), ch("}"), ch("<"), ch(">"), ch("←"), ch("↑"), ch("↓"), ch("→"))
+            listOf(ch("}"), ch("{"), ch("]"), ch("["), ch(">"), ch("<"), ch("←"), ch("↑"), ch("↓"), ch("→"))
         }
         val operators = if (symbolPage == 0) {
             if (shifted) listOf(ch("_"), ch("−"), ch("≠"), ch("±"), ch("•"), ch("‰"), ch("©"))
@@ -187,10 +191,10 @@ object KeyboardLayouts {
         val pageKey = Key(if (symbolPage == 0) "=\\<" else "123", KeyAction.ToggleSymbolPage, 1.35f, special = true)
         val rowId = if (symbolPage == 1) "symbols-2" else "symbols"
         return removeSelfPopupDuplicates(KeyboardLayout(if (shifted) "$rowId-shifted" else rowId, listOf(
-            numberRow(true),
-            arabicDigitRow(),
-            if (arabic) punctuation.reversed() else punctuation,
-            listOf(pageKey) + (if (arabic) operators.reversed() else operators) + arrowKey + back,
+            topRows[0],
+            topRows[1],
+            punctuation,
+            listOf(pageKey) + operators + arrowKey + back,
             symbolsBottomRow(arabic),
         )))
     }
