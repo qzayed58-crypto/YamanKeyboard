@@ -13,6 +13,7 @@ class SuggestionEngine private constructor(
     private val arabicCorpusNextWords: Map<String, List<String>> = emptyMap(),
     private val arabicDialectSuggestions: ArabicDialectSuggestions = ArabicDialectSuggestions.empty(),
     private val arabicCorpusWords: List<String> = emptyList(),
+    private val arabicNovelWords: NovelArabicWordShardRepository? = null,
 ) {
     fun suggest(
         prefix: String,
@@ -207,6 +208,19 @@ class SuggestionEngine private constructor(
                 .filterNot { it.lowercase(Locale.ROOT) in suppressedCandidates }
                 .forEachIndexed { index, word -> addCorpusCandidate(word, 120.0 - index * 0.001) }
 
+            val novelCapacity = (MAX_ARABIC_CORPUS_SUGGESTIONS - corpusResultKeys.size).coerceAtLeast(0)
+            if (language == Lang.AR && novelCapacity > 0) {
+                arabicNovelWords?.candidatesForPrefix(
+                    prefix = p,
+                    maxCandidates = novelCapacity,
+                    excludedWords = suppressedCandidates + corpusResultKeys,
+                ).orEmpty().forEachIndexed { index, word ->
+                    // Existing corpus words remain authoritative. Novel candidates
+                    // can fill unused corpus capacity but never displace them.
+                    addCorpusCandidate(word, 100.0 - index * 0.001)
+                }
+            }
+
             var matches = 0
             val maxMatches = if (language == Lang.AR) 64 else 40
             for ((index, word) in words.withIndex()) {
@@ -314,7 +328,16 @@ class SuggestionEngine private constructor(
                 .filter { isLearnableSuggestionWord(it, Lang.AR) }.distinct()
             val arabicNext = readNextWords(context, "next_words_ar.json")
             val corpusNext = readNextWords(context, "next_words_ar_corpus.json")
-            return SuggestionEngine(englishWords, englishNext, arabicWords, arabicNext, corpusNext, arabicDialectSuggestions, arabicCorpusWords)
+            return SuggestionEngine(
+                englishWords,
+                englishNext,
+                arabicWords,
+                arabicNext,
+                corpusNext,
+                arabicDialectSuggestions,
+                arabicCorpusWords,
+                NovelArabicWordShardRepository { asset -> context.assets.open(asset) },
+            )
         }
 
         private fun readWords(context: Context, asset: String, fallback: List<String>): List<String> = runCatching {
@@ -347,6 +370,7 @@ class SuggestionEngine private constructor(
                 "i" to listOf("am", "have", "was"),
                 "thank you" to listOf("for", "so", "very"),
             ),
+            novelArabicWords: NovelArabicWordShardRepository? = null,
         ) = SuggestionEngine(
             englishWords,
             englishNextWords,
@@ -355,6 +379,7 @@ class SuggestionEngine private constructor(
             corpusNextWords,
             dialectSuggestions,
             arabicCorpusWords,
+            novelArabicWords,
         )
     }
 }
@@ -373,21 +398,22 @@ private const val MAX_ARABIC_CORPUS_SUGGESTIONS = 4
 private fun startsWithSuggestionPrefix(candidate: String, prefix: String, language: Lang): Boolean {
     if (prefix.isEmpty()) return true
     if (language != Lang.AR) return candidate.startsWith(prefix)
-    fun normalize(text: String): String = buildString {
-        text.lowercase(Locale.ROOT).forEach { char ->
-            when {
-                char == 'ـ' -> Unit
-                Character.getType(char.code) in setOf(
-                    Character.NON_SPACING_MARK.toInt(), Character.COMBINING_SPACING_MARK.toInt(),
-                    Character.ENCLOSING_MARK.toInt(),
-                ) -> Unit
-                char in "أإآٱ" -> append('ا')
-                char == 'ى' -> append('ي')
-                else -> append(char)
-            }
+    return normalizeArabicSuggestionPrefix(candidate).startsWith(normalizeArabicSuggestionPrefix(prefix))
+}
+
+internal fun normalizeArabicSuggestionPrefix(text: String): String = buildString {
+    text.lowercase(Locale.ROOT).forEach { char ->
+        when {
+            char == 'ـ' -> Unit
+            Character.getType(char.code) in setOf(
+                Character.NON_SPACING_MARK.toInt(), Character.COMBINING_SPACING_MARK.toInt(),
+                Character.ENCLOSING_MARK.toInt(),
+            ) -> Unit
+            char in "أإآٱ" -> append('ا')
+            char == 'ى' -> append('ي')
+            else -> append(char)
         }
     }
-    return normalize(candidate).startsWith(normalize(prefix))
 }
 
 /** True only when every letter in a candidate belongs to the selected language's script. */

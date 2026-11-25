@@ -48,6 +48,8 @@ jobs:
         with: { node-version: '20' }
       - name: Arabic corpus builder tests
         run: python3 -m unittest tools.test_build_arabic_next_word_corpus -v
+      - name: Novel Arabic vocabulary builder tests
+        run: python3 -m unittest tools.test_build_yemeni_novel_suggestions -v
       - name: English suggestion corpus tests
         run: python3 -m unittest tools.test_english_suggestion_corpus -v
       - name: API unit tests
