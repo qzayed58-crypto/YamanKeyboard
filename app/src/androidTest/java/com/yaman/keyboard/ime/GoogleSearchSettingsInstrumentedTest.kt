@@ -85,6 +85,56 @@ class GoogleSearchSettingsInstrumentedTest {
     }
 
     @Test(timeout = 60_000L)
+    fun searchKeepsSevenSuggestionSlotsAndTappingOneFillsTheQuery() {
+        val scenario = ActivityScenario.launch(GoogleSearchTestHostActivity::class.java)
+        try {
+            scenario.onActivity { activity ->
+                lateinit var root: KeyboardRootView
+                root = KeyboardRootView(activity, object : KeyboardRootView.Listener {
+                    override fun onKey(action: KeyAction) = Unit
+                    override fun onUiAction(action: String, value: String) {
+                        when (action) {
+                            "google_suggestion" -> root.applyGoogleSearchSuggestion(value)
+                            "google_search_show_keyboard" -> root.setGoogleSearchKeyboardVisible(true)
+                            "google_search_hide_keyboard" -> root.setGoogleSearchKeyboardVisible(false)
+                        }
+                    }
+                })
+                activity.setContentView(root)
+                root.render(
+                    prefs = KeyboardPreferences(appLanguage = "en", googleSearchUrl = "https://example.com/"),
+                    layout = KeyboardLayouts.english,
+                    shift = ShiftState.OFF,
+                    enterLabel = "Enter",
+                    lang = Lang.EN,
+                    suggested = listOf("one", "two", "three", "four", "five", "six", "seven"),
+                    clipItems = emptyList(),
+                    recentItems = emptyList(),
+                    quranHistoryItems = emptyList(),
+                    draft = "",
+                    selectionStart = 0,
+                    selectionEnd = 0,
+                    translateStatus = "",
+                    listening = false,
+                    listeningTarget = "host",
+                )
+                root.setGoogleSearchMode(true)
+                assertEquals(4, (root.suggestionRowForTesting as ViewGroup).childCount)
+                assertEquals(3, root.toolbarForTesting.childCount)
+                assertEquals(View.VISIBLE, root.keyboardForTesting.visibility)
+                val suggestion = root.toolbarForTesting.getChildAt(1) as TextView
+                root.setGoogleSearchQuery("old query")
+                suggestion.performClick()
+                assertEquals(suggestion.text.toString(), root.googleSearchPanelForTesting?.queryTextForTesting)
+                assertTrue(root.googleSearchPanelForTesting?.queryInputForTesting?.parent != null)
+                root.setGoogleSearchMode(false)
+            }
+        } finally {
+            runCatching { scenario.close() }
+        }
+    }
+
+    @Test(timeout = 60_000L)
     fun searchUrlIsFourthSettingAndItsEditorKeepsKeyboardAvailable() {
         val scenario = ActivityScenario.launch(GoogleSearchTestHostActivity::class.java)
         try {

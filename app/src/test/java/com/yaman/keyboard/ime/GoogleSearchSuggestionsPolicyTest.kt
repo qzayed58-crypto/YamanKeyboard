@@ -4,10 +4,10 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class GoogleSearchSuggestionsPolicyTest {
-    @Test fun snapshotRetainsTheFourTranslationChoices() {
+    @Test fun snapshotRetainsSevenSearchChoices() {
         assertEquals(
-            listOf("one", "two", "three", "four"),
-            GoogleSearchSuggestionsPolicy.snapshot(listOf("one", "two", "three", "four", "five")),
+            listOf("one", "two", "three", "four", "five", "six", "seven"),
+            GoogleSearchSuggestionsPolicy.snapshot(listOf("one", "two", "three", "four", "five", "six", "seven", "eight")),
         )
     }
 

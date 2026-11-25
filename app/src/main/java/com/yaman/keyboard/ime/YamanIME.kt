@@ -873,9 +873,9 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                     toggleDictation(TARGET_HOST)
                 } else if (value == "google") {
                     if (activePanel == "ai") cancelAiRequest()
-                    googleSearchSuggestions = GoogleSearchSuggestionsPolicy.snapshot(currentSuggestions(prefs))
                     if (activePanel == "translate") cancelTranslation()
                     activePanel = "google"
+                    googleSearchSuggestions = GoogleSearchSuggestionsPolicy.snapshot(currentSuggestions(prefs.copy(sevenSuggestions = true)))
                     googleSearchHostIdentity = activeEditorIdentity
                     GoogleSearchSession.begin()
                 } else if (value == "ai") {

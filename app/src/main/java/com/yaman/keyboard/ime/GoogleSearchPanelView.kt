@@ -172,11 +172,7 @@ internal class GoogleSearchPanelView(
         })
 
         infoNote = TextView(context).apply {
-            text = if (isArabic) {
-                "تسجيل Chrome لا ينتقل؛ Google قد يمنع الدخول داخل WebView."
-            } else {
-                "Chrome login stays separate; Google may block WebView sign-in."
-            }
+            text = if (isArabic) "اكتب عبارة البحث ثم اضغط بحث" else "Type a search, then tap Search"
             textSize = 10f
             gravity = if (isArabic) Gravity.RIGHT or Gravity.CENTER_VERTICAL else Gravity.LEFT or Gravity.CENTER_VERTICAL
             maxLines = 2
@@ -212,9 +208,6 @@ internal class GoogleSearchPanelView(
         // WebView's cookie store belongs to this app and is intentionally not copied from Chrome.
         CookieManager.getInstance().setAcceptCookie(true)
         columnLayout.addView(searchWebView, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
-        val homeUrl = GoogleSearchUrlPolicy.searchUrl(initialUrl, "")
-        if (!shouldBlockNavigation(Uri.parse(homeUrl))) searchWebView.loadUrl(homeUrl)
-
         keyboardToggleButton = TextView(context).apply {
             text = "⌃"
             textSize = 17f
@@ -256,13 +249,9 @@ internal class GoogleSearchPanelView(
         searchButton.contentDescription = if (isArabic) "بحث داخل لوحة Yaman" else "Search inside Yaman"
         aiButton.contentDescription = if (isArabic) "الانتقال إلى الذكاء الاصطناعي" else "Switch to AI"
         infoNote.text = if (googleSignInRestrictionShown) {
-            if (isArabic) "Google يمنع تدفق OAuth داخل WebView؛ سجّل الدخول عبر Chrome خارج اللوحة."
-            else "Google blocks OAuth in WebView; sign in through Chrome outside the panel."
-        } else if (isArabic) {
-            "تسجيل Chrome لا ينتقل؛ Google قد يمنع الدخول داخل WebView."
-        } else {
-            "Chrome login stays separate; Google may block WebView sign-in."
-        }
+            if (isArabic) "صفحات تسجيل الدخول الخارجي لا تُفتح داخل نافذة البحث."
+            else "External sign-in pages can't open in the search panel."
+        } else if (isArabic) "اكتب عبارة البحث ثم اضغط بحث" else "Type a search, then tap Search"
         infoNote.gravity = if (isArabic) Gravity.RIGHT or Gravity.CENTER_VERTICAL else Gravity.LEFT or Gravity.CENTER_VERTICAL
         infoNote.textAlignment = if (isArabic) View.TEXT_ALIGNMENT_VIEW_END else View.TEXT_ALIGNMENT_VIEW_START
         infoNote.contentDescription = infoNote.text
@@ -286,9 +275,9 @@ internal class GoogleSearchPanelView(
     private fun showGoogleSignInRestriction() {
         googleSignInRestrictionShown = true
         infoNote.text = if (isArabic) {
-            "Google يمنع تدفق OAuth داخل WebView؛ سجّل الدخول عبر Chrome خارج اللوحة."
+            "صفحات تسجيل الدخول الخارجي لا تُفتح داخل نافذة البحث."
         } else {
-            "Google blocks OAuth in WebView; sign in through Chrome outside the panel."
+            "External sign-in pages can't open in the search panel."
         }
         infoNote.contentDescription = infoNote.text
     }
@@ -366,7 +355,9 @@ internal class GoogleSearchPanelView(
 
     fun submitSearch() {
         if (destroyed) return
-        val url = GoogleSearchUrlPolicy.searchUrl(initialUrl, queryInput.text.toString().trim())
+        val query = queryInput.text.toString().trim()
+        if (query.isEmpty()) return
+        val url = GoogleSearchUrlPolicy.searchUrl(initialUrl, query)
         onSearchSubmitted()
         if (shouldBlockNavigation(Uri.parse(url))) return
         searchWebView.loadUrl(url)

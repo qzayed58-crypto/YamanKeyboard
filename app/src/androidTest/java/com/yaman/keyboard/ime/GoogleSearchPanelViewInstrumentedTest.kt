@@ -4,6 +4,7 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -123,23 +124,27 @@ class GoogleSearchPanelViewInstrumentedTest {
     }
 
     @Test(timeout = 30_000L)
-    fun blankSubmissionLoadsConfiguredHomePageInsideWebView() {
+    fun blankSubmissionLeavesSearchPanelEmptyUntilAQueryIsEntered() {
         val scenario = ActivityScenario.launch(GoogleSearchTestHostActivity::class.java)
         var panel: GoogleSearchPanelView? = null
         var loadedUrl: String? = null
+        var submitted = false
         try {
             scenario.onActivity { activity ->
                 val view = GoogleSearchPanelView(
                     context = activity,
                     onReturnToKeyboard = {},
                     initialUrl = "http://localhost:8080/",
+                    onSearchSubmitted = { submitted = true },
                 )
                 panel = view
                 activity.setContentView(view)
+                assertNull("The initial search panel should not load a provider homepage", view.webViewForTesting.url)
                 view.submitSearch()
                 loadedUrl = view.webViewForTesting.url
             }
-            assertEquals("http://localhost:8080/", loadedUrl)
+            assertNull(loadedUrl)
+            assertFalse("An empty query should not submit", submitted)
             assertEquals("", checkNotNull(panel).queryTextForTesting)
         } finally {
             panel?.let { view -> runCatching { scenario.onActivity { view.destroy() } } }
@@ -162,12 +167,14 @@ class GoogleSearchPanelViewInstrumentedTest {
                 )
                 panel = view
                 activity.setContentView(view)
+                view.setQuery("login")
                 view.submitSearch()
                 loadedUrl = view.webViewForTesting.url
                 note = view.infoNoteForTesting.text.toString()
             }
             assertFalse("OAuth sign-in destinations should not load in the embedded WebView", loadedUrl.orEmpty().contains("accounts.google.com"))
-            assertTrue("The note should explain Google's embedded OAuth restriction", note.contains("OAuth", ignoreCase = true))
+            assertTrue("The note should explain why the destination is blocked", note.isNotBlank())
+            assertFalse("The search UI should not display Google branding", note.contains("Google", ignoreCase = true))
         } finally {
             panel?.let { view -> runCatching { scenario.onActivity { view.destroy() } } }
             runCatching { scenario.close() }
