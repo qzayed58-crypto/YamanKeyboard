@@ -878,17 +878,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                     googleSearchSuggestions = GoogleSearchSuggestionsPolicy.snapshot(currentSuggestions(prefs.copy(sevenSuggestions = true)))
                     googleSearchHostIdentity = activeEditorIdentity
                     GoogleSearchSession.begin()
-                } else if (value == "ai") {
-                    if (googleSearchUiActive) closeGoogleSearch(refreshUi = false)
-                    if (activePanel == "ai") {
-                        cancelAiRequest()
-                        activePanel = null
-                    } else {
-                        if (activePanel == "translate") cancelTranslation()
-                        activePanel = "ai"
-                        aiKeyboardVisible = true
-                    }
-                } else {
+                } else if (value != "ai") {
                     if (googleSearchUiActive) closeGoogleSearch(refreshUi = false)
                     val id = if (value == "tr") "translate" else value
                     if (id == "translate" && activePanel != "translate" && !hasInternetConnection()) showOfflineNotice = true
@@ -958,14 +948,6 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 val input = currentInputConnection
                 val before = input?.getTextBeforeCursor(120, 0)?.toString().orEmpty()
                 if (input?.commitText(value, 1) == true) learnPastedText(value, before)
-            }
-            "ai_keys_open" -> {
-                activePanel = "ai_api_keys"
-                root?.setPanel(activePanel)
-                aiApiKeyStatus = ""
-                reloadAiApiKeySummaries()
-                updateAiApiKeySettingsView()
-                root?.showAiApiKeySettings()
             }
             "ai_keys_close" -> activePanel = "set"
             "ai_provider_select" -> {

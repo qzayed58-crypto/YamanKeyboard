@@ -167,9 +167,14 @@ internal class GoogleSearchPanelView(
         })
 
         searchButton = TextView(context).apply {
-            text = if (isArabic) "بحث" else "Go"
-            textSize = 13f
+            text = if (isArabic) "بحث" else "Search"
+            textSize = 11f
+            includeFontPadding = false
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setPadding(dp(2), 0, dp(2), 0)
             gravity = Gravity.CENTER
+            textAlignment = View.TEXT_ALIGNMENT_CENTER
             contentDescription = if (isArabic) "بحث داخل لوحة Yaman" else "Search inside Yaman"
             isClickable = true
             isFocusable = true
@@ -343,7 +348,7 @@ internal class GoogleSearchPanelView(
         queryInput.gravity = (if (isArabic) Gravity.RIGHT else Gravity.LEFT) or Gravity.CENTER_VERTICAL
         queryInput.layoutDirection = rtl
         updateReturnButtonState()
-        searchButton.text = if (isArabic) "بحث" else "Go"
+        searchButton.text = if (isArabic) "بحث" else "Search"
         searchButton.contentDescription = if (isArabic) "بحث داخل لوحة Yaman" else "Search inside Yaman"
         voiceSearchButton.contentDescription = voiceSearchDescription()
         infoNote.text = if (googleSignInRestrictionShown) {

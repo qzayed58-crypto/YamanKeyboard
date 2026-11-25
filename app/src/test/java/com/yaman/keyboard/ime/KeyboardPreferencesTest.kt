@@ -1,6 +1,7 @@
 package com.yaman.keyboard.ime
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -17,7 +18,7 @@ class KeyboardPreferencesTest {
     @Test fun addingQuranAndNewToolsPreservesAnExistingToolbarOrder() {
         val oldOrder = listOf("clip", "set", "emo", "tr", "mic")
         assertEquals(
-            listOf("clip", "set", "quran", "emo", "calculator", "google", "ai", "tr", "mic"),
+            listOf("clip", "set", "quran", "emo", "calculator", "google", "tr", "mic"),
             normalizeToolbarOrder(oldOrder),
         )
     }
@@ -29,16 +30,23 @@ class KeyboardPreferencesTest {
 
     @Test fun unknownAndDuplicateToolsAreRemoved() {
         assertEquals(
-            listOf("set", "quran", "clip", "emo", "calculator", "google", "ai", "tr", "mic"),
+            listOf("set", "quran", "clip", "emo", "calculator", "google", "tr", "mic"),
             normalizeToolbarOrder(listOf("set", "unknown", "set", "clip", "emo", "tr", "mic")),
         )
+    }
+
+    @Test fun legacyAiEntryIsRemovedFromSavedToolbarOrder() {
+        val orderWithLegacyAi = listOf("set", "quran", "clip", "emo", "calculator", "google", "ai", "tr", "mic")
+        assertEquals(
+            listOf("set", "quran", "clip", "emo", "calculator", "google", "tr", "mic"),
+            normalizeToolbarOrder(orderWithLegacyAi),
+        )
+        assertFalse("AI must not be part of the default toolbar", "ai" in KeyboardPreferences.DEFAULT_TOOLBAR)
     }
 
     @Test fun googleSearchSitsBetweenCalculatorAndTranslationByDefault() {
         val toolbar = KeyboardPreferences.DEFAULT_TOOLBAR
         assertTrue(toolbar.indexOf("calculator") < toolbar.indexOf("google"))
         assertTrue(toolbar.indexOf("google") < toolbar.indexOf("tr"))
-        assertTrue(toolbar.indexOf("google") < toolbar.indexOf("ai"))
-        assertTrue(toolbar.indexOf("ai") < toolbar.indexOf("tr"))
     }
 }

@@ -927,11 +927,10 @@ private val specialColor get() = colors.special
             "emo" to label("الرموز التعبيرية", "Emoji"),
             "calculator" to label("الحاسبة", "Calculator"),
             "google" to label("بحث", "Search"),
-            "ai" to label("الذكاء الاصطناعي", "AI assistant"),
             "tr" to label("الترجمة", "Translate"),
             "mic" to label("الإملاء الصوتي", "Voice typing"),
         )
-        lastPrefs.toolbarOrder.forEach { id ->
+        lastPrefs.toolbarOrder.filterNot { it == "ai" }.forEach { id ->
             val selected = selectedPanel == id || (id == "tr" && selectedPanel == "translate")
             val recording = id == "mic" && micListening
             val frame = FrameLayout(context).apply {
@@ -947,30 +946,18 @@ private val specialColor get() = colors.special
                 if (selected) background = rounded(accent, 12)
                 else setBackgroundColor(Color.TRANSPARENT)
             }
-            val icon: View = if (id == "ai") {
-                TextView(context).apply {
-                    text = "AI"
-                    textSize = 12f
-                    typeface = Typeface.DEFAULT_BOLD
-                    gravity = Gravity.CENTER
-                    setTextColor(if (selected) Color.WHITE else accent)
-                    background = roundedStroke(if (selected) accent else keyColor, 8, accent, dp(1))
-                    contentDescription = names[id]
-                }
-            } else {
-                ImageView(context).apply {
-                    setImageResource(icons[id] ?: com.yaman.keyboard.R.drawable.ic_tool_settings)
-                    val tint = if (selected || recording) Color.WHITE else textColor
-                    imageTintList = ColorStateList.valueOf(tint)
-                    contentDescription = null
-                    if (id == "mic") {
-                        background = oval(if (recording) Color.parseColor("#E5484D") else withAlpha(accent, 64))
-                        scaleX = 0.8f
-                        scaleY = 0.8f
-                    }
+            val icon: View = ImageView(context).apply {
+                setImageResource(icons[id] ?: com.yaman.keyboard.R.drawable.ic_tool_settings)
+                val tint = if (selected || recording) Color.WHITE else textColor
+                imageTintList = ColorStateList.valueOf(tint)
+                contentDescription = null
+                if (id == "mic") {
+                    background = oval(if (recording) Color.parseColor("#E5484D") else withAlpha(accent, 64))
+                    scaleX = 0.8f
+                    scaleY = 0.8f
                 }
             }
-            val iconSize = if (id == "mic") dp(38) else if (id == "ai") dp(33) else dp(25)
+            val iconSize = if (id == "mic") dp(38) else dp(25)
             frame.addView(icon, FrameLayout.LayoutParams(iconSize, iconSize, Gravity.CENTER))
             frame.setOnLongClickListener {
                 if (Build.VERSION.SDK_INT < 24) return@setOnLongClickListener false
@@ -1861,10 +1848,6 @@ private val specialColor get() = colors.special
             LayoutParams(LayoutParams.MATCH_PARENT, dp(82)).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) },
         )
         panel.addView(
-            settingCard(SettingCard("ai_api_keys", "AI", label("مفاتيح AI", "AI API keys"), label("مفاتيح Gemini محفوظة محليًا", "Gemini keys stored on this device"))),
-            LayoutParams(LayoutParams.MATCH_PARENT, dp(82)).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) },
-        )
-        panel.addView(
             settingCard(SettingCard(
                 "voice_transcription",
                 "♫",
@@ -2333,7 +2316,6 @@ private val specialColor get() = colors.special
                 "calculator" -> listener.onUiAction("tool", "calculator")
                 "yaman_account" -> listener.onUiAction("yaman_account_open")
                 "translation_keys" -> listener.onUiAction("translation_keys_open")
-                "ai_api_keys" -> listener.onUiAction("ai_keys_open")
                 "voice_transcription" -> listener.onUiAction("voice_settings_open")
                 else -> {
                     settingsParentSubpanel = settingsSubpanel?.takeIf { it == "letters" || it == "languages" }

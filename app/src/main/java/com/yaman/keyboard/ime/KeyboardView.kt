@@ -19,6 +19,10 @@ import kotlin.math.abs
 private const val DEFAULT_LONG_PRESS_DELAY_MS = 400L
 private const val DELETE_BEFORE_CURSOR_LONG_PRESS_DELAY_MS = 300L
 
+internal fun fittedKeyboardLabelTextSize(baseSize: Float, measuredWidth: Float, availableWidth: Float): Float =
+    if (measuredWidth <= availableWidth || measuredWidth <= 0f || availableWidth <= 0f) baseSize
+    else baseSize * availableWidth / measuredWidth
+
 /** Custom-drawn key grid. Supports alternatives, repeated delete and swipe-to-switch on Space. */
 class KeyboardView(context: android.content.Context) : View(context) {
 
@@ -216,6 +220,14 @@ class KeyboardView(context: android.content.Context) : View(context) {
                 preferences.fontWeight >= 650 -> Typeface.create("sans-serif", Typeface.BOLD)
                 preferences.fontWeight <= 325 -> Typeface.create("sans-serif-light", Typeface.NORMAL)
                 else -> Typeface.create("sans-serif", Typeface.NORMAL)
+            }
+            if (!diacriticLabel && label.length > 1) {
+                val availableWidth = (kr.rect.width() - dp(10f)).coerceAtLeast(dp(1f))
+                textPaint.textSize = fittedKeyboardLabelTextSize(
+                    baseSize = textPaint.textSize,
+                    measuredWidth = textPaint.measureText(label),
+                    availableWidth = availableWidth,
+                )
             }
             val fm = textPaint.fontMetrics
             if (diacriticLabel) drawMarkLabel(canvas, label, kr.rect.centerX(), kr.rect.centerY(), fontSize)

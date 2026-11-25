@@ -76,6 +76,8 @@ class GoogleSearchSettingsInstrumentedTest {
                 }.toSet()
                 assertTrue("Clipboard must remain available", "clip" in toolbarTags)
                 assertTrue("The keyboard voice button must remain available", "mic" in toolbarTags)
+                assertTrue("Google Search must remain available", "google" in toolbarTags)
+                assertFalse("The separate AI button must be removed", "ai" in toolbarTags)
                 assertEquals("saved search", panel.queryTextForTesting)
                 panel.queryInputForTesting.performClick()
                 root.submitGoogleSearch()
@@ -212,6 +214,8 @@ class GoogleSearchSettingsInstrumentedTest {
                 collectText(root, textOrder)
                 assertFalse("The custom Search URL setting should no longer appear", textOrder.contains("Search URL"))
                 assertFalse("The Arabic custom search link setting should no longer appear", textOrder.contains("رابط البحث"))
+                assertFalse("The separate AI API-key section should no longer appear", textOrder.contains("AI API keys"))
+                assertFalse("The Arabic AI API-key section should no longer appear", textOrder.contains("مفاتيح AI"))
                 assertEquals("https://www.google.com/", GoogleSearchUrlPolicy.DEFAULT_URL)
             }
         } finally {

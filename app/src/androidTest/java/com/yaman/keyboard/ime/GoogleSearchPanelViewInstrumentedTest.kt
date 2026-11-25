@@ -29,7 +29,11 @@ class GoogleSearchPanelViewInstrumentedTest {
 
                     prefs.edit().putString("app_language", "en").commit()
                     view.refreshLanguage()
-                    assertEquals("Go", view.searchButtonForTesting.text.toString())
+                    val searchButton = view.searchButtonForTesting
+                    assertEquals("Search", searchButton.text.toString())
+                    assertEquals(android.view.Gravity.CENTER, searchButton.gravity)
+                    val availableTextWidth = searchButton.layoutParams.width - searchButton.paddingLeft - searchButton.paddingRight
+                    assertTrue("The Search label must fit inside its button", searchButton.paint.measureText("Search") <= availableTextWidth)
                     assertEquals("Return to typing", view.returnButtonForTesting.contentDescription.toString())
                     assertEquals("Voice input for search", view.voiceSearchButtonForTesting.contentDescription.toString())
                 } finally {
