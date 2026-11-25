@@ -202,7 +202,7 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
     private var quranOuter: LinearLayout? = null
     private var quranSurahPopup: PopupWindow? = null
     private var quranSurahButton: View? = null
-    private var selectedEmojiCategory = "flowers"
+    private var selectedEmojiCategory = "ibdaa"
     private val pickerScrollPositions = PickerScrollPositionState()
     private var emojiCategoryScrollView: HorizontalScrollView? = null
     private var emojiContentScrollView: ScrollView? = null
@@ -3121,6 +3121,7 @@ private val specialColor get() = colors.special
                     val grid = GridLayout(context).apply { columnCount = columns; useDefaultMargins = false; alignmentMode = GridLayout.ALIGN_BOUNDS }
                     section.items.forEach { item ->
                         val cell = TextView(context).apply {
+                            val decorationCell = section.style == EmojiGridStyle.DECORATIONS
                             val packageCell = section.style == EmojiGridStyle.PACKAGES
                             val multiLineCell = section.style != EmojiGridStyle.STANDARD
                             text = if (packageCell) spacedEmojiSequence(item.label) else item.label
@@ -3130,12 +3131,14 @@ private val specialColor get() = colors.special
                                 EmojiGridStyle.FLOWER_PAIRS -> 24f
                                 EmojiGridStyle.PACKAGES -> 23f
                                 EmojiGridStyle.PAIRS -> 20f
+                                EmojiGridStyle.DECORATIONS -> 18f
                             }
                             gravity = Gravity.CENTER
                             setTextColor(textColor)
                             maxLines = emojiGridCellMaxLines(section.style)
                             ellipsize = if (multiLineCell) null else android.text.TextUtils.TruncateAt.END
-                            setPadding(dp(if (packageCell) 4 else 1), dp(if (section.style == EmojiGridStyle.STANDARD) 5 else 7), dp(if (packageCell) 4 else 1), dp(if (section.style == EmojiGridStyle.STANDARD) 5 else 7))
+                            setPadding(dp(if (decorationCell) 8 else if (packageCell) 4 else 1), dp(if (section.style == EmojiGridStyle.STANDARD) 5 else if (decorationCell) 8 else 7), dp(if (decorationCell) 8 else if (packageCell) 4 else 1), dp(if (section.style == EmojiGridStyle.STANDARD) 5 else if (decorationCell) 8 else 7))
+                            if (decorationCell) minHeight = dp(52)
                             background = if (section.style == EmojiGridStyle.STANDARD) null else rounded(keyColor, 8)
                             contentDescription = item.label
                             isClickable = true
@@ -3155,6 +3158,7 @@ private val specialColor get() = colors.special
                             EmojiGridStyle.FLOWER_PAIRS -> dp(54)
                             EmojiGridStyle.PACKAGES -> dp(76)
                             EmojiGridStyle.PAIRS -> dp(64)
+                            EmojiGridStyle.DECORATIONS -> LayoutParams.WRAP_CONTENT
                         }
                         val lp = GridLayout.LayoutParams(
                             GridLayout.spec(GridLayout.UNDEFINED),

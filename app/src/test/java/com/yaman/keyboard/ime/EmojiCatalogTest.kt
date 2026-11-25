@@ -29,6 +29,27 @@ class EmojiCatalogTest {
         assertEquals(1, emojiGridCellMaxLines(EmojiGridStyle.FLOWER_PAIRS))
     }
 
+    @Test fun ibdaaIsTheFirstCategoryAfterRecentAndUsesFullWidthDecorationRows() {
+        assertEquals("recent", EmojiCatalog.categories[0].id)
+        assertEquals("ibdaa", EmojiCatalog.categories[1].id)
+        assertEquals("إبداع", EmojiCatalog.categories[1].nameAr)
+        assertEquals(1, emojiGridColumnCount(EmojiGridStyle.DECORATIONS))
+        assertEquals(8, emojiGridCellMaxLines(EmojiGridStyle.DECORATIONS))
+    }
+
+    @Test fun decorationParserKeepsHeadingsAndExactMultilineInsertionPayloads() {
+        val sections = parseIbdaaDecorationSections(
+            "### وجوه بالزهور ###\n✿(◕‿◕)✿\n\n    ╔══╗\n    ║  ║\n    ╚══╝\n\n### فواصل وزخارف ###\n┈┈ ✿ ┈┈",
+        )
+
+        assertEquals(listOf("وجوه بالزهور", "فواصل وزخارف"), sections.map { it.heading })
+        assertEquals(2, sections[0].items.size)
+        assertEquals(EmojiGridStyle.DECORATIONS, sections[0].style)
+        assertEquals("    ╔══╗\n    ║  ║\n    ╚══╝", sections[0].items[1].label)
+        assertEquals(sections[0].items[1].label, sections[0].items[1].before)
+        assertEquals("┈┈ ✿ ┈┈", sections[1].items.single().before)
+    }
+
     @Test fun repeatingAnEmojiOrPairRepeatsTheWholeInsertion() {
         assertEquals("🌹".repeat(10), repeatedEmojiInsertion("🌹", "", 10))
         assertEquals("()".repeat(20), repeatedEmojiInsertion("(", ")", 20))

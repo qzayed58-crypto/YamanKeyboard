@@ -9,7 +9,7 @@ val EMOJI_REPEAT_COUNTS = listOf(10, 20, 50, 100)
 
 data class EmojiItem(val label: String, val before: String, val after: String = "")
 data class EmojiCategory(val id: String, val icon: String, val nameAr: String, val nameEn: String)
-enum class EmojiGridStyle { STANDARD, FLOWERS, FLOWER_PAIRS, PACKAGES, PAIRS }
+enum class EmojiGridStyle { STANDARD, FLOWERS, FLOWER_PAIRS, PACKAGES, PAIRS, DECORATIONS }
 data class EmojiSection(val heading: String, val style: EmojiGridStyle, val items: List<EmojiItem>)
 
 fun emojiGridColumnCount(style: EmojiGridStyle): Int = when (style) {
@@ -18,10 +18,15 @@ fun emojiGridColumnCount(style: EmojiGridStyle): Int = when (style) {
     EmojiGridStyle.FLOWER_PAIRS -> 1
     EmojiGridStyle.PACKAGES -> 1
     EmojiGridStyle.PAIRS -> 4
+    EmojiGridStyle.DECORATIONS -> 1
 }
 
 fun emojiGridCellMaxLines(style: EmojiGridStyle): Int =
-    if (style == EmojiGridStyle.STANDARD || style == EmojiGridStyle.FLOWER_PAIRS) 1 else 2
+    when (style) {
+        EmojiGridStyle.STANDARD, EmojiGridStyle.FLOWER_PAIRS -> 1
+        EmojiGridStyle.DECORATIONS -> 8
+        else -> 2
+    }
 
 fun repeatedEmojiInsertion(before: String, after: String, count: Int): String {
     if (count <= 0) return ""
@@ -70,6 +75,42 @@ fun spacedEmojiSequence(value: String): String {
     return clusters.joinToString(" ")
 }
 
+internal fun parseIbdaaDecorationSections(text: String): List<EmojiSection> {
+    val sections = mutableListOf<EmojiSection>()
+    val items = mutableListOf<EmojiItem>()
+    val itemLines = mutableListOf<String>()
+    var heading = ""
+
+    fun finishItem() {
+        if (itemLines.isEmpty()) return
+        val payload = itemLines.joinToString("\n")
+        itemLines.clear()
+        if (payload.isNotBlank()) items += EmojiItem(label = payload, before = payload)
+    }
+
+    fun finishSection() {
+        finishItem()
+        if (items.isNotEmpty()) {
+            sections += EmojiSection(heading, EmojiGridStyle.DECORATIONS, items.toList())
+            items.clear()
+        }
+    }
+
+    text.lineSequence().forEach { line ->
+        val trimmed = line.trim()
+        if (trimmed.startsWith("###") && trimmed.endsWith("###")) {
+            finishSection()
+            heading = trimmed.removePrefix("###").removeSuffix("###").trim()
+        } else if (line.isBlank()) {
+            finishItem()
+        } else {
+            itemLines += line
+        }
+    }
+    finishSection()
+    return sections
+}
+
 class EmojiCatalog private constructor(private val groups: Map<String, List<EmojiSection>>) {
     fun sections(category: String): List<EmojiSection> = groups[category].orEmpty()
     fun items(category: String): List<EmojiItem> = sections(category).flatMap { it.items }
@@ -77,6 +118,7 @@ class EmojiCatalog private constructor(private val groups: Map<String, List<Emoj
     companion object {
         val categories = listOf(
             EmojiCategory("recent", "🕘", "الأخيرة", "Recent"),
+            EmojiCategory("ibdaa", "✿", "إبداع", "Ibdaa"),
             EmojiCategory("flowers", "🌹", "الزهور", "Flowers"),
             EmojiCategory("hearts", "♡", "القلوب", "Hearts"),
             EmojiCategory("brackets", "【】", "الأقواس", "Brackets"),
@@ -109,7 +151,14 @@ class EmojiCatalog private constructor(private val groups: Map<String, List<Emoj
                     }
                 }
             }.getOrDefault(emptyMap())
-            return EmojiCatalog(groups)
+            val allGroups = groups.toMutableMap()
+            runCatching {
+                context.assets.open("ibdaa_decorations.txt").bufferedReader().use { it.readText() }
+            }.getOrNull()?.let { text ->
+                val decorations = parseIbdaaDecorationSections(text)
+                if (decorations.isNotEmpty()) allGroups["ibdaa"] = decorations
+            }
+            return EmojiCatalog(allGroups)
         }
 
         private fun parseSections(value: Any?, category: String): List<EmojiSection> = when (value) {
