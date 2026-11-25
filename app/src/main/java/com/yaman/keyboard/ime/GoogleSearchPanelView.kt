@@ -42,9 +42,13 @@ internal class GoogleSearchPanelView(
     private val onReturnToKeyboard: () -> Unit,
     private val initialUrl: String = GoogleSearchUrlPolicy.DEFAULT_URL,
     private val onDictateSearch: () -> Unit = {},
+    private val onSearchSubmitted: () -> Unit = {},
+    private val onKeyboardVisibilityToggle: (Boolean) -> Unit = {},
 ) : FrameLayout(context) {
     private var destroyed = false
     private var voiceInputListening = false
+    private var keyboardVisible = true
+    private var hasSubmittedSearch = false
     private var googleSignInRestrictionShown = false
     private val queryInput: EditText
     private val searchWebView: WebView
@@ -101,7 +105,9 @@ internal class GoogleSearchPanelView(
             isFocusable = true
             setTextColor(Color.rgb(32, 33, 36))
             background = outlinedBackground()
-            setOnClickListener { onReturnToKeyboard() }
+            setOnClickListener {
+                if (keyboardVisible) onReturnToKeyboard() else onKeyboardVisibilityToggle(true)
+            }
         }
         topBarLayout.addView(returnButton, LinearLayout.LayoutParams(dp(42), dp(40)))
 
@@ -177,6 +183,7 @@ internal class GoogleSearchPanelView(
 
         searchWebView = WebView(context).apply {
             setBackgroundColor(Color.WHITE)
+            visibility = View.GONE
             isFocusable = true
             isFocusableInTouchMode = true
             scrollBarStyle = View.SCROLLBARS_INSIDE_OVERLAY
@@ -199,9 +206,9 @@ internal class GoogleSearchPanelView(
         }
         // WebView's cookie store belongs to this app and is intentionally not copied from Chrome.
         CookieManager.getInstance().setAcceptCookie(true)
+        columnLayout.addView(topBarLayout, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(44)))
         columnLayout.addView(infoNote, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(20)))
         columnLayout.addView(searchWebView, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
-        columnLayout.addView(topBarLayout, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(44)))
     }
 
     fun setVoiceInputListening(listening: Boolean) {
@@ -218,6 +225,22 @@ internal class GoogleSearchPanelView(
         if (voiceInputListening) "Stop voice input" else "Voice input for search"
     }
 
+    private fun updateReturnButtonState() {
+        returnButton.text = if (keyboardVisible) "⌨" else "⌄"
+        returnButton.contentDescription = if (keyboardVisible) {
+            if (isArabic) "العودة إلى الكتابة" else "Return to typing"
+        } else {
+            if (isArabic) "إظهار لوحة المفاتيح" else "Show keyboard"
+        }
+    }
+
+    fun setKeyboardVisible(visible: Boolean) {
+        if (destroyed) return
+        keyboardVisible = visible
+        searchWebView.visibility = if (!visible && hasSubmittedSearch) View.VISIBLE else View.GONE
+        updateReturnButtonState()
+    }
+
     fun refreshLanguage() {
         val rtl = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
         layoutDirection = rtl
@@ -226,7 +249,7 @@ internal class GoogleSearchPanelView(
         queryInput.hint = if (isArabic) "ابحث أو أدخل نصاً" else "Search or enter text"
         queryInput.gravity = (if (isArabic) Gravity.RIGHT else Gravity.LEFT) or Gravity.CENTER_VERTICAL
         queryInput.layoutDirection = rtl
-        returnButton.contentDescription = if (isArabic) "العودة إلى الكتابة" else "Return to typing"
+        updateReturnButtonState()
         searchButton.text = if (isArabic) "بحث" else "Go"
         searchButton.contentDescription = if (isArabic) "بحث داخل لوحة Yaman" else "Search inside Yaman"
         voiceSearchButton.contentDescription = voiceSearchDescription()
@@ -336,6 +359,9 @@ internal class GoogleSearchPanelView(
         val url = GoogleSearchUrlPolicy.searchUrl(initialUrl, query)
         if (shouldBlockNavigation(Uri.parse(url))) return
         searchWebView.loadUrl(url)
+        hasSubmittedSearch = true
+        setKeyboardVisible(false)
+        onSearchSubmitted()
     }
 
     fun destroy() {

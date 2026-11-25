@@ -113,8 +113,46 @@ class GoogleSearchPanelViewInstrumentedTest {
             assertEquals("hello world", activePanel.queryTextForTesting)
             assertTrue("The search field should remain visible", activePanel.queryInputForTesting.isShown)
             assertTrue("The search field should stay attached to the panel", activePanel.queryInputForTesting.parent != null)
-            val panelColumn = activePanel.webViewForTesting.parent as android.widget.LinearLayout
-            assertTrue("Search results should stay above the fixed search field", panelColumn.indexOfChild(activePanel.webViewForTesting) < panelColumn.indexOfChild(activePanel.topBarForTesting))
+            val panelColumn = activePanel.topBarForTesting.parent as android.widget.LinearLayout
+            assertEquals("The search bar should be the first panel row", 0, panelColumn.indexOfChild(activePanel.topBarForTesting))
+            assertTrue("Submitted results should appear below the search field", panelColumn.indexOfChild(activePanel.webViewForTesting) > panelColumn.indexOfChild(activePanel.topBarForTesting))
+            assertEquals(android.view.View.VISIBLE, activePanel.webViewForTesting.visibility)
+        } finally {
+            panel?.let { view -> runCatching { scenario.onActivity { view.destroy() } } }
+            runCatching { scenario.close() }
+        }
+    }
+
+    @Test(timeout = 30_000L)
+    fun searchHidesKeyboardAndChevronRestoresIt() {
+        val scenario = ActivityScenario.launch(GoogleSearchTestHostActivity::class.java)
+        var panel: GoogleSearchPanelView? = null
+        var visibilityRequests = 0
+        try {
+            scenario.onActivity { activity ->
+                lateinit var view: GoogleSearchPanelView
+                view = GoogleSearchPanelView(
+                    context = activity,
+                    onReturnToKeyboard = {},
+                    initialUrl = "http://localhost:8080/search?q={query}",
+                    onKeyboardVisibilityToggle = { visible ->
+                        visibilityRequests++
+                        view.setKeyboardVisible(visible)
+                    },
+                )
+                panel = view
+                activity.setContentView(view)
+                view.setQuery("show keyboard")
+                view.submitSearch()
+                assertEquals("⌄", view.returnButtonForTesting.text.toString())
+                assertEquals("Show keyboard", view.returnButtonForTesting.contentDescription.toString())
+                assertEquals(android.view.View.VISIBLE, view.webViewForTesting.visibility)
+                view.returnButtonForTesting.performClick()
+                assertEquals(1, visibilityRequests)
+                assertEquals("⌨", view.returnButtonForTesting.text.toString())
+                assertEquals("Return to typing", view.returnButtonForTesting.contentDescription.toString())
+                assertEquals(android.view.View.GONE, view.webViewForTesting.visibility)
+            }
         } finally {
             panel?.let { view -> runCatching { scenario.onActivity { view.destroy() } } }
             runCatching { scenario.close() }

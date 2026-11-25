@@ -637,10 +637,11 @@ private val specialColor get() = colors.special
     }
 
     fun setGoogleSearchKeyboardVisible(visible: Boolean) {
-        if (googleSearchMode && visible && !googleSearchKeyboardVisible) {
-            googleSearchKeyboardVisible = true
-            renderBody()
-        }
+        if (!googleSearchMode || googleSearchKeyboardVisible == visible) return
+        googleSearchKeyboardVisible = visible
+        renderToolbar()
+        renderSuggestions()
+        renderBody()
     }
 
     fun setAiKeyboardVisible(visible: Boolean) {
@@ -1252,43 +1253,55 @@ private val specialColor get() = colors.special
         val panel = googleSearchPanel ?: GoogleSearchPanelView(context, onReturnToKeyboard = {
             listener.onUiAction("google_search_close")
         }, initialUrl = lastPrefs.googleSearchUrl,
-            onDictateSearch = { listener.onUiAction("google_search_voice") })
+            onDictateSearch = { listener.onUiAction("google_search_voice") },
+            onSearchSubmitted = { setGoogleSearchKeyboardVisible(false) },
+            onKeyboardVisibilityToggle = { setGoogleSearchKeyboardVisible(it) })
             .also { googleSearchPanel = it }
         val existingBody = googleSearchBody
         panel.setVoiceInputListening(micListening && dictationTarget == "search")
+        panel.setKeyboardVisible(googleSearchKeyboardVisible)
         panel.refreshLanguage()
-        if (existingBody?.parent === body && existingBody.childCount == 3 &&
+        if (existingBody?.parent === body && existingBody.childCount == 4 &&
             existingBody.getChildAt(0) === panel && existingBody.getChildAt(1) === suggestions &&
-            existingBody.getChildAt(2) === keyboard
+            existingBody.getChildAt(2) === toolbar && existingBody.getChildAt(3) === keyboard
         ) {
-            val panelHeight = googleSearchPanelHeight(baseHeight)
+            val panelHeight = googleSearchPanelHeight()
             panel.layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, panelHeight)
             suggestions.layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(30))
-            keyboard.visibility = View.VISIBLE
+            toolbar.visibility = View.VISIBLE
+            toolbar.layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(50))
+            keyboard.visibility = if (googleSearchKeyboardVisible) View.VISIBLE else View.GONE
             keyboard.layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, baseHeight)
             return
         }
         detachKeyboardFromParent()
         (suggestions.parent as? ViewGroup)?.removeView(suggestions)
+        (toolbar.parent as? ViewGroup)?.removeView(toolbar)
         (panel.parent as? ViewGroup)?.removeView(panel)
         body.removeAllViews()
         val column = LinearLayout(context).apply {
             orientation = VERTICAL
             setBackgroundColor(panelColor)
         }
-        val panelHeight = googleSearchPanelHeight(baseHeight)
+        val panelHeight = googleSearchPanelHeight()
         column.addView(panel, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, panelHeight))
         column.addView(suggestions, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(30)))
-        keyboard.visibility = View.VISIBLE
+        toolbar.visibility = View.VISIBLE
+        column.addView(toolbar, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(50)))
+        keyboard.visibility = if (googleSearchKeyboardVisible) View.VISIBLE else View.GONE
         column.addView(keyboard, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, baseHeight))
         body.addView(column, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         googleSearchBody = column
     }
 
-    private fun googleSearchPanelHeight(baseHeight: Int): Int {
+    private fun googleSearchPanelHeight(): Int {
+        if (googleSearchKeyboardVisible) {
+            val noteHeight = if (googleSearchPanel?.infoNoteForTesting?.visibility == View.VISIBLE) dp(20) else 0
+            return dp(50) + noteHeight
+        }
         val screenHeight = resources.displayMetrics.heightPixels
-        val controlsHeight = dp(50 + if (suggestions.visibility == View.VISIBLE) 30 else 0)
-        val available = (screenHeight - baseHeight - controlsHeight).coerceAtLeast(dp(112))
+        val controlsHeight = dp(80)
+        val available = (screenHeight - controlsHeight).coerceAtLeast(dp(112))
         return minOf(dp(200), available)
     }
 
@@ -1485,15 +1498,21 @@ private val specialColor get() = colors.special
         translationStatusView.visibility = if (!googleSearchMode && selectedPanel == "translate" && translationStatus.isNotBlank()) View.VISIBLE else View.GONE
         val baseHeight = dp(lastPrefs.keyHeight * keyboardLayout.rows.size + lastPrefs.keyGap * (keyboardLayout.rows.size - 1) + 8)
         if (googleSearchMode) {
-            val searchPanelHeight = googleSearchPanelHeight(baseHeight)
+            val searchPanelHeight = googleSearchPanelHeight()
             val suggestionHeight = if (suggestions.visibility == View.VISIBLE) dp(30) else 0
-            body.layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, searchPanelHeight + suggestionHeight + baseHeight)
+            val toolbarHeight = if (toolbar.visibility == View.VISIBLE) dp(50) else 0
+            val keyboardHeight = if (googleSearchKeyboardVisible) baseHeight else 0
+            body.layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, searchPanelHeight + suggestionHeight + toolbarHeight + keyboardHeight)
             renderGoogleSearchBody(baseHeight)
             return
         }
         if (suggestions.parent !== this) {
             (suggestions.parent as? ViewGroup)?.removeView(suggestions)
             addView(suggestions, 0, LayoutParams(LayoutParams.MATCH_PARENT, dp(30)))
+        }
+        if (toolbar.parent !== this) {
+            (toolbar.parent as? ViewGroup)?.removeView(toolbar)
+            addView(toolbar, 1, LayoutParams(LayoutParams.MATCH_PARENT, dp(50)))
         }
         googleSearchPanel?.destroy()
         googleSearchPanel = null

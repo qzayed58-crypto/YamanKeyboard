@@ -62,7 +62,8 @@ class GoogleSearchSettingsInstrumentedTest {
                 val searchBody = panel.parent as ViewGroup
                 assertSame("Search results and field belong at the top of the search stack", panel, searchBody.getChildAt(0))
                 assertSame("The normal suggestions row must follow the search field", root.suggestionRowForTesting, searchBody.getChildAt(1))
-                assertSame("The key grid must remain below suggestions", root.keyboardForTesting, searchBody.getChildAt(2))
+                assertSame("The normal toolbar must follow the suggestions", root.toolbarForTesting, searchBody.getChildAt(2))
+                assertSame("The key grid must remain below the toolbar", root.keyboardForTesting, searchBody.getChildAt(3))
                 val inputTop = panel.queryInputForTesting.top
                 root.setGoogleSearchQuery("saved search")
                 assertTrue("The normal key grid should remain visible", root.googleSearchKeyboardVisibleForTesting)
@@ -76,6 +77,9 @@ class GoogleSearchSettingsInstrumentedTest {
                 assertEquals("saved search", panel.queryTextForTesting)
                 panel.queryInputForTesting.performClick()
                 root.submitGoogleSearch()
+                assertFalse("Search submission should hide the embedded key grid", root.googleSearchKeyboardVisibleForTesting)
+                assertEquals(View.GONE, root.keyboardForTesting.visibility)
+                assertEquals("⌄", panel.returnButtonForTesting.text.toString())
                 panel.voiceSearchButtonForTesting.performClick()
                 assertEquals(1, voiceRequests)
                 val keyboardMic = (0 until root.toolbarForTesting.childCount)
@@ -85,8 +89,13 @@ class GoogleSearchSettingsInstrumentedTest {
                 assertEquals("The regular toolbar microphone must remain actionable", 1, toolbarMicRequests)
                 assertEquals("The search field should not move after input or search", inputTop, panel.queryInputForTesting.top)
                 assertSame(panel, root.googleSearchPanelForTesting)
+                panel.returnButtonForTesting.performClick()
+                assertTrue("The chevron should restore the embedded keyboard", root.googleSearchKeyboardVisibleForTesting)
+                assertEquals(View.VISIBLE, root.keyboardForTesting.visibility)
                 root.setGoogleSearchMode(false)
                 assertSame("The normal suggestions row must return to the root when search closes", root, root.suggestionRowForTesting.parent)
+                assertSame("The normal toolbar must return to its original root row", root, root.toolbarForTesting.parent)
+                assertEquals(1, root.indexOfChild(root.toolbarForTesting))
                 assertEquals(View.GONE, root.suggestionRowForTesting.visibility)
             }
         } finally {
@@ -126,6 +135,12 @@ class GoogleSearchSettingsInstrumentedTest {
                 )
                 root.setGoogleSearchMode(true)
                 val suggestionRow = root.suggestionRowForTesting as ViewGroup
+                val searchPanel = checkNotNull(root.googleSearchPanelForTesting)
+                val searchBody = searchPanel.parent as ViewGroup
+                assertSame(searchPanel, searchBody.getChildAt(0))
+                assertSame(suggestionRow, searchBody.getChildAt(1))
+                assertSame("The normal toolbar must sit below the four suggestions", root.toolbarForTesting, searchBody.getChildAt(2))
+                assertSame(root.keyboardForTesting, searchBody.getChildAt(3))
                 assertEquals(4, suggestionRow.childCount)
                 assertEquals(
                     listOf("four", "five", "six", "seven"),
