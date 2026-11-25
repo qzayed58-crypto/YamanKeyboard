@@ -107,6 +107,8 @@ class GoogleSearchPanelViewInstrumentedTest {
                 view.submitSearch()
                 loadedUrl = view.webViewForTesting.url
                 assertEquals("The search field should not jump when submitting", inputTop, view.queryInputForTesting.top)
+                assertEquals("Provider content must stay hidden until sanitized results are ready", android.view.View.INVISIBLE, view.webViewForTesting.visibility)
+                assertEquals(android.view.View.VISIBLE, view.resultsReturnButtonForTesting.visibility)
             }
             assertEquals("http://localhost:8080/search?q=hello+world", loadedUrl)
             val activePanel = checkNotNull(panel)
@@ -115,8 +117,9 @@ class GoogleSearchPanelViewInstrumentedTest {
             assertTrue("The search field should stay attached to the panel", activePanel.queryInputForTesting.parent != null)
             val panelColumn = activePanel.topBarForTesting.parent as android.widget.LinearLayout
             assertEquals("The search bar should be the first panel row", 0, panelColumn.indexOfChild(activePanel.topBarForTesting))
-            assertTrue("Submitted results should appear below the search field", panelColumn.indexOfChild(activePanel.webViewForTesting) > panelColumn.indexOfChild(activePanel.topBarForTesting))
-            assertEquals(android.view.View.VISIBLE, activePanel.webViewForTesting.visibility)
+            assertTrue("Submitted results should appear below the search field", panelColumn.indexOfChild(activePanel.resultsAreaForTesting) > panelColumn.indexOfChild(activePanel.topBarForTesting))
+            assertEquals(android.view.View.VISIBLE, activePanel.resultsAreaForTesting.visibility)
+            assertEquals(android.view.View.VISIBLE, activePanel.resultsReturnButtonForTesting.visibility)
         } finally {
             panel?.let { view -> runCatching { scenario.onActivity { view.destroy() } } }
             runCatching { scenario.close() }
@@ -124,7 +127,7 @@ class GoogleSearchPanelViewInstrumentedTest {
     }
 
     @Test(timeout = 30_000L)
-    fun searchHidesKeyboardAndChevronRestoresIt() {
+    fun searchKeepsKeyboardIconAndFloatingChevronBothRestoreTheKeyboard() {
         val scenario = ActivityScenario.launch(GoogleSearchTestHostActivity::class.java)
         var panel: GoogleSearchPanelView? = null
         var visibilityRequests = 0
@@ -144,14 +147,48 @@ class GoogleSearchPanelViewInstrumentedTest {
                 activity.setContentView(view)
                 view.setQuery("show keyboard")
                 view.submitSearch()
-                assertEquals("⌄", view.returnButtonForTesting.text.toString())
+                assertEquals("⌨", view.returnButtonForTesting.text.toString())
                 assertEquals("Show keyboard", view.returnButtonForTesting.contentDescription.toString())
-                assertEquals(android.view.View.VISIBLE, view.webViewForTesting.visibility)
-                view.returnButtonForTesting.performClick()
+                assertEquals(android.view.View.VISIBLE, view.resultsReturnButtonForTesting.visibility)
+                assertEquals(android.view.View.INVISIBLE, view.webViewForTesting.visibility)
+                view.resultsReturnButtonForTesting.performClick()
                 assertEquals(1, visibilityRequests)
                 assertEquals("⌨", view.returnButtonForTesting.text.toString())
                 assertEquals("Return to typing", view.returnButtonForTesting.contentDescription.toString())
                 assertEquals(android.view.View.GONE, view.webViewForTesting.visibility)
+                assertEquals(android.view.View.GONE, view.resultsReturnButtonForTesting.visibility)
+                view.submitSearch()
+                assertEquals("⌨", view.returnButtonForTesting.text.toString())
+                view.returnButtonForTesting.performClick()
+                assertEquals(2, visibilityRequests)
+                assertEquals("The left keyboard icon must remain a keyboard icon", "⌨", view.returnButtonForTesting.text.toString())
+                assertEquals("Return to typing", view.returnButtonForTesting.contentDescription.toString())
+            }
+        } finally {
+            panel?.let { view -> runCatching { scenario.onActivity { view.destroy() } } }
+            runCatching { scenario.close() }
+        }
+    }
+
+    @Test(timeout = 30_000L)
+    fun resultsDocumentContainsOnlyEscapedSearchResultsWithoutProviderChrome() {
+        val scenario = ActivityScenario.launch(GoogleSearchTestHostActivity::class.java)
+        var panel: GoogleSearchPanelView? = null
+        try {
+            scenario.onActivity { activity ->
+                val view = GoogleSearchPanelView(activity, onReturnToKeyboard = {})
+                panel = view
+                activity.setContentView(view)
+                val html = view.resultsPageHtmlForTesting(
+                    """[{"title":"A <safe> result","url":"https://example.org/page?a=1&b=2","snippet":"Read <this> & more"}]""",
+                )
+                assertTrue(html.contains("A &lt;safe&gt; result"))
+                assertTrue(html.contains("https://example.org/page?a=1&amp;b=2"))
+                assertTrue(html.contains("Read &lt;this&gt; &amp; more"))
+                assertTrue(html.contains("<article class=\"result\">"))
+                assertFalse(html.contains("Google Search"))
+                assertFalse(html.contains("Sign in"))
+                assertFalse(html.contains("google-logo"))
             }
         } finally {
             panel?.let { view -> runCatching { scenario.onActivity { view.destroy() } } }

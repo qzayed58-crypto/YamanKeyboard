@@ -92,6 +92,7 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
     private val body = FrameLayout(context)
     private var googleSearchMode = false
     private var googleSearchKeyboardVisible = false
+    private var googleSearchExpandedBodyHeight = 0
     private var googleSearchPanel: GoogleSearchPanelView? = null
     private var googleSearchBody: LinearLayout? = null
     private var aiAssistantPanel: AiAssistantPanelView? = null
@@ -631,6 +632,7 @@ private val specialColor get() = colors.special
         if (googleSearchMode == active) return
         googleSearchMode = active
         googleSearchKeyboardVisible = active
+        googleSearchExpandedBodyHeight = 0
         renderToolbar()
         renderSuggestions()
         renderBody()
@@ -1249,7 +1251,7 @@ private val specialColor get() = colors.special
         return true
     }
 
-    private fun renderGoogleSearchBody(baseHeight: Int) {
+    private fun renderGoogleSearchBody(baseHeight: Int, panelHeight: Int) {
         val panel = googleSearchPanel ?: GoogleSearchPanelView(context, onReturnToKeyboard = {
             listener.onUiAction("google_search_close")
         }, initialUrl = lastPrefs.googleSearchUrl,
@@ -1265,10 +1267,10 @@ private val specialColor get() = colors.special
             existingBody.getChildAt(0) === panel && existingBody.getChildAt(1) === suggestions &&
             existingBody.getChildAt(2) === toolbar && existingBody.getChildAt(3) === keyboard
         ) {
-            val panelHeight = googleSearchPanelHeight()
             panel.layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, panelHeight)
+            if (!googleSearchKeyboardVisible) suggestions.visibility = View.GONE
             suggestions.layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(30))
-            toolbar.visibility = View.VISIBLE
+            toolbar.visibility = if (googleSearchKeyboardVisible) View.VISIBLE else View.GONE
             toolbar.layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(50))
             keyboard.visibility = if (googleSearchKeyboardVisible) View.VISIBLE else View.GONE
             keyboard.layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, baseHeight)
@@ -1283,10 +1285,10 @@ private val specialColor get() = colors.special
             orientation = VERTICAL
             setBackgroundColor(panelColor)
         }
-        val panelHeight = googleSearchPanelHeight()
         column.addView(panel, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, panelHeight))
+        if (!googleSearchKeyboardVisible) suggestions.visibility = View.GONE
         column.addView(suggestions, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(30)))
-        toolbar.visibility = View.VISIBLE
+        toolbar.visibility = if (googleSearchKeyboardVisible) View.VISIBLE else View.GONE
         column.addView(toolbar, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(50)))
         keyboard.visibility = if (googleSearchKeyboardVisible) View.VISIBLE else View.GONE
         column.addView(keyboard, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, baseHeight))
@@ -1295,14 +1297,8 @@ private val specialColor get() = colors.special
     }
 
     private fun googleSearchPanelHeight(): Int {
-        if (googleSearchKeyboardVisible) {
-            val noteHeight = if (googleSearchPanel?.infoNoteForTesting?.visibility == View.VISIBLE) dp(20) else 0
-            return dp(50) + noteHeight
-        }
-        val screenHeight = resources.displayMetrics.heightPixels
-        val controlsHeight = dp(80)
-        val available = (screenHeight - controlsHeight).coerceAtLeast(dp(112))
-        return minOf(dp(200), available)
+        val noteHeight = if (googleSearchPanel?.infoNoteForTesting?.visibility == View.VISIBLE) dp(20) else 0
+        return dp(50) + noteHeight
     }
 
     private fun renderAiBody(baseHeight: Int) {
@@ -1499,11 +1495,22 @@ private val specialColor get() = colors.special
         val baseHeight = dp(lastPrefs.keyHeight * keyboardLayout.rows.size + lastPrefs.keyGap * (keyboardLayout.rows.size - 1) + 8)
         if (googleSearchMode) {
             val searchPanelHeight = googleSearchPanelHeight()
-            val suggestionHeight = if (suggestions.visibility == View.VISIBLE) dp(30) else 0
-            val toolbarHeight = if (toolbar.visibility == View.VISIBLE) dp(50) else 0
+            val suggestionHeight = if (googleSearchKeyboardVisible && suggestions.visibility == View.VISIBLE) dp(30) else 0
+            val toolbarHeight = if (googleSearchKeyboardVisible && toolbar.visibility == View.VISIBLE) dp(50) else 0
             val keyboardHeight = if (googleSearchKeyboardVisible) baseHeight else 0
-            body.layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, searchPanelHeight + suggestionHeight + toolbarHeight + keyboardHeight)
-            renderGoogleSearchBody(baseHeight)
+            if (googleSearchKeyboardVisible) {
+                googleSearchExpandedBodyHeight = searchPanelHeight + suggestionHeight + toolbarHeight + baseHeight
+            }
+            val displayedPanelHeight = if (googleSearchKeyboardVisible) {
+                searchPanelHeight
+            } else {
+                googleSearchExpandedBodyHeight.takeIf { it > 0 } ?: searchPanelHeight
+            }
+            body.layoutParams = LayoutParams(
+                LayoutParams.MATCH_PARENT,
+                displayedPanelHeight + suggestionHeight + toolbarHeight + keyboardHeight,
+            )
+            renderGoogleSearchBody(baseHeight, displayedPanelHeight)
             return
         }
         if (suggestions.parent !== this) {

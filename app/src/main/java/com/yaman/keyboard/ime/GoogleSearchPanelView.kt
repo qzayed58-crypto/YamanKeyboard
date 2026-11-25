@@ -20,6 +20,8 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import org.json.JSONArray
+import org.json.JSONTokener
 import java.util.Locale
 
 /** Active state for the in-keyboard search panel. */
@@ -49,11 +51,18 @@ internal class GoogleSearchPanelView(
     private var voiceInputListening = false
     private var keyboardVisible = true
     private var hasSubmittedSearch = false
+    private var resultsReady = false
+    private var sanitizingProviderPage = false
+    private var sanitizedResultsDocumentLoading = false
+    private var searchRequestToken = 0
+    private var activeSearchUri: Uri? = null
     private var googleSignInRestrictionShown = false
     private val queryInput: EditText
     private val searchWebView: WebView
+    private val resultsArea: FrameLayout
     private val infoNote: TextView
     private val returnButton: TextView
+    private val resultsReturnButton: TextView
     private val searchButton: TextView
     private val voiceSearchButton: FrameLayout
     private val voiceSearchIcon: ImageView
@@ -68,6 +77,8 @@ internal class GoogleSearchPanelView(
     internal val returnButtonForTesting: TextView get() = returnButton
     internal val voiceSearchButtonForTesting: FrameLayout get() = voiceSearchButton
     internal val topBarForTesting: LinearLayout get() = topBarLayout
+    internal val resultsAreaForTesting: FrameLayout get() = resultsArea
+    internal val resultsReturnButtonForTesting: TextView get() = resultsReturnButton
 
     private val isArabic: Boolean
         get() {
@@ -78,6 +89,56 @@ internal class GoogleSearchPanelView(
         }
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density + 0.5f).toInt()
+
+    private val extractSearchResultsScript = """
+        (() => {
+          const selectors = ['#search .MjjYud', '#rso .MjjYud', '#search .g', '#rso .g', 'main article'];
+          const nodes = [];
+          const seenNodes = new Set();
+          for (const selector of selectors) {
+            document.querySelectorAll(selector).forEach((node) => {
+              if (node.querySelector('h3') && !seenNodes.has(node)) {
+                seenNodes.add(node);
+                nodes.push(node);
+              }
+            });
+          }
+          const results = [];
+          const seenUrls = new Set();
+          for (const node of nodes) {
+            const heading = node.querySelector('h3');
+            const anchor = heading ? heading.closest('a[href]') : null;
+            if (!anchor) continue;
+            let parsedUrl;
+            try { parsedUrl = new URL(anchor.href); } catch (_) { continue; }
+            if ((parsedUrl.hostname === 'google.com' || parsedUrl.hostname === 'www.google.com') && parsedUrl.pathname === '/url') {
+              const destination = parsedUrl.searchParams.get('q') || parsedUrl.searchParams.get('url');
+              if (destination) {
+                try { parsedUrl = new URL(destination, document.baseURI); } catch (_) { continue; }
+              }
+            }
+            if (!/^https?:$/.test(parsedUrl.protocol)) continue;
+            if (/google\.com$/i.test(parsedUrl.hostname) && parsedUrl.pathname === '/search') continue;
+            const resultUrl = parsedUrl.href;
+            if (seenUrls.has(resultUrl)) continue;
+            seenUrls.add(resultUrl);
+            const snippetNode = node.querySelector('.VwiC3b, .aCOpRe, .IsZvec, .s3v9rd');
+            let snippet = (snippetNode ? snippetNode.innerText : '').trim();
+            if (!snippet) {
+              const clone = node.cloneNode(true);
+              clone.querySelectorAll('h3, a, button, script, style, cite').forEach((part) => part.remove());
+              snippet = (clone.innerText || '').trim();
+            }
+            results.push({
+              title: (heading.innerText || heading.textContent || '').trim(),
+              url: resultUrl,
+              snippet: snippet.replace(/\s+/g, ' ').trim()
+            });
+            if (results.length >= 8) break;
+          }
+          return results;
+        })()
+    """.trimIndent()
 
     init {
         setBackgroundColor(Color.WHITE)
@@ -202,13 +263,66 @@ internal class GoogleSearchPanelView(
 
                 override fun shouldOverrideUrlLoading(view: WebView?, url: String?): Boolean =
                     shouldBlockNavigation(url?.let(Uri::parse))
+
+                override fun onPageFinished(view: WebView?, url: String?) {
+                    super.onPageFinished(view, url)
+                    val activeView = view ?: return
+                    if (destroyed) return
+                    if (sanitizedResultsDocumentLoading) {
+                        sanitizedResultsDocumentLoading = false
+                        sanitizingProviderPage = false
+                        resultsReady = true
+                        updateResultsVisibility()
+                        return
+                    }
+                    val pageUri = url?.let(Uri::parse) ?: return
+                    if (!isActiveSearchResultsPage(pageUri) || sanitizingProviderPage) return
+                    sanitizingProviderPage = true
+                    val requestToken = searchRequestToken
+                    activeView.evaluateJavascript(extractSearchResultsScript) { serializedResults ->
+                        if (destroyed || requestToken != searchRequestToken) return@evaluateJavascript
+                        val resultsHtml = buildResultsPage(serializedResults)
+                        sanitizedResultsDocumentLoading = true
+                        activeView.loadDataWithBaseURL(
+                            activeSearchUri?.toString() ?: url,
+                            resultsHtml,
+                            "text/html",
+                            "UTF-8",
+                            null,
+                        )
+                    }
+                }
             }
+        }
+        resultsReturnButton = TextView(context).apply {
+            text = "⌄"
+            textSize = 17f
+            includeFontPadding = false
+            gravity = Gravity.CENTER
+            contentDescription = if (isArabic) "إظهار لوحة المفاتيح" else "Show keyboard"
+            isClickable = true
+            isFocusable = true
+            setTextColor(Color.rgb(32, 33, 36))
+            background = outlinedBackground()
+            visibility = View.GONE
+            setOnClickListener { onKeyboardVisibilityToggle(true) }
+        }
+        resultsArea = FrameLayout(context).apply {
+            setBackgroundColor(Color.WHITE)
+            addView(searchWebView, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+            addView(
+                resultsReturnButton,
+                FrameLayout.LayoutParams(dp(32), dp(32), Gravity.BOTTOM or Gravity.LEFT).apply {
+                    leftMargin = dp(8)
+                    bottomMargin = dp(8)
+                },
+            )
         }
         // WebView's cookie store belongs to this app and is intentionally not copied from Chrome.
         CookieManager.getInstance().setAcceptCookie(true)
         columnLayout.addView(topBarLayout, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(44)))
         columnLayout.addView(infoNote, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(20)))
-        columnLayout.addView(searchWebView, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+        columnLayout.addView(resultsArea, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
     }
 
     fun setVoiceInputListening(listening: Boolean) {
@@ -226,20 +340,105 @@ internal class GoogleSearchPanelView(
     }
 
     private fun updateReturnButtonState() {
-        returnButton.text = if (keyboardVisible) "⌨" else "⌄"
+        returnButton.text = "⌨"
         returnButton.contentDescription = if (keyboardVisible) {
             if (isArabic) "العودة إلى الكتابة" else "Return to typing"
         } else {
             if (isArabic) "إظهار لوحة المفاتيح" else "Show keyboard"
         }
+        resultsReturnButton.contentDescription = if (isArabic) "إظهار لوحة المفاتيح" else "Show keyboard"
+        resultsReturnButton.visibility = if (!keyboardVisible && hasSubmittedSearch) View.VISIBLE else View.GONE
     }
 
     fun setKeyboardVisible(visible: Boolean) {
         if (destroyed) return
         keyboardVisible = visible
-        searchWebView.visibility = if (!visible && hasSubmittedSearch) View.VISIBLE else View.GONE
+        updateResultsVisibility()
         updateReturnButtonState()
     }
+
+    private fun updateResultsVisibility() {
+        searchWebView.visibility = when {
+            keyboardVisible || !hasSubmittedSearch -> View.GONE
+            resultsReady -> View.VISIBLE
+            else -> View.INVISIBLE
+        }
+    }
+
+    private fun isActiveSearchResultsPage(uri: Uri): Boolean {
+        val active = activeSearchUri ?: return false
+        val pageHost = uri.host.orEmpty().lowercase(Locale.ROOT)
+        val activeHost = active.host.orEmpty().lowercase(Locale.ROOT)
+        val sameHost = pageHost == activeHost ||
+            (isGoogleHost(pageHost) && isGoogleHost(activeHost))
+        if (!sameHost) return false
+        val pagePath = uri.path.orEmpty().ifBlank { "/" }
+        val activePath = active.path.orEmpty().ifBlank { "/" }
+        return pagePath == activePath || (isGoogleHost(pageHost) && pagePath == "/search")
+    }
+
+    private fun isGoogleHost(host: String): Boolean = host == "google.com" || host.endsWith(".google.com")
+
+    private fun buildResultsPage(serializedResults: String?): String {
+        val results = runCatching {
+            when (val parsed = JSONTokener(serializedResults?.takeIf { it.isNotBlank() && it != "null" } ?: "[]").nextValue()) {
+                is JSONArray -> parsed
+                is String -> JSONArray(parsed)
+                else -> JSONArray()
+            }
+        }.getOrElse { JSONArray() }
+        val cards = buildString {
+            repeat(results.length()) { index ->
+                val result = results.optJSONObject(index) ?: return@repeat
+                val title = result.optString("title").trim()
+                val url = result.optString("url").trim()
+                val snippet = result.optString("snippet").trim()
+                if (title.isEmpty() || url.isEmpty()) return@repeat
+                val host = Uri.parse(url).host.orEmpty()
+                append("<article class=\"result\"><a href=\"")
+                    .append(escapeHtml(url))
+                    .append("\">")
+                    .append(escapeHtml(title))
+                    .append("</a>")
+                if (host.isNotBlank()) append("<div class=\"domain\">").append(escapeHtml(host)).append("</div>")
+                if (snippet.isNotBlank()) append("<p>").append(escapeHtml(snippet)).append("</p>")
+                append("</article>")
+            }
+        }
+        val body = if (cards.isNotBlank()) cards else {
+            if (isArabic) "<p class=\"empty\">لم تظهر نتائج قابلة للعرض.</p>"
+            else "<p class=\"empty\">No readable results were found.</p>"
+        }
+        val language = if (isArabic) "ar" else "en"
+        val direction = if (isArabic) "rtl" else "ltr"
+        return """
+            <!doctype html>
+            <html lang="$language" dir="$direction">
+              <head>
+                <meta name="viewport" content="width=device-width, initial-scale=1">
+                <meta charset="utf-8">
+                <style>
+                  body{margin:0;padding:8px 10px;background:#fff;color:#202124;font-family:Roboto,Arial,sans-serif}
+                  .result{padding:10px 2px;border-bottom:1px solid #e8eaed}
+                  a{color:#1a0dab;font-size:16px;line-height:1.35;text-decoration:none}
+                  .domain{color:#5f6368;font-size:11px;margin-top:3px;overflow-wrap:anywhere}
+                  p{color:#3c4043;font-size:13px;line-height:1.45;margin:5px 0 0}
+                  .empty{color:#5f6368;font-size:14px;margin:10px 2px}
+                </style>
+              </head>
+              <body><main>$body</main></body>
+            </html>
+        """.trimIndent()
+    }
+
+    private fun escapeHtml(value: String): String = value
+        .replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+        .replace("\"", "&quot;")
+        .replace("'", "&#39;")
+
+    internal fun resultsPageHtmlForTesting(serializedResults: String?): String = buildResultsPage(serializedResults)
 
     fun refreshLanguage() {
         val rtl = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
@@ -358,9 +557,15 @@ internal class GoogleSearchPanelView(
         if (query.isEmpty()) return
         val url = GoogleSearchUrlPolicy.searchUrl(initialUrl, query)
         if (shouldBlockNavigation(Uri.parse(url))) return
-        searchWebView.loadUrl(url)
+        searchRequestToken++
+        activeSearchUri = Uri.parse(url)
+        resultsReady = false
+        sanitizingProviderPage = false
+        sanitizedResultsDocumentLoading = false
         hasSubmittedSearch = true
+        searchWebView.stopLoading()
         setKeyboardVisible(false)
+        searchWebView.loadUrl(url)
         onSearchSubmitted()
     }
 
