@@ -109,6 +109,82 @@ class SuggestionSequenceTest {
         assertTrue(afterDid.all { ' ' !in it })
     }
 
+    @Test fun arabicHistoryShowsOnlyTheLatestSevenImmediateFollowers() {
+        val learning = LocalSuggestionLearningData(Lang.AR)
+        val followers = listOf("فعلت", "قلت", "ذهبت", "جئت", "أكلت", "شربت", "نمت", "كتبت")
+        val laterWords = listOf("ذلك", "هناك", "اليوم", "غدا", "البيت", "السوق", "بسرعة", "خارجا")
+        followers.zip(laterWords).forEach { (follower, later) ->
+            learning.remember("كيف", "")
+            learning.remember(follower, "كيف")
+            learning.remember(later, "كيف $follower")
+        }
+        val engine = SuggestionEngine.defaultForTests(
+            englishWords = emptyList(),
+            englishNextWords = emptyMap(),
+            arabicWords = emptyList(),
+            arabicNextWords = emptyMap(),
+        )
+
+        val afterHow = suggest(engine, learning, prefix = "", beforeWord = "كيف", language = Lang.AR)
+        assertEquals(followers.takeLast(7).asReversed(), afterHow)
+        assertTrue("Later sentence positions must not be suggested after كيف", afterHow.none { it in laterWords })
+        assertEquals(
+            listOf(laterWords.last()),
+            suggest(engine, learning, prefix = "", beforeWord = "كيف ${followers.last()} ", language = Lang.AR),
+        )
+    }
+
+    @Test fun englishHistoryShowsOnlyTheLatestSevenImmediateFollowers() {
+        val learning = LocalSuggestionLearningData(Lang.EN)
+        val followers = listOf("did", "said", "went", "came", "saw", "made", "took", "got")
+        val laterWords = listOf("that", "there", "today", "home", "quickly", "away", "ready", "outside")
+        followers.zip(laterWords).forEach { (follower, later) ->
+            learning.remember("how", "")
+            learning.remember(follower, "how")
+            learning.remember(later, "how $follower")
+        }
+        val engine = SuggestionEngine.defaultForTests(
+            englishWords = emptyList(),
+            englishNextWords = emptyMap(),
+        )
+
+        val afterHow = suggest(engine, learning, prefix = "", beforeWord = "how", language = Lang.EN)
+        assertEquals(followers.takeLast(7).asReversed(), afterHow)
+        assertTrue("Later sentence positions must not be suggested after how", afterHow.none { it in laterWords })
+        assertEquals(
+            listOf(laterWords.last()),
+            suggest(engine, learning, prefix = "", beforeWord = "how ${followers.last()} ", language = Lang.EN),
+        )
+    }
+
+    @Test fun bundledContextIndexesNeverAttributeLaterWordsToTheSentenceStartWord() {
+        val engine = SuggestionEngine.defaultForTests(
+            englishWords = emptyList(),
+            englishNextWords = mapOf(
+                "how" to listOf("did", "went"),
+                "how did" to listOf("that"),
+                "how went" to listOf("there"),
+                "did" to listOf("that"),
+                "went" to listOf("there"),
+            ),
+            arabicWords = emptyList(),
+            arabicNextWords = mapOf(
+                "كيف" to listOf("فعلت", "ذهبت"),
+                "كيف فعلت" to listOf("ذلك"),
+                "كيف ذهبت" to listOf("هناك"),
+                "فعلت" to listOf("ذلك"),
+                "ذهبت" to listOf("هناك"),
+            ),
+        )
+
+        val englishAfterHow = engine.suggest("", "how", enabled = false, language = Lang.EN, maxSuggestions = 7)
+        assertEquals(listOf("did", "went"), englishAfterHow)
+        assertEquals(listOf("that"), engine.suggest("", "how did", enabled = false, language = Lang.EN, maxSuggestions = 7))
+        val arabicAfterHow = engine.suggest("", "كيف", enabled = false, language = Lang.AR, maxSuggestions = 7)
+        assertEquals(listOf("فعلت", "ذهبت"), arabicAfterHow)
+        assertEquals(listOf("ذلك"), engine.suggest("", "كيف فعلت", enabled = false, language = Lang.AR, maxSuggestions = 7))
+    }
+
     @Test fun currentAndAlreadyTypedWordsAreNotRepeatedByGenericDictionaryFallback() {
         val learning = LocalSuggestionLearningData(Lang.EN)
         learning.remember("how", "")

@@ -58,17 +58,29 @@ jobs:
       - name: Unit tests + debug APK
         run: gradle testDebugUnitTest assembleDebug assembleDebugAndroidTest --stacktrace
 
-      - name: Upload Android unit test reports
+      - name: Report Android unit test failures
         if: always()
-        continue-on-error: true
-        uses: actions/upload-artifact@v4
-        with:
-          name: yaman-keyboard-unit-test-reports
-          path: |
-            app/build/test-results/testDebugUnitTest/**
-            app/build/reports/tests/testDebugUnitTest/**
-          if-no-files-found: ignore
-          retention-days: 3
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          from xml.etree import ElementTree
+
+          reports = list(Path("app/build/test-results/testDebugUnitTest").glob("TEST-*.xml"))
+          failures = 0
+          for report in reports:
+              root = ElementTree.parse(report).getroot()
+              for test in root.iter("testcase"):
+                  failure = test.find("failure")
+                  if failure is None:
+                      failure = test.find("error")
+                  if failure is None:
+                      continue
+                  failures += 1
+                  name = f"{test.get('classname', '<unknown>')}.{test.get('name', '<unknown>')}"
+                  message = (failure.get("message") or "").replace("\n", " ")
+                  print(f"FAILED {name}: {message}")
+          print(f"Android unit test failures reported: {failures}")
+          PY
 
       - name: Enable KVM group perms for Android Emulator
         if: (github.event_name != 'workflow_dispatch' || inputs.skip_emulator != true) && !contains(toJSON(github.event.head_commit.message), '[skip-emulator]')

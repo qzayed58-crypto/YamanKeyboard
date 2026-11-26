@@ -17,8 +17,8 @@ class SuggestionEngine private constructor(
     private val arabicNovelWords: NovelArabicWordShardRepository? = null,
 ) {
     // Build static corpus indexes once, while the IME loads this engine on its background executor.
-    private val englishNextWordsByContext = indexContextCandidates(englishNextWords, Lang.EN)
-    private val arabicNextWordsByContext = indexContextCandidates(arabicNextWords, Lang.AR)
+    private val englishNextWordsByContext = indexDirectContextCandidates(englishNextWords, Lang.EN)
+    private val arabicNextWordsByContext = indexDirectContextCandidates(arabicNextWords, Lang.AR)
     private val arabicCorpusNextWordsByContext = indexDirectContextCandidates(arabicCorpusNextWords, Lang.AR)
     private val englishWordsByPrefix = indexWordsByPrefix(englishWords, Lang.EN)
     private val arabicWordsByPrefix = indexWordsByPrefix(arabicWords, Lang.AR)
@@ -295,20 +295,6 @@ class SuggestionEngine private constructor(
             arabicCorpusWords,
             novelArabicWords,
         )
-
-        private fun indexContextCandidates(
-            source: Map<String, List<String>>,
-            language: Lang,
-        ): Map<String, List<String>> {
-            val indexed = linkedMapOf<String, MutableList<String>>()
-            source.forEach { (rawContext, candidates) ->
-                val normalizedContext = if (rawContext.trim() == "^") "^" else {
-                    contextKey(rawContext.split(Regex("\\s+")).filter(String::isNotBlank), language)
-                }
-                if (normalizedContext.isNotBlank()) indexed.getOrPut(normalizedContext) { mutableListOf() }.addAll(candidates)
-            }
-            return indexed.mapValues { (_, candidates) -> candidates.toList() }
-        }
 
         private fun indexDirectContextCandidates(
             source: Map<String, List<String>>,
