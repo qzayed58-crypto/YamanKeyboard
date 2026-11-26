@@ -1451,6 +1451,9 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         if (updated == current.enabledKeyboardLanguages) return
         KeyboardPreferences.set(this, "enabled_keyboard_languages", updated.joinToString(","))
         notifySyncDataChanged("enabled_keyboard_languages")
+        if (enabled && suggestionEngine?.hasOptionalLanguageSuggestions(Lang.TR) != true) {
+            loadSuggestionEngineInBackground()
+        }
         if (!enabled && lang.id == Lang.TR.id) {
             lang = Lang.fromId(prefs.defaultLanguage)
             symbols = false
@@ -1494,6 +1497,9 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         if (updated == current.enabledKeyboardLanguages) return
         KeyboardPreferences.set(this, "enabled_keyboard_languages", updated.joinToString(","))
         notifySyncDataChanged("enabled_keyboard_languages")
+        if (enabled && suggestionEngine?.hasOptionalLanguageSuggestions(Lang.ID) != true) {
+            loadSuggestionEngineInBackground()
+        }
         if (!enabled && lang.id == Lang.ID.id) {
             lang = Lang.fromId(prefs.defaultLanguage)
             symbols = false

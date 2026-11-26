@@ -58,6 +58,12 @@ class SuggestionEngine private constructor(
         suppressedCandidates = suppressedCandidates,
     )
 
+    internal fun hasOptionalLanguageSuggestions(language: Lang): Boolean = when (language) {
+        Lang.TR -> turkishWords.isNotEmpty()
+        Lang.ID -> indonesianWords.isNotEmpty()
+        else -> false
+    }
+
     private fun suggestLanguage(
         prefix: String,
         beforeWord: String,
