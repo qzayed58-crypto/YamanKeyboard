@@ -2144,7 +2144,7 @@ private val specialColor get() = colors.special
         val card = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
             setPadding(dp(10), dp(6), dp(10), dp(6))
             background = roundedStroke(keyColor, 14, withAlpha(textColor, 20), dp(1))
             isClickable = true
@@ -2152,16 +2152,15 @@ private val specialColor get() = colors.special
         }
         val info = LinearLayout(context).apply {
             orientation = VERTICAL
-            gravity = if (isArabic) Gravity.RIGHT or Gravity.CENTER_VERTICAL else Gravity.LEFT or Gravity.CENTER_VERTICAL
-            layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+            gravity = Gravity.RIGHT or Gravity.CENTER_VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
         }
         info.addView(title(label("سبعة اقتراحات", "Seven suggestions")).apply {
             textSize = 14f
             typeface = Typeface.create("sans-serif", Typeface.BOLD)
-            gravity = if (isArabic) Gravity.RIGHT or Gravity.CENTER_VERTICAL else Gravity.LEFT or Gravity.CENTER_VERTICAL
-            textAlignment = if (isArabic) View.TEXT_ALIGNMENT_VIEW_END else View.TEXT_ALIGNMENT_VIEW_START
+            gravity = Gravity.RIGHT or Gravity.CENTER_VERTICAL
+            textAlignment = View.TEXT_ALIGNMENT_GRAVITY
         }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-        card.addView(info, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(4), 0, dp(6), 0) })
 
         val toggle = SettingsToggleView(
             initialChecked = lastPrefs.sevenSuggestions,
@@ -2169,6 +2168,7 @@ private val specialColor get() = colors.special
             onCheckedChange = { checked -> listener.onUiAction("setting", "seven_suggestions|$checked") },
         )
         card.addView(toggle, LayoutParams(dp(72), dp(48)))
+        card.addView(info, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(6), 0, dp(4), 0) })
         card.setOnClickListener { toggle.performClick() }
         return card
     }
@@ -2177,7 +2177,7 @@ private val specialColor get() = colors.special
         val card = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
             setPadding(dp(10), dp(6), dp(10), dp(6))
             background = roundedStroke(
                 keyColor,
@@ -2191,12 +2191,11 @@ private val specialColor get() = colors.special
         val heading = title(label("تعلّم الكلمات", "Word learning")).apply {
             textSize = 14f
             typeface = Typeface.create("sans-serif", Typeface.BOLD)
-            gravity = if (isArabic) Gravity.RIGHT or Gravity.CENTER_VERTICAL else Gravity.LEFT or Gravity.CENTER_VERTICAL
-            textAlignment = if (isArabic) View.TEXT_ALIGNMENT_VIEW_END else View.TEXT_ALIGNMENT_VIEW_START
+            gravity = Gravity.RIGHT or Gravity.CENTER_VERTICAL
+            textAlignment = View.TEXT_ALIGNMENT_GRAVITY
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
         }
-        card.addView(heading, LayoutParams(0, dp(48), 1f).apply { setMargins(dp(8), 0, dp(8), 0) })
 
         val toggle = SettingsToggleView(
             initialChecked = lastPrefs.learnWords,
@@ -2204,6 +2203,7 @@ private val specialColor get() = colors.special
             onCheckedChange = { checked -> listener.onUiAction("setting", "learn_words|$checked") },
         )
         card.addView(toggle, LayoutParams(dp(72), dp(48)))
+        card.addView(heading, LayoutParams(0, dp(48), 1f).apply { setMargins(dp(8), 0, dp(8), 0) })
         card.setOnClickListener { toggle.performClick() }
         return card
     }
@@ -2342,13 +2342,10 @@ private val specialColor get() = colors.special
             val row = LinearLayout(context).apply {
                 orientation = HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+                layoutDirection = View.LAYOUT_DIRECTION_LTR
                 setPadding(dp(7), dp(2), dp(7), dp(2))
                 background = roundedStroke(keyColor, 10, if (selected) withAlpha(accent, 110) else withAlpha(textColor, 18), dp(1))
             }
-            row.addView(title(language.displayName + if (isDefault) label(" · افتراضية", " · default") else "").apply {
-                textSize = 14f
-            }, LayoutParams(0, dp(42), 1f))
             lateinit var toggle: SettingsToggleView
             toggle = SettingsToggleView(
                 initialChecked = selected,
@@ -2367,7 +2364,12 @@ private val specialColor get() = colors.special
                 isEnabled = !isDefault && (selected || lastPrefs.enabledKeyboardLanguages.size < KeyboardLanguagePolicy.MAX_ENABLED_LANGUAGES)
                 if (!isEnabled) alpha = 0.55f
             }
-            row.addView(toggle, LayoutParams(dp(72), dp(48)))
+            row.addView(toggle, 0, LayoutParams(dp(72), dp(48)))
+            row.addView(title(language.displayName + if (isDefault) label(" · افتراضية", " · default") else "").apply {
+                textSize = 14f
+                gravity = Gravity.RIGHT or Gravity.CENTER_VERTICAL
+                textAlignment = View.TEXT_ALIGNMENT_GRAVITY
+            }, LayoutParams(0, dp(42), 1f))
             row.setOnClickListener { if (toggle.isEnabled) toggle.performClick() }
             card.addView(row, LayoutParams(LayoutParams.MATCH_PARENT, dp(56)).apply { setMargins(0, dp(2), 0, dp(2)) })
         }
@@ -2535,6 +2537,8 @@ private val specialColor get() = colors.special
             textSize = 13f
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
+            gravity = Gravity.RIGHT or Gravity.CENTER_VERTICAL
+            textAlignment = View.TEXT_ALIGNMENT_GRAVITY
             setPadding(dp(2), 0, dp(2), 0)
         }, LayoutParams(LayoutParams.MATCH_PARENT, if (status == null) LayoutParams.MATCH_PARENT else 0, if (status == null) 0f else 1f))
         if (status != null) addView(title(status).apply {
@@ -2542,6 +2546,8 @@ private val specialColor get() = colors.special
             setTextColor(mutedColor)
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
+            gravity = Gravity.RIGHT or Gravity.CENTER_VERTICAL
+            textAlignment = View.TEXT_ALIGNMENT_GRAVITY
             setPadding(dp(2), 0, dp(2), 0)
         }, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
     }
