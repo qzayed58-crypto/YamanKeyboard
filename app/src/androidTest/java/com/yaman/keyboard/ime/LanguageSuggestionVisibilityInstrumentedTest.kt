@@ -84,8 +84,10 @@ class LanguageSuggestionVisibilityInstrumentedTest {
 
                     val visibleExpanded = toolbarSuggestionTexts(root)
                     assertEquals("The expanded toolbar should display the other three words", 3, visibleExpanded.size)
-                    assertEquals("Seven distinct real words should be visible across the two rows", 7, (visibleTop + visibleExpanded).distinct().size)
-                    assertEquals(words.seven.toSet(), (visibleTop + visibleExpanded).toSet())
+                    val visibleSeven = visibleTop + visibleExpanded
+                    assertEquals("Seven suggestions should be visible in total", 7, visibleSeven.size)
+                    assertEquals("All seven visible suggestions should be distinct", 7, visibleSeven.distinct().size)
+                    assertEquals(words.seven.toSet(), visibleSeven.toSet())
 
                     root.setPanel("set")
                     val disableToggle = checkNotNull(findViewByContentDescription(root, "Seven suggestions"))
