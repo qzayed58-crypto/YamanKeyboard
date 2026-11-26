@@ -1,6 +1,5 @@
 package com.yaman.keyboard.ime
 
-import java.util.Locale
 
 /** Bounded learning recorder backed by the existing preference/sync maps. */
 internal class LocalSuggestionLearningData(
@@ -23,7 +22,7 @@ internal class LocalSuggestionLearningData(
         if (exclusionPolicy.isBlockedWord(safeWord) ||
             !isLearnableSuggestionWord(safeWord, language) || !isPlainLearningText(safeWord, language)
         ) return false
-        val savedWord = safeWord.lowercase(Locale.ROOT)
+        val savedWord = safeWord.lowercase(language.locale)
         val identity = suggestionIdentityKey(savedWord, language)
         val existingKey = words.keys.firstOrNull { suggestionIdentityKey(it, language) == identity }
         val oldCount = existingKey?.let(words::remove) ?: 0
@@ -162,7 +161,7 @@ internal fun suggestionContextWords(text: String, language: Lang, maxWords: Int 
     val lastOtherLanguage = tokens.indexOfLast { !isSuggestionLanguageText(it, language) }
     return tokens.drop(lastOtherLanguage + 1)
         .filter { isSuggestionLanguageText(it, language) }
-        .map { it.lowercase(Locale.ROOT) }
+        .map { it.lowercase(language.locale) }
         .takeLast(maxWords.coerceAtLeast(0))
 }
 

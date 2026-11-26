@@ -95,9 +95,11 @@ class KeyboardView(context: android.content.Context) : View(context) {
     private val gap get() = dp(preferences.keyGap.toFloat())
     private val popupItemW get() = dp(44f)
 
+    private fun displayCase(text: String): String = uppercaseForLanguage(text, Lang.fromId(layout.id))
+
     private fun popupOptions(key: Key): List<String> {
         val uppercase = shift != ShiftState.OFF && layout.id != "ar"
-        val display: (String) -> String = { if (uppercase) it.uppercase() else it }
+        val display: (String) -> String = { if (uppercase) displayCase(it) else it }
         val baseCharacter = display((key.action as? KeyAction.Text)?.text ?: key.label)
         return key.popup.map(display).filterNot { it == baseCharacter }.distinct()
     }
@@ -180,7 +182,7 @@ class KeyboardView(context: android.content.Context) : View(context) {
     }
 
     private fun labelFor(k: Key): String = when (k.action) {
-        is KeyAction.Text -> if (shift != ShiftState.OFF && layout.id != "ar" && layout.id != "harakat") k.label.uppercase() else k.label
+        is KeyAction.Text -> if (shift != ShiftState.OFF && layout.id != "ar" && layout.id != "harakat") displayCase(k.label) else k.label
         KeyAction.Enter -> enterLabel
         KeyAction.Space -> if (spaceSwitched && languageSwitchEnabled) "‹ $nextSpaceLabel ›" else "‹ $spaceLabel ›"
         KeyAction.Shift -> if (shift == ShiftState.CAPS) "⇪" else "⇧"
