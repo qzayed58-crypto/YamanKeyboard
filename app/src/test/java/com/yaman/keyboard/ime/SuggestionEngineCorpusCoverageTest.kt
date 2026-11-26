@@ -13,11 +13,18 @@ class SuggestionEngineCorpusCoverageTest {
         val words = File(assets, "suggestion_words_ar_corpus.txt").readLines().filter(String::isNotBlank)
         val contexts = JsonStringArrayObjectParser(File(assets, "next_words_ar_corpus.json").readText()).parse()
         val directTransitions = linkedMapOf<String, MutableList<String>>()
-        contexts.forEach { (context, candidates) ->
+        contexts.entries.sortedBy { entry ->
+            val trimmed = entry.key.trim()
+            if (trimmed == "^") 0 else trimmed.split(Regex("\\s+")).size
+        }.forEach { (context, candidates) ->
             val previousWord = context.split(Regex("\\s+")).last()
             directTransitions.getOrPut(contextKey(listOf(previousWord), Lang.AR)) { mutableListOf() }.addAll(candidates)
         }
-        val directTransitionsByWord = directTransitions.mapValues { (_, candidates) -> candidates.distinctBy(::normalizeArabic) }
+        val directTransitionsByWord = directTransitions.mapValues { (previousWord, candidates) ->
+            candidates.distinctBy(::normalizeArabic)
+                .filter { isLearnableSuggestionWord(it, Lang.AR) }
+                .filterNot { normalizeArabic(it) == previousWord || SharedSuggestionPolicy.containsBlockedWord(it) }
+        }
         assertEquals("The merged corpus should retain all 12,538 local Arabic suggestions", 12538, words.size)
         assertEquals("The merged corpus should contain only unique words", words.size, words.toSet().size)
         assertEquals("The complete corpus context asset should contain every generated context", 75359, contexts.size)
