@@ -231,9 +231,11 @@ jobs:
           path: app/build/outputs/apk/debug/*.apk
 
       - uses: actions/upload-artifact@v4
+        continue-on-error: true
         with:
           name: yaman-keyboard-turkish-language-pack
           path: ${{ runner.temp }}/turkish-language-pack.zip
+          retention-days: 3
 
       - name: Verify release is newer than the published APK
         if: env.HAS_SIGNING_SECRETS == 'true' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
