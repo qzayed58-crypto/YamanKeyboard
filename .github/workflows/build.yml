@@ -46,6 +46,10 @@ jobs:
 
       - uses: actions/setup-node@v4
         with: { node-version: '20' }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - name: Install Indonesian vocabulary builder dependency
+        run: python3 -m pip install -r tools/requirements-indonesian-vocabulary.txt
       - name: Arabic corpus builder tests
         run: python3 -m unittest tools.test_build_arabic_next_word_corpus -v
       - name: Novel Arabic vocabulary builder tests

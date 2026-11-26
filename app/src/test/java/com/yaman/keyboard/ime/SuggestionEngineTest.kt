@@ -40,6 +40,26 @@ class SuggestionEngineTest {
         assertTrue(matching.all { isSuggestionCandidateForLanguage(it, Lang.ID) })
     }
 
+    @Test fun activatedTurkishPackWordsAppearInTurkishSuggestions() {
+        val turkish = SuggestionEngine.defaultForTests(
+            turkishWords = listOf("merhaba", "merkez", "merak", "kitap"),
+        )
+        val suggestions = turkish.suggest("mer", "", enabled = false, language = Lang.TR, maxSuggestions = 7)
+
+        assertEquals(listOf("merhaba", "merkez", "merak"), suggestions)
+        assertTrue(suggestions.all { isSuggestionCandidateForLanguage(it, Lang.TR) })
+    }
+
+    @Test fun activatedIndonesianPackWordsAppearInIndonesianSuggestions() {
+        val indonesian = SuggestionEngine.defaultForTests(
+            indonesianWords = listOf("makanan", "main", "makan", "minum"),
+        )
+        val suggestions = indonesian.suggest("ma", "", enabled = false, language = Lang.ID, maxSuggestions = 7)
+
+        assertEquals(listOf("makanan", "main", "makan"), suggestions)
+        assertTrue(suggestions.all { isSuggestionCandidateForLanguage(it, Lang.ID) })
+    }
+
     @Test fun englishContextSuggestsFollowingWord() {
         assertEquals("am", engine.suggest("", "I", enabled = false).first())
     }
