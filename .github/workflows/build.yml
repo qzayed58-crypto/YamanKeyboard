@@ -235,12 +235,8 @@ jobs:
           disable-animations: true
           disable-linux-hw-accel: false
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
-          script: |
-            if [ -n "${INSTRUMENTATION_TEST_CLASS:-}" ]; then
-              gradle connectedDebugAndroidTest "-Pandroid.testInstrumentationRunnerArguments.class=${INSTRUMENTATION_TEST_CLASS}" -PemulatorTest=true --stacktrace
-            else
-              gradle connectedDebugAndroidTest -PemulatorTest=true --stacktrace
-            fi
+          script: >-
+            gradle connectedDebugAndroidTest ${INSTRUMENTATION_TEST_CLASS:+"-Pandroid.testInstrumentationRunnerArguments.class=${INSTRUMENTATION_TEST_CLASS}"} -PemulatorTest=true --stacktrace
 
       - name: Upload Android instrumentation test reports
         if: always() && steps.emulator_smoke.outcome != 'skipped'
