@@ -13,6 +13,27 @@ class SuggestionEngineSevenTest {
         assertTrue(result.all { it.startsWith("t", ignoreCase = true) })
     }
 
+    @Test fun sevenSuggestionModePrioritizesDirectContextThenPersonalPrefixThenDictionaryFill() {
+        val testEngine = SuggestionEngine.defaultForTests(
+            englishWords = listOf("the", "thank", "thing", "this", "tall"),
+            englishNextWords = mapOf("how" to listOf("to", "together")),
+        )
+        val result = testEngine.suggest(
+            prefix = "t",
+            beforeWord = "how ",
+            enabled = true,
+            language = Lang.EN,
+            learnedRecentNextWords = mapOf("how" to listOf("there", "today")),
+            learnedRecentWords = listOf("theremin", "theme"),
+            maxSuggestions = 7,
+        )
+
+        assertEquals(7, result.size)
+        assertEquals(listOf("there", "today", "to", "together"), result.take(4))
+        assertEquals(listOf("theremin", "theme"), result.drop(4).take(2))
+        assertEquals(listOf("the"), result.drop(6))
+    }
+
     @Test fun normalEnglishModeRemainsThreeCandidates() {
         val result = engine.suggest(prefix = "t", beforeWord = "", language = Lang.EN)
         assertEquals(3, result.size)
