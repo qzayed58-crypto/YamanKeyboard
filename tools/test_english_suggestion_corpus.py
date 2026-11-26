@@ -5,9 +5,12 @@ import re
 import unittest
 from pathlib import Path
 
+from tools.blocklist_utils import load_blocked_word_keys
+
 ROOT = Path(__file__).resolve().parents[1]
 ASSETS = ROOT / "app/src/main/assets"
 SOURCE_WORDS = ROOT / "tools/data/english_wordlist_20k.txt"
+EXPANSION_WORDS = ROOT / "tools/data/english_vocabulary_expansion.txt"
 BASE_WORDS = ROOT / "tools/data/english_existing_wordlist.txt"
 BASE_NEXT_WORDS = ROOT / "tools/data/english_existing_next_words.json"
 PHRASE_TOKEN_RE = re.compile(r"[A-Za-z]+(?:['’][A-Za-z]+)*")
@@ -19,6 +22,7 @@ class EnglishSuggestionCorpusTest(unittest.TestCase):
         cls.words = [line.strip().lower() for line in (ASSETS / "suggestion_words.txt").read_text(encoding="utf-8").splitlines() if line.strip()]
         cls.word_set = set(cls.words)
         cls.source_words = [line.strip().lower() for line in SOURCE_WORDS.read_text(encoding="utf-8").splitlines() if line.strip()]
+        cls.expansion_words = [line.strip().lower() for line in EXPANSION_WORDS.read_text(encoding="utf-8").splitlines() if line.strip()]
         cls.base_words = [line.strip().lower() for line in BASE_WORDS.read_text(encoding="utf-8").splitlines() if line.strip()]
         cls.base_next_words = json.loads(BASE_NEXT_WORDS.read_text(encoding="utf-8"))
         cls.phrases = [line.strip() for line in (ASSETS / "english_context_phrases.txt").read_text(encoding="utf-8").splitlines() if line.strip()]
@@ -34,6 +38,17 @@ class EnglishSuggestionCorpusTest(unittest.TestCase):
         self.assertTrue(set(self.base_words).issubset(self.word_set), "Generated vocabulary must preserve the original bundled list")
         for context, candidates in self.base_next_words.items():
             self.assertTrue(set(candidates).issubset(set(self.next_words.get(context, []))), f"Existing transitions were removed for {context!r}")
+
+    def test_expansion_is_unique_useful_sized_and_included_in_the_asset(self) -> None:
+        self.assertGreaterEqual(len(self.expansion_words), 30_000)
+        self.assertEqual(len(self.expansion_words), len(set(self.expansion_words)))
+        self.assertTrue(set(self.expansion_words).issubset(self.word_set))
+        self.assertTrue(all(re.fullmatch(r"[a-z]{2,40}", word) for word in self.expansion_words))
+
+    def test_blocklisted_whole_words_are_absent_from_english_vocabulary(self) -> None:
+        blocked = load_blocked_word_keys()
+        self.assertFalse(any(word.casefold() in blocked for word in self.words))
+        self.assertFalse(any(word.casefold() in blocked for word in self.expansion_words))
 
     def test_one_character_source_entries_are_not_added_to_vocabulary(self) -> None:
         one_character_source = {word for word in self.source_words if len(word) == 1}
@@ -55,6 +70,10 @@ class EnglishSuggestionCorpusTest(unittest.TestCase):
     def test_noun_plurals_include_regular_and_irregular_forms(self) -> None:
         expected = {"city", "cities", "child", "children", "person", "people", "mouse", "mice", "analysis", "analyses"}
         self.assertTrue(expected.issubset(self.word_set), f"Missing common noun plurals: {sorted(expected - self.word_set)}")
+
+    def test_adjective_comparative_and_superlative_forms_are_available(self) -> None:
+        expected = {"good", "better", "best", "happy", "happier", "happiest", "large", "larger", "largest"}
+        self.assertTrue(expected.issubset(self.word_set), f"Missing adjective forms: {sorted(expected - self.word_set)}")
 
     def test_exactly_one_thousand_unique_phrases_have_full_sequential_transitions(self) -> None:
         self.assertEqual(1_000, len(self.phrases))

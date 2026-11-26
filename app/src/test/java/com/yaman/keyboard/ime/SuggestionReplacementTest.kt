@@ -90,6 +90,15 @@ class SuggestionReplacementTest {
         assertEquals("على", plan.textToCommit)
     }
 
+    @Test fun indonesianPrefixAndContinuationKeepHyphenatedWordsTogether() {
+        assertEquals("buku-bu", suggestionPrefix("saya menulis buku-bu", Lang.ID))
+        assertTrue(suggestionContextMayContinueWord("-buku", Lang.ID))
+        val plan = suggestionReplacementPlan("buku-bu", "", "buku-buku", Lang.ID)
+        assertEquals("buku-bu", plan.prefix)
+        assertEquals("", plan.contextBefore)
+        assertEquals("buku-buku ", plan.textToCommit)
+    }
+
     @Test fun keepsContextWhenSuggestingAtAWordBoundaryAndSeparatesTheSuggestion() {
         val plan = suggestionReplacementPlan("مرحبا ", "", "بك")
         assertEquals("", plan.prefix)

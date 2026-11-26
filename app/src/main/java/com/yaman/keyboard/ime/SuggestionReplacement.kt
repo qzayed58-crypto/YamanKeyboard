@@ -10,17 +10,19 @@ internal data class SuggestionReplacementPlan(
     val prefixLength: Int get() = prefix.length
 }
 
-internal fun suggestionPrefix(beforeCursor: String): String =
-    SUGGESTION_PREFIX_REGEX.find(beforeCursor)?.value.orEmpty()
+internal fun suggestionPrefix(beforeCursor: String, language: Lang = Lang.EN): String =
+    if (language != Lang.ID) SUGGESTION_PREFIX_REGEX.find(beforeCursor)?.value.orEmpty()
+    else languageWordRegex(language).findAll(beforeCursor).lastOrNull()
+        ?.takeIf { it.range.last == beforeCursor.lastIndex }?.value.orEmpty()
 
-internal fun suggestionContextMayContinueWord(text: String): Boolean {
+internal fun suggestionContextMayContinueWord(text: String, language: Lang = Lang.EN): Boolean {
     val first = text.firstOrNull() ?: return false
     val category = Character.getType(first)
     return first.isLetter() ||
         category == Character.NON_SPACING_MARK.toInt() ||
         category == Character.COMBINING_SPACING_MARK.toInt() ||
         category == Character.ENCLOSING_MARK.toInt() ||
-        first == '\'' || first == '’'
+        first == '\'' || first == '’' || (first == '-' && language == Lang.ID)
 }
 
 internal data class SuggestionTextReplacement(
@@ -126,8 +128,9 @@ internal fun suggestionReplacementPlan(
     beforeCursor: String,
     afterCursor: String,
     suggestion: String,
+    language: Lang = Lang.EN,
 ): SuggestionReplacementPlan {
-    val prefix = suggestionPrefix(beforeCursor)
+    val prefix = suggestionPrefix(beforeCursor, language)
     val contextBefore = if (prefix.isEmpty()) beforeCursor else beforeCursor.dropLast(prefix.length)
     val needsLeadingSpace = prefix.isEmpty() && beforeCursor.isNotEmpty() &&
         !beforeCursor.last().isWhitespace() && beforeCursor.last() !in "([{\""
