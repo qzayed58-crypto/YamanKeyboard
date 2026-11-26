@@ -58,6 +58,18 @@ jobs:
       - name: Unit tests + debug APK
         run: gradle testDebugUnitTest assembleDebug assembleDebugAndroidTest --stacktrace
 
+      - name: Upload Android unit test reports
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: yaman-keyboard-unit-test-reports
+          path: |
+            app/build/test-results/testDebugUnitTest/**
+            app/build/reports/tests/testDebugUnitTest/**
+          if-no-files-found: ignore
+          retention-days: 3
+
       - name: Enable KVM group perms for Android Emulator
         if: (github.event_name != 'workflow_dispatch' || inputs.skip_emulator != true) && !contains(toJSON(github.event.head_commit.message), '[skip-emulator]')
         run: |
