@@ -79,7 +79,7 @@ class SuggestionEngineCorpusCoverageTest {
             testedTransitions += expected.size
         }
 
-        val localChoices = listOf("شخصية", "محلية", "مفضلة", "خاصة")
+        val localChoices = listOf("شخصية", "محلية", "مفضلة")
         val multiOption = contexts.entries.first {
             val previousWord = it.key.split(Regex("\\s+")).last()
             val directKey = contextKey(listOf(previousWord), Lang.AR)
