@@ -66,10 +66,16 @@ class KeyboardLanguagePolicyTest {
 
     @Test fun indonesianCanBeAddedOnlyWhenItsOptionalPackIsAvailableAndRemovalKeepsThePack() {
         val enabled = listOf(Lang.EN.id, Lang.AR.id)
-        val notInstalled = enabled + IndonesianLanguagePackPolicy.availableLanguageIds(indonesianInstalled = false)
+        val notInstalled = enabled + IndonesianLanguagePackPolicy.availableLanguageIds(
+            turkishInstalled = false,
+            indonesianInstalled = false,
+        )
         assertEquals(enabled, KeyboardLanguagePolicy.toggleEnabled(enabled, Lang.ID.id, Lang.EN.id, notInstalled))
 
-        val installed = enabled + IndonesianLanguagePackPolicy.availableLanguageIds(indonesianInstalled = true)
+        val installed = enabled + IndonesianLanguagePackPolicy.availableLanguageIds(
+            turkishInstalled = false,
+            indonesianInstalled = true,
+        )
         val added = KeyboardLanguagePolicy.toggleEnabled(enabled, Lang.ID.id, Lang.EN.id, installed)
         assertEquals(listOf(Lang.EN.id, Lang.AR.id, Lang.ID.id), added)
         val removed = KeyboardLanguagePolicy.toggleEnabled(added, Lang.ID.id, Lang.EN.id, installed)
