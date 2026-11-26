@@ -24,8 +24,8 @@ class TurkishLanguagePackPolicyTest {
                 TurkishLanguagePackPolicy.sha256("şehir\nşehir\n".toByteArray()))
         }
         assertThrows(IllegalArgumentException::class.java) {
-            TurkishLanguagePackPolicy.verifiedWords("word\n".toByteArray(), 1,
-                TurkishLanguagePackPolicy.sha256("word\n".toByteArray()))
+            TurkishLanguagePackPolicy.verifiedWords("word1\n".toByteArray(), 1,
+                TurkishLanguagePackPolicy.sha256("word1\n".toByteArray()))
         }
         assertThrows(IllegalArgumentException::class.java) {
             TurkishLanguagePackPolicy.verifiedWords(bytes, 2, "0".repeat(64))
