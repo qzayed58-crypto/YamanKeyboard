@@ -307,8 +307,9 @@ class SuggestionEngineTest {
         assertTrue(secondStep.all { ' ' !in it })
 
         val beforeSecondTap = dialectEngine.suggest("", "وش السالفة", enabled = true, language = Lang.AR)
+        assertEquals("يا", beforeSecondTap.first())
         assertFalse(beforeSecondTap.contains("يا رجال"))
-        assertEquals(listOf("يا"), beforeSecondTap)
+        assertTrue(beforeSecondTap.all { ' ' !in it })
 
         val afterSecondTap = dialectEngine.suggest(
             prefix = "",
@@ -317,7 +318,7 @@ class SuggestionEngineTest {
             language = Lang.AR,
             acceptedDialectPrefixes = setOf(listOf("وش", "السالفة")),
         )
-        assertEquals(listOf("يا"), afterSecondTap)
+        assertEquals("يا", afterSecondTap.first())
         assertTrue(afterSecondTap.all { ' ' !in it })
     }
 
@@ -485,7 +486,7 @@ class SuggestionEngineTest {
 
     @Test fun directThenPrefixPersonalThenDictionaryNeverSkipsToLaterPhraseWord() {
         val indexed = SuggestionEngine.defaultForTests(
-            englishWords = listOf("personal", "private", "provide", "person", "dictionary"),
+            englishWords = listOf("dictionary", "person", "provide", "program", "property", "perhaps"),
             englishNextWords = emptyMap(),
         )
         val withoutPrefix = indexed.suggest(
@@ -511,7 +512,7 @@ class SuggestionEngineTest {
             maxSuggestions = 7,
         )
 
-        assertEquals("next", withoutPrefix.first())
+        assertEquals(listOf("next", "dictionary", "person", "provide", "program", "property", "perhaps"), withoutPrefix)
         assertFalse(withoutPrefix.contains("phrase"))
         assertFalse(withoutPrefix.contains("personal"))
         assertEquals(listOf("private", "personal"), withPrefix.take(2))

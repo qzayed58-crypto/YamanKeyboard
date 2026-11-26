@@ -14,7 +14,7 @@ class SuggestionSequenceTest {
         val engine = SuggestionEngine.defaultForTests(
             englishNextWords = emptyMap(),
             arabicNextWords = emptyMap(),
-            arabicWords = listOf("ذلك", "كيف", "عام", "أنا", "كتاب", "اليوم", "بيت"),
+            arabicWords = listOf("كيف", "عام", "أنا", "كتاب", "اليوم", "بيت"),
         )
 
         val afterHow = suggest(engine, learning, prefix = "", beforeWord = "كيف", language = Lang.AR)
@@ -44,7 +44,10 @@ class SuggestionSequenceTest {
         val afterMyMistake = suggest(
             engine, learning, prefix = "", beforeWord = "سامحني على غلطي ", language = Lang.AR,
         )
-        assertTrue("Earlier sentence words must not fill a context-free row", afterMyMistake.isEmpty())
+        assertEquals(listOf("أنا"), afterMyMistake)
+        assertFalse(afterMyMistake.contains("سامحني"))
+        assertFalse(afterMyMistake.contains("على"))
+        assertFalse(afterMyMistake.contains("غلطي"))
 
         val alreadyTypedWord = suggest(
             engine, learning, prefix = "غلطي", beforeWord = "سامحني على ", language = Lang.AR,
@@ -55,7 +58,7 @@ class SuggestionSequenceTest {
         val withOneRealContinuation = suggest(
             engine, learning, prefix = "", beforeWord = "سامحني على غلطي ", language = Lang.AR,
         )
-        assertEquals(listOf("على"), withOneRealContinuation)
+        assertEquals(listOf("على", "أنا"), withOneRealContinuation)
         assertFalse(withOneRealContinuation.contains("سامحني"))
         assertFalse(withOneRealContinuation.contains("غلطي"))
     }
@@ -92,7 +95,7 @@ class SuggestionSequenceTest {
         learning.remember("did", "how")
         learning.remember("that", "how did")
         val engine = SuggestionEngine.defaultForTests(
-            englishWords = listOf("that", "today", "there", "the", "thing", "theme", "did", "how", "book"),
+            englishWords = listOf("today", "there", "the", "thing", "theme", "did", "how", "book"),
             englishNextWords = emptyMap(),
         )
 
@@ -198,7 +201,7 @@ class SuggestionSequenceTest {
         assertFalse(whileTypingHow.any { it.equals("how", ignoreCase = true) })
 
         val afterHow = suggest(engine, learning, prefix = "", beforeWord = "how ", language = Lang.EN)
-        assertEquals(listOf("did"), afterHow)
+        assertEquals(listOf("did", "today", "there", "the", "thing", "theme", "book"), afterHow)
         assertFalse(afterHow.any { it.equals("how", ignoreCase = true) })
     }
 

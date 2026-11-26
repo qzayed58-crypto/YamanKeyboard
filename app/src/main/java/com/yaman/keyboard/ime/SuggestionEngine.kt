@@ -197,9 +197,9 @@ class SuggestionEngine private constructor(
             }
         }
 
-        // With no active prefix, a completed word can only be followed by a real direct
-        // continuation. Dictionary-wide fillers belong only to a sentence start.
-        if (ordered.size < limit && (prefixKey.isNotEmpty() || contextWords.isEmpty())) {
+        // Direct continuations and prefix-matched personal words keep their ranks; the
+        // dictionary only fills any remaining slots, including after a completed word.
+        if (ordered.size < limit) {
             val indexedDictionary = wordsForPrefix(dictionaryWords, dictionaryIndex, prefixKey, language)
             addAll(indexedDictionary)
         }

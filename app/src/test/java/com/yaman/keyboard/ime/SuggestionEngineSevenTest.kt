@@ -34,6 +34,34 @@ class SuggestionEngineSevenTest {
         assertEquals(listOf("the"), result.drop(6))
     }
 
+    @Test fun emptyPrefixAfterCompletedWordKeepsDirectFirstThenUsesDictionaryIncludingWithNoDirectWord() {
+        val words = listOf("how", "the", "did", "today", "there", "thanks", "thing", "think")
+        val withDirect = SuggestionEngine.defaultForTests(
+            englishWords = words,
+            englishNextWords = mapOf("how" to listOf("did")),
+        )
+        val directThenDictionary = withDirect.suggest(
+            prefix = "",
+            beforeWord = "how ",
+            enabled = false,
+            language = Lang.EN,
+            maxSuggestions = 7,
+        )
+        val withoutDirect = SuggestionEngine.defaultForTests(
+            englishWords = words,
+            englishNextWords = emptyMap(),
+        ).suggest(
+            prefix = "",
+            beforeWord = "how ",
+            enabled = false,
+            language = Lang.EN,
+            maxSuggestions = 7,
+        )
+
+        assertEquals(listOf("did", "the", "today", "there", "thanks", "thing", "think"), directThenDictionary)
+        assertEquals(listOf("the", "did", "today", "there", "thanks", "thing", "think"), withoutDirect)
+    }
+
     @Test fun normalEnglishModeRemainsThreeCandidates() {
         val result = engine.suggest(prefix = "t", beforeWord = "", language = Lang.EN)
         assertEquals(3, result.size)
@@ -91,7 +119,7 @@ class SuggestionEngineSevenTest {
             language = Lang.EN,
             maxSuggestions = 7,
         )
-        assertEquals(listOf("soon", "again", "together"), result)
+        assertEquals(listOf("soon", "again", "together", "there", "their", "then", "thanks"), result)
     }
 
     @Test fun hiddenRecentCandidateIsNotReintroducedFromFrequencyOrBundledSources() {
