@@ -165,6 +165,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             words = learnedWordsByLanguage.getValue(language),
             nextWords = learnedNextWordsByLanguage.getValue(language),
             recentNextWords = learnedRecentNextWordsByLanguage.getValue(language),
+            wordExclusionPolicy = { ArabicWordExclusionPolicyProvider.current() },
         )
     }.toMutableMap()
     private val learnedEmojiContextsByLanguage = Lang.values().associateWith { linkedMapOf<String, LinkedHashMap<String, Int>>() }.toMutableMap()
@@ -221,6 +222,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
 
     override fun onCreate() {
         super.onCreate()
+        ArabicWordExclusionPolicyProvider.load(this)
         clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
         clipboard.addPrimaryClipChangedListener(clipboardChangedListener)
         CommunitySuggestions.disable(this)
@@ -1338,7 +1340,10 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         val v = root ?: return
         val current = prefs
         val layout = if (symbols) KeyboardLayouts.symbolsFor(lang, symbolPage, symbolShifted) else lang.layout
-        val candidates = if (googleSearchUiActive) googleSearchSuggestions else currentSuggestions(current)
+        val exclusionPolicy = ArabicWordExclusionPolicyProvider.current()
+        val candidates = exclusionPolicy.filterSuggestions(
+            if (googleSearchUiActive) googleSearchSuggestions else currentSuggestions(current),
+        )
         v.render(current, layout, shift, enterLabel(), lang, candidates, visibleClips().map { it.text to it.pinned },
             recentEmojis.toList(), quranHistory.toList(), translationDraft, translationSelectionStart, translationSelectionEnd,
             translationStatus, dictationActive, dictationTarget, harakatPopupOpen = harakat,
@@ -1363,7 +1368,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             voiceTranscriptionProvider = selectedVoiceProvider().storedValue,
             voiceGroqApiKeys = cachedGroqVoiceApiKeys,
             voiceTranscriptionStatus = voiceSettingsStatus,
-            clipboardSuggestion = clipboardSuggestionState.visibleText)
+            clipboardSuggestion = clipboardSuggestionState.visibleText?.takeUnless(exclusionPolicy::containsBlockedWord))
         v.setGoogleSearchMode(googleSearchUiActive)
         v.setPanel(activePanel)
         v.setExpandedSuggestionMode(
@@ -1402,7 +1407,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         val aiPromptActive = activePanel == "ai"
         val translationInputActive = activePanel == "translate" &&
             (root?.translationInputFocused == true || root?.translationPanelOpen != true)
-        val before = when {
+        val rawBefore = when {
             aiPromptActive -> {
                 if (isSensitiveInput()) return emptyList()
                 LearningPrivacyPolicy.sanitizeForLearning(root?.aiPromptTextBeforeCursor.orEmpty())
@@ -1419,6 +1424,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 suggestionTextBeforeCursor(ic)
             }
         }
+        val before = ArabicWordExclusionPolicyProvider.current().removeBlockedWords(rawBefore)
         val wordSuggestions = suggestionsForText(
             before,
             prefs,
@@ -1436,7 +1442,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             .filterNot { suggestionAttemptSuppression.isSuppressed(it, lang) }.take(
             if (aiPromptActive) 4 else if (prefs.sevenSuggestions) 7 else if (lang == Lang.AR) 4 else 3,
         )
-        return candidates
+        return ArabicWordExclusionPolicyProvider.current().filterSuggestions(candidates)
     }
 
     private fun suggestionsForText(
@@ -1444,13 +1450,15 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         prefs: KeyboardPreferences,
         maxSuggestions: Int? = null,
     ): List<String> {
-        val prefix = suggestionPrefix(before)
-        val context = if (prefix.isEmpty()) before else before.dropLast(prefix.length)
+        val exclusionPolicy = ArabicWordExclusionPolicyProvider.current()
+        val safeBefore = exclusionPolicy.removeBlockedWords(before)
+        val prefix = suggestionPrefix(safeBefore)
+        val context = if (prefix.isEmpty()) safeBefore else safeBefore.dropLast(prefix.length)
         val contextWords = suggestionContextWords(context, lang)
         val activePrefixes = activeDialectPrefixes(contextWords, acceptedArabicSuggestionTrail, acceptedArabicPhrasePrefixes)
         if (acceptedArabicPhrasePrefixes.isNotEmpty() && activePrefixes.isEmpty()) clearAcceptedDialectSuggestions()
         val engine = suggestionEngine ?: return emptyList()
-        return engine.suggest(
+        return exclusionPolicy.filterSuggestions(engine.suggest(
             prefix = prefix,
             beforeWord = context,
             learned = learnedWords,
@@ -1465,10 +1473,12 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             maxSuggestions = maxSuggestions ?: if (prefs.sevenSuggestions) 7 else if (lang == Lang.AR) 4 else 3,
             suppressedCandidates = suggestionSuppression.hiddenCandidates() +
                 suggestionAttemptSuppression.suppressedCandidates(lang),
-        )
+        ))
     }
 
     private fun acceptSuggestion(word: String) {
+        val exclusionPolicy = ArabicWordExclusionPolicyProvider.current()
+        if (exclusionPolicy.containsBlockedWord(word)) return
         profanityReminderVisible = false
         suggestionAttemptSuppression.resetAttempt()
         suggestionSuppression.resetManualProgress()
@@ -1495,7 +1505,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             ic.endBatchEdit()
         }
         remember(word, plan.contextBefore)
-        noteAcceptedDialectSuggestion(word, plan.contextBefore)
+        noteAcceptedDialectSuggestion(word, exclusionPolicy.removeBlockedWords(plan.contextBefore))
         shift = ShiftState.OFF; autoCap(); activePanel = null
     }
 
@@ -1614,7 +1624,9 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         if (!prefs.learnWords || isSensitiveInput()) return
         val safeWord = LearningPrivacyPolicy.sanitizeForLearning(word).trim()
         if (safeWord.isEmpty()) return
-        val safeContextBefore = LearningPrivacyPolicy.sanitizeForLearning(contextBefore)
+        val exclusionPolicy = ArabicWordExclusionPolicyProvider.current()
+        if (exclusionPolicy.isBlockedWord(safeWord)) return
+        val safeContextBefore = exclusionPolicy.removeBlockedWords(LearningPrivacyPolicy.sanitizeForLearning(contextBefore))
         val key = safeWord.lowercase(Locale.ROOT)
         val previousRawToken = safeContextBefore.trimEnd().split(Regex("\\s+")).lastOrNull().orEmpty()
         if (!isPlainLearningText(key, lang) || previousRawToken.contains('@') || previousRawToken.any { it.isDigit() }) return
@@ -1698,10 +1710,24 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         runCatching {
             val favorites = JSONObject(localPrefs.getString("favorite_arabic_dialect_phrases", "{}") ?: "{}")
             val keys = favorites.keys()
-            while (keys.hasNext() && favoriteArabicPhrases.size < MAX_DIALECT_FAVORITES) {
-                val phrase = keys.next().trim().lowercase(Locale.ROOT)
-                val count = favorites.optInt(phrase).coerceIn(1, 1000)
-                if (arabicDialectSuggestions.containsPhrase(phrase)) favoriteArabicPhrases[phrase] = count
+            val cleanedFavorites = JSONObject()
+            var removedBlockedPhrase = false
+            while (keys.hasNext()) {
+                val storedPhrase = keys.next()
+                val phrase = storedPhrase.trim().lowercase(Locale.ROOT)
+                val count = favorites.optInt(storedPhrase).coerceIn(1, 1000)
+                if (ArabicWordExclusionPolicyProvider.current().containsBlockedWord(phrase)) {
+                    removedBlockedPhrase = true
+                    continue
+                }
+                cleanedFavorites.put(storedPhrase, favorites.opt(storedPhrase) ?: JSONObject.NULL)
+                if (favoriteArabicPhrases.size < MAX_DIALECT_FAVORITES && arabicDialectSuggestions.containsPhrase(phrase)) {
+                    favoriteArabicPhrases[phrase] = count
+                }
+            }
+            if (removedBlockedPhrase) {
+                localPrefs.edit().putString("favorite_arabic_dialect_phrases", cleanedFavorites.toString()).apply()
+                notifySyncDataChanged("favorite_arabic_dialect_phrases")
             }
         }
     }
@@ -1766,7 +1792,8 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
 
     private fun recordEmojiChoice(beforeCursor: String, emoji: String) = synchronized(YamanSync.identityLock) {
         if (isSensitiveInput() || !EmojiContextSuggestions.isEligibleEmoji(emoji)) return
-        val context = EmojiContextSuggestions.context(beforeCursor, lang) ?: return
+        val safeContext = ArabicWordExclusionPolicyProvider.current().removeBlockedWords(beforeCursor)
+        val context = EmojiContextSuggestions.context(safeContext, lang) ?: return
         if (prefs.learnWords) {
             val key = "${context.mode.id}|${context.cue}"
             val counts = learnedEmojiContextsByLanguage.getValue(lang).getOrPut(key) { linkedMapOf() }
@@ -2864,15 +2891,25 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         }.getOrNull() ?: return
         val target = learnedEmojiContextsByLanguage.getValue(language)
         val keys = stored.keys()
-        while (keys.hasNext() && target.size < MAX_LEARNED_EMOJI_CONTEXTS) {
+        val cleanedStored = JSONObject()
+        var removedBlockedContext = false
+        while (keys.hasNext()) {
             val key = keys.next()
             val parts = key.split('|', limit = 2)
+            val contextText = parts.getOrNull(1) ?: key
+            val cue = parts.getOrNull(1)?.let(EmojiContextSuggestions::normalize).orEmpty()
+            val exclusionPolicy = ArabicWordExclusionPolicyProvider.current()
+            if (exclusionPolicy.containsBlockedWord(contextText) || exclusionPolicy.containsBlockedWord(cue)) {
+                removedBlockedContext = true
+                continue
+            }
+            cleanedStored.put(key, stored.opt(key) ?: JSONObject.NULL)
+            if (target.size >= MAX_LEARNED_EMOJI_CONTEXTS) continue
             val mode = when (parts.firstOrNull()) {
                 "trigger" -> EmojiContextMode.TRIGGER
                 "next" -> EmojiContextMode.NEXT
                 else -> null
             } ?: continue
-            val cue = parts.getOrNull(1)?.let(EmojiContextSuggestions::normalize).orEmpty()
             val tokens = cue.split(' ')
             if ((mode == EmojiContextMode.TRIGGER && tokens.size != 1) || (mode == EmojiContextMode.NEXT && tokens.size !in 1..2) ||
                 tokens.any { !isSuggestionLanguageText(it, language) } ||
@@ -2887,33 +2924,40 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             }
             if (emojis.isNotEmpty()) target[key] = emojis
         }
+        if (removedBlockedContext) {
+            localPrefs.edit().putString("learned_emoji_contexts_${language.id}", cleanedStored.toString()).apply()
+            notifySyncDataChanged("learned_emoji_contexts_${language.id}")
+        }
     }
 
     private fun loadLearnedData() {
         val hasLegacy = localPrefs.contains("learned_words") || localPrefs.contains("learned_next_words")
+        var excludedStoredEntry = false
         Lang.values().forEach { language ->
-            readLearnedWords(localPrefs.getString("learned_words_${language.id}", null), language)
-            readLearnedTransitions(localPrefs.getString("learned_next_words_${language.id}", null), language)
+            if (readLearnedWords(localPrefs.getString("learned_words_${language.id}", null), language)) excludedStoredEntry = true
+            if (readLearnedTransitions(localPrefs.getString("learned_next_words_${language.id}", null), language)) excludedStoredEntry = true
             val recentKey = "learned_recent_next_words_${language.id}"
-            if (localPrefs.contains(recentKey)) readLearnedRecentTransitions(localPrefs.getString(recentKey, null), language)
+            if (localPrefs.contains(recentKey) &&
+                readLearnedRecentTransitions(localPrefs.getString(recentKey, null), language)
+            ) excludedStoredEntry = true
         }
         if (hasLegacy) {
             val oldWords = localPrefs.getString("learned_words", "{}")
             val oldTransitions = localPrefs.getString("learned_next_words", "{}")
             Lang.values().forEach { language ->
-                readLearnedWords(oldWords, language)
-                readLearnedTransitions(oldTransitions, language)
+                if (readLearnedWords(oldWords, language)) excludedStoredEntry = true
+                if (readLearnedTransitions(oldTransitions, language)) excludedStoredEntry = true
             }
-            Lang.values().forEach { restoreRecentNextWordsFromCounts(it) }
+        }
+        val expanded = Lang.values().map { restoreRecentNextWordsFromCounts(it) }.any { it }
+        val pruned = Lang.values().map { suggestionLearningByLanguage.getValue(it).pruneBlockedEntries() }.any { it }
+        if (hasLegacy || expanded || pruned || excludedStoredEntry) {
             val editor = localPrefs.edit()
             Lang.values().forEach { language -> writeLearnedData(language, editor) }
-            editor.remove("learned_words").remove("learned_next_words").apply()
-        } else {
-            val expanded = Lang.values().map { restoreRecentNextWordsFromCounts(it) }.any { it }
-            if (expanded) {
-                val editor = localPrefs.edit()
-                Lang.values().forEach { language -> writeLearnedData(language, editor) }
-                editor.apply()
+            if (hasLegacy) editor.remove("learned_words").remove("learned_next_words")
+            editor.apply()
+            if (pruned || excludedStoredEntry) {
+                Lang.values().forEach { language -> notifySyncDataChanged("learned_words_${language.id}") }
             }
         }
     }
@@ -2933,32 +2977,43 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         return changed
     }
 
-    private fun readLearnedWords(serialized: String?, language: Lang) {
+    private fun readLearnedWords(serialized: String?, language: Lang): Boolean {
+        var excludedEntry = false
         runCatching {
             val source = JSONObject(serialized ?: "{}")
             val target = learnedWordsByLanguage.getValue(language)
             val keys = source.keys()
-            while (keys.hasNext() && target.size < MAX_LEARNED_WORDS) {
+            while (keys.hasNext()) {
                 val key = keys.next().lowercase(Locale.ROOT)
                 val count = source.optInt(key).coerceIn(1, 1000)
-                if (isLearnableSuggestionWord(key, language)) {
+                if (ArabicWordExclusionPolicyProvider.current().isBlockedWord(key)) {
+                    excludedEntry = true
+                    continue
+                }
+                if (target.size < MAX_LEARNED_WORDS && isLearnableSuggestionWord(key, language)) {
                     target[key] = maxOf(target[key] ?: 0, count)
                 }
             }
         }
+        return excludedEntry
     }
 
-    private fun readLearnedTransitions(serialized: String?, language: Lang) {
+    private fun readLearnedTransitions(serialized: String?, language: Lang): Boolean {
+        var excludedEntry = false
         runCatching {
             val outer = JSONObject(serialized ?: "{}")
             val target = learnedNextWordsByLanguage.getValue(language)
             val contexts = outer.keys()
             var total = target.values.sumOf { it.size }
-            while (contexts.hasNext() && total < MAX_LEARNED_TRANSITIONS) {
+            while (contexts.hasNext()) {
                 val context = contexts.next().lowercase(Locale.ROOT)
                 val globalRecent = context == LocalSuggestionLearningData.GLOBAL_RECENT_WORDS_CONTEXT
                 val sentenceStart = context.startsWith(LocalSuggestionLearningData.SENTENCE_START_CONTEXT_PREFIX)
                 val contextText = if (sentenceStart) context.removePrefix(LocalSuggestionLearningData.SENTENCE_START_CONTEXT_PREFIX) else context
+                if (ArabicWordExclusionPolicyProvider.current().containsBlockedWord(contextText)) {
+                    excludedEntry = true
+                    continue
+                }
                 val contextTokens = WORD_REGEX.findAll(contextText)
                     .map { suggestionIdentityKey(it.value, language) }.toList()
                 val emptySentenceStart = sentenceStart && contextTokens.isEmpty()
@@ -2972,19 +3027,26 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                     else -> contextTokens.joinToString(" ")
                 }
                 val followers = target.getOrPut(normalizedContext) { linkedMapOf() }
-                while (keys.hasNext() && total < MAX_LEARNED_TRANSITIONS) {
+                while (keys.hasNext()) {
                     val word = keys.next().lowercase(Locale.ROOT)
                     val count = source.optInt(word).coerceIn(1, 1000)
-                    if (!isSuggestionCandidateForLanguage(word, language)) continue
-                    followers[word] = maxOf(followers[word] ?: 0, count)
-                    total++
+                    if (ArabicWordExclusionPolicyProvider.current().isBlockedWord(word)) {
+                        excludedEntry = true
+                        continue
+                    }
+                    if (total < MAX_LEARNED_TRANSITIONS && isSuggestionCandidateForLanguage(word, language)) {
+                        followers[word] = maxOf(followers[word] ?: 0, count)
+                        total++
+                    }
                 }
                 if (followers.isEmpty()) target.remove(normalizedContext)
             }
         }
+        return excludedEntry
     }
 
-    private fun readLearnedRecentTransitions(serialized: String?, language: Lang) {
+    private fun readLearnedRecentTransitions(serialized: String?, language: Lang): Boolean {
+        var excludedEntry = false
         runCatching {
             val outer = JSONObject(serialized ?: "{}")
             val target = learnedRecentNextWordsByLanguage.getValue(language)
@@ -2994,6 +3056,10 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 val globalRecent = context == LocalSuggestionLearningData.GLOBAL_RECENT_WORDS_CONTEXT
                 val sentenceStart = context.startsWith(LocalSuggestionLearningData.SENTENCE_START_CONTEXT_PREFIX)
                 val contextText = if (sentenceStart) context.removePrefix(LocalSuggestionLearningData.SENTENCE_START_CONTEXT_PREFIX) else context
+                if (ArabicWordExclusionPolicyProvider.current().containsBlockedWord(contextText)) {
+                    excludedEntry = true
+                    continue
+                }
                 val contextTokens = WORD_REGEX.findAll(contextText)
                     .map { suggestionIdentityKey(it.value, language) }.toList()
                 val emptySentenceStart = sentenceStart && contextTokens.isEmpty()
@@ -3003,8 +3069,13 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 val recent = mutableListOf<String>()
                 for (index in 0 until source.length()) {
                     val word = source.optString(index).trim().lowercase(Locale.ROOT)
-                    if (isSuggestionCandidateForLanguage(word, language) && word !in recent) recent.add(word)
-                    if (recent.size >= RECENT_CONTEXT_SUGGESTIONS) break
+                    if (ArabicWordExclusionPolicyProvider.current().isBlockedWord(word)) {
+                        excludedEntry = true
+                        continue
+                    }
+                    if (recent.size < RECENT_CONTEXT_SUGGESTIONS &&
+                        isSuggestionCandidateForLanguage(word, language) && word !in recent
+                    ) recent.add(word)
                 }
                 val normalizedContext = when {
                     globalRecent -> LocalSuggestionLearningData.GLOBAL_RECENT_WORDS_CONTEXT
@@ -3014,6 +3085,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 if (recent.isNotEmpty()) target[normalizedContext] = recent
             }
         }
+        return excludedEntry
     }
 
     private fun translationPermissionResult(granted: Boolean) {

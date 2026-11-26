@@ -12,13 +12,17 @@ internal class LocalSuggestionLearningData(
     private val maxTransitions: Int = DEFAULT_MAX_TRANSITIONS,
     private val maxContextWords: Int = DEFAULT_MAX_CONTEXT_WORDS,
     private val recentLimit: Int = DEFAULT_RECENT_LIMIT,
+    private val wordExclusionPolicy: () -> ArabicWordExclusionPolicy = { ArabicWordExclusionPolicyProvider.current() },
 ) {
     val recentWords: List<String> get() = recentNextWords[GLOBAL_RECENT_WORDS_CONTEXT].orEmpty()
 
     /** Record one committed word immediately, using the same maps the app already synchronizes. */
     fun remember(word: String, contextBefore: String): Boolean {
         val safeWord = LearningPrivacyPolicy.sanitizeForLearning(word).trim()
-        if (!isLearnableSuggestionWord(safeWord, language) || !isPlainLearningText(safeWord, language)) return false
+        val exclusionPolicy = wordExclusionPolicy()
+        if (exclusionPolicy.isBlockedWord(safeWord) ||
+            !isLearnableSuggestionWord(safeWord, language) || !isPlainLearningText(safeWord, language)
+        ) return false
         val savedWord = safeWord.lowercase(Locale.ROOT)
         val identity = suggestionIdentityKey(savedWord, language)
         val existingKey = words.keys.firstOrNull { suggestionIdentityKey(it, language) == identity }
@@ -32,7 +36,7 @@ internal class LocalSuggestionLearningData(
         }
         words[savedWord] = (oldCount + 1).coerceAtMost(1000)
 
-        val safeContext = LearningPrivacyPolicy.sanitizeForLearning(contextBefore)
+        val safeContext = exclusionPolicy.removeBlockedWords(LearningPrivacyPolicy.sanitizeForLearning(contextBefore))
         val sentenceWords = suggestionContextWords(safeContext, language, maxContextWords)
         // Reserved contexts use the existing transition fields, keeping the sync schema intact.
         recordTransition(GLOBAL_RECENT_WORDS_CONTEXT, savedWord)
@@ -46,6 +50,56 @@ internal class LocalSuggestionLearningData(
         }
         trimTransitions()
         return true
+    }
+
+    /** Remove older excluded entries before they can influence local suggestions again. */
+    fun pruneBlockedEntries(): Boolean {
+        val exclusionPolicy = wordExclusionPolicy()
+        var changed = false
+
+        words.keys.toList().forEach { word ->
+            if (exclusionPolicy.isBlockedWord(word)) {
+                words.remove(word)
+                changed = true
+            }
+        }
+
+        nextWords.keys.toList().forEach { context ->
+            if (exclusionPolicy.containsBlockedWord(context)) {
+                nextWords.remove(context)
+                changed = true
+            }
+        }
+        nextWords.values.forEach { followers ->
+            val before = followers.size
+            followers.keys.removeAll(exclusionPolicy::isBlockedWord)
+            if (followers.size != before) changed = true
+        }
+        nextWords.entries.removeAll { (_, followers) ->
+            if (followers.isEmpty()) {
+                changed = true
+                true
+            } else false
+        }
+
+        recentNextWords.keys.toList().forEach { context ->
+            if (exclusionPolicy.containsBlockedWord(context)) {
+                recentNextWords.remove(context)
+                changed = true
+            }
+        }
+        recentNextWords.values.forEach { recent ->
+            val before = recent.size
+            recent.removeAll(exclusionPolicy::isBlockedWord)
+            if (recent.size != before) changed = true
+        }
+        recentNextWords.entries.removeAll { (_, recent) ->
+            if (recent.isEmpty()) {
+                changed = true
+                true
+            } else false
+        }
+        return changed
     }
 
     fun clear() {
