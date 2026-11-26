@@ -87,7 +87,7 @@ jobs:
           PY
 
       - name: Enable KVM group perms for Android Emulator
-        if: github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || inputs.skip_emulator != true) && !contains(toJSON(github.event.head_commit.message), '[skip-emulator]')
+        if: github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || inputs.skip_emulator != true) && !contains(toJSON(github.event.head_commit.message), '[skip-emulator]') && !contains(github.head_ref, 'skip-emulator')
         run: |
           sudo modprobe kvm
           if grep -qw vmx /proc/cpuinfo; then
@@ -116,7 +116,7 @@ jobs:
           ls -l /dev/kvm
 
       - name: Reclaim unused Android SDK payloads before emulator
-        if: github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || inputs.skip_emulator != true) && !contains(toJSON(github.event.head_commit.message), '[skip-emulator]')
+        if: github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || inputs.skip_emulator != true) && !contains(toJSON(github.event.head_commit.message), '[skip-emulator]') && !contains(github.head_ref, 'skip-emulator')
         run: |
           set -euo pipefail
           sdk_root="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
@@ -200,7 +200,7 @@ jobs:
 
       - name: Google search panel emulator smoke test
         id: emulator_smoke
-        if: github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || inputs.skip_emulator != true) && !contains(toJSON(github.event.head_commit.message), '[skip-emulator]')
+        if: github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || inputs.skip_emulator != true) && !contains(toJSON(github.event.head_commit.message), '[skip-emulator]') && !contains(github.head_ref, 'skip-emulator')
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34

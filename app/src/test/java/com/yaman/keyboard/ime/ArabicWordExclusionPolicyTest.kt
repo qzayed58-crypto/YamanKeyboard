@@ -21,6 +21,15 @@ class ArabicWordExclusionPolicyTest {
         assertFalse(policy.containsBlockedWord("fixtures"))
     }
 
+    @Test fun substringFragmentsMatchWithinOneCompleteTokenOnly() {
+        val policy = ArabicWordExclusionPolicy.fromEntries(emptyList(), listOf("xyz"))
+        assertTrue(policy.isBlockedWord("prefixxyzsuffix"))
+        assertTrue(policy.containsBlockedWord("before prefixxyzsuffix after"))
+        assertFalse(policy.containsBlockedWord("before prefix x y z suffix"))
+        assertEquals("before   after", policy.removeBlockedWords("before prefixxyzsuffix after"))
+        assertEquals(listOf("safe", "other"), policy.filterSuggestions(listOf("safe", "prefixxyzsuffix", "other")))
+    }
+
     @Test fun blockedTokensAreRemovedFromContextAndSuggestionResults() {
         val policy = ArabicWordExclusionPolicy.fromEntries(listOf("fixture"))
 
@@ -39,6 +48,32 @@ class ArabicWordExclusionPolicyTest {
         assertTrue(learning.remember("safe", "hello fixture"))
         assertFalse(learning.nextWords.keys.any(policy::containsBlockedWord))
         assertFalse(learning.recentNextWords.keys.any(policy::containsBlockedWord))
+    }
+
+    @Test fun learnedHistoryRejectsAndPrunesWordsContainingFragments() {
+        val policy = ArabicWordExclusionPolicy.fromEntries(emptyList(), listOf("xyz"))
+        val learning = LocalSuggestionLearningData(
+            language = Lang.EN,
+            words = linkedMapOf("prefixxyzsuffix" to 2, "safe" to 1),
+            nextWords = linkedMapOf(
+                "prefixxyzsuffix" to linkedMapOf("prefixxyzsuffix" to 1, "safe" to 1),
+                "hello" to linkedMapOf("prefixxyzsuffix" to 1, "world" to 2),
+            ),
+            recentNextWords = linkedMapOf(
+                "prefixxyzsuffix" to mutableListOf("safe"),
+                "hello" to mutableListOf("prefixxyzsuffix", "world"),
+            ),
+            wordExclusionPolicy = { policy },
+        )
+
+        assertFalse(learning.remember("prefixxyzsuffix", "hello"))
+        assertTrue(learning.remember("clear", "hello prefixxyzsuffix"))
+        assertTrue(learning.pruneBlockedEntries())
+        assertTrue(learning.words.keys.none(policy::isBlockedWord))
+        assertTrue(learning.nextWords.keys.none(policy::containsBlockedWord))
+        assertTrue(learning.nextWords.values.all { followers -> followers.keys.none(policy::isBlockedWord) })
+        assertTrue(learning.recentNextWords.keys.none(policy::containsBlockedWord))
+        assertTrue(learning.recentNextWords.values.flatten().none(policy::isBlockedWord))
     }
 
     @Test fun previouslyStoredBlockedWordsAndContextsCanBePruned() {
