@@ -146,6 +146,20 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private var permissionRequestInProgress = false
     private var speechRestartRunnable: Runnable? = null
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val turkishPackManagerDelegate = lazy {
+        TurkishLanguagePackManager(this) { status ->
+            mainHandler.post {
+                if (imeDestroyed) return@post
+                if (status == TurkishLanguagePackStatus.INSTALLED || status == TurkishLanguagePackStatus.NOT_DOWNLOADED) {
+                    refresh()
+                    loadSuggestionEngineInBackground()
+                } else {
+                    refresh()
+                }
+            }
+        }
+    }
+    private val turkishPackManager by turkishPackManagerDelegate
     private lateinit var clipboard: ClipboardManager
     private val clipboardSuggestionState = ClipboardSuggestionState()
     private var clipboardSuggestionExpiry: Runnable? = null
@@ -432,6 +446,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         translationKeyManagerGeneration++
         cancelTranslation()
         translationKeyLookupExecutor.shutdownNow()
+        if (turkishPackManagerDelegate.isInitialized()) turkishPackManager.close()
         suggestionEngineLoadExecutor.shutdownNow()
         clearOfflineTranslationNotice()
         translationEngine?.close()
@@ -497,7 +512,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 KeyAction.ToggleSymbolPage -> { symbolPage = 1 - symbolPage; symbolShifted = false }
                 KeyAction.ToggleSymbolShift -> symbolShifted = !symbolShifted
                 KeyAction.SwitchLanguage -> {
-                    lang = Lang.fromId(KeyboardLanguagePolicy.nextLanguage(lang.id, prefs.enabledKeyboardLanguages))
+                    lang = Lang.fromId(KeyboardLanguagePolicy.nextLanguage(lang.id, prefs.enabledKeyboardLanguages, prefs.installedKeyboardLanguages))
                     symbols = false
                     symbolPage = 0
                     symbolShifted = false
@@ -526,7 +541,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         }
         when (action) {
             is KeyAction.Text -> {
-                val t = if (shift != ShiftState.OFF && lang.latin) action.text.uppercase() else action.text
+                val t = if (shift != ShiftState.OFF && lang.latin) uppercaseForLanguage(action.text, lang) else action.text
                 val boundary = isWordBoundary(t)
                 var maskedBlockedWord = false
                 if (boundary) {
@@ -577,7 +592,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             KeyAction.ToggleSymbolShift -> symbolShifted = !symbolShifted
             KeyAction.SwitchLanguage -> {
                 suggestionAttemptSuppression.resetAttempt()
-                lang = Lang.fromId(KeyboardLanguagePolicy.nextLanguage(lang.id, prefs.enabledKeyboardLanguages))
+                lang = Lang.fromId(KeyboardLanguagePolicy.nextLanguage(lang.id, prefs.enabledKeyboardLanguages, prefs.installedKeyboardLanguages))
                 symbols = false; symbolPage = 0; symbolShifted = false; shift = ShiftState.OFF
                 autoCap()
             }
@@ -812,7 +827,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private fun handleGoogleSearchKey(action: KeyAction) {
         when (action) {
             is KeyAction.Text -> {
-                val text = if (shift != ShiftState.OFF && lang.latin) action.text.uppercase() else action.text
+                val text = if (shift != ShiftState.OFF && lang.latin) uppercaseForLanguage(action.text, lang) else action.text
                 root?.appendGoogleSearchText(text)
                 if (shift == ShiftState.ON) shift = ShiftState.OFF
             }
@@ -834,7 +849,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             KeyAction.ToggleSymbolPage -> { symbolPage = 1 - symbolPage; symbolShifted = false }
             KeyAction.ToggleSymbolShift -> symbolShifted = !symbolShifted
             KeyAction.SwitchLanguage -> {
-                lang = Lang.fromId(KeyboardLanguagePolicy.nextLanguage(lang.id, prefs.enabledKeyboardLanguages))
+                lang = Lang.fromId(KeyboardLanguagePolicy.nextLanguage(lang.id, prefs.enabledKeyboardLanguages, prefs.installedKeyboardLanguages))
                 symbols = false
                 symbolPage = 0
                 symbolShifted = false
@@ -847,7 +862,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private fun handleAiPromptKey(action: KeyAction) {
         when (action) {
             is KeyAction.Text -> {
-                val text = if (shift != ShiftState.OFF && lang.latin) action.text.uppercase() else action.text
+                val text = if (shift != ShiftState.OFF && lang.latin) uppercaseForLanguage(action.text, lang) else action.text
                 root?.appendAiPromptText(text)
                 if (shift == ShiftState.ON) shift = ShiftState.OFF
             }
@@ -873,7 +888,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             KeyAction.ToggleSymbolPage -> { symbolPage = 1 - symbolPage; symbolShifted = false }
             KeyAction.ToggleSymbolShift -> symbolShifted = !symbolShifted
             KeyAction.SwitchLanguage -> {
-                lang = Lang.fromId(KeyboardLanguagePolicy.nextLanguage(lang.id, prefs.enabledKeyboardLanguages))
+                lang = Lang.fromId(KeyboardLanguagePolicy.nextLanguage(lang.id, prefs.enabledKeyboardLanguages, prefs.installedKeyboardLanguages))
                 symbols = false
                 symbolPage = 0
                 symbolShifted = false
@@ -1144,6 +1159,10 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                     if (prefs.appLanguage == "ar") "تعذّر حذف المفتاح." else "Could not delete that key."
                 }
             }
+            "turkish_pack_download" -> turkishPackManager.download()
+            "turkish_language_add" -> setTurkishLanguageEnabled(enabled = true)
+            "turkish_language_remove" -> setTurkishLanguageEnabled(enabled = false)
+            "turkish_pack_delete" -> deleteTurkishLanguagePack()
             "key_long_press" -> performConfiguredLongPress(value)
             "setting" -> {
                 val key = value.substringBefore('|')
@@ -1336,6 +1355,36 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         editorAction = currentInputEditorInfo?.imeOptions?.and(EditorInfo.IME_MASK_ACTION) ?: EditorInfo.IME_ACTION_UNSPECIFIED,
     )
 
+    private fun setTurkishLanguageEnabled(enabled: Boolean) {
+        val current = prefs
+        if (enabled && Lang.TR.id !in current.installedKeyboardLanguages) return
+        if (!enabled && current.defaultLanguage == Lang.TR.id) return
+        val updated = KeyboardLanguagePolicy.toggleEnabled(
+            enabled = current.enabledKeyboardLanguages,
+            languageId = Lang.TR.id,
+            defaultLanguage = current.defaultLanguage,
+            availableIds = current.installedKeyboardLanguages,
+        )
+        if (updated == current.enabledKeyboardLanguages) return
+        KeyboardPreferences.set(this, "enabled_keyboard_languages", updated.joinToString(","))
+        notifySyncDataChanged("enabled_keyboard_languages")
+        if (!enabled && lang.id == Lang.TR.id) {
+            lang = Lang.fromId(prefs.defaultLanguage)
+            symbols = false
+            shift = ShiftState.OFF
+            autoCap()
+        }
+        refresh()
+    }
+
+    private fun deleteTurkishLanguagePack() {
+        if (Lang.TR.id in prefs.enabledKeyboardLanguages || turkishPackManager.status == TurkishLanguagePackStatus.DOWNLOADING) return
+        if (!turkishPackManager.deleteDownloadedPack()) {
+            Toast.makeText(this, if (prefs.appLanguage == "ar") "تعذّر حذف تنزيل التركية." else "Could not delete the Turkish download.", Toast.LENGTH_SHORT).show()
+        }
+        refresh()
+    }
+
     private fun refresh() {
         val v = root ?: return
         val current = prefs
@@ -1368,7 +1417,8 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             voiceTranscriptionProvider = selectedVoiceProvider().storedValue,
             voiceGroqApiKeys = cachedGroqVoiceApiKeys,
             voiceTranscriptionStatus = voiceSettingsStatus,
-            clipboardSuggestion = clipboardSuggestionState.visibleText?.takeUnless(exclusionPolicy::containsBlockedWord))
+            clipboardSuggestion = clipboardSuggestionState.visibleText?.takeUnless(exclusionPolicy::containsBlockedWord),
+            turkishLanguagePackStatus = turkishPackManager.status)
         v.setGoogleSearchMode(googleSearchUiActive)
         v.setPanel(activePanel)
         v.setExpandedSuggestionMode(
@@ -1627,7 +1677,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         val exclusionPolicy = ArabicWordExclusionPolicyProvider.current()
         if (exclusionPolicy.isBlockedWord(safeWord)) return
         val safeContextBefore = exclusionPolicy.removeBlockedWords(LearningPrivacyPolicy.sanitizeForLearning(contextBefore))
-        val key = safeWord.lowercase(Locale.ROOT)
+        val key = safeWord.lowercase(lang.locale)
         val previousRawToken = safeContextBefore.trimEnd().split(Regex("\\s+")).lastOrNull().orEmpty()
         if (!isPlainLearningText(key, lang) || previousRawToken.contains('@') || previousRawToken.any { it.isDigit() }) return
         if (lang == Lang.AR) {
@@ -1809,7 +1859,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private fun handleTranslationKey(action: KeyAction) {
         when (action) {
             is KeyAction.Text -> {
-                val value = if (shift != ShiftState.OFF && lang.latin) action.text.uppercase() else action.text
+                val value = if (shift != ShiftState.OFF && lang.latin) uppercaseForLanguage(action.text, lang) else action.text
                 if (isWordBoundary(value)) learnCompletedTranslationWord()
                 replaceTranslationSelection(value)
                 if (shift == ShiftState.ON) shift = ShiftState.OFF
@@ -1846,7 +1896,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             KeyAction.ToggleSymbolPage -> { symbolPage = 1 - symbolPage; symbolShifted = false }
             KeyAction.ToggleSymbolShift -> symbolShifted = !symbolShifted
             KeyAction.SwitchLanguage -> {
-                lang = Lang.fromId(KeyboardLanguagePolicy.nextLanguage(lang.id, prefs.enabledKeyboardLanguages))
+                lang = Lang.fromId(KeyboardLanguagePolicy.nextLanguage(lang.id, prefs.enabledKeyboardLanguages, prefs.installedKeyboardLanguages))
                 symbols = false
                 symbolPage = 0
                 symbolShifted = false
@@ -2984,8 +3034,9 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             val target = learnedWordsByLanguage.getValue(language)
             val keys = source.keys()
             while (keys.hasNext()) {
-                val key = keys.next().lowercase(Locale.ROOT)
-                val count = source.optInt(key).coerceIn(1, 1000)
+                val storedKey = keys.next()
+                val key = storedKey.lowercase(language.locale)
+                val count = source.optInt(storedKey).coerceIn(1, 1000)
                 if (ArabicWordExclusionPolicyProvider.current().isBlockedWord(key)) {
                     excludedEntry = true
                     continue
@@ -3006,7 +3057,8 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             val contexts = outer.keys()
             var total = target.values.sumOf { it.size }
             while (contexts.hasNext()) {
-                val context = contexts.next().lowercase(Locale.ROOT)
+                val storedContext = contexts.next()
+                val context = storedContext.lowercase(language.locale)
                 val globalRecent = context == LocalSuggestionLearningData.GLOBAL_RECENT_WORDS_CONTEXT
                 val sentenceStart = context.startsWith(LocalSuggestionLearningData.SENTENCE_START_CONTEXT_PREFIX)
                 val contextText = if (sentenceStart) context.removePrefix(LocalSuggestionLearningData.SENTENCE_START_CONTEXT_PREFIX) else context
@@ -3019,7 +3071,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 val emptySentenceStart = sentenceStart && contextTokens.isEmpty()
                 if (!globalRecent && !emptySentenceStart && (contextTokens.isEmpty() || contextTokens.size > LocalSuggestionLearningData.DEFAULT_MAX_CONTEXT_WORDS || contextTokens.any { !isSuggestionLanguageText(it, language) })) continue
                 if (globalRecent && contextTokens.isNotEmpty()) continue
-                val source = outer.optJSONObject(context) ?: continue
+                val source = outer.optJSONObject(storedContext) ?: continue
                 val keys = source.keys()
                 val normalizedContext = when {
                     globalRecent -> LocalSuggestionLearningData.GLOBAL_RECENT_WORDS_CONTEXT
@@ -3028,8 +3080,9 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 }
                 val followers = target.getOrPut(normalizedContext) { linkedMapOf() }
                 while (keys.hasNext()) {
-                    val word = keys.next().lowercase(Locale.ROOT)
-                    val count = source.optInt(word).coerceIn(1, 1000)
+                    val storedWord = keys.next()
+                    val word = storedWord.lowercase(language.locale)
+                    val count = source.optInt(storedWord).coerceIn(1, 1000)
                     if (ArabicWordExclusionPolicyProvider.current().isBlockedWord(word)) {
                         excludedEntry = true
                         continue
@@ -3052,7 +3105,8 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             val target = learnedRecentNextWordsByLanguage.getValue(language)
             val contexts = outer.keys()
             while (contexts.hasNext()) {
-                val context = contexts.next().lowercase(Locale.ROOT)
+                val storedContext = contexts.next()
+                val context = storedContext.lowercase(language.locale)
                 val globalRecent = context == LocalSuggestionLearningData.GLOBAL_RECENT_WORDS_CONTEXT
                 val sentenceStart = context.startsWith(LocalSuggestionLearningData.SENTENCE_START_CONTEXT_PREFIX)
                 val contextText = if (sentenceStart) context.removePrefix(LocalSuggestionLearningData.SENTENCE_START_CONTEXT_PREFIX) else context
@@ -3065,10 +3119,10 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 val emptySentenceStart = sentenceStart && contextTokens.isEmpty()
                 if (!globalRecent && !emptySentenceStart && (contextTokens.isEmpty() || contextTokens.size > LocalSuggestionLearningData.DEFAULT_MAX_CONTEXT_WORDS || contextTokens.any { !isSuggestionLanguageText(it, language) })) continue
                 if (globalRecent && contextTokens.isNotEmpty()) continue
-                val source = outer.optJSONArray(context) ?: continue
+                val source = outer.optJSONArray(storedContext) ?: continue
                 val recent = mutableListOf<String>()
                 for (index in 0 until source.length()) {
-                    val word = source.optString(index).trim().lowercase(Locale.ROOT)
+                    val word = source.optString(index).trim().lowercase(language.locale)
                     if (ArabicWordExclusionPolicyProvider.current().isBlockedWord(word)) {
                         excludedEntry = true
                         continue

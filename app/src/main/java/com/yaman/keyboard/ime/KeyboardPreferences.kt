@@ -14,6 +14,7 @@ data class KeyboardPreferences(
     val theme: String = "",
     val defaultLanguage: String = "en",
     val enabledKeyboardLanguages: List<String> = listOf(Lang.EN.id, Lang.AR.id),
+    val installedKeyboardLanguages: List<String> = Lang.builtInLanguageIds,
     val appLanguage: String = "ar",
     val learnWords: Boolean = true,
     val communitySharing: Boolean = false,
@@ -39,8 +40,10 @@ data class KeyboardPreferences(
             if (p.contains("google_search_url")) p.edit().remove("google_search_url").apply()
             val order = p.getString("toolbar_order", null)?.split(',')
             val storedDefaultLanguage = p.getString("default_language", "en") ?: "en"
+            val installedKeyboardLanguages = TurkishLanguagePackManager.availableLanguageIds(context)
             val enabledKeyboardLanguages = KeyboardLanguagePolicy.normalizeEnabled(
                 p.getString("enabled_keyboard_languages", null)?.split(','), storedDefaultLanguage,
+                installedKeyboardLanguages,
             )
             return KeyboardPreferences(
                 keyHeight = p.getInt("key_height", 54).coerceIn(34, 66),
@@ -48,8 +51,11 @@ data class KeyboardPreferences(
                 fontSize = p.getInt("font_size", 17).coerceIn(16, 25),
                 fontWeight = p.getInt("font_weight", 300).coerceIn(300, 700),
                 theme = p.getString("theme", "") ?: "",
-                defaultLanguage = KeyboardLanguagePolicy.normalizeDefault(storedDefaultLanguage, enabledKeyboardLanguages),
+                defaultLanguage = KeyboardLanguagePolicy.normalizeDefault(
+                    storedDefaultLanguage, enabledKeyboardLanguages, installedKeyboardLanguages,
+                ),
                 enabledKeyboardLanguages = enabledKeyboardLanguages,
+                installedKeyboardLanguages = installedKeyboardLanguages,
                 appLanguage = p.getString("app_language", "ar") ?: "ar",
                 learnWords = p.getBoolean("learn_words", true),
                 communitySharing = false,
@@ -126,15 +132,18 @@ data class KeyboardPreferences(
                 LongPressKeyTarget.BACKSPACE.speedPreferenceKey -> e.putInt(key,
                     KeyLongPressSettings.normalizeSpeed(value.toIntOrNull() ?: 10))
                 "default_language" -> {
+                    val available = TurkishLanguagePackManager.availableLanguageIds(context)
                     val enabled = KeyboardLanguagePolicy.normalizeEnabled(
-                        preferences.getString("enabled_keyboard_languages", null)?.split(','), value,
+                        preferences.getString("enabled_keyboard_languages", null)?.split(','), value, available,
                     )
-                    e.putString(key, KeyboardLanguagePolicy.normalizeDefault(value, enabled))
+                    e.putString(key, KeyboardLanguagePolicy.normalizeDefault(value, enabled, available))
                     e.putString("enabled_keyboard_languages", enabled.joinToString(","))
                 }
                 "enabled_keyboard_languages" -> {
                     val defaultLanguage = preferences.getString("default_language", "en") ?: "en"
-                    val enabled = KeyboardLanguagePolicy.normalizeEnabled(value.split(','), defaultLanguage)
+                    val enabled = KeyboardLanguagePolicy.normalizeEnabled(
+                        value.split(','), defaultLanguage, TurkishLanguagePackManager.availableLanguageIds(context),
+                    )
                     e.putString(key, enabled.joinToString(","))
                 }
                 "theme", "app_language" -> e.putString(key, value)

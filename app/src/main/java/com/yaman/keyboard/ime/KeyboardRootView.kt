@@ -1,5 +1,6 @@
 package com.yaman.keyboard.ime
 
+import android.app.AlertDialog
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -216,6 +217,7 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
     private var expandedClipIndex: Int? = null
     private var currentTarget = "en"
     private var lastPrefs = KeyboardPreferences()
+    private var turkishLanguagePackStatus = TurkishLanguagePackStatus.NOT_DOWNLOADED
     private var isArabic = true
     private var lastClipRows: List<Pair<String, Boolean>> = emptyList()
     private var lastRecents: List<String> = emptyList()
@@ -477,8 +479,10 @@ private val specialColor get() = colors.special
         voiceGroqApiKeys: List<VoiceTranscriptionApiKeySummary> = emptyList(),
         voiceTranscriptionStatus: String = "",
         clipboardSuggestion: String? = null,
+        turkishLanguagePackStatus: TurkishLanguagePackStatus = TurkishLanguagePackStatus.NOT_DOWNLOADED,
     ) {
         lastPrefs = prefs
+        this.turkishLanguagePackStatus = turkishLanguagePackStatus
         if (!prefs.sevenSuggestions) expandedSuggestionMode = false
         keyboardLayout = layout
         calculatorTextDirection = CalculatorTextDirection.fromKeyboardLanguage(lang)
@@ -540,7 +544,7 @@ private val specialColor get() = colors.special
         keyboard.shift = shift
         keyboard.enterLabel = enterLabel
         keyboard.spaceLabel = lang.displayName
-        val nextKeyboardLanguage = KeyboardLanguagePolicy.nextLanguage(lang.id, prefs.enabledKeyboardLanguages)
+        val nextKeyboardLanguage = KeyboardLanguagePolicy.nextLanguage(lang.id, prefs.enabledKeyboardLanguages, prefs.installedKeyboardLanguages)
         keyboard.nextSpaceLabel = Lang.values().firstOrNull { it.id == nextKeyboardLanguage }?.displayName.orEmpty()
         keyboard.languageSwitchEnabled = prefs.enabledKeyboardLanguages.size > 1
         updateTranslationBar()
@@ -2285,6 +2289,10 @@ private val specialColor get() = colors.special
         panel.addView(keyboardLanguageListCard(), LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
             setMargins(dp(4), dp(3), dp(4), dp(4))
         })
+        panel.addView(settingsSectionHeading(label("لغات أخرى", "Other languages")), LayoutParams(LayoutParams.MATCH_PARENT, dp(34)))
+        panel.addView(otherLanguagesCard(), LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+            setMargins(dp(4), dp(3), dp(4), dp(4))
+        })
     }
 
     private fun settingsSubpanelHeader(panel: LinearLayout, heading: String, onBack: () -> Unit) {
@@ -2321,7 +2329,7 @@ private val specialColor get() = colors.special
         }, LayoutParams(dp(44), dp(34)))
         card.addView(heading, LayoutParams(LayoutParams.MATCH_PARENT, dp(36)))
 
-        Lang.values().forEach { language ->
+        Lang.values().filterNot { it == Lang.TR }.forEach { language ->
             val selected = language.id in lastPrefs.enabledKeyboardLanguages
             val isDefault = language.id == lastPrefs.defaultLanguage
             val row = LinearLayout(context).apply {
@@ -2362,6 +2370,172 @@ private val specialColor get() = colors.special
             setPadding(dp(2), dp(4), dp(2), 0)
         }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         return card
+    }
+
+    private fun otherLanguagesCard(): View {
+        val card = LinearLayout(context).apply {
+            orientation = VERTICAL
+            layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+            setPadding(dp(8), dp(7), dp(8), dp(8))
+            background = roundedStroke(keyColor, 14, withAlpha(textColor, 20), dp(1))
+        }
+        val turkishEnabled = Lang.TR.id in lastPrefs.enabledKeyboardLanguages
+        val defaultLanguage = lastPrefs.defaultLanguage == Lang.TR.id
+        val row = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            gravity = Gravity.CENTER_VERTICAL
+        }
+
+        if (turkishEnabled) {
+            val remove = turkishOutlineButton(label("إزالة", "Remove")) {
+                listener.onUiAction("turkish_language_remove")
+            }.apply {
+                isEnabled = !defaultLanguage
+                if (!isEnabled) alpha = 0.55f
+                contentDescription = if (defaultLanguage) {
+                    label("اختر لغة افتراضية أخرى قبل إزالة التركية", "Choose another default language before removing Turkish")
+                } else label("إزالة التركية من اللغات النشطة", "Remove Turkish from active languages")
+            }
+            // LTR row: the left half spans quarters four and three; its center is exactly
+            // midway between those two quarter centers (counting from the right).
+            row.addView(languageQuarterCell(remove), LayoutParams(0, dp(48), 2f))
+            row.addView(languageQuarterCell(null), LayoutParams(0, dp(48), 1f))
+            row.addView(turkishLanguageLabelCell(null), LayoutParams(0, dp(48), 1f))
+        } else {
+            when (turkishLanguagePackStatus) {
+                TurkishLanguagePackStatus.INSTALLED -> {
+                    val delete = turkishOutlineButton(label("حذف", "Delete")) {
+                        confirmTurkishPackDeletion()
+                    }.apply {
+                        contentDescription = label("حذف تنزيل بيانات التركية من هذا الجهاز", "Delete the downloaded Turkish data from this device")
+                    }
+                    val add = turkishAddButton(label("إضافة", "Add")) {
+                        listener.onUiAction("turkish_language_add")
+                    }.apply {
+                        isEnabled = lastPrefs.enabledKeyboardLanguages.size < KeyboardLanguagePolicy.MAX_ENABLED_LANGUAGES
+                        if (!isEnabled) alpha = 0.55f
+                        contentDescription = label("إضافة التركية إلى اللغات النشطة", "Add Turkish to active languages")
+                    }
+                    row.addView(languageQuarterCell(delete), LayoutParams(0, dp(48), 1f))
+                    row.addView(languageQuarterCell(add), LayoutParams(0, dp(48), 1f))
+                    row.addView(languageQuarterCell(null), LayoutParams(0, dp(48), 1f))
+                    row.addView(turkishLanguageLabelCell(null), LayoutParams(0, dp(48), 1f))
+                }
+                TurkishLanguagePackStatus.DOWNLOADING -> {
+                    row.addView(languageQuarterCell(null), LayoutParams(0, dp(48), 1f))
+                    row.addView(languageQuarterCell(actionButton("…", specialColor, mutedColor) {}).apply {
+                        (getChildAt(0) as? TextView)?.apply { isEnabled = false; alpha = 0.7f }
+                    }, LayoutParams(0, dp(48), 1f))
+                    row.addView(languageQuarterCell(null), LayoutParams(0, dp(48), 1f))
+                    row.addView(turkishLanguageLabelCell(label("جارٍ التنزيل…", "Downloading…")), LayoutParams(0, dp(48), 1f))
+                }
+                TurkishLanguagePackStatus.FAILED -> {
+                    row.addView(languageQuarterCell(null), LayoutParams(0, dp(48), 1f))
+                    row.addView(turkishAddButton(label("إعادة", "Retry")) {
+                        listener.onUiAction("turkish_pack_download")
+                    }, LayoutParams(0, dp(48), 1f))
+                    row.addView(languageQuarterCell(null), LayoutParams(0, dp(48), 1f))
+                    row.addView(turkishLanguageLabelCell(label("تعذّر التنزيل", "Download failed")), LayoutParams(0, dp(48), 1f))
+                }
+                TurkishLanguagePackStatus.NOT_DOWNLOADED -> {
+                    row.addView(languageQuarterCell(null), LayoutParams(0, dp(48), 1f))
+                    row.addView(turkishAddButton(label("تنزيل", "Download")) {
+                        listener.onUiAction("turkish_pack_download")
+                    }, LayoutParams(0, dp(48), 1f))
+                    row.addView(languageQuarterCell(null), LayoutParams(0, dp(48), 1f))
+                    row.addView(turkishLanguageLabelCell(label("غير منزّلة", "Not downloaded")), LayoutParams(0, dp(48), 1f))
+                }
+            }
+        }
+        card.addView(row, LayoutParams(LayoutParams.MATCH_PARENT, dp(48)))
+        val note = when {
+            turkishEnabled && defaultLanguage -> label(
+                "اختر لغة افتراضية أخرى أولًا لإزالة التركية. سيبقى التنزيل محفوظًا عند الإزالة.",
+                "Choose another default first to remove Turkish. Its download stays on this device when removed.",
+            )
+            turkishEnabled -> label(
+                "الإزالة تُبقي بيانات التركية على الجهاز لإضافتها مجددًا دون تنزيل.",
+                "Removing Turkish keeps its data on this device so it can be added again without downloading.",
+            )
+            turkishLanguagePackStatus == TurkishLanguagePackStatus.INSTALLED -> label(
+                "يمكن حذف التنزيل منفصلًا؛ سيبقى خيار التركية ظاهرًا كغير منزّلة.",
+                "Delete the download separately; Turkish will remain listed as not downloaded.",
+            )
+            else -> label(
+                "البيانات اختيارية ولا تُنزّل تلقائيًا. تشمل مفردات تركية قياسية وصيغها.",
+                "Optional standard Turkish vocabulary and forms; nothing is downloaded automatically.",
+            )
+        }
+        card.addView(title(note).apply {
+            textSize = 11f
+            setTextColor(mutedColor)
+            setPadding(dp(4), dp(5), dp(4), 0)
+        }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        return card
+    }
+
+    private fun turkishLanguageLabelCell(status: String?): View = LinearLayout(context).apply {
+        orientation = VERTICAL
+        gravity = Gravity.CENTER_VERTICAL
+        layoutDirection = View.LAYOUT_DIRECTION_RTL
+        addView(title(label("اللغة التركية", "Turkish language")).apply {
+            textSize = 13f
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setPadding(dp(2), 0, dp(2), 0)
+        }, LayoutParams(LayoutParams.MATCH_PARENT, if (status == null) LayoutParams.MATCH_PARENT else 0, if (status == null) 0f else 1f))
+        if (status != null) addView(title(status).apply {
+            textSize = 10f
+            setTextColor(mutedColor)
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setPadding(dp(2), 0, dp(2), 0)
+        }, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+    }
+
+    private fun languageQuarterCell(content: View?): FrameLayout = FrameLayout(context).apply {
+        if (content != null) addView(content, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(36), Gravity.CENTER).apply {
+            leftMargin = dp(3)
+            rightMargin = dp(3)
+        })
+    }
+
+    private fun turkishAddButton(text: String, click: () -> Unit): TextView = actionButton(
+        text = text,
+        color = Color.rgb(30, 111, 217),
+        foreground = Color.WHITE,
+        click = click,
+    ).apply {
+        textSize = 13f
+        maxLines = 1
+        setPadding(dp(2), 0, dp(2), 0)
+    }
+
+    private fun turkishOutlineButton(text: String, click: () -> Unit): TextView = actionButton(
+        text = text,
+        color = keyColor,
+        foreground = Color.rgb(179, 38, 30),
+        click = click,
+    ).apply {
+        textSize = 13f
+        maxLines = 1
+        setPadding(dp(2), 0, dp(2), 0)
+        background = roundedStroke(keyColor, 8, Color.rgb(179, 38, 30), dp(1))
+    }
+
+    private fun confirmTurkishPackDeletion() {
+        AlertDialog.Builder(context)
+            .setTitle(label("حذف تنزيل التركية؟", "Delete Turkish download?"))
+            .setMessage(label(
+                "سيُحذف ملف اللغة من هذا الجهاز فقط. سيبقى خيار التركية ظاهرًا ويمكن تنزيلها لاحقًا.",
+                "This removes the language files from this device only. Turkish will remain listed and can be downloaded again later.",
+            ))
+            .setNegativeButton(label("إلغاء", "Cancel"), null)
+            .setPositiveButton(label("حذف التنزيل", "Delete download")) { _, _ ->
+                listener.onUiAction("turkish_pack_delete")
+            }
+            .show()
     }
 
     private fun settingCard(item: SettingCard): View {

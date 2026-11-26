@@ -15,6 +15,7 @@ class SuggestionEngine private constructor(
     private val arabicDialectSuggestions: ArabicDialectSuggestions = ArabicDialectSuggestions.empty(),
     arabicCorpusWords: List<String> = emptyList(),
     private val arabicNovelWords: NovelArabicWordShardRepository? = null,
+    private val turkishWords: List<String> = emptyList(),
 ) {
     // Build static corpus indexes once, while the IME loads this engine on its background executor.
     private val englishNextWordsByContext = indexDirectContextCandidates(englishNextWords, Lang.EN)
@@ -23,6 +24,7 @@ class SuggestionEngine private constructor(
     private val englishWordsByPrefix = indexWordsByPrefix(englishWords, Lang.EN)
     private val arabicWordsByPrefix = indexWordsByPrefix(arabicWords, Lang.AR)
     private val arabicCorpusWordsByPrefix = indexWordsByPrefix(arabicCorpusWords, Lang.AR)
+    private val turkishWordsByPrefix = indexWordsByPrefix(turkishWords, Lang.TR)
 
     fun suggest(
         prefix: String,
@@ -80,14 +82,17 @@ class SuggestionEngine private constructor(
         val staticNextByContext = when (language) {
             Lang.AR -> arabicNextWordsByContext
             Lang.EN -> englishNextWordsByContext
+            Lang.TR -> emptyMap()
         }
         val dictionaryWords = when (language) {
             Lang.AR -> arabicWords
             Lang.EN -> englishWords
+            Lang.TR -> turkishWords
         }
         val dictionaryIndex = when (language) {
             Lang.AR -> arabicWordsByPrefix
             Lang.EN -> englishWordsByPrefix
+            Lang.TR -> turkishWordsByPrefix
         }
 
         fun add(
@@ -205,15 +210,18 @@ class SuggestionEngine private constructor(
         }
 
         val sentenceStart = contextWords.isEmpty()
-        return ordered.values.take(limit).map { format(SharedSuggestionPolicy.maskText(it), prefix, sentenceStart) }
+        return ordered.values.take(limit).map { format(SharedSuggestionPolicy.maskText(it), prefix, sentenceStart, language) }
     }
 
-    private fun format(word: String, prefix: String, sentenceStart: Boolean): String {
-        if (word == "i" || word.startsWith("i'")) return word.replaceFirstChar { it.uppercase(Locale.ROOT) }
+    private fun format(word: String, prefix: String, sentenceStart: Boolean, language: Lang): String {
+        val locale = language.locale
+        if (language == Lang.EN && (word == "i" || word.startsWith("i'"))) {
+            return word.replaceFirstChar { it.uppercase(Locale.ROOT) }
+        }
         if (prefix.isNotEmpty()) {
-            if (prefix.length > 1 && prefix == prefix.uppercase(Locale.ROOT)) return word.uppercase(Locale.ROOT)
-            if (prefix[0].isUpperCase()) return word.replaceFirstChar { it.uppercase(Locale.ROOT) }
-        } else if (sentenceStart) return word.replaceFirstChar { it.uppercase(Locale.ROOT) }
+            if (prefix.length > 1 && prefix == prefix.uppercase(locale)) return word.uppercase(locale)
+            if (prefix[0].isUpperCase()) return word.replaceFirstChar { it.titlecase(locale) }
+        } else if (sentenceStart) return word.replaceFirstChar { it.titlecase(locale) }
         return word
     }
 
@@ -236,6 +244,7 @@ class SuggestionEngine private constructor(
                 .filter { isLearnableSuggestionWord(it, Lang.AR) }.distinct()
             val arabicNext = readNextWords(context, "next_words_ar.json")
             val corpusNext = readNextWords(context, "next_words_ar_corpus.json")
+            val turkishWords = TurkishLanguagePackManager.readInstalledSuggestions(context)
             return SuggestionEngine(
                 englishWords,
                 englishNext,
@@ -245,6 +254,7 @@ class SuggestionEngine private constructor(
                 arabicDialectSuggestions,
                 arabicCorpusWords,
                 NovelArabicWordShardRepository { asset -> context.assets.open(asset) },
+                turkishWords,
             )
         }
 
@@ -285,6 +295,7 @@ class SuggestionEngine private constructor(
                 "أنا" to listOf("بخير", "أريد", "أحب", "أحتاج", "أعمل"),
                 "شكرا لك" to listOf("جزيلا", "كثيرا", "على", "يا"),
             ),
+            turkishWords: List<String> = emptyList(),
         ) = SuggestionEngine(
             englishWords,
             englishNextWords,
@@ -294,6 +305,7 @@ class SuggestionEngine private constructor(
             dialectSuggestions,
             arabicCorpusWords,
             novelArabicWords,
+            turkishWords,
         )
 
         private fun indexDirectContextCandidates(
@@ -358,6 +370,7 @@ private fun startsWithSuggestionPrefix(candidate: String, prefix: String, langua
 
 internal fun normalizeSuggestionText(text: String, language: Lang): String {
     if (language == Lang.AR) return normalizeArabicSuggestionPrefix(text)
+    if (language == Lang.TR) return text.lowercase(language.locale)
     val decomposed = Normalizer.normalize(text.lowercase(Locale.ROOT), Normalizer.Form.NFD)
     return buildString {
         decomposed.forEach { char ->
@@ -408,7 +421,7 @@ internal fun isSuggestionLanguageText(text: String, language: Lang): Boolean {
 private val LEARNABLE_WORD_REGEX = Regex("[\\p{L}][\\p{L}\\p{M}'’]*")
 
 internal fun isLearnableSuggestionWord(text: String, language: Lang): Boolean {
-    val word = text.trim().lowercase(Locale.ROOT)
+    val word = text.trim().lowercase(language.locale)
     return LEARNABLE_WORD_REGEX.matches(word) &&
         word.codePointCount(0, word.length) in 1..40 &&
         isSuggestionLanguageText(word, language)

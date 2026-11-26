@@ -1,5 +1,7 @@
 package com.yaman.keyboard.ime
 
+import java.util.Locale
+
 /** Pure Kotlin (no Android deps) so layouts are unit-testable. */
 sealed class KeyAction {
     data class Text(val text: String) : KeyAction()
@@ -28,9 +30,14 @@ fun shouldKeepEmojiPanelVisible(activePanel: String?, action: KeyAction): Boolea
 object DictationLanguagePolicy {
     const val ARABIC = "ar-SA"
     const val ENGLISH = "en-US"
+    const val TURKISH = "tr-TR"
     val bilingualTags = listOf(ARABIC, ENGLISH)
 
-    fun fallbackFor(layout: Lang): String = if (layout == Lang.AR) ARABIC else ENGLISH
+    fun fallbackFor(layout: Lang): String = when (layout) {
+        Lang.AR -> ARABIC
+        Lang.TR -> TURKISH
+        Lang.EN -> ENGLISH
+    }
 }
 
 data class Key(
@@ -45,16 +52,26 @@ data class KeyboardLayout(val id: String, val rows: List<List<Key>>)
 
 enum class Lang(val id: String, val displayName: String, val latin: Boolean, val suggestionScript: Character.UnicodeScript) {
     EN("en", "English", true, Character.UnicodeScript.LATIN),
-    AR("ar", "العربية", false, Character.UnicodeScript.ARABIC);
+    AR("ar", "العربية", false, Character.UnicodeScript.ARABIC),
+    TR("tr", "Türkçe", true, Character.UnicodeScript.LATIN);
 
-    val layout: KeyboardLayout get() = if (this == EN) KeyboardLayouts.english else KeyboardLayouts.arabic
+    val layout: KeyboardLayout get() = when (this) {
+        EN -> KeyboardLayouts.english
+        AR -> KeyboardLayouts.arabic
+        TR -> KeyboardLayouts.turkish
+    }
+    val locale: Locale get() = if (this == TR) Locale.forLanguageTag("tr-TR") else Locale.ROOT
     val isRtl: Boolean get() = id in rtlLanguageIds
 
     companion object {
         private val rtlLanguageIds = setOf("ar", "fa", "he", "ur", "ps", "sd", "ug", "yi")
+        val builtInLanguageIds: List<String> = listOf(EN.id, AR.id)
         fun fromId(id: String?) = values().firstOrNull { it.id == id } ?: EN
     }
 }
+
+internal fun uppercaseForLanguage(text: String, language: Lang): String =
+    if (language == Lang.TR) text.uppercase(language.locale) else text.uppercase()
 
 object KeyboardLayouts {
 
@@ -120,6 +137,14 @@ object KeyboardLayouts {
         letters("qwertyuiop", latinPopups),
         letters("asdfghjkl", latinPopups),
         listOf(Key("⇧", KeyAction.Shift, 1.5f, special = true)) + letters("zxcvbnm", latinPopups) + back,
+        bottomRow(",", listOf("'", "\""), listOf("!", "?", ";", ":", "…")),
+    )))
+
+    val turkish = removeSelfPopupDuplicates(KeyboardLayout("tr", listOf(
+        numberRow(true),
+        letters("qwertyuıopğü"),
+        letters("asdfghjklşi"),
+        listOf(Key("⇧", KeyAction.Shift, 1.5f, special = true)) + letters("zxcvbnmöç") + back,
         bottomRow(",", listOf("'", "\""), listOf("!", "?", ";", ":", "…")),
     )))
 

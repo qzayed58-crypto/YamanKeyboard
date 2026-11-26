@@ -10,7 +10,7 @@ object KeyboardLanguagePolicy {
     fun normalizeEnabled(
         requested: List<String>?,
         defaultLanguage: String,
-        availableIds: List<String> = Lang.values().map { it.id },
+        availableIds: List<String> = Lang.builtInLanguageIds,
     ): List<String> {
         val available = availableIds.distinct()
         if (available.isEmpty()) return emptyList()
@@ -28,7 +28,7 @@ object KeyboardLanguagePolicy {
     fun normalizeDefault(
         requested: String,
         enabled: List<String>,
-        availableIds: List<String> = Lang.values().map { it.id },
+        availableIds: List<String> = Lang.builtInLanguageIds,
     ): String = requested.takeIf { it in enabled && it in availableIds }
         ?: enabled.firstOrNull { it in availableIds }
         ?: availableIds.firstOrNull()
@@ -39,7 +39,7 @@ object KeyboardLanguagePolicy {
         enabled: List<String>,
         languageId: String,
         defaultLanguage: String,
-        availableIds: List<String> = Lang.values().map { it.id },
+        availableIds: List<String> = Lang.builtInLanguageIds,
     ): List<String> {
         val selected = normalizeEnabled(enabled, defaultLanguage, availableIds).toMutableList()
         if (languageId !in availableIds) return selected
@@ -55,7 +55,7 @@ object KeyboardLanguagePolicy {
     fun nextLanguage(
         currentLanguage: String,
         enabled: List<String>,
-        availableIds: List<String> = Lang.values().map { it.id },
+        availableIds: List<String> = Lang.builtInLanguageIds,
     ): String {
         val fallback = currentLanguage.takeIf { it in availableIds } ?: availableIds.firstOrNull() ?: Lang.EN.id
         val selected = normalizeEnabled(enabled, fallback, availableIds)
