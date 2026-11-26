@@ -147,6 +147,8 @@ internal class TurkishLanguagePackManager(
             TurkishLanguagePackPolicy.SUGGESTIONS_FILE,
             TurkishLanguagePackPolicy.NOTICE_FILE,
             TurkishLanguagePackPolicy.LICENSE_FILE,
+            TurkishLanguagePackPolicy.TRMORPH_LICENSE_FILE,
+            TurkishLanguagePackPolicy.UNICODE_LICENSE_FILE,
             TurkishLanguagePackPolicy.MANIFEST_FILE,
         )
         val seen = linkedSetOf<String>()
@@ -185,6 +187,8 @@ internal class TurkishLanguagePackManager(
         val pinnedFiles = listOf(
             Triple(TurkishLanguagePackPolicy.NOTICE_FILE, TurkishLanguagePackPolicy.NOTICE_BYTES, TurkishLanguagePackPolicy.NOTICE_SHA256),
             Triple(TurkishLanguagePackPolicy.LICENSE_FILE, TurkishLanguagePackPolicy.LICENSE_BYTES, TurkishLanguagePackPolicy.LICENSE_SHA256),
+            Triple(TurkishLanguagePackPolicy.TRMORPH_LICENSE_FILE, TurkishLanguagePackPolicy.TRMORPH_LICENSE_BYTES, TurkishLanguagePackPolicy.TRMORPH_LICENSE_SHA256),
+            Triple(TurkishLanguagePackPolicy.UNICODE_LICENSE_FILE, TurkishLanguagePackPolicy.UNICODE_LICENSE_BYTES, TurkishLanguagePackPolicy.UNICODE_LICENSE_SHA256),
             Triple(TurkishLanguagePackPolicy.MANIFEST_FILE, TurkishLanguagePackPolicy.MANIFEST_BYTES, TurkishLanguagePackPolicy.MANIFEST_SHA256),
         )
         pinnedFiles.forEach { (name, expectedBytes, expectedHash) ->
@@ -207,6 +211,8 @@ internal class TurkishLanguagePackManager(
             val pinnedFiles = listOf(
                 Triple(TurkishLanguagePackPolicy.NOTICE_FILE, TurkishLanguagePackPolicy.NOTICE_BYTES, TurkishLanguagePackPolicy.NOTICE_SHA256),
                 Triple(TurkishLanguagePackPolicy.LICENSE_FILE, TurkishLanguagePackPolicy.LICENSE_BYTES, TurkishLanguagePackPolicy.LICENSE_SHA256),
+                Triple(TurkishLanguagePackPolicy.TRMORPH_LICENSE_FILE, TurkishLanguagePackPolicy.TRMORPH_LICENSE_BYTES, TurkishLanguagePackPolicy.TRMORPH_LICENSE_SHA256),
+                Triple(TurkishLanguagePackPolicy.UNICODE_LICENSE_FILE, TurkishLanguagePackPolicy.UNICODE_LICENSE_BYTES, TurkishLanguagePackPolicy.UNICODE_LICENSE_SHA256),
                 Triple(TurkishLanguagePackPolicy.MANIFEST_FILE, TurkishLanguagePackPolicy.MANIFEST_BYTES, TurkishLanguagePackPolicy.MANIFEST_SHA256),
             ).map { (name, expectedBytes, expectedHash) ->
                 Triple(File(directory, name), expectedBytes, expectedHash)

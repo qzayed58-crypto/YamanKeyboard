@@ -8,12 +8,19 @@ Python or WordNet.
 from __future__ import annotations
 
 import json
+import argparse
 import re
 from collections import Counter, defaultdict
 from pathlib import Path
 
+try:
+    from .blocklist_utils import load_blocked_word_keys
+except ImportError:
+    from blocklist_utils import load_blocked_word_keys
+
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE_WORDS = ROOT / "tools/data/english_wordlist_20k.txt"
+EXPANSION_WORDS = ROOT / "tools/data/english_vocabulary_expansion.txt"
 BASE_WORDS = ROOT / "tools/data/english_existing_wordlist.txt"
 PHRASES = ROOT / "app/src/main/assets/english_context_phrases.txt"
 WORD_ASSET = ROOT / "app/src/main/assets/suggestion_words.txt"
@@ -62,10 +69,13 @@ def generate_words() -> tuple[list[str], dict[str, int]]:
             "Install tools/requirements-english-corpus.txt and download NLTK WordNet first."
         ) from exc
 
-    original = read_unique_lines(BASE_WORDS)
+    blocked = load_blocked_word_keys()
+    original = [word for word in read_unique_lines(BASE_WORDS) if word.casefold() not in blocked]
     provided = [
-        word for word in read_unique_lines(SOURCE_WORDS)
-        if _is_alpha_word(word)
+        word
+        for source_path in (SOURCE_WORDS, EXPANSION_WORDS)
+        for word in read_unique_lines(source_path)
+        if _is_alpha_word(word) and word.casefold() not in blocked
     ]
     seen = {word.casefold() for word in original}
     ordered = list(original)
@@ -81,6 +91,7 @@ def generate_words() -> tuple[list[str], dict[str, int]]:
     seeds = list(dict.fromkeys(word for word in ordered if _is_alpha_word(word)))
     verb_lemmas: set[str] = set()
     noun_lemmas: set[str] = set()
+    adjective_lemmas: set[str] = set()
     for word in seeds:
         verb_lemma = wn.morphy(word, wn.VERB)
         if verb_lemma and wn.synsets(verb_lemma, pos=wn.VERB):
@@ -88,13 +99,20 @@ def generate_words() -> tuple[list[str], dict[str, int]]:
         noun_lemma = wn.morphy(word, wn.NOUN)
         if noun_lemma and wn.synsets(noun_lemma, pos=wn.NOUN):
             noun_lemmas.add(noun_lemma.lower())
+        adjective_lemma = wn.morphy(word, wn.ADJ)
+        if adjective_lemma and wn.synsets(adjective_lemma, pos=wn.ADJ):
+            adjective_lemmas.add(adjective_lemma.lower())
 
     morphology: list[str] = []
     morphology_seen = set(seen)
 
     def add_form(form: str) -> None:
         normalized = form.strip().lower()
-        if _is_alpha_word(normalized) and normalized.casefold() not in morphology_seen:
+        if (
+            _is_alpha_word(normalized)
+            and normalized.casefold() not in morphology_seen
+            and normalized.casefold() not in blocked
+        ):
             morphology_seen.add(normalized.casefold())
             morphology.append(normalized)
 
@@ -114,12 +132,19 @@ def generate_words() -> tuple[list[str], dict[str, int]]:
         for form in IRREGULAR_NOUN_PLURALS.get(lemma, ()):
             add_form(form)
 
+    for lemma in sorted(adjective_lemmas):
+        forms = getAllInflections(lemma, upos="ADJ")
+        for tag in ("JJR", "JJS"):
+            for form in forms.get(tag, ()):
+                add_form(form)
+
     ordered.extend(morphology)
     return ordered, {
         "provided_multi_letter_words": len(provided),
         "provided_words_added": added_provided,
         "verb_lemmas": len(verb_lemmas),
         "noun_lemmas": len(noun_lemmas),
+        "adjective_lemmas": len(adjective_lemmas),
         "morphology_forms_added": len(morphology),
     }
 
@@ -162,7 +187,17 @@ def merge_context_transitions() -> tuple[int, int]:
 
 
 def main() -> None:
-    for path in (BASE_WORDS, BASE_NEXT_WORDS, SOURCE_WORDS, PHRASES, WORD_ASSET, NEXT_WORDS_ASSET):
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--vocabulary-only",
+        action="store_true",
+        help="Update the English vocabulary asset without touching next-word contexts.",
+    )
+    args = parser.parse_args()
+    required_paths = [BASE_WORDS, SOURCE_WORDS, EXPANSION_WORDS, WORD_ASSET]
+    if not args.vocabulary_only:
+        required_paths.extend((BASE_NEXT_WORDS, PHRASES, NEXT_WORDS_ASSET))
+    for path in required_paths:
         if not path.is_file():
             raise FileNotFoundError(f"Required corpus input is missing: {path}")
     try:
@@ -178,14 +213,24 @@ def main() -> None:
             "NLTK WordNet is missing. Run: python3 -m nltk.downloader -d ~/.nltk_data wordnet"
         ) from exc
     WORD_ASSET.write_text("\n".join(words) + "\n", encoding="utf-8")
-    phrase_count, transition_count = merge_context_transitions()
-    print(
-        f"English suggestion assets updated: {len(words)} unique words; "
-        f"{stats['provided_words_added']} added source words; "
-        f"{stats['verb_lemmas']} verb lemmas; {stats['noun_lemmas']} noun lemmas; "
-        f"{stats['morphology_forms_added']} added forms; {phrase_count} context phrases; "
-        f"{transition_count} new sequential transitions."
-    )
+    if args.vocabulary_only:
+        print(
+            f"English vocabulary updated: {len(words)} unique words; "
+            f"{stats['provided_words_added']} added source words; "
+            f"{stats['verb_lemmas']} verb lemmas; {stats['noun_lemmas']} noun lemmas; "
+            f"{stats['adjective_lemmas']} adjective lemmas; "
+            f"{stats['morphology_forms_added']} added forms; next-word contexts untouched."
+        )
+    else:
+        phrase_count, transition_count = merge_context_transitions()
+        print(
+            f"English suggestion assets updated: {len(words)} unique words; "
+            f"{stats['provided_words_added']} added source words; "
+            f"{stats['verb_lemmas']} verb lemmas; {stats['noun_lemmas']} noun lemmas; "
+            f"{stats['adjective_lemmas']} adjective lemmas; "
+            f"{stats['morphology_forms_added']} added forms; {phrase_count} context phrases; "
+            f"{transition_count} new sequential transitions."
+        )
 
 
 if __name__ == "__main__":

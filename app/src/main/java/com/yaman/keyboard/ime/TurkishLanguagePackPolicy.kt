@@ -12,26 +12,32 @@ internal enum class TurkishLanguagePackStatus {
 /** Stable identifiers and byte-level checks for the separately downloaded Turkish pack. */
 internal object TurkishLanguagePackPolicy {
     const val ARCHIVE_URL = "https://raw.githubusercontent.com/qzayed58-crypto/YamanKeyboard-Releases/main/turkish-language-pack.zip"
-    const val ARCHIVE_SHA256 = "547d43483a79dfb88c8af1c519c7303451cfc41e7950300b1b43e65360a34df5"
-    const val LEMMA_FILE = "turkish_lemmas_10000.txt"
-    const val SUGGESTIONS_FILE = "turkish_suggestions_10000.txt"
+    const val ARCHIVE_SHA256 = "5e72c9a7e8cb2ca8a3866c9e1340cf339fa4a703153c74a083b9a2dd968d1448"
+    const val LEMMA_FILE = "turkish_lemmas_expanded.txt"
+    const val SUGGESTIONS_FILE = "turkish_suggestions_expanded.txt"
     const val NOTICE_FILE = "NOTICE.txt"
     const val LICENSE_FILE = "LICENSE-CC-BY-SA-4.0.txt"
+    const val TRMORPH_LICENSE_FILE = "LICENSE-TRMORPH-MIT.txt"
+    const val UNICODE_LICENSE_FILE = "LICENSE-UNICODE-V3.txt"
     const val MANIFEST_FILE = "manifest.json"
-    const val LEMMA_COUNT = 10_000
-    const val SUGGESTION_COUNT = 48_524
-    const val LEMMA_BYTES = 72_533L
-    const val SUGGESTION_BYTES = 486_971L
-    const val LEMMA_SHA256 = "cbc06a3cbdb53cf93e0a9236b601e3c202b089f0742a55153f8e4c38bd666bcc"
-    const val SUGGESTION_SHA256 = "28e4ae318befbf5dc7b253347f865e61d3db1dc5fa14130666d8b7463341d2ad"
-    const val NOTICE_BYTES = 767L
+    const val LEMMA_COUNT = 84_657
+    const val SUGGESTION_COUNT = 420_318
+    const val LEMMA_BYTES = 798_390L
+    const val SUGGESTION_BYTES = 5_184_463L
+    const val LEMMA_SHA256 = "f96e9c116ef6918e437b57f7a0a6ce8e0d3074e8676290304f22e39b03474493"
+    const val SUGGESTION_SHA256 = "95a547759c522ba40294b99f45d69ac47611732237563ea78c002139a0fd6616"
+    const val NOTICE_BYTES = 3_173L
     const val LICENSE_BYTES = 20_137L
-    const val MANIFEST_BYTES = 729L
-    const val NOTICE_SHA256 = "d17cb5d0b502bc906b73dd7eb0eacd608a363d9fd015023f080455a98ae4c641"
+    const val TRMORPH_LICENSE_BYTES = 1_089L
+    const val UNICODE_LICENSE_BYTES = 2_033L
+    const val MANIFEST_BYTES = 3_187L
+    const val NOTICE_SHA256 = "690b8d66b70b5c1e598ae899a6adf3dff98964e658cb4168a764b9ed8f3bffb1"
     const val LICENSE_SHA256 = "23ee78c8bae49cf08ea2f0c84945c66b987ebe4520881fb51b3dad4fb43d07c2"
-    const val MANIFEST_SHA256 = "983e20dbf16042326537f5384535cfc2577a1802cf33d9db31b9b562f0b2751b"
+    const val TRMORPH_LICENSE_SHA256 = "c180279f52c13aa9df7a6487b5d70f0b544d8c2b6ee9a270fadee00a27ebd897"
+    const val UNICODE_LICENSE_SHA256 = "b4c0ae8ef04f7059f96ce5bbe0467f9fe6f6d81bbe13517701dfeb961fb4d0b6"
+    const val MANIFEST_SHA256 = "21a0c704d453bdfbca553edc225801c518c8d46ec9586c99b98ae1871d7f7794"
     const val MAX_ARCHIVE_BYTES = 2_000_000L
-    const val MAX_UNCOMPRESSED_BYTES = 1_000_000L
+    const val MAX_UNCOMPRESSED_BYTES = 6_500_000L
 
     fun availableLanguageIds(turkishInstalled: Boolean): List<String> =
         listOf(Lang.EN.id, Lang.AR.id) + if (turkishInstalled) listOf(Lang.TR.id) else emptyList()
