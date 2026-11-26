@@ -236,7 +236,7 @@ jobs:
           disable-linux-hw-accel: false
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           script: |
-            if [[ -n "${INSTRUMENTATION_TEST_CLASS:-}" ]]; then
+            if [ -n "${INSTRUMENTATION_TEST_CLASS:-}" ]; then
               gradle connectedDebugAndroidTest "-Pandroid.testInstrumentationRunnerArguments.class=${INSTRUMENTATION_TEST_CLASS}" -PemulatorTest=true --stacktrace
             else
               gradle connectedDebugAndroidTest -PemulatorTest=true --stacktrace
