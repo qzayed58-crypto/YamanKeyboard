@@ -34,6 +34,21 @@ class KeyboardLanguagePolicyTest {
         assertEquals(initial, KeyboardLanguagePolicy.toggleEnabled(initial, "ar", "ar", available))
     }
 
+    @Test fun optionalPacksMoveBetweenActiveAndOtherLanguagesOnlyWhenAddedOrTurnedOff() {
+        val downloadedOnly = listOf("ar", "en")
+        assertEquals(emptyList<String>(), LanguagePackActivationPolicy.activeOptionalIds(downloadedOnly))
+        assertEquals(listOf("tr", "id"), LanguagePackActivationPolicy.otherLanguageIds(downloadedOnly))
+
+        val turkishAdded = downloadedOnly + "tr"
+        assertEquals(listOf("tr"), LanguagePackActivationPolicy.activeOptionalIds(turkishAdded))
+        assertEquals(listOf("id"), LanguagePackActivationPolicy.otherLanguageIds(turkishAdded))
+
+        val turkishTurnedOff = KeyboardLanguagePolicy.toggleEnabled(turkishAdded, "tr", "en", available)
+        assertEquals(downloadedOnly, turkishTurnedOff)
+        assertEquals(emptyList<String>(), LanguagePackActivationPolicy.activeOptionalIds(turkishTurnedOff))
+        assertEquals(listOf("tr", "id"), LanguagePackActivationPolicy.otherLanguageIds(turkishTurnedOff))
+    }
+
     @Test fun languageKeyCyclesInSavedOrderAndWraps() {
         val enabled = listOf("ar", "en", "fr")
         assertEquals("en", KeyboardLanguagePolicy.nextLanguage("ar", enabled, available))

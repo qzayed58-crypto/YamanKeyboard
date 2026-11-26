@@ -62,7 +62,7 @@ enum class Lang(val id: String, val displayName: String, val latin: Boolean, val
         EN -> KeyboardLayouts.english
         AR -> KeyboardLayouts.arabic
         TR -> KeyboardLayouts.turkish
-        ID -> KeyboardLayouts.english.copy(id = "id")
+        ID -> KeyboardLayouts.indonesian
     }
     val locale: Locale get() = when (this) {
         TR -> Locale.forLanguageTag("tr-TR")
@@ -155,6 +155,8 @@ object KeyboardLayouts {
         listOf(Key("⇧", KeyAction.Shift, 1.5f, special = true)) + letters("zxcvbnmöç") + back,
         bottomRow(",", listOf("'", "\""), listOf("!", "?", ";", ":", "…")),
     )))
+
+    val indonesian = english.copy(id = "id")
 
     val arabic = removeSelfPopupDuplicates(KeyboardLayout("ar", listOf(
         numberRow(true),

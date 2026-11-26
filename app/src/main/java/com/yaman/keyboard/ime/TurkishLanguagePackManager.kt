@@ -11,7 +11,7 @@ import java.net.URL
 import java.util.concurrent.Executors
 import java.util.zip.ZipInputStream
 
-/** Downloads only on request, verifies the pinned archive and vocabularies, then installs atomically. */
+/** Downloads on request, validates the indexed archive, and atomically replaces Turkish data. */
 internal class TurkishLanguagePackManager(
     context: Context,
     private val onStatusChanged: (TurkishLanguagePackStatus) -> Unit,
@@ -25,59 +25,83 @@ internal class TurkishLanguagePackManager(
     }
 
     @Volatile
-    private var currentStatus: TurkishLanguagePackStatus = if (hasInstalledPackFiles(appContext)) {
+    var status: TurkishLanguagePackStatus = if (isInstalled(appContext)) {
         TurkishLanguagePackStatus.INSTALLED
     } else {
         TurkishLanguagePackStatus.NOT_DOWNLOADED
     }
-
-    val status: TurkishLanguagePackStatus
-        get() = if (currentStatus == TurkishLanguagePackStatus.INSTALLED && verifiedPackAvailability == false) {
-            TurkishLanguagePackStatus.FAILED
-        } else {
-            currentStatus
-        }
+        private set
 
     @Synchronized
     fun download() {
-        if (status == TurkishLanguagePackStatus.DOWNLOADING) return
-        if (status == TurkishLanguagePackStatus.INSTALLED) {
+        if (status == TurkishLanguagePackStatus.DOWNLOADING || status == TurkishLanguagePackStatus.DELETING) return
+        if (isInstalled(appContext)) {
             publish(TurkishLanguagePackStatus.INSTALLED)
             return
         }
         publish(TurkishLanguagePackStatus.DOWNLOADING)
         executor.execute {
-            val result = runCatching { downloadAndInstall() }
+            val result = runCatching {
+                downloadAndInstall(LanguagePackUpdateIndex.fetch(PACK_ID))
+            }
             publish(if (result.isSuccess) TurkishLanguagePackStatus.INSTALLED else TurkishLanguagePackStatus.FAILED)
         }
     }
 
-    /** Deletes only the downloaded local data; callers must first ensure Turkish is inactive. */
-    @Synchronized
-    fun deleteDownloadedPack(): Boolean {
-        if (status == TurkishLanguagePackStatus.DOWNLOADING) return false
-        val destination = installDirectory(appContext)
-        val backupDirectories = destination.parentFile?.listFiles()
-            ?.filter { it.isDirectory && it.name.startsWith("turkish-pack-backup-") }
-            .orEmpty()
-        val removed = (listOf(destination) + backupDirectories).all { !it.exists() || it.deleteRecursively() }
-        invalidateValidationCache()
-        publish(if (removed) TurkishLanguagePackStatus.NOT_DOWNLOADED else TurkishLanguagePackStatus.FAILED)
-        return removed
+    /** Runs from the connected-network update worker; already active languages stay available. */
+    fun updateInstalledPackIfNeeded(): Boolean = synchronized(installLock) {
+        if (status == TurkishLanguagePackStatus.DELETING || !isInstalled(appContext)) return@synchronized false
+        val release = runCatching { LanguagePackUpdateIndex.fetch(PACK_ID) }.getOrNull() ?: return@synchronized false
+        val currentManifest = File(installDirectory(appContext), TurkishLanguagePackPolicy.MANIFEST_FILE)
+        val currentHash = runCatching { LanguagePackManifestPolicy.sha256(currentManifest.readBytes()) }.getOrNull()
+        if (!LanguagePackUpdateIndex.needsUpdate(currentHash, release)) return@synchronized false
+        runCatching {
+            downloadAndInstall(release)
+            publish(TurkishLanguagePackStatus.INSTALLED)
+            true
+        }.getOrDefault(false)
     }
 
-    fun close() = executor.shutdownNow()
+    /** Deletes only the downloaded local data; callers must first ensure Turkish is inactive. */
+    @Synchronized
+    fun deleteDownloadedPack(onComplete: (Boolean) -> Unit = {}): Boolean {
+        if (status == TurkishLanguagePackStatus.DOWNLOADING || status == TurkishLanguagePackStatus.DELETING) return false
+        publish(TurkishLanguagePackStatus.DELETING)
+        executor.execute {
+            val removed = synchronized(installLock) {
+                val destination = installDirectory(appContext)
+                val artifacts = destination.parentFile?.listFiles()
+                    ?.filter { candidate ->
+                        candidate.name.startsWith("turkish-pack-backup-") ||
+                            candidate.name.startsWith("turkish-pack-staging-") ||
+                            candidate.name.startsWith("turkish-pack-download")
+                    }
+                    .orEmpty()
+                val deleted = (listOf(destination) + artifacts).distinct().all { !it.exists() || it.deleteRecursively() }
+                invalidateValidationCache()
+                deleted
+            }
+            val nextStatus = when {
+                removed -> TurkishLanguagePackStatus.NOT_DOWNLOADED
+                isInstalled(appContext) -> TurkishLanguagePackStatus.INSTALLED
+                else -> TurkishLanguagePackStatus.FAILED
+            }
+            runCatching { onComplete(removed) }
+            publish(nextStatus)
+        }
+        return true
+    }
+
+    fun close() {
+        if (status == TurkishLanguagePackStatus.DELETING) executor.shutdown() else executor.shutdownNow()
+    }
 
     private fun publish(next: TurkishLanguagePackStatus) {
-        if (next == TurkishLanguagePackStatus.INSTALLED) verifiedPackAvailability = true
-        if (next == TurkishLanguagePackStatus.NOT_DOWNLOADED || next == TurkishLanguagePackStatus.FAILED) {
-            verifiedPackAvailability = false
-        }
-        currentStatus = next
+        status = next
         onStatusChanged(next)
     }
 
-    private fun downloadAndInstall() {
+    private fun downloadAndInstall(release: LanguagePackRelease) = synchronized(installLock) {
         val parent = installDirectory(appContext).parentFile ?: throw IOException("No private storage directory")
         if (!parent.exists() && !parent.mkdirs()) throw IOException("Could not create private storage directory")
         val archiveFile = File(parent, "turkish-pack-download.tmp")
@@ -89,12 +113,12 @@ internal class TurkishLanguagePackManager(
                 instanceFollowRedirects = true
                 requestMethod = "GET"
                 setRequestProperty("Accept", "application/zip")
+                setRequestProperty("Cache-Control", "no-cache")
             }
             try {
                 connection.connect()
                 if (connection.responseCode !in 200..299) throw IOException("Turkish pack download failed")
-                val declaredLength = connection.contentLengthLong
-                if (declaredLength > TurkishLanguagePackPolicy.MAX_ARCHIVE_BYTES) throw IOException("Turkish pack is too large")
+                if (connection.contentLengthLong > TurkishLanguagePackPolicy.MAX_ARCHIVE_BYTES) throw IOException("Turkish pack is too large")
                 connection.inputStream.use { input ->
                     FileOutputStream(archiveFile).use { output ->
                         val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
@@ -111,21 +135,20 @@ internal class TurkishLanguagePackManager(
             } finally {
                 connection.disconnect()
             }
-            val archiveBytes = archiveFile.readBytes()
-            if (TurkishLanguagePackPolicy.sha256(archiveBytes) != TurkishLanguagePackPolicy.ARCHIVE_SHA256) {
-                throw IOException("Turkish pack checksum mismatch")
+            if (LanguagePackManifestPolicy.sha256(archiveFile.readBytes()) != release.archiveSha256) {
+                throw IOException("Turkish pack archive checksum mismatch")
             }
-            extractAndVerify(archiveFile, staging)
+            extractAndVerify(archiveFile, staging, release)
             val destination = installDirectory(appContext)
             val backup = File(parent, "turkish-pack-backup-${System.nanoTime()}")
             var originalBackedUp = false
             var newPackInstalled = false
             try {
                 if (destination.exists()) {
-                    if (!destination.renameTo(backup)) throw IOException("Could not preserve existing pack")
+                    if (!destination.renameTo(backup)) throw IOException("Could not preserve existing Turkish pack")
                     originalBackedUp = true
                 }
-                if (!staging.renameTo(destination)) throw IOException("Could not install verified pack")
+                if (!staging.renameTo(destination)) throw IOException("Could not install verified Turkish pack")
                 invalidateValidationCache()
                 if (!isInstalled(appContext)) throw IOException("Installed Turkish pack failed verification")
                 newPackInstalled = true
@@ -133,8 +156,7 @@ internal class TurkishLanguagePackManager(
                     backup.deleteRecursively()
                     originalBackedUp = false
                 }
-                parent.listFiles()
-                    ?.filter { it.isDirectory && it.name.startsWith("turkish-pack-backup-") }
+                parent.listFiles()?.filter { it.isDirectory && it.name.startsWith("turkish-pack-backup-") }
                     ?.forEach { it.deleteRecursively() }
             } catch (failure: Throwable) {
                 if (!newPackInstalled) {
@@ -150,15 +172,9 @@ internal class TurkishLanguagePackManager(
         }
     }
 
-    private fun extractAndVerify(archive: File, staging: File) {
-        if (!staging.mkdirs()) throw IOException("Could not prepare pack installation")
-        val expected = setOf(
-            TurkishLanguagePackPolicy.LEMMA_FILE,
-            TurkishLanguagePackPolicy.SUGGESTIONS_FILE,
-            TurkishLanguagePackPolicy.NOTICE_FILE,
-            TurkishLanguagePackPolicy.LICENSE_FILE,
-            TurkishLanguagePackPolicy.MANIFEST_FILE,
-        )
+    private fun extractAndVerify(archive: File, staging: File, release: LanguagePackRelease) {
+        if (!staging.mkdirs()) throw IOException("Could not prepare Turkish pack installation")
+        val expected = CURRENT_ENTRY_NAMES
         val seen = linkedSetOf<String>()
         var totalBytes = 0L
         ZipInputStream(BufferedInputStream(FileInputStream(archive))).use { zip ->
@@ -167,131 +183,133 @@ internal class TurkishLanguagePackManager(
                 if (entry.isDirectory || entry.name !in expected || !seen.add(entry.name)) {
                     throw IOException("Unexpected Turkish pack entry")
                 }
-                val output = File(staging, entry.name)
-                FileOutputStream(output).use { fileOutput ->
+                FileOutputStream(File(staging, entry.name)).use { output ->
                     val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
                     while (true) {
                         val count = zip.read(buffer)
                         if (count < 0) break
                         totalBytes += count
-                        if (totalBytes > TurkishLanguagePackPolicy.MAX_UNCOMPRESSED_BYTES) throw IOException("Turkish pack expands beyond its limit")
-                        fileOutput.write(buffer, 0, count)
+                        if (totalBytes > TurkishLanguagePackPolicy.MAX_UNCOMPRESSED_BYTES) {
+                            throw IOException("Turkish pack expands beyond its limit")
+                        }
+                        output.write(buffer, 0, count)
                     }
                 }
                 zip.closeEntry()
             }
         }
         if (seen != expected) throw IOException("Turkish pack is incomplete")
-        TurkishLanguagePackPolicy.verifiedWords(
-            File(staging, TurkishLanguagePackPolicy.LEMMA_FILE).readBytes(),
-            TurkishLanguagePackPolicy.LEMMA_COUNT,
-            TurkishLanguagePackPolicy.LEMMA_SHA256,
-        )
-        TurkishLanguagePackPolicy.verifiedWords(
-            File(staging, TurkishLanguagePackPolicy.SUGGESTIONS_FILE).readBytes(),
-            TurkishLanguagePackPolicy.SUGGESTION_COUNT,
-            TurkishLanguagePackPolicy.SUGGESTION_SHA256,
-        )
-        val pinnedFiles = listOf(
-            Triple(TurkishLanguagePackPolicy.NOTICE_FILE, TurkishLanguagePackPolicy.NOTICE_BYTES, TurkishLanguagePackPolicy.NOTICE_SHA256),
-            Triple(TurkishLanguagePackPolicy.LICENSE_FILE, TurkishLanguagePackPolicy.LICENSE_BYTES, TurkishLanguagePackPolicy.LICENSE_SHA256),
-            Triple(TurkishLanguagePackPolicy.MANIFEST_FILE, TurkishLanguagePackPolicy.MANIFEST_BYTES, TurkishLanguagePackPolicy.MANIFEST_SHA256),
-        )
-        pinnedFiles.forEach { (name, expectedBytes, expectedHash) ->
-            if (!TurkishLanguagePackPolicy.matchesPinnedFile(File(staging, name).readBytes(), expectedBytes, expectedHash)) {
-                throw IOException("Turkish pack metadata verification failed")
-            }
+        validateDirectory(staging, release.manifestSha256, allowLegacy = false)
+    }
+
+    private fun validateDirectory(directory: File, expectedManifestSha256: String? = null, allowLegacy: Boolean): LanguagePackManifest {
+        val manifestFile = File(directory, TurkishLanguagePackPolicy.MANIFEST_FILE)
+        val manifestBytes = manifestFile.readBytes()
+        if (expectedManifestSha256 != null && LanguagePackManifestPolicy.sha256(manifestBytes) != expectedManifestSha256) {
+            throw IOException("Turkish pack manifest checksum mismatch")
         }
+        val manifest = LanguagePackManifestPolicy.parse(
+            manifestBytes,
+            LANGUAGE_NAME,
+            if (allowLegacy) listOf(CURRENT_WORD_FILE_NAMES, LEGACY_WORD_FILE_NAMES) else listOf(CURRENT_WORD_FILE_NAMES),
+        )
+        val isCurrent = manifest.files.keys == CURRENT_WORD_FILE_NAMES
+        val support = if (isCurrent) CURRENT_SUPPORT_FILE_NAMES else LEGACY_SUPPORT_FILE_NAMES
+        if (directory.listFiles()?.map { it.name }?.toSet() != manifest.files.keys + support) {
+            throw IOException("Turkish pack has missing or unexpected files")
+        }
+        manifest.files.forEach { (name, spec) ->
+            val words = LanguagePackManifestPolicy.verifyWordFile(File(directory, name).readBytes(), spec, Lang.TR)
+            if (words.isEmpty()) throw IOException("Turkish pack word list is empty")
+        }
+        support.filter { it != TurkishLanguagePackPolicy.MANIFEST_FILE }.forEach { name ->
+            val file = File(directory, name)
+            if (!file.isFile || file.length() !in 1..MAX_SUPPORT_FILE_BYTES) throw IOException("Turkish pack notice or license is invalid")
+        }
+        return manifest
     }
 
     companion object {
+        private const val PACK_ID = "turkish"
+        private const val LANGUAGE_NAME = "Turkish (standard Türkiye Turkish)"
+        private const val MAX_SUPPORT_FILE_BYTES = 256_000L
+        private val CURRENT_WORD_FILE_NAMES = setOf(
+            TurkishLanguagePackPolicy.LEMMA_FILE,
+            TurkishLanguagePackPolicy.SUGGESTIONS_FILE,
+        )
+        private val LEGACY_WORD_FILE_NAMES = setOf("turkish_lemmas_10000.txt", "turkish_suggestions_10000.txt")
+        private val CURRENT_SUPPORT_FILE_NAMES = setOf(
+            TurkishLanguagePackPolicy.NOTICE_FILE,
+            TurkishLanguagePackPolicy.LICENSE_FILE,
+            TurkishLanguagePackPolicy.TRMORPH_LICENSE_FILE,
+            TurkishLanguagePackPolicy.UNICODE_LICENSE_FILE,
+            TurkishLanguagePackPolicy.MANIFEST_FILE,
+        )
+        private val LEGACY_SUPPORT_FILE_NAMES = setOf(
+            TurkishLanguagePackPolicy.NOTICE_FILE,
+            TurkishLanguagePackPolicy.LICENSE_FILE,
+            TurkishLanguagePackPolicy.MANIFEST_FILE,
+        )
+        private val CURRENT_ENTRY_NAMES = CURRENT_WORD_FILE_NAMES + CURRENT_SUPPORT_FILE_NAMES
+        private val installLock = Any()
         private val validationLock = Any()
         @Volatile private var validatedDirectorySignature: String? = null
-        @Volatile private var verifiedPackAvailability: Boolean? = null
 
         fun installDirectory(context: Context): File = File(context.filesDir, "language-packs/turkish")
 
         fun isInstalled(context: Context): Boolean {
             val directory = installDirectory(context)
-            val lemmas = File(directory, TurkishLanguagePackPolicy.LEMMA_FILE)
-            val suggestions = File(directory, TurkishLanguagePackPolicy.SUGGESTIONS_FILE)
-            val pinnedFiles = listOf(
-                Triple(TurkishLanguagePackPolicy.NOTICE_FILE, TurkishLanguagePackPolicy.NOTICE_BYTES, TurkishLanguagePackPolicy.NOTICE_SHA256),
-                Triple(TurkishLanguagePackPolicy.LICENSE_FILE, TurkishLanguagePackPolicy.LICENSE_BYTES, TurkishLanguagePackPolicy.LICENSE_SHA256),
-                Triple(TurkishLanguagePackPolicy.MANIFEST_FILE, TurkishLanguagePackPolicy.MANIFEST_BYTES, TurkishLanguagePackPolicy.MANIFEST_SHA256),
-            ).map { (name, expectedBytes, expectedHash) ->
-                Triple(File(directory, name), expectedBytes, expectedHash)
-            }
-            if (!directory.isDirectory || pinnedFiles.any { !it.first.isFile }) {
-                verifiedPackAvailability = false
-                return false
-            }
-            if (lemmas.length() != TurkishLanguagePackPolicy.LEMMA_BYTES || suggestions.length() != TurkishLanguagePackPolicy.SUGGESTION_BYTES) {
-                verifiedPackAvailability = false
-                return false
-            }
-            if (pinnedFiles.any { it.first.length() != it.second }) {
-                verifiedPackAvailability = false
-                return false
-            }
-            val allFiles = listOf(lemmas, suggestions) + pinnedFiles.map { it.first }
-            val signature = "${directory.absolutePath}:${allFiles.joinToString(":") { "${it.name}:${it.length()}:${it.lastModified()}" }}"
-            if (validatedDirectorySignature == signature) {
-                verifiedPackAvailability = true
-                return true
-            }
+            val manifest = File(directory, TurkishLanguagePackPolicy.MANIFEST_FILE)
+            if (!directory.isDirectory || !manifest.isFile) return false
+            val manifestHash = runCatching { LanguagePackManifestPolicy.sha256(manifest.readBytes()) }.getOrNull() ?: return false
+            val files = directory.listFiles()?.filter { it.isFile }.orEmpty()
+            val signature = "${directory.absolutePath}:$manifestHash:${files.sortedBy { it.name }.joinToString(":") { "${it.name}:${it.length()}:${it.lastModified()}" }}"
+            if (validatedDirectorySignature == signature) return true
             return synchronized(validationLock) {
-                if (validatedDirectorySignature == signature) {
-                    verifiedPackAvailability = true
-                    return@synchronized true
-                }
+                if (validatedDirectorySignature == signature) return@synchronized true
                 val valid = runCatching {
-                    TurkishLanguagePackPolicy.verifiedWords(lemmas.readBytes(), TurkishLanguagePackPolicy.LEMMA_COUNT, TurkishLanguagePackPolicy.LEMMA_SHA256)
-                    TurkishLanguagePackPolicy.verifiedWords(suggestions.readBytes(), TurkishLanguagePackPolicy.SUGGESTION_COUNT, TurkishLanguagePackPolicy.SUGGESTION_SHA256)
-                    pinnedFiles.forEach { (file, expectedBytes, expectedHash) ->
-                        require(TurkishLanguagePackPolicy.matchesPinnedFile(file.readBytes(), expectedBytes, expectedHash))
-                    }
+                    validateInstalledDirectory(directory)
                     true
                 }.getOrDefault(false)
                 if (valid) validatedDirectorySignature = signature
-                verifiedPackAvailability = valid
                 valid
+            }
+        }
+
+        private fun validateInstalledDirectory(directory: File) {
+            val manifest = LanguagePackManifestPolicy.parse(
+                File(directory, TurkishLanguagePackPolicy.MANIFEST_FILE).readBytes(),
+                LANGUAGE_NAME,
+                listOf(CURRENT_WORD_FILE_NAMES, LEGACY_WORD_FILE_NAMES),
+            )
+            val support = if (manifest.files.keys == CURRENT_WORD_FILE_NAMES) CURRENT_SUPPORT_FILE_NAMES else LEGACY_SUPPORT_FILE_NAMES
+            require(directory.listFiles()?.map { it.name }?.toSet() == manifest.files.keys + support)
+            manifest.files.forEach { (name, spec) ->
+                LanguagePackManifestPolicy.verifyWordFile(File(directory, name).readBytes(), spec, Lang.TR)
+            }
+            support.filter { it != TurkishLanguagePackPolicy.MANIFEST_FILE }.forEach { name ->
+                require(File(directory, name).isFile && File(directory, name).length() in 1..MAX_SUPPORT_FILE_BYTES)
             }
         }
 
         fun readInstalledSuggestions(context: Context): List<String> {
             if (!isInstalled(context)) return emptyList()
-            return runCatching { File(installDirectory(context), TurkishLanguagePackPolicy.SUGGESTIONS_FILE).readLines(Charsets.UTF_8) }
-                .getOrDefault(emptyList())
+            return runCatching {
+                val directory = installDirectory(context)
+                val manifest = LanguagePackManifestPolicy.parse(
+                    File(directory, TurkishLanguagePackPolicy.MANIFEST_FILE).readBytes(),
+                    LANGUAGE_NAME,
+                    listOf(CURRENT_WORD_FILE_NAMES, LEGACY_WORD_FILE_NAMES),
+                )
+                val name = manifest.files.keys.first { it.contains("suggestions") }
+                File(directory, name).readLines(Charsets.UTF_8)
+            }.getOrDefault(emptyList())
         }
 
-        fun availableLanguageIds(context: Context): List<String> {
-            if (!hasInstalledPackFiles(context)) {
-                verifiedPackAvailability = false
-                return TurkishLanguagePackPolicy.availableLanguageIds(turkishInstalled = false)
-            }
-            return TurkishLanguagePackPolicy.availableLanguageIds(verifiedPackAvailability ?: true)
-        }
-
-        private fun hasInstalledPackFiles(context: Context): Boolean {
-            val directory = installDirectory(context)
-            val expectedFiles = listOf(
-                TurkishLanguagePackPolicy.LEMMA_FILE to TurkishLanguagePackPolicy.LEMMA_BYTES,
-                TurkishLanguagePackPolicy.SUGGESTIONS_FILE to TurkishLanguagePackPolicy.SUGGESTION_BYTES,
-                TurkishLanguagePackPolicy.NOTICE_FILE to TurkishLanguagePackPolicy.NOTICE_BYTES,
-                TurkishLanguagePackPolicy.LICENSE_FILE to TurkishLanguagePackPolicy.LICENSE_BYTES,
-                TurkishLanguagePackPolicy.MANIFEST_FILE to TurkishLanguagePackPolicy.MANIFEST_BYTES,
-            )
-            return directory.isDirectory && expectedFiles.all { (name, expectedBytes) ->
-                File(directory, name).let { it.isFile && it.length() == expectedBytes }
-            }
-        }
+        fun availableLanguageIds(context: Context): List<String> = TurkishLanguagePackPolicy.availableLanguageIds(isInstalled(context))
 
         private fun invalidateValidationCache() {
-            synchronized(validationLock) {
-                validatedDirectorySignature = null
-                verifiedPackAvailability = null
-            }
+            synchronized(validationLock) { validatedDirectorySignature = null }
         }
     }
 }

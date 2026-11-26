@@ -433,6 +433,7 @@ internal fun isSuggestionLanguageText(text: String, language: Lang): Boolean {
                 Character.NON_SPACING_MARK.toInt(), Character.COMBINING_SPACING_MARK.toInt(), Character.ENCLOSING_MARK.toInt(),
             ) -> Unit
             char == '\'' || char == '’' -> Unit
+            char == '-' && language == Lang.ID -> Unit
             else -> return false
         }
     }
@@ -440,23 +441,23 @@ internal fun isSuggestionLanguageText(text: String, language: Lang): Boolean {
 }
 
 private val LEARNABLE_WORD_REGEX = Regex("[\\p{L}][\\p{L}\\p{M}'’]*")
-private val INDONESIAN_LEARNABLE_WORD_REGEX = Regex("[\\p{L}][\\p{L}\\p{M}'’]*(?:-[\\p{L}][\\p{L}\\p{M}'’]*)*")
+internal val INDONESIAN_WORD_REGEX = Regex("[\\p{L}][\\p{L}\\p{M}]*(?:[-'][\\p{L}][\\p{L}\\p{M}]*)*")
+
+internal fun languageWordRegex(language: Lang): Regex =
+    if (language == Lang.ID) INDONESIAN_WORD_REGEX else LEARNABLE_WORD_REGEX
 
 internal fun isLearnableSuggestionWord(text: String, language: Lang): Boolean {
     val word = text.trim().lowercase(language.locale)
-    val matchesShape = if (language == Lang.ID) {
-        INDONESIAN_LEARNABLE_WORD_REGEX.matches(word)
-    } else LEARNABLE_WORD_REGEX.matches(word)
-    val matchesScript = if (language == Lang.ID && '-' in word) {
-        word.split('-').all { isSuggestionLanguageText(it, language) }
-    } else isSuggestionLanguageText(word, language)
-    return matchesShape && word.codePointCount(0, word.length) in 1..40 && matchesScript
+    return languageWordRegex(language).matches(word) &&
+        word.codePointCount(0, word.length) in 1..40 &&
+        isSuggestionLanguageText(word, language)
 }
 
 private val SUGGESTION_CANDIDATE_REGEX = Regex("[\\p{L}][\\p{L}\\p{M}'’]*(?:\\s+[\\p{L}][\\p{L}\\p{M}'’]*){0,3}")
 
 internal fun isSuggestionLanguageCandidate(text: String, language: Lang): Boolean {
     val candidate = text.trim()
+    if (language == Lang.ID) return isLearnableSuggestionWord(candidate, language)
     return SUGGESTION_CANDIDATE_REGEX.matches(candidate) &&
         candidate.split(Regex("\\s+")).all { isSuggestionLanguageText(it, language) }
 }
