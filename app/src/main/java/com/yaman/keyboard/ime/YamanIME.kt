@@ -160,6 +160,20 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         }
     }
     private val turkishPackManager by turkishPackManagerDelegate
+    private val indonesianPackManagerDelegate = lazy {
+        IndonesianLanguagePackManager(this) { status ->
+            mainHandler.post {
+                if (imeDestroyed) return@post
+                if (status == IndonesianLanguagePackStatus.INSTALLED || status == IndonesianLanguagePackStatus.NOT_DOWNLOADED) {
+                    refresh()
+                    loadSuggestionEngineInBackground()
+                } else {
+                    refresh()
+                }
+            }
+        }
+    }
+    private val indonesianPackManager by indonesianPackManagerDelegate
     private lateinit var clipboard: ClipboardManager
     private val clipboardSuggestionState = ClipboardSuggestionState()
     private var clipboardSuggestionExpiry: Runnable? = null
@@ -447,6 +461,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         cancelTranslation()
         translationKeyLookupExecutor.shutdownNow()
         if (turkishPackManagerDelegate.isInitialized()) turkishPackManager.close()
+        if (indonesianPackManagerDelegate.isInitialized()) indonesianPackManager.close()
         suggestionEngineLoadExecutor.shutdownNow()
         clearOfflineTranslationNotice()
         translationEngine?.close()
@@ -1163,6 +1178,10 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             "turkish_language_add" -> setTurkishLanguageEnabled(enabled = true)
             "turkish_language_remove" -> setTurkishLanguageEnabled(enabled = false)
             "turkish_pack_delete" -> deleteTurkishLanguagePack()
+            "indonesian_pack_download" -> indonesianPackManager.download()
+            "indonesian_language_add" -> setIndonesianLanguageEnabled(enabled = true)
+            "indonesian_language_remove" -> setIndonesianLanguageEnabled(enabled = false)
+            "indonesian_pack_delete" -> deleteIndonesianLanguagePack()
             "key_long_press" -> performConfiguredLongPress(value)
             "setting" -> {
                 val key = value.substringBefore('|')
@@ -1385,6 +1404,36 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         refresh()
     }
 
+    private fun setIndonesianLanguageEnabled(enabled: Boolean) {
+        val current = prefs
+        if (enabled && Lang.ID.id !in current.installedKeyboardLanguages) return
+        if (!enabled && current.defaultLanguage == Lang.ID.id) return
+        val updated = KeyboardLanguagePolicy.toggleEnabled(
+            enabled = current.enabledKeyboardLanguages,
+            languageId = Lang.ID.id,
+            defaultLanguage = current.defaultLanguage,
+            availableIds = current.installedKeyboardLanguages,
+        )
+        if (updated == current.enabledKeyboardLanguages) return
+        KeyboardPreferences.set(this, "enabled_keyboard_languages", updated.joinToString(","))
+        notifySyncDataChanged("enabled_keyboard_languages")
+        if (!enabled && lang.id == Lang.ID.id) {
+            lang = Lang.fromId(prefs.defaultLanguage)
+            symbols = false
+            shift = ShiftState.OFF
+            autoCap()
+        }
+        refresh()
+    }
+
+    private fun deleteIndonesianLanguagePack() {
+        if (Lang.ID.id in prefs.enabledKeyboardLanguages || indonesianPackManager.status == IndonesianLanguagePackStatus.DOWNLOADING) return
+        if (!indonesianPackManager.deleteDownloadedPack()) {
+            Toast.makeText(this, if (prefs.appLanguage == "ar") "تعذّر حذف تنزيل الإندونيسية." else "Could not delete the Indonesian download.", Toast.LENGTH_SHORT).show()
+        }
+        refresh()
+    }
+
     private fun refresh() {
         val v = root ?: return
         val current = prefs
@@ -1418,7 +1467,8 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             voiceGroqApiKeys = cachedGroqVoiceApiKeys,
             voiceTranscriptionStatus = voiceSettingsStatus,
             clipboardSuggestion = clipboardSuggestionState.visibleText?.takeUnless(exclusionPolicy::containsBlockedWord),
-            turkishLanguagePackStatus = turkishPackManager.status)
+            turkishLanguagePackStatus = turkishPackManager.status,
+            indonesianLanguagePackStatus = indonesianPackManager.status)
         v.setGoogleSearchMode(googleSearchUiActive)
         v.setPanel(activePanel)
         v.setExpandedSuggestionMode(
@@ -1441,7 +1491,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private fun suggestionTextBeforeCursor(ic: InputConnection): String {
         var requestedLength = 120
         var before = ic.getTextBeforeCursor(requestedLength, 0)?.toString() ?: return ""
-        while (before.length >= requestedLength && suggestionContextMayContinueWord(before)) {
+        while (before.length >= requestedLength && suggestionContextMayContinueWord(before, lang)) {
             if (requestedLength >= MAX_SUGGESTION_CONTEXT_LENGTH) break
             val nextLength = minOf(requestedLength * 2, MAX_SUGGESTION_CONTEXT_LENGTH)
             val expanded = ic.getTextBeforeCursor(nextLength, 0)?.toString() ?: break
@@ -1502,7 +1552,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     ): List<String> {
         val exclusionPolicy = ArabicWordExclusionPolicyProvider.current()
         val safeBefore = exclusionPolicy.removeBlockedWords(before)
-        val prefix = suggestionPrefix(safeBefore)
+        val prefix = suggestionPrefix(safeBefore, lang)
         val context = if (prefix.isEmpty()) safeBefore else safeBefore.dropLast(prefix.length)
         val contextWords = suggestionContextWords(context, lang)
         val activePrefixes = activeDialectPrefixes(contextWords, acceptedArabicSuggestionTrail, acceptedArabicPhrasePrefixes)
@@ -1541,7 +1591,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         if (ic.getSelectedText(0)?.isNotEmpty() == true) return
         val before = suggestionTextBeforeCursor(ic)
         val after = ic.getTextAfterCursor(1, 0)?.toString().orEmpty()
-        val plan = suggestionReplacementPlan(before, after, word)
+        val plan = suggestionReplacementPlan(before, after, word, lang)
         ic.beginBatchEdit()
         try {
             val cursor = hostSelectionStart
@@ -1615,7 +1665,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     }
 
     private fun rememberLastWordBeforeCursor(before: String) {
-        val completed = LearningPrivacyPolicy.completedWordAtCursor(before) ?: return
+        val completed = LearningPrivacyPolicy.completedWordAtCursor(before, lang) ?: return
         remember(completed.word, completed.contextBefore)
     }
 
@@ -1648,7 +1698,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         val safeText = LearningPrivacyPolicy.sanitizeForLearning(text)
         val safeContext = LearningPrivacyPolicy.sanitizeForLearning(contextBefore)
         var consumed = 0
-        for (match in WORD_REGEX.findAll(safeText)) {
+        for (match in languageWordRegex(lang).findAll(safeText)) {
             val end = match.range.last + 1
             val hasBoundaryAfter = end < safeText.length && isLearningBoundary(safeText[end])
             if (!hasBoundaryAfter && !(includeFinalWord && end == safeText.length)) continue
@@ -3066,7 +3116,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                     excludedEntry = true
                     continue
                 }
-                val contextTokens = WORD_REGEX.findAll(contextText)
+                val contextTokens = languageWordRegex(language).findAll(contextText)
                     .map { suggestionIdentityKey(it.value, language) }.toList()
                 val emptySentenceStart = sentenceStart && contextTokens.isEmpty()
                 if (!globalRecent && !emptySentenceStart && (contextTokens.isEmpty() || contextTokens.size > LocalSuggestionLearningData.DEFAULT_MAX_CONTEXT_WORDS || contextTokens.any { !isSuggestionLanguageText(it, language) })) continue
@@ -3114,7 +3164,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                     excludedEntry = true
                     continue
                 }
-                val contextTokens = WORD_REGEX.findAll(contextText)
+                val contextTokens = languageWordRegex(language).findAll(contextText)
                     .map { suggestionIdentityKey(it.value, language) }.toList()
                 val emptySentenceStart = sentenceStart && contextTokens.isEmpty()
                 if (!globalRecent && !emptySentenceStart && (contextTokens.isEmpty() || contextTokens.size > LocalSuggestionLearningData.DEFAULT_MAX_CONTEXT_WORDS || contextTokens.any { !isSuggestionLanguageText(it, language) })) continue
@@ -3168,6 +3218,14 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         private const val RECENT_CONTEXT_SUGGESTIONS = 7
         private val WORD_REGEX = Regex("[\\p{L}][\\p{L}\\p{M}'’]*")
         private var active: WeakReference<YamanIME>? = null
+        fun onLanguagePackUpdated() {
+            val ime = active?.get() ?: return
+            ime.mainHandler.post {
+                if (ime.imeDestroyed) return@post
+                ime.loadSuggestionEngineInBackground()
+                ime.refresh()
+            }
+        }
         fun onMicPermissionResult(granted: Boolean) { active?.get()?.translationPermissionResult(granted) }
     }
 }

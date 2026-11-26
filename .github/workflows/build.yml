@@ -46,6 +46,10 @@ jobs:
 
       - uses: actions/setup-node@v4
         with: { node-version: '20' }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - name: Install Indonesian vocabulary builder dependency
+        run: python3 -m pip install -r tools/requirements-indonesian-vocabulary.txt
       - name: Arabic corpus builder tests
         run: python3 -m unittest tools.test_build_arabic_next_word_corpus -v
       - name: Novel Arabic vocabulary builder tests
@@ -56,6 +60,20 @@ jobs:
         run: python3 -m unittest tools.test_build_turkish_language_pack -v
       - name: Build optional Turkish language pack
         run: python3 tools/build_turkish_language_pack.py --output "$RUNNER_TEMP/turkish-language-pack.zip"
+      - name: Indonesian vocabulary builder tests
+        run: python3 -m unittest tools.test_build_indonesian_wordlist -v
+      - name: Indonesian language pack builder tests
+        run: python3 -m unittest tools.test_build_indonesian_language_pack -v
+      - name: Build optional Indonesian language pack
+        run: python3 tools/build_indonesian_language_pack.py --output "$RUNNER_TEMP/indonesian-language-pack.zip"
+      - name: Language-pack update index tests
+        run: python3 -m unittest tools.test_build_language_pack_index -v
+      - name: Build language-pack update index
+        run: >-
+          python3 tools/build_language_pack_index.py
+          --turkish "$RUNNER_TEMP/turkish-language-pack.zip"
+          --indonesian "$RUNNER_TEMP/indonesian-language-pack.zip"
+          --output "$RUNNER_TEMP/language-packs.json"
       - name: API unit tests
         run: node --test api/suggestions.test.js
 
@@ -237,6 +255,13 @@ jobs:
           path: ${{ runner.temp }}/turkish-language-pack.zip
           retention-days: 3
 
+      - uses: actions/upload-artifact@v4
+        continue-on-error: true
+        with:
+          name: yaman-keyboard-indonesian-language-pack
+          path: ${{ runner.temp }}/indonesian-language-pack.zip
+          retention-days: 3
+
       - name: Verify release is newer than the published APK
         if: env.HAS_SIGNING_SECRETS == 'true' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
         env:
@@ -353,12 +378,15 @@ jobs:
           cp "$apk" "$RUNNER_TEMP/releases/YamanKeyboard-latest.apk"
           printf '%s\n' "$VERSION_NAME" > "$RUNNER_TEMP/releases/YamanKeyboard-version.txt"
           cp "$RUNNER_TEMP/turkish-language-pack.zip" "$RUNNER_TEMP/releases/turkish-language-pack.zip"
+          cp "$RUNNER_TEMP/indonesian-language-pack.zip" "$RUNNER_TEMP/releases/indonesian-language-pack.zip"
+          cp "$RUNNER_TEMP/language-packs.json" "$RUNNER_TEMP/releases/language-packs.json"
           cp tools/turkish_language_pack_notice.txt "$RUNNER_TEMP/releases/turkish-language-pack-NOTICE.txt"
+          cp tools/indonesian_language_pack_notice.txt "$RUNNER_TEMP/releases/indonesian-language-pack-NOTICE.txt"
           cp tools/data/CC-BY-SA-4.0.txt "$RUNNER_TEMP/releases/LICENSE-CC-BY-SA-4.0.txt"
           cd "$RUNNER_TEMP/releases"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -- YamanKeyboard-latest.apk YamanKeyboard-version.txt turkish-language-pack.zip turkish-language-pack-NOTICE.txt LICENSE-CC-BY-SA-4.0.txt
+          git add -- YamanKeyboard-latest.apk YamanKeyboard-version.txt turkish-language-pack.zip turkish-language-pack-NOTICE.txt indonesian-language-pack.zip indonesian-language-pack-NOTICE.txt language-packs.json LICENSE-CC-BY-SA-4.0.txt
           if ! git diff --cached --quiet; then
             git commit -m "Publish YamanKeyboard $VERSION_NAME ($VERSION_CODE)"
             git push origin HEAD:main

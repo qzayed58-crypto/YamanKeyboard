@@ -1,0 +1,330 @@
+yapay zeka
+yapay
+yapayzeka
+zeka
+makine öğrenmesi
+makine
+öğrenme
+öğrenmek
+öğretmek
+derin öğrenme
+sinir ağı
+sinir
+nöron
+algoritma
+veri
+veritabanı
+veri tabanı
+büyük dil modeli
+dil modeli
+dil işleme
+doğal dil işleme
+üretken yapay zeka
+gözetimli öğrenme
+gözetimsiz öğrenme
+pekiştirmeli öğrenme
+aktarılmış öğrenme
+tahmin
+çıkarım
+sınıflandırma
+kümeleme
+öznitelik
+özellik
+parametre
+hiperparametre
+vektör
+matris
+tensör
+olasılık
+istatistik
+regresyon
+optimizasyon
+kayıp fonksiyonu
+maliyet fonksiyonu
+gradient
+türev
+aktivasyon
+katman
+kodlayıcı
+çözücü
+özdevinim
+özyineleme
+özyinelemeli
+görüntü işleme
+bilgisayarlı görü
+görüntü
+ses tanıma
+konuşma tanıma
+ses
+konuşma
+yazıya dökme
+metin üretimi
+metin sınıflandırma
+anlamsal arama
+arama motoru
+token
+belirteç
+tokenleştirme
+parçalama
+kök bulma
+biçimbilim
+morfoloji
+dilbilim
+sözdizimi
+anlambilim
+anlam
+bağlam
+veri kümesi
+eğitim verisi
+doğrulama verisi
+test verisi
+etiket
+etiketleme
+model eğitimi
+ince ayar
+önyargı
+halüsinasyon
+güvenlik
+mahremiyet
+şifreleme
+şifre
+kimlik doğrulama
+yetkilendirme
+bilgisayar
+bilgisayar bilimi
+yazılım
+donanım
+programlama
+kodlama
+kaynak kodu
+uygulama
+sunucu
+istemci
+bulut bilişim
+veri merkezi
+işlemci
+grafik işlemci
+mikroçip
+çip
+bellek
+depolama
+işletim sistemi
+ağ
+bilgisayar ağı
+internet
+web
+tarayıcı
+protokol
+API
+veri yapısı
+algoritmik
+hata ayıklama
+sürüm denetimi
+siber güvenlik
+robot
+robotik
+otomasyon
+sensör
+aktüatör
+kontrol sistemi
+gömülü sistem
+elektronik
+elektrik
+mühendislik
+mekanik
+kimya
+biyoloji
+fizik
+matematik
+astronomi
+jeoloji
+tıp
+biyomedikal
+anatomi
+fizyoloji
+hücre
+gen
+DNA
+protein
+virüs
+bakteri
+ilaç
+teşhis
+tedavi
+klinik
+radyoloji
+cerrahi
+kardiyoloji
+nöroloji
+psikoloji
+sosyoloji
+ekonomi
+finans
+muhasebe
+hukuk
+kamu hukuku
+ceza hukuku
+uluslararası hukuk
+ticaret
+pazarlama
+işletme
+lojistik
+üretim
+enerji
+yenilenebilir enerji
+güneş enerjisi
+rüzgar enerjisi
+elektrik şebekesi
+iklim
+i̇klim değişikliği
+karbon
+karbon ayak izi
+sera gazı
+sürdürülebilirlik
+biyoçeşitlilik
+ekosistem
+çevre kirliliği
+atmosfer
+ozon
+okyanus
+deniz biyolojisi
+tarım
+sulama
+toprak
+su kaynakları
+nükleer enerji
+kuantum
+kuantum mekaniği
+ışık
+foton
+lazer
+radyoaktivite
+nanoteknoloji
+malzeme bilimi
+kristal
+alaşım
+seramik
+polimer
+kompozit
+coğrafya
+harita
+uydu
+uzay
+roket
+uydu görüntüsü
+GPS
+uzaktan algılama
+coğrafi bilgi sistemi
+GIS
+tarih
+arkeoloji
+antropoloji
+felsefe
+mantık
+etik
+araştırma
+deney
+hipotez
+kanıt
+ölçüm
+birim
+kalibrasyon
+çözünürlük
+hassasiyet
+güven aralığı
+örneklem
+popülasyon
+nedensellik
+korelasyon
+belirsizlik
+sistem
+süreç
+etkileşim
+performans
+verimlilik
+ölçeklenebilirlik
+uyumluluk
+standart
+kalite
+sınama
+ölçüt
+değerlendirme
+kıyaslama
+raporlama
+sözlük
+korpus
+derlem
+akustik
+fonetik
+fonoloji
+sözcük
+kelime
+eşanlamlı
+karşıt anlamlı
+ek
+önek
+sonek
+çekim
+çekim eki
+yapım eki
+ünsüz uyumu
+ünlü uyumu
+ünlü düşmesi
+ünsüz yumuşaması
+ünsüz benzeşmesi
+ses olayı
+yapay sinir ağı
+konvolüsyon
+transformer
+transformer modeli
+öz dikkat
+attention
+generatif model
+üretici model
+yapay öğrenme
+bilgi grafiği
+grafik veri tabanı
+graf
+düğüm
+kenar
+ontoloji
+semantik ağ
+uzman sistem
+kural tabanlı sistem
+bulanık mantık
+karar ağacı
+rastgele orman
+destek vektör makinesi
+kümeleme algoritması
+boyut indirgeme
+anomali tespiti
+sahtekarlık tespiti
+öneri sistemi
+kişiselleştirme
+müdahale
+insan bilgisayar etkileşimi
+kullanıcı deneyimi
+arayüz
+erişilebilirlik
+kullanılabilirlik
+mobil uygulama
+web uygulaması
+özgür yazılım
+açık kaynak
+lisans
+telif hakkı
+yapay genel zeka
+makine zekası
+bilinç
+öz farkındalık
+robot kolu
+otonom araç
+otonom sistem
+insansız hava aracı
+drone
+teknoloji
+teknolojik
+yenilik
+buluş
+patent
+standardizasyon

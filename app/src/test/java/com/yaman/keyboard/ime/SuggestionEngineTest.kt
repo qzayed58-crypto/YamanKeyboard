@@ -28,6 +28,38 @@ class SuggestionEngineTest {
         assertEquals("I", engine.suggest("", "", enabled = false).first())
     }
 
+    @Test fun indonesianDictionaryMatchesHyphenatedReduplicationAndKeepsItAsOneContextWord() {
+        val indonesian = SuggestionEngine.defaultForTests(
+            indonesianWords = listOf("buku-buku", "buku-bukuan", "bukunya", "bahasa"),
+        )
+        val matching = indonesian.suggest("buku-", "", enabled = false, language = Lang.ID, maxSuggestions = 7)
+        assertTrue(matching.contains("buku-buku"))
+        assertTrue(matching.contains("buku-bukuan"))
+        assertTrue(matching.all { it.startsWith("buku-") })
+        assertEquals(listOf("buku-buku"), suggestionContextWords("buku-buku", Lang.ID))
+        assertTrue(matching.all { isSuggestionCandidateForLanguage(it, Lang.ID) })
+    }
+
+    @Test fun activatedTurkishPackWordsAppearInTurkishSuggestions() {
+        val turkish = SuggestionEngine.defaultForTests(
+            turkishWords = listOf("merhaba", "merkez", "merak", "kitap"),
+        )
+        val suggestions = turkish.suggest("mer", "", enabled = false, language = Lang.TR, maxSuggestions = 7)
+
+        assertEquals(listOf("merhaba", "merkez", "merak"), suggestions)
+        assertTrue(suggestions.all { isSuggestionCandidateForLanguage(it, Lang.TR) })
+    }
+
+    @Test fun activatedIndonesianPackWordsAppearInIndonesianSuggestions() {
+        val indonesian = SuggestionEngine.defaultForTests(
+            indonesianWords = listOf("makanan", "main", "makan", "minum"),
+        )
+        val suggestions = indonesian.suggest("ma", "", enabled = false, language = Lang.ID, maxSuggestions = 7)
+
+        assertEquals(listOf("makanan", "main", "makan"), suggestions)
+        assertTrue(suggestions.all { isSuggestionCandidateForLanguage(it, Lang.ID) })
+    }
+
     @Test fun englishContextSuggestsFollowingWord() {
         assertEquals("am", engine.suggest("", "I", enabled = false).first())
     }

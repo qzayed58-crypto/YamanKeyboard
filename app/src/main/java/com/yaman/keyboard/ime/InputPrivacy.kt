@@ -19,10 +19,12 @@ fun isSensitiveInputType(inputType: Int): Boolean {
 /** Local learning also stores only plain letter tokens; digits and punctuation are rejected. */
 fun isPlainLearningText(text: String, language: Lang): Boolean {
     if (text.isBlank()) return false
-    val tokenPattern = if (language == Lang.EN) {
-        Regex("[A-Za-z]+")
-    } else {
-        Regex("[\\u0621-\\u063A\\u0641-\\u064A\\u066E-\\u06D3\\u06FA-\\u06FC\\u0750-\\u077F\\u08A0-\\u08FF][\\u0621-\\u063A\\u0641-\\u064A\\u066E-\\u06D3\\u06FA-\\u06FC\\u0750-\\u077F\\u08A0-\\u08FF\\u064B-\\u065F\\u0670\\u06D6-\\u06ED]*")
+    val tokenPattern = when (language) {
+        Lang.EN -> Regex("[A-Za-z]+")
+        Lang.ID -> INDONESIAN_WORD_REGEX
+        else -> Regex("[\\u0621-\\u063A\\u0641-\\u064A\\u066E-\\u06D3\\u06FA-\\u06FC\\u0750-\\u077F\\u08A0-\\u08FF][\\u0621-\\u063A\\u0641-\\u064A\\u066E-\\u06D3\\u06FA-\\u06FC\\u0750-\\u077F\\u08A0-\\u08FF\\u064B-\\u065F\\u0670\\u06D6-\\u06ED]*")
     }
-    return text.split(Regex("\\s+")).all { tokenPattern.matches(it) }
+    return text.split(Regex("\\s+")).all { token ->
+        tokenPattern.matches(token) && (language != Lang.ID || isSuggestionLanguageText(token, Lang.ID))
+    }
 }
