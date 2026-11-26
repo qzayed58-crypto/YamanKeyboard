@@ -169,6 +169,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     }.toMutableMap()
     private val learnedEmojiContextsByLanguage = Lang.values().associateWith { linkedMapOf<String, LinkedHashMap<String, Int>>() }.toMutableMap()
     private val suggestionSuppression = SuggestionSuppressionState()
+    private val suggestionAttemptSuppression = SuggestionAttemptSuppressionState()
     private val arabicDialectProfile = linkedMapOf<String, Int>()
     private val favoriteArabicPhrases = linkedMapOf<String, Int>()
     private val acceptedArabicPhrasePrefixes = linkedSetOf<List<String>>()
@@ -310,6 +311,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         val keepAiPanel = activePanel == "ai" && restarting && activeEditorIdentity == editorIdentity
         if (!restarting || activeEditorIdentity != editorIdentity) clearAcceptedDialectSuggestions()
         if (!restarting || activeEditorIdentity != editorIdentity) suggestionSuppression.resetManualProgress()
+        if (!restarting || activeEditorIdentity != editorIdentity) suggestionAttemptSuppression.resetAttempt()
         val keepTranslationPanel = TranslationDraftPolicy.shouldKeepPanelOpen(
             panelOpen = activePanel == "translate",
             restarting = restarting,
@@ -572,6 +574,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             KeyAction.ToggleSymbolPage -> { symbolPage = 1 - symbolPage; symbolShifted = false }
             KeyAction.ToggleSymbolShift -> symbolShifted = !symbolShifted
             KeyAction.SwitchLanguage -> {
+                suggestionAttemptSuppression.resetAttempt()
                 lang = Lang.fromId(KeyboardLanguagePolicy.nextLanguage(lang.id, prefs.enabledKeyboardLanguages))
                 symbols = false; symbolPage = 0; symbolShifted = false; shift = ShiftState.OFF
                 autoCap()
@@ -584,6 +587,11 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         )
         if (!keepEmojiPanel && !keepTranslationPanelVisible && action != KeyAction.SwitchLanguage && action != KeyAction.SwitchSymbols && action != KeyAction.SwitchHarakat && action != KeyAction.SwitchLetters && action != KeyAction.ToggleSymbolPage && action != KeyAction.ToggleSymbolShift) activePanel = null
         if (!keepEmojiPanel || keepTranslationPanelVisible) refresh()
+    }
+
+    // Transient attempt state is UI-thread owned and must not wait on the sync snapshot lock.
+    override fun onSuggestionsDisplayed(candidates: List<String>) {
+        suggestionAttemptSuppression.recordDisplayed(candidates, lang)
     }
 
     private fun performConfiguredLongPress(targetId: String) {
@@ -638,11 +646,20 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         } finally {
             input.endBatchEdit()
         }
+        suggestionAttemptSuppression.resetAttempt()
         suggestionSuppression.resetManualProgress()
         refresh()
     }
 
-    private fun recordManualSuggestionKey(action: KeyAction, insertedText: String? = null) = synchronized(YamanSync.identityLock) {
+    // Only the persistent suppression write below enters identityLock; per-key progress stays local.
+    private fun recordManualSuggestionKey(action: KeyAction, insertedText: String? = null) {
+        val temporaryText = when (action) {
+            is KeyAction.Text -> insertedText ?: action.text
+            KeyAction.Space -> insertedText ?: " "
+            KeyAction.Enter -> insertedText ?: "\n"
+            else -> null
+        }
+        if (temporaryText != null) suggestionAttemptSuppression.noteManualInput(temporaryText, lang)
         val changed = when (action) {
             is KeyAction.Text -> suggestionSuppression.noteManualInput(insertedText ?: action.text)
             KeyAction.Space -> suggestionSuppression.noteManualInput(insertedText ?: " ")
@@ -1132,7 +1149,10 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 KeyboardPreferences.set(this, key, v)
                 if (ImeSyncPolicy.isSyncablePreference(key)) notifySyncDataChanged(key)
                 if (key == "seven_suggestions" && v == "true") suggestionToolbarDismissed = false
-                if (key == "default_language") lang = Lang.fromId(prefs.defaultLanguage)
+                if (key == "default_language") {
+                    suggestionAttemptSuppression.resetAttempt()
+                    lang = Lang.fromId(prefs.defaultLanguage)
+                }
                 if (key == "enabled_keyboard_languages" && lang.id !in prefs.enabledKeyboardLanguages) {
                     lang = Lang.fromId(prefs.defaultLanguage)
                     symbols = false
@@ -1146,6 +1166,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             "height_mode" -> activePanel = null
             "toolbar_order" -> { KeyboardPreferences.set(this, "toolbar_order", value); notifySyncDataChanged("toolbar_order") }
             "suggest" -> {
+                suggestionAttemptSuppression.resetAttempt()
                 suggestionSuppression.resetManualProgress()
                 acceptSuggestion(value)
             }
@@ -1411,7 +1432,8 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             learned = if (prefs.learnWords) learnedEmojiContextsByLanguage.getValue(lang) else emptyMap(),
         )
         val candidates = (wordSuggestions + emojiSuggestions).distinct()
-            .filterNot(suggestionSuppression::isSuppressed).take(
+            .filterNot(suggestionSuppression::isSuppressed)
+            .filterNot { suggestionAttemptSuppression.isSuppressed(it, lang) }.take(
             if (aiPromptActive) 4 else if (prefs.sevenSuggestions) 7 else if (lang == Lang.AR) 4 else 3,
         )
         return candidates
@@ -1436,23 +1458,19 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             learnedNextWords = learnedNextWords,
             language = lang,
             learnedRecentNextWords = learnedRecentNextWords,
-            learnedSentenceStartNextWords = learnedNextWords.entries
-                .filter { it.key.startsWith(LocalSuggestionLearningData.SENTENCE_START_CONTEXT_PREFIX) }
-                .associate { it.key.removePrefix(LocalSuggestionLearningData.SENTENCE_START_CONTEXT_PREFIX) to it.value },
-            learnedRecentSentenceStartNextWords = learnedRecentNextWords.entries
-                .filter { it.key.startsWith(LocalSuggestionLearningData.SENTENCE_START_CONTEXT_PREFIX) }
-                .associate { it.key.removePrefix(LocalSuggestionLearningData.SENTENCE_START_CONTEXT_PREFIX) to it.value },
             learnedRecentWords = learnedRecentNextWords[LocalSuggestionLearningData.GLOBAL_RECENT_WORDS_CONTEXT].orEmpty(),
             personalArabicPhrases = if (prefs.learnWords && lang == Lang.AR) favoriteArabicPhrases else emptyMap(),
             acceptedDialectPrefixes = if (lang == Lang.AR) activePrefixes else emptySet(),
             dialectProfile = if (prefs.learnWords && lang == Lang.AR) arabicDialectProfile else emptyMap(),
             maxSuggestions = maxSuggestions ?: if (prefs.sevenSuggestions) 7 else if (lang == Lang.AR) 4 else 3,
-            suppressedCandidates = suggestionSuppression.hiddenCandidates(),
+            suppressedCandidates = suggestionSuppression.hiddenCandidates() +
+                suggestionAttemptSuppression.suppressedCandidates(lang),
         )
     }
 
     private fun acceptSuggestion(word: String) {
         profanityReminderVisible = false
+        suggestionAttemptSuppression.resetAttempt()
         suggestionSuppression.resetManualProgress()
         if (isSensitiveInput()) return
         if (EmojiContextSuggestions.isEligibleEmoji(word)) {
@@ -2941,7 +2959,8 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 val globalRecent = context == LocalSuggestionLearningData.GLOBAL_RECENT_WORDS_CONTEXT
                 val sentenceStart = context.startsWith(LocalSuggestionLearningData.SENTENCE_START_CONTEXT_PREFIX)
                 val contextText = if (sentenceStart) context.removePrefix(LocalSuggestionLearningData.SENTENCE_START_CONTEXT_PREFIX) else context
-                val contextTokens = WORD_REGEX.findAll(contextText).map { it.value }.toList()
+                val contextTokens = WORD_REGEX.findAll(contextText)
+                    .map { suggestionIdentityKey(it.value, language) }.toList()
                 val emptySentenceStart = sentenceStart && contextTokens.isEmpty()
                 if (!globalRecent && !emptySentenceStart && (contextTokens.isEmpty() || contextTokens.size > LocalSuggestionLearningData.DEFAULT_MAX_CONTEXT_WORDS || contextTokens.any { !isSuggestionLanguageText(it, language) })) continue
                 if (globalRecent && contextTokens.isNotEmpty()) continue
@@ -2975,7 +2994,8 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 val globalRecent = context == LocalSuggestionLearningData.GLOBAL_RECENT_WORDS_CONTEXT
                 val sentenceStart = context.startsWith(LocalSuggestionLearningData.SENTENCE_START_CONTEXT_PREFIX)
                 val contextText = if (sentenceStart) context.removePrefix(LocalSuggestionLearningData.SENTENCE_START_CONTEXT_PREFIX) else context
-                val contextTokens = WORD_REGEX.findAll(contextText).map { it.value }.toList()
+                val contextTokens = WORD_REGEX.findAll(contextText)
+                    .map { suggestionIdentityKey(it.value, language) }.toList()
                 val emptySentenceStart = sentenceStart && contextTokens.isEmpty()
                 if (!globalRecent && !emptySentenceStart && (contextTokens.isEmpty() || contextTokens.size > LocalSuggestionLearningData.DEFAULT_MAX_CONTEXT_WORDS || contextTokens.any { !isSuggestionLanguageText(it, language) })) continue
                 if (globalRecent && contextTokens.isNotEmpty()) continue

@@ -12,6 +12,12 @@ class SuggestionEngineCorpusCoverageTest {
         val assets = findAssetsDirectory()
         val words = File(assets, "suggestion_words_ar_corpus.txt").readLines().filter(String::isNotBlank)
         val contexts = JsonStringArrayObjectParser(File(assets, "next_words_ar_corpus.json").readText()).parse()
+        val directTransitions = linkedMapOf<String, MutableList<String>>()
+        contexts.forEach { (context, candidates) ->
+            val previousWord = context.split(Regex("\\s+")).last()
+            directTransitions.getOrPut(contextKey(listOf(previousWord), Lang.AR)) { mutableListOf() }.addAll(candidates)
+        }
+        val directTransitionsByWord = directTransitions.mapValues { (_, candidates) -> candidates.distinctBy(::normalizeArabic) }
         assertEquals("The merged corpus should retain all 12,538 local Arabic suggestions", 12538, words.size)
         assertEquals("The merged corpus should contain only unique words", words.size, words.toSet().size)
         assertEquals("The complete corpus context asset should contain every generated context", 75359, contexts.size)
@@ -51,26 +57,33 @@ class SuggestionEngineCorpusCoverageTest {
             .take(600)
         assertEquals("Expected 600 actual multi-word contexts from the full file", 600, contextCases.size)
         var testedTransitions = 0
-        contextCases.forEach { (context, continuations) ->
-            val expected = continuations.take(4).map(::normalizeArabic).toSet()
+        contextCases.forEach { (context, _) ->
+            val previousWord = context.split(Regex("\\s+")).last()
+            val directContext = contextKey(listOf(previousWord), Lang.AR)
+            val expected = directTransitionsByWord[directContext].orEmpty().take(4).map(::normalizeArabic).toSet()
             val result = engine.suggest("", "$context ", enabled = false, language = Lang.AR, maxSuggestions = 7)
             val resultIdentities = result.map(::normalizeArabic).toSet()
-            assertTrue("Context '$context' missed normalized next word(s) $expected; got $result", resultIdentities.containsAll(expected))
+            assertTrue("Last word '$previousWord' missed normalized direct next word(s) $expected; got $result", resultIdentities.containsAll(expected))
             assertTrue("Context suggestions must not contain complete sentences: $result", result.none { ' ' in it })
             testedTransitions += expected.size
         }
 
         val localChoices = listOf("شخصية", "محلية", "مفضلة", "خاصة")
         val multiOption = contexts.entries.first {
-            it.key.split(Regex("\\s+")).size == 2 && it.value.size in 2..4 && it.value.none(localChoices::contains)
+            val previousWord = it.key.split(Regex("\\s+")).last()
+            val directKey = contextKey(listOf(previousWord), Lang.AR)
+            it.key.split(Regex("\\s+")).size == 2 && it.value.size in 2..4 &&
+                it.value.none(localChoices::contains) && directTransitionsByWord[directKey].orEmpty().size >= 4
         }
+        val previousWord = multiOption.key.split(Regex("\\s+")).last()
+        val directChoices = directTransitionsByWord[contextKey(listOf(previousWord), Lang.AR)].orEmpty().take(4)
         val mixed = engine.suggest(
             "", "${multiOption.key} ", enabled = true, language = Lang.AR, maxSuggestions = 7,
-            learnedRecentNextWords = mapOf(multiOption.key to localChoices),
+            learnedRecentNextWords = mapOf(previousWord to localChoices),
         )
         assertEquals("Local learned suggestions should lead the mixed seven-item row", localChoices.take(3), mixed.take(3))
-        assertTrue("All actual alternatives for this multi-option context should remain visible", mixed.containsAll(multiOption.value))
-        assertTrue("No more than four corpus completions should appear in the seven-item row", mixed.count { it in multiOption.value } <= 4)
+        assertTrue("The next words after the immediately preceding word should remain visible", mixed.containsAll(directChoices))
+        assertTrue("No more than four corpus completions should appear after three personal choices", mixed.count { it in directChoices } <= 4)
 
         println("REAL_CORPUS_ENGINE_CHECKS words=$testedWordCases one_letter_prefixes=${oneLetterPrefixes.size} contexts=${contextCases.size} transitions=$testedTransitions multi_option_context='${multiOption.key}'")
     }

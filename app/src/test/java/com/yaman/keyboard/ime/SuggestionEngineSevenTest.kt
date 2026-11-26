@@ -55,7 +55,7 @@ class SuggestionEngineSevenTest {
         assertEquals(lastSeven, result)
     }
 
-    @Test fun englishBundledSuggestionsUseTheFullAvailableContextAndBackOffToLongerMatchesFirst() {
+    @Test fun englishBundledSuggestionsUseOnlyTheImmediatelyPreviousWord() {
         val context = "we are planning to visit the new museum this weekend"
         val fullEngine = SuggestionEngine.defaultForTests(
             englishNextWords = mapOf(
@@ -70,7 +70,9 @@ class SuggestionEngineSevenTest {
             language = Lang.EN,
             maxSuggestions = 7,
         )
-        assertEquals(listOf("together", "again", "soon"), result.take(3))
+        assertEquals("soon", result.first())
+        assertTrue("together" !in result)
+        assertTrue("again" !in result)
     }
 
     @Test fun hiddenRecentCandidateIsNotReintroducedFromFrequencyOrBundledSources() {

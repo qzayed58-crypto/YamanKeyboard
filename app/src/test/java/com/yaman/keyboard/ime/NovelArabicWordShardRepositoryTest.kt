@@ -9,7 +9,7 @@ import org.junit.Test
 
 class NovelArabicWordShardRepositoryTest {
     @Test
-    fun loadsOnlyMatchingTwoLetterSliceAndDoesNotKeepDecodedCache() {
+    fun loadsOnlyMatchingTwoLetterSliceAndReusesItsDecodedCache() {
         val path = "novel_words_ar/two/0627_062d.txt.gz"
         val assets = mapOf(path to gzipLines(listOf("أحمد", "أَحمد", "أحسن", "أبجد")))
         val opened = mutableListOf<String>()
@@ -23,7 +23,7 @@ class NovelArabicWordShardRepositoryTest {
         assertEquals(listOf(path), opened)
 
         assertEquals(expected, repository.candidatesForPrefix("أَح", maxCandidates = 4))
-        assertEquals(listOf(path, path), opened)
+        assertEquals(listOf(path), opened)
     }
 
     @Test
@@ -130,6 +130,33 @@ class NovelArabicWordShardRepositoryTest {
 
         val afterBackspace = engine.suggest(prefix = "أب", beforeWord = "", language = Lang.AR, maxSuggestions = 7)
         assertEquals(broadPrefix, afterBackspace)
+    }
+
+    @Test
+    fun decodedCacheEvictsTheLeastRecentlyUsedShardAfterTwoUniqueSlices() {
+        val first = "novel_words_ar/two/0627_0628.txt.gz"
+        val second = "novel_words_ar/two/0645_0646.txt.gz"
+        val third = "novel_words_ar/two/0643_062a.txt.gz"
+        val assets = mapOf(
+            first to gzipLines(listOf("أبجد")),
+            second to gzipLines(listOf("منير")),
+            third to gzipLines(listOf("كتاب")),
+        )
+        val opened = mutableListOf<String>()
+        val repository = NovelArabicWordShardRepository { asset ->
+            opened += asset
+            ByteArrayInputStream(assets.getValue(asset))
+        }
+
+        assertEquals(listOf("أبجد"), repository.candidatesForPrefix("أب"))
+        assertEquals(listOf("منير"), repository.candidatesForPrefix("من"))
+        assertEquals(listOf("أبجد"), repository.candidatesForPrefix("أب"))
+        assertEquals(listOf("كتاب"), repository.candidatesForPrefix("كت"))
+        assertEquals(listOf("أبجد"), repository.candidatesForPrefix("أب"))
+        assertEquals(listOf(first, second, third), opened)
+
+        assertEquals(listOf("منير"), repository.candidatesForPrefix("من"))
+        assertEquals(listOf(first, second, third, second), opened)
     }
 
     private fun gzipLines(lines: List<String>): ByteArray {

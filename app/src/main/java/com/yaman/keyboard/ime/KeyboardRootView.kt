@@ -50,6 +50,7 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
     interface Listener {
         fun onKey(action: KeyAction)
         fun onUiAction(action: String, value: String = "")
+        fun onSuggestionsDisplayed(candidates: List<String>) {}
     }
 
     private val suggestions = LinearLayout(context).apply { orientation = HORIZONTAL; gravity = Gravity.CENTER }
@@ -249,6 +250,8 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
     private var translationApiKeyInputFocused = false
     private var suggestionsNow: List<String> = emptyList()
     private var clipboardSuggestionNow: String? = null
+    private val toolbarRenderCache = KeyboardToolbarRenderCache()
+    private var expandedSuggestionViews: List<TextView> = emptyList()
     private var expandedSuggestionMode = false
     private var keyboardLayout: KeyboardLayout = KeyboardLayouts.english
     private var shiftState = ShiftState.OFF
@@ -903,10 +906,27 @@ private val specialColor get() = colors.special
     }
 
     private fun renderToolbar() {
+        val expandedSuggestionsVisible = !googleSearchMode && isExpandedSuggestionToolbarVisible()
+        val signature = KeyboardToolbarRenderSignature(
+            selectedPanel = selectedPanel,
+            googleSearchMode = googleSearchMode,
+            toolbarOrder = lastPrefs.toolbarOrder.toList(),
+            appLanguage = lastPrefs.appLanguage,
+            isArabic = isArabic,
+            theme = lastPrefs.theme,
+            micListening = micListening,
+            keyboardLayoutId = keyboardLayout.id,
+            expandedSuggestionsVisible = expandedSuggestionsVisible,
+        )
+        if (!toolbarRenderCache.shouldRender(signature)) {
+            if (expandedSuggestionsVisible) updateExpandedSuggestionViews()
+            return
+        }
+        expandedSuggestionViews = emptyList()
         toolbar.removeAllViews()
         toolbar.visibility = if (selectedPanel == "ai") View.GONE else View.VISIBLE
         if (selectedPanel == "ai") return
-        if (!googleSearchMode && isExpandedSuggestionToolbarVisible()) {
+        if (expandedSuggestionsVisible) {
             renderExpandedSuggestionToolbar()
             return
         }
@@ -992,6 +1012,59 @@ private val specialColor get() = colors.special
             translationPanelOpen = selectedPanel == "translate",
         ) && keyboardLayout.id in setOf("ar", "en") && (selectedPanel == null || selectedPanel == "translate")
 
+    private fun expandedSuggestionMiddleWords(): List<String> {
+        if (suggestionsNow.firstOrNull() == SharedSuggestionPolicy.REMINDER_PHRASE) {
+            val firstAlternative = suggestionsNow.getOrNull(1).orEmpty()
+            val secondAlternative = suggestionsNow.getOrNull(2).orEmpty()
+            return if (keyboardLayout.id == "ar") {
+                listOf(firstAlternative, SharedSuggestionPolicy.REMINDER_PHRASE, secondAlternative)
+            } else {
+                listOf(secondAlternative, SharedSuggestionPolicy.REMINDER_PHRASE, firstAlternative)
+            }
+        }
+        return middleSuggestionChildOrder(
+            splitSuggestionRows(suggestionsNow).expanded,
+            rightToLeft = keyboardLayout.id == "ar",
+        )
+    }
+
+    private fun bindExpandedSuggestionView(view: TextView, word: String) {
+        val isProfanityReminder = word == SharedSuggestionPolicy.REMINDER_PHRASE
+        view.text = word
+        view.textSize = if (isProfanityReminder) 12f else 17f
+        view.gravity = Gravity.CENTER
+        view.setTextColor(textColor)
+        view.isClickable = word.isNotEmpty() && !isProfanityReminder
+        view.isFocusable = word.isNotEmpty() && !isProfanityReminder
+        view.maxLines = 1
+        view.includeFontPadding = !isProfanityReminder
+        view.ellipsize = if (isProfanityReminder) null else android.text.TextUtils.TruncateAt.END
+        view.contentDescription = if (isProfanityReminder) SharedSuggestionPolicy.REMINDER_PHRASE else null
+        view.textScaleX = 1f
+        if (isProfanityReminder) {
+            view.post {
+                val available = view.width - view.paddingLeft - view.paddingRight
+                val measured = view.paint.measureText(SharedSuggestionPolicy.REMINDER_PHRASE)
+                if (available > 0 && measured > available) view.textScaleX = available / measured
+            }
+        }
+        view.setOnClickListener {
+            if (word.isNotEmpty() && !isProfanityReminder && !acceptShortcutEditorSuggestion(word)) {
+                listener.onUiAction(suggestionActionForRow(isTopRow = false), word)
+            }
+        }
+        view.setOnLongClickListener {
+            if (isProfanityReminder) false else showSuggestionDeletePopup(view, word)
+        }
+    }
+
+    private fun updateExpandedSuggestionViews() {
+        val middleSuggestions = expandedSuggestionMiddleWords()
+        expandedSuggestionViews.forEachIndexed { index, view ->
+            bindExpandedSuggestionView(view, middleSuggestions.getOrNull(index).orEmpty())
+        }
+    }
+
     private fun renderExpandedSuggestionToolbar() {
         toolbar.layoutDirection = View.LAYOUT_DIRECTION_LTR
         val toggle = FrameLayout(context).apply {
@@ -1009,60 +1082,23 @@ private val specialColor get() = colors.special
         toggle.addView(toggleIcon, FrameLayout.LayoutParams(dp(23), dp(23), Gravity.CENTER))
         toolbar.addView(toggle, LayoutParams(dp(46), dp(46)).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) })
 
-        val profanityReminderActive = suggestionsNow.firstOrNull() == SharedSuggestionPolicy.REMINDER_PHRASE
-        val middleSuggestions = if (profanityReminderActive) {
-            val firstAlternative = suggestionsNow.getOrNull(1).orEmpty()
-            val secondAlternative = suggestionsNow.getOrNull(2).orEmpty()
-            if (keyboardLayout.id == "ar") {
-                listOf(firstAlternative, SharedSuggestionPolicy.REMINDER_PHRASE, secondAlternative)
-            } else {
-                listOf(secondAlternative, SharedSuggestionPolicy.REMINDER_PHRASE, firstAlternative)
-            }
-        } else {
-            middleSuggestionChildOrder(
-                splitSuggestionRows(suggestionsNow).expanded,
-                rightToLeft = keyboardLayout.id == "ar",
-            )
-        }
+        val middleSuggestions = expandedSuggestionMiddleWords()
         val middle = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER
             layoutDirection = if (keyboardLayout.id == "ar") View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
         }
+        val textViews = mutableListOf<TextView>()
         repeat(3) { index ->
             if (index > 0) {
                 middle.addView(View(context).apply { setBackgroundColor(withAlpha(textColor, 48)) }, LayoutParams(dp(1), dp(24)))
             }
-            val word = middleSuggestions.getOrNull(index).orEmpty()
-            val isProfanityReminder = word == SharedSuggestionPolicy.REMINDER_PHRASE
-            val suggestion = TextView(context).apply {
-                text = word
-                textSize = if (isProfanityReminder) 12f else 17f
-                gravity = Gravity.CENTER
-                setTextColor(textColor)
-                isClickable = word.isNotEmpty() && !isProfanityReminder
-                isFocusable = word.isNotEmpty() && !isProfanityReminder
-                maxLines = 1
-                ellipsize = android.text.TextUtils.TruncateAt.END
-                if (isProfanityReminder) {
-                    includeFontPadding = false
-                    ellipsize = null
-                    contentDescription = SharedSuggestionPolicy.REMINDER_PHRASE
-                    post {
-                        val available = width - paddingLeft - paddingRight
-                        val measured = paint.measureText(SharedSuggestionPolicy.REMINDER_PHRASE)
-                        if (available > 0 && measured > available) textScaleX = available / measured
-                    }
-                }
-                setOnClickListener {
-                    if (word.isNotEmpty() && !isProfanityReminder && !acceptShortcutEditorSuggestion(word)) {
-                        listener.onUiAction(suggestionActionForRow(isTopRow = false), word)
-                    }
-                }
-                setOnLongClickListener { if (isProfanityReminder) false else showSuggestionDeletePopup(this, word) }
-            }
+            val suggestion = TextView(context)
+            bindExpandedSuggestionView(suggestion, middleSuggestions.getOrNull(index).orEmpty())
+            textViews += suggestion
             middle.addView(suggestion, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
         }
+        expandedSuggestionViews = textViews
         toolbar.addView(middle, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f).apply { setMargins(dp(2), 0, dp(2), 0) })
 
         val mic = FrameLayout(context).apply {
@@ -1083,7 +1119,6 @@ private val specialColor get() = colors.special
     }
 
     private fun renderSuggestions() {
-        suggestions.removeAllViews()
         val aiMode = !googleSearchMode && selectedPanel == "ai"
         val profanityReminderActive = suggestionsNow.firstOrNull() == SharedSuggestionPolicy.REMINDER_PHRASE
         val showClipboardSuggestion = !profanityReminderActive && !googleSearchMode && !aiMode && selectedPanel == null && !clipboardSuggestionNow.isNullOrBlank()
@@ -1091,7 +1126,13 @@ private val specialColor get() = colors.special
         suggestions.visibility = if (googleSearchMode) {
             if (hasSearchSuggestions) View.VISIBLE else View.GONE
         } else if (profanityReminderActive) View.GONE else if (aiMode) View.VISIBLE else if ((suggestionsNow.isEmpty() && !showClipboardSuggestion) || (keyboardLayout.id !in setOf("en", "ar") && !showClipboardSuggestion) || (selectedPanel != null && selectedPanel != "translate")) View.GONE else View.VISIBLE
-        if (suggestions.visibility == View.GONE) return
+        if (suggestions.visibility == View.GONE) {
+            val expandedDisplayed = if (!googleSearchMode && !aiMode && isExpandedSuggestionToolbarVisible()) {
+                splitSuggestionRows(suggestionsNow).expanded
+            } else emptyList()
+            listener.onSuggestionsDisplayed(expandedDisplayed)
+            return
+        }
         val arabicSuggestions = keyboardLayout.id == "ar"
         val translationSuggestionsActive = !googleSearchMode && selectedPanel == "translate" && translationFieldFocused
         val suggestionCount = when {
@@ -1114,37 +1155,82 @@ private val specialColor get() = colors.special
         val displaySuggestions = if (showClipboardSuggestion) {
             listOf(clipboardSuggestionNow.orEmpty()) + normalDisplaySuggestions.take(suggestionCount - 1)
         } else normalDisplaySuggestions
+        while (suggestions.childCount > suggestionCount) {
+            suggestions.removeViewAt(suggestions.childCount - 1)
+        }
+        while (suggestions.childCount < suggestionCount) {
+            val horizontalMargin = if (arabicSuggestions) dp(1) else dp(3)
+            suggestions.addView(
+                TextView(context),
+                LayoutParams(0, dp(30), 1f).apply { setMargins(horizontalMargin, 0, horizontalMargin, 0) },
+            )
+        }
         repeat(suggestionCount) { index ->
             val word = displaySuggestions.getOrNull(index).orEmpty()
             val isClipboardSuggestion = showClipboardSuggestion && index == 0
-            val v = TextView(context).apply {
-                text = word
-                textSize = if (arabicSuggestions) 14f else 16f
-                gravity = Gravity.CENTER
-                setTextColor(textColor)
-                isClickable = word.isNotEmpty()
-                contentDescription = if (isClipboardSuggestion) label("لصق النص المنسوخ", "Paste copied text") else null
-                maxLines = 1
-                ellipsize = android.text.TextUtils.TruncateAt.END
-                setOnClickListener {
-                    if (word.isNotEmpty()) {
-                        if (isClipboardSuggestion) listener.onUiAction("clipboard_suggestion", clipboardSuggestionNow.orEmpty())
-                        else if (acceptShortcutEditorSuggestion(word)) return@setOnClickListener
-                        else if (googleSearchMode) listener.onUiAction("google_suggestion", word)
-                        else if (aiMode) listener.onUiAction("ai_suggestion", word)
-                        else listener.onUiAction(
-                            suggestionActionForRow(isTopRow = true, translationInputActive = translationSuggestionsActive),
-                            word,
-                        )
-                    }
+            val v = suggestions.getChildAt(index) as TextView
+            v.text = word
+            v.textSize = if (arabicSuggestions) 14f else 16f
+            v.gravity = Gravity.CENTER
+            v.setTextColor(textColor)
+            v.isClickable = word.isNotEmpty()
+            v.contentDescription = if (isClipboardSuggestion) label("لصق النص المنسوخ", "Paste copied text") else null
+            v.maxLines = 1
+            v.ellipsize = android.text.TextUtils.TruncateAt.END
+            v.setOnClickListener {
+                if (word.isNotEmpty()) {
+                    if (isClipboardSuggestion) listener.onUiAction("clipboard_suggestion", clipboardSuggestionNow.orEmpty())
+                    else if (acceptShortcutEditorSuggestion(word)) return@setOnClickListener
+                    else if (googleSearchMode) listener.onUiAction("google_suggestion", word)
+                    else if (aiMode) listener.onUiAction("ai_suggestion", word)
+                    else listener.onUiAction(
+                        suggestionActionForRow(isTopRow = true, translationInputActive = translationSuggestionsActive),
+                        word,
+                    )
                 }
-                setOnLongClickListener { if (isClipboardSuggestion) false else showSuggestionDeletePopup(this, word) }
-                if (isClipboardSuggestion) background = rounded(withAlpha(accent, 72), 8)
-                else if (index == if (showClipboardSuggestion) 2 else 1) background = rounded(withAlpha(specialColor, 80), 8)
+            }
+            v.setOnLongClickListener { if (isClipboardSuggestion) false else showSuggestionDeletePopup(v, word) }
+            val isHighlightedSuggestion = !isClipboardSuggestion && index == if (showClipboardSuggestion) 2 else 1
+            when {
+                isClipboardSuggestion -> {
+                    v.background = rounded(withAlpha(accent, 72), 8)
+                    v.isSelected = false
+                    v.isActivated = true
+                }
+                isHighlightedSuggestion -> {
+                    v.background = rounded(withAlpha(specialColor, 80), 8)
+                    v.isSelected = true
+                    v.isActivated = false
+                }
+                else -> {
+                    if (v.isSelected || v.isActivated) v.background = null
+                    v.isSelected = false
+                    v.isActivated = false
+                }
             }
             val horizontalMargin = if (arabicSuggestions) dp(1) else dp(3)
-            suggestions.addView(v, LayoutParams(0, dp(30), 1f).apply { setMargins(horizontalMargin, 0, horizontalMargin, 0) })
+            val currentParams = v.layoutParams as? LinearLayout.LayoutParams
+            if (currentParams == null || currentParams.width != 0 || currentParams.height != dp(30) ||
+                currentParams.weight != 1f || currentParams.leftMargin != horizontalMargin ||
+                currentParams.rightMargin != horizontalMargin
+            ) {
+                v.layoutParams = LayoutParams(0, dp(30), 1f).apply {
+                    setMargins(horizontalMargin, 0, horizontalMargin, 0)
+                }
+            }
         }
+        val actuallyDisplayed = buildList {
+            if (!googleSearchMode && !aiMode) {
+                displaySuggestions.forEachIndexed { index, word ->
+                    val isClipboardSuggestion = showClipboardSuggestion && index == 0
+                    if (!isClipboardSuggestion && word.isNotBlank()) add(word)
+                }
+                if (isExpandedSuggestionToolbarVisible()) {
+                    addAll(splitSuggestionRows(suggestionsNow).expanded)
+                }
+            }
+        }
+        listener.onSuggestionsDisplayed(actuallyDisplayed)
     }
 
     private fun showSuggestionDeletePopup(anchor: View, word: String): Boolean {
