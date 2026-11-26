@@ -1,7 +1,7 @@
 package com.yaman.keyboard.ime
 
 import android.content.Context
-import android.test.mock.MockContext
+import android.content.ContextWrapper
 import java.io.File
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -101,7 +101,7 @@ class InstalledLanguagePackSuggestionTest {
         .put("bytes", bytes.size)
         .put("sha256", LanguagePackManifestPolicy.sha256(bytes))
 
-    private class FileBackedMockContext(private val root: File) : MockContext() {
+    private class FileBackedMockContext(private val root: File) : ContextWrapper(null) {
         override fun getApplicationContext(): Context = this
         override fun getFilesDir(): File = root
     }
