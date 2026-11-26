@@ -425,7 +425,7 @@ class KeyboardView(context: android.content.Context) : View(context) {
         val text = (key.action as? KeyAction.Text)?.text ?: return false
         return when (layout.id) {
             "ar" -> text.length == 1 && text[0] in '\u0621'..'\u064A'
-            "en" -> text.length == 1 && text[0].lowercaseChar() in 'a'..'z'
+            "en", "id" -> text.length == 1 && text[0].lowercaseChar() in 'a'..'z'
             else -> false
         }
     }

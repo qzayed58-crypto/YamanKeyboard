@@ -18,6 +18,14 @@ GeoNames `cities15000` contributes city-name components for places above the 50,
 
 The final generated files contain 84,657 lemma entries (798,390 bytes) and 420,318 unique suggestion entries (5,184,463 bytes); the two lists total 5,982,853 uncompressed bytes. The deterministic ZIP including notices, licenses, and manifest is 1,611,465 bytes with 6,012,472 uncompressed bytes. The Turkish data remains an optional download. The app still reads flat word lists and does not run morphology at suggestion time.
 
+## Indonesian inputs and morphology
+
+The frequent-word base uses Wordfreq `small_id.msgpack.gz` from pinned revision [`912caf64b657478d1dff1138efdc078947d54bb1`](https://github.com/rspeer/wordfreq/commit/912caf64b657478d1dff1138efdc078947d54bb1), SHA-256 `6fd891027cd6395b5c038c0e6402fa7e107ffd8973f862053246b897beb1bcd3`. Wordfreq documents Indonesian (`id`) frequency data from Wikipedia, subtitles, and Twitter, and licenses its data under CC BY-SA 4.0; see the [Wordfreq project](https://github.com/rspeer/wordfreq).
+
+Lexical headwords and attested forms come from the Kaikki.org/Wiktextract Indonesian extraction [`id-extract.jsonl.gz`](https://kaikki.org/dictionary/downloads/id/id-extract.jsonl.gz), SHA-256 `0c54402893e77610fa7a757cb5c56d0d1134047c0123079f84cee0f8d285dbc6`. The snapshot is the 2026-10-30 extraction from the 2026-10-01 English Wiktionary dump, as recorded on the [Kaikki raw-data page](https://kaikki.org/dictionary/rawdata.html). Wiktionary entries are dual-licensed; this pack uses CC BY-SA 4.0 and retains attribution to Wiktionary contributors, Kaikki.org, and Wiktextract. See [Wiktionary's copyright and attribution guidance](https://en.wiktionary.org/wiki/Wiktionary:Copyrights) and the [Wiktextract project](https://github.com/tatuylonen/wiktextract). Only lexical words and word-form strings are kept, not definitions, examples, quotations, or passages.
+
+The builder filters source-marked slang, informal, dialectal, archaic, obsolete, and other nonstandard entries, then applies separate local complete-word and letter-sequence exclusion rules. It does not invent broad affix combinations: Indonesian verbs do not inflect for grammatical person or tense, so the generated 70,383-entry base list and 81,031-entry suggestion list combine frequency-ranked words with Wiktionary headwords and attested forms, including active/passive, imperative, reduplicated, and derived forms where supplied by the source. The app receives flat lists and runs no morphology engine at suggestion time. MorphInd is not used because its published license is CC BY-NC-SA 3.0, which does not permit commercial redistribution.
+
 ## Sources reviewed but not redistributed
 
 - [KeNet Turkish WordNet](https://github.com/StarlangSoftware/TurkishWordNet) advertises about 80,956 distinct members and CC BY-SA 4.0 for its XML data, but `kenet.xml` itself declares GPL-3.0. That license conflict is unresolved, so the data is not used.
@@ -30,4 +38,4 @@ Other reviewed corpora and publication families include [Project Gutenberg](http
 
 ## Blocklist and app behavior
 
-The generators compare complete words against the existing local exclusion asset, including the requested `ة`-to-`ه` spelling variant, without printing or copying excluded terms into logs or source manifests. The app continues to load a flat word list; all morphology is precomputed offline. Suggestion generation and the Turkish pack's optional download, install, removal, and local-data deletion behavior remain unchanged.
+The generators compare complete words against the local whole-word asset and independently scan every token for configured letter sequences; Arabic entries include the requested `ة`-to-`ه` spelling variant. Excluded terms are not printed or copied into logs or source manifests. The app continues to load flat word lists; all morphology is precomputed offline. Suggestion generation and optional language-pack download, installation, deactivation, and local-data deletion remain separate operations.

@@ -15,8 +15,6 @@ internal object LearningPrivacyPolicy {
         '\u061C', '\u200E', '\u200F', '\u202A', '\u202B', '\u202C', '\u202D', '\u202E',
         '\u2066', '\u2067', '\u2068', '\u2069',
     )
-    private val trailingWordRegex = Regex("[\\p{L}][\\p{L}\\p{M}'’]*$")
-
     data class CompletedWordAtCursor(val word: String, val contextBefore: String)
 
     fun sanitizeForLearning(text: String): String {
@@ -42,9 +40,10 @@ internal object LearningPrivacyPolicy {
         return result
     }
 
-    fun completedWordAtCursor(text: String): CompletedWordAtCursor? {
+    fun completedWordAtCursor(text: String, language: Lang = Lang.EN): CompletedWordAtCursor? {
         val safeText = sanitizeForLearning(text)
-        val match = trailingWordRegex.find(safeText) ?: return null
+        val match = languageWordRegex(language).findAll(safeText).lastOrNull()
+            ?.takeIf { it.range.last == safeText.lastIndex } ?: return null
         return CompletedWordAtCursor(match.value, safeText.dropLast(match.value.length))
     }
 

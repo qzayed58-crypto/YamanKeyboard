@@ -28,6 +28,18 @@ class SuggestionEngineTest {
         assertEquals("I", engine.suggest("", "", enabled = false).first())
     }
 
+    @Test fun indonesianDictionaryMatchesHyphenatedReduplicationAndKeepsItAsOneContextWord() {
+        val indonesian = SuggestionEngine.defaultForTests(
+            indonesianWords = listOf("buku-buku", "buku-bukuan", "bukunya", "bahasa"),
+        )
+        val matching = indonesian.suggest("buku-", "", enabled = false, language = Lang.ID, maxSuggestions = 7)
+        assertTrue(matching.contains("buku-buku"))
+        assertTrue(matching.contains("buku-bukuan"))
+        assertTrue(matching.all { it.startsWith("buku-") })
+        assertEquals(listOf("buku-buku"), suggestionContextWords("buku-buku", Lang.ID))
+        assertTrue(matching.all { isSuggestionCandidateForLanguage(it, Lang.ID) })
+    }
+
     @Test fun englishContextSuggestsFollowingWord() {
         assertEquals("am", engine.suggest("", "I", enabled = false).first())
     }

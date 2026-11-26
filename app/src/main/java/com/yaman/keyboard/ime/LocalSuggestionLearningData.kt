@@ -154,7 +154,7 @@ internal fun suggestionContextWords(text: String, language: Lang, maxWords: Int 
         .split(Regex("[.!?؟۔\\n]+"))
         .lastOrNull()
         .orEmpty()
-    val tokens = Regex("[\\p{L}][\\p{L}\\p{M}'’]*")
+    val tokens = languageWordRegex(language)
         .findAll(currentSentence)
         .map { it.value }
         .toList()
