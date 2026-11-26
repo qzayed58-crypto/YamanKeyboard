@@ -39,7 +39,7 @@ class SuggestionEngine private constructor(
         personalArabicPhrases: Map<String, Int> = emptyMap(),
         acceptedDialectPrefixes: Set<List<String>> = emptySet(),
         dialectProfile: Map<String, Int> = emptyMap(),
-        maxSuggestions: Int = if (language == Lang.AR) 4 else 3,
+        maxSuggestions: Int = defaultSuggestionCount(language),
         suppressedCandidates: Set<String> = emptySet(),
         learnedSentenceStartNextWords: Map<String, Map<String, Int>> = emptyMap(),
         learnedRecentSentenceStartNextWords: Map<String, List<String>> = emptyMap(),

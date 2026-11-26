@@ -1652,7 +1652,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         val candidates = (wordSuggestions + emojiSuggestions).distinct()
             .filterNot(suggestionSuppression::isSuppressed)
             .filterNot { suggestionAttemptSuppression.isSuppressed(it, lang) }.take(
-            if (aiPromptActive) 4 else if (prefs.sevenSuggestions) 7 else if (lang == Lang.AR) 4 else 3,
+            if (aiPromptActive) 4 else if (prefs.sevenSuggestions) 7 else defaultSuggestionCount(lang),
         )
         return ArabicWordExclusionPolicyProvider.current().filterSuggestions(candidates)
     }
@@ -1682,7 +1682,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             personalArabicPhrases = if (prefs.learnWords && lang == Lang.AR) favoriteArabicPhrases else emptyMap(),
             acceptedDialectPrefixes = if (lang == Lang.AR) activePrefixes else emptySet(),
             dialectProfile = if (prefs.learnWords && lang == Lang.AR) arabicDialectProfile else emptyMap(),
-            maxSuggestions = maxSuggestions ?: if (prefs.sevenSuggestions) 7 else if (lang == Lang.AR) 4 else 3,
+            maxSuggestions = maxSuggestions ?: if (prefs.sevenSuggestions) 7 else defaultSuggestionCount(lang),
             suppressedCandidates = suggestionSuppression.hiddenCandidates() +
                 suggestionAttemptSuppression.suppressedCandidates(lang),
         ))
