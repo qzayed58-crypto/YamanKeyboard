@@ -16,6 +16,7 @@ class SuggestionEngine private constructor(
     arabicCorpusWords: List<String> = emptyList(),
     private val arabicNovelWords: NovelArabicWordShardRepository? = null,
     private val turkishWords: List<String> = emptyList(),
+    private val indonesianWords: List<String> = emptyList(),
 ) {
     // Build static corpus indexes once, while the IME loads this engine on its background executor.
     private val englishNextWordsByContext = indexDirectContextCandidates(englishNextWords, Lang.EN)
@@ -25,6 +26,7 @@ class SuggestionEngine private constructor(
     private val arabicWordsByPrefix = indexWordsByPrefix(arabicWords, Lang.AR)
     private val arabicCorpusWordsByPrefix = indexWordsByPrefix(arabicCorpusWords, Lang.AR)
     private val turkishWordsByPrefix = indexWordsByPrefix(turkishWords, Lang.TR)
+    private val indonesianWordsByPrefix = indexWordsByPrefix(indonesianWords, Lang.ID)
 
     fun suggest(
         prefix: String,
@@ -83,16 +85,19 @@ class SuggestionEngine private constructor(
             Lang.AR -> arabicNextWordsByContext
             Lang.EN -> englishNextWordsByContext
             Lang.TR -> emptyMap()
+            Lang.ID -> emptyMap()
         }
         val dictionaryWords = when (language) {
             Lang.AR -> arabicWords
             Lang.EN -> englishWords
             Lang.TR -> turkishWords
+            Lang.ID -> indonesianWords
         }
         val dictionaryIndex = when (language) {
             Lang.AR -> arabicWordsByPrefix
             Lang.EN -> englishWordsByPrefix
             Lang.TR -> turkishWordsByPrefix
+            Lang.ID -> indonesianWordsByPrefix
         }
 
         fun add(
@@ -231,6 +236,18 @@ class SuggestionEngine private constructor(
 
         fun load(context: Context): SuggestionEngine = load(context, ArabicDialectSuggestions.load(context))
 
+        /** Load the standard English and Arabic vocabularies first while heavier indexes initialize. */
+        internal fun loadInitialWarmup(context: Context): SuggestionEngine = SuggestionEngine(
+            englishWords = readWords(context, "suggestion_words.txt", listOf("the", "to", "and", "of", "a", "in", "i", "is", "for", "that", "you", "it")),
+            englishNextWords = readNextWords(context, "next_words.json"),
+            arabicWords = readWords(
+                context,
+                "suggestion_words_ar.txt",
+                listOf("أنا", "هو", "هي", "نحن", "هذا", "هذه", "كيف", "ماذا", "هل", "من", "نعم", "لا"),
+            ).filter { isSuggestionLanguageText(it, Lang.AR) },
+            arabicNextWords = readNextWords(context, "next_words_ar.json"),
+        )
+
         internal fun load(
             context: Context,
             arabicDialectSuggestions: ArabicDialectSuggestions,
@@ -245,6 +262,7 @@ class SuggestionEngine private constructor(
             val arabicNext = readNextWords(context, "next_words_ar.json")
             val corpusNext = readNextWords(context, "next_words_ar_corpus.json")
             val turkishWords = TurkishLanguagePackManager.readInstalledSuggestions(context)
+            val indonesianWords = IndonesianLanguagePackManager.readInstalledSuggestions(context)
             return SuggestionEngine(
                 englishWords,
                 englishNext,
@@ -255,6 +273,7 @@ class SuggestionEngine private constructor(
                 arabicCorpusWords,
                 NovelArabicWordShardRepository { asset -> context.assets.open(asset) },
                 turkishWords,
+                indonesianWords,
             )
         }
 
@@ -296,6 +315,7 @@ class SuggestionEngine private constructor(
                 "شكرا لك" to listOf("جزيلا", "كثيرا", "على", "يا"),
             ),
             turkishWords: List<String> = emptyList(),
+            indonesianWords: List<String> = emptyList(),
         ) = SuggestionEngine(
             englishWords,
             englishNextWords,
@@ -306,6 +326,7 @@ class SuggestionEngine private constructor(
             arabicCorpusWords,
             novelArabicWords,
             turkishWords,
+            indonesianWords,
         )
 
         private fun indexDirectContextCandidates(
@@ -419,12 +440,17 @@ internal fun isSuggestionLanguageText(text: String, language: Lang): Boolean {
 }
 
 private val LEARNABLE_WORD_REGEX = Regex("[\\p{L}][\\p{L}\\p{M}'’]*")
+private val INDONESIAN_LEARNABLE_WORD_REGEX = Regex("[\\p{L}][\\p{L}\\p{M}'’]*(?:-[\\p{L}][\\p{L}\\p{M}'’]*)*")
 
 internal fun isLearnableSuggestionWord(text: String, language: Lang): Boolean {
     val word = text.trim().lowercase(language.locale)
-    return LEARNABLE_WORD_REGEX.matches(word) &&
-        word.codePointCount(0, word.length) in 1..40 &&
-        isSuggestionLanguageText(word, language)
+    val matchesShape = if (language == Lang.ID) {
+        INDONESIAN_LEARNABLE_WORD_REGEX.matches(word)
+    } else LEARNABLE_WORD_REGEX.matches(word)
+    val matchesScript = if (language == Lang.ID && '-' in word) {
+        word.split('-').all { isSuggestionLanguageText(it, language) }
+    } else isSuggestionLanguageText(word, language)
+    return matchesShape && word.codePointCount(0, word.length) in 1..40 && matchesScript
 }
 
 private val SUGGESTION_CANDIDATE_REGEX = Regex("[\\p{L}][\\p{L}\\p{M}'’]*(?:\\s+[\\p{L}][\\p{L}\\p{M}'’]*){0,3}")

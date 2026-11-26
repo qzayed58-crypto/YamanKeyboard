@@ -4,8 +4,8 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class KeyboardLayoutsTest {
-    private val all = listOf(KeyboardLayouts.english, KeyboardLayouts.arabic) +
-        listOf(Lang.EN, Lang.AR).flatMap { language ->
+    private val all = listOf(KeyboardLayouts.english, KeyboardLayouts.arabic, Lang.ID.layout) +
+        listOf(Lang.EN, Lang.AR, Lang.ID).flatMap { language ->
             (0..1).flatMap { page -> listOf(false, true).map { shifted -> KeyboardLayouts.symbolsFor(language, page, shifted) } }
         }
     private fun KeyboardLayout.keys() = rows.flatten()
@@ -117,7 +117,14 @@ class KeyboardLayoutsTest {
     @Test fun dictationFallbackFollowsKeyboardAndOffersArabicEnglishSwitching() {
         assertEquals(DictationLanguagePolicy.ARABIC, DictationLanguagePolicy.fallbackFor(Lang.AR))
         assertEquals(DictationLanguagePolicy.ENGLISH, DictationLanguagePolicy.fallbackFor(Lang.EN))
+        assertEquals(DictationLanguagePolicy.INDONESIAN, DictationLanguagePolicy.fallbackFor(Lang.ID))
         assertEquals(listOf("ar-SA", "en-US"), DictationLanguagePolicy.bilingualTags)
+    }
+
+    @Test fun indonesianUsesTheExistingLatinQwertyLayout() {
+        assertEquals("id", Lang.ID.layout.id)
+        assertEquals("qwertyuiop", Lang.ID.layout.rows[1].joinToString("") { it.label })
+        assertEquals(Lang.ID, Lang.fromId("id"))
     }
 
     @Test fun arabicBottomRowHasHarakatKeyInsteadOfDot() {
@@ -234,6 +241,7 @@ class KeyboardLayoutsTest {
 
     @Test fun langRoundTrip() {
         assertEquals(Lang.AR, Lang.fromId("ar"))
+        assertEquals(Lang.ID, Lang.fromId("id"))
         assertEquals(Lang.EN, Lang.fromId("zz"))
     }
 }

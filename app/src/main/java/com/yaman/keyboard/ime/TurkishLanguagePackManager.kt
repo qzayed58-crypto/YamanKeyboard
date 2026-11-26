@@ -25,17 +25,23 @@ internal class TurkishLanguagePackManager(
     }
 
     @Volatile
-    var status: TurkishLanguagePackStatus = if (isInstalled(appContext)) {
+    private var currentStatus: TurkishLanguagePackStatus = if (hasInstalledPackFiles(appContext)) {
         TurkishLanguagePackStatus.INSTALLED
     } else {
         TurkishLanguagePackStatus.NOT_DOWNLOADED
     }
-        private set
+
+    val status: TurkishLanguagePackStatus
+        get() = if (currentStatus == TurkishLanguagePackStatus.INSTALLED && verifiedPackAvailability == false) {
+            TurkishLanguagePackStatus.FAILED
+        } else {
+            currentStatus
+        }
 
     @Synchronized
     fun download() {
         if (status == TurkishLanguagePackStatus.DOWNLOADING) return
-        if (isInstalled(appContext)) {
+        if (status == TurkishLanguagePackStatus.INSTALLED) {
             publish(TurkishLanguagePackStatus.INSTALLED)
             return
         }
@@ -63,7 +69,11 @@ internal class TurkishLanguagePackManager(
     fun close() = executor.shutdownNow()
 
     private fun publish(next: TurkishLanguagePackStatus) {
-        status = next
+        if (next == TurkishLanguagePackStatus.INSTALLED) verifiedPackAvailability = true
+        if (next == TurkishLanguagePackStatus.NOT_DOWNLOADED || next == TurkishLanguagePackStatus.FAILED) {
+            verifiedPackAvailability = false
+        }
+        currentStatus = next
         onStatusChanged(next)
     }
 
@@ -197,6 +207,7 @@ internal class TurkishLanguagePackManager(
     companion object {
         private val validationLock = Any()
         @Volatile private var validatedDirectorySignature: String? = null
+        @Volatile private var verifiedPackAvailability: Boolean? = null
 
         fun installDirectory(context: Context): File = File(context.filesDir, "language-packs/turkish")
 
@@ -211,14 +222,29 @@ internal class TurkishLanguagePackManager(
             ).map { (name, expectedBytes, expectedHash) ->
                 Triple(File(directory, name), expectedBytes, expectedHash)
             }
-            if (!directory.isDirectory || pinnedFiles.any { !it.first.isFile }) return false
-            if (lemmas.length() != TurkishLanguagePackPolicy.LEMMA_BYTES || suggestions.length() != TurkishLanguagePackPolicy.SUGGESTION_BYTES) return false
-            if (pinnedFiles.any { it.first.length() != it.second }) return false
+            if (!directory.isDirectory || pinnedFiles.any { !it.first.isFile }) {
+                verifiedPackAvailability = false
+                return false
+            }
+            if (lemmas.length() != TurkishLanguagePackPolicy.LEMMA_BYTES || suggestions.length() != TurkishLanguagePackPolicy.SUGGESTION_BYTES) {
+                verifiedPackAvailability = false
+                return false
+            }
+            if (pinnedFiles.any { it.first.length() != it.second }) {
+                verifiedPackAvailability = false
+                return false
+            }
             val allFiles = listOf(lemmas, suggestions) + pinnedFiles.map { it.first }
             val signature = "${directory.absolutePath}:${allFiles.joinToString(":") { "${it.name}:${it.length()}:${it.lastModified()}" }}"
-            if (validatedDirectorySignature == signature) return true
+            if (validatedDirectorySignature == signature) {
+                verifiedPackAvailability = true
+                return true
+            }
             return synchronized(validationLock) {
-                if (validatedDirectorySignature == signature) return@synchronized true
+                if (validatedDirectorySignature == signature) {
+                    verifiedPackAvailability = true
+                    return@synchronized true
+                }
                 val valid = runCatching {
                     TurkishLanguagePackPolicy.verifiedWords(lemmas.readBytes(), TurkishLanguagePackPolicy.LEMMA_COUNT, TurkishLanguagePackPolicy.LEMMA_SHA256)
                     TurkishLanguagePackPolicy.verifiedWords(suggestions.readBytes(), TurkishLanguagePackPolicy.SUGGESTION_COUNT, TurkishLanguagePackPolicy.SUGGESTION_SHA256)
@@ -228,6 +254,7 @@ internal class TurkishLanguagePackManager(
                     true
                 }.getOrDefault(false)
                 if (valid) validatedDirectorySignature = signature
+                verifiedPackAvailability = valid
                 valid
             }
         }
@@ -238,11 +265,33 @@ internal class TurkishLanguagePackManager(
                 .getOrDefault(emptyList())
         }
 
-        fun availableLanguageIds(context: Context): List<String> =
-            TurkishLanguagePackPolicy.availableLanguageIds(isInstalled(context))
+        fun availableLanguageIds(context: Context): List<String> {
+            if (!hasInstalledPackFiles(context)) {
+                verifiedPackAvailability = false
+                return TurkishLanguagePackPolicy.availableLanguageIds(turkishInstalled = false)
+            }
+            return TurkishLanguagePackPolicy.availableLanguageIds(verifiedPackAvailability ?: true)
+        }
+
+        private fun hasInstalledPackFiles(context: Context): Boolean {
+            val directory = installDirectory(context)
+            val expectedFiles = listOf(
+                TurkishLanguagePackPolicy.LEMMA_FILE to TurkishLanguagePackPolicy.LEMMA_BYTES,
+                TurkishLanguagePackPolicy.SUGGESTIONS_FILE to TurkishLanguagePackPolicy.SUGGESTION_BYTES,
+                TurkishLanguagePackPolicy.NOTICE_FILE to TurkishLanguagePackPolicy.NOTICE_BYTES,
+                TurkishLanguagePackPolicy.LICENSE_FILE to TurkishLanguagePackPolicy.LICENSE_BYTES,
+                TurkishLanguagePackPolicy.MANIFEST_FILE to TurkishLanguagePackPolicy.MANIFEST_BYTES,
+            )
+            return directory.isDirectory && expectedFiles.all { (name, expectedBytes) ->
+                File(directory, name).let { it.isFile && it.length() == expectedBytes }
+            }
+        }
 
         private fun invalidateValidationCache() {
-            synchronized(validationLock) { validatedDirectorySignature = null }
+            synchronized(validationLock) {
+                validatedDirectorySignature = null
+                verifiedPackAvailability = null
+            }
         }
     }
 }

@@ -32,6 +32,11 @@ data class KeyboardPreferences(
         const val FILE = "yaman_prefs"
         val DEFAULT_TOOLBAR = listOf("set", "quran", "clip", "emo", "calculator", "google", "tr", "mic")
 
+        private fun availableKeyboardLanguageIds(context: Context): List<String> = (
+            TurkishLanguagePackManager.availableLanguageIds(context) +
+                IndonesianLanguagePackManager.availableLanguageIds(context)
+            ).distinct()
+
         fun read(context: Context): KeyboardPreferences {
             val p = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
             if (p.getBoolean("community_sharing", false)) {
@@ -40,7 +45,7 @@ data class KeyboardPreferences(
             if (p.contains("google_search_url")) p.edit().remove("google_search_url").apply()
             val order = p.getString("toolbar_order", null)?.split(',')
             val storedDefaultLanguage = p.getString("default_language", "en") ?: "en"
-            val installedKeyboardLanguages = TurkishLanguagePackManager.availableLanguageIds(context)
+            val installedKeyboardLanguages = availableKeyboardLanguageIds(context)
             val enabledKeyboardLanguages = KeyboardLanguagePolicy.normalizeEnabled(
                 p.getString("enabled_keyboard_languages", null)?.split(','), storedDefaultLanguage,
                 installedKeyboardLanguages,
@@ -132,7 +137,7 @@ data class KeyboardPreferences(
                 LongPressKeyTarget.BACKSPACE.speedPreferenceKey -> e.putInt(key,
                     KeyLongPressSettings.normalizeSpeed(value.toIntOrNull() ?: 10))
                 "default_language" -> {
-                    val available = TurkishLanguagePackManager.availableLanguageIds(context)
+                    val available = availableKeyboardLanguageIds(context)
                     val enabled = KeyboardLanguagePolicy.normalizeEnabled(
                         preferences.getString("enabled_keyboard_languages", null)?.split(','), value, available,
                     )
@@ -142,7 +147,7 @@ data class KeyboardPreferences(
                 "enabled_keyboard_languages" -> {
                     val defaultLanguage = preferences.getString("default_language", "en") ?: "en"
                     val enabled = KeyboardLanguagePolicy.normalizeEnabled(
-                        value.split(','), defaultLanguage, TurkishLanguagePackManager.availableLanguageIds(context),
+                        value.split(','), defaultLanguage, availableKeyboardLanguageIds(context),
                     )
                     e.putString(key, enabled.joinToString(","))
                 }

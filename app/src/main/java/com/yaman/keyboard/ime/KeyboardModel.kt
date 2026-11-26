@@ -31,11 +31,13 @@ object DictationLanguagePolicy {
     const val ARABIC = "ar-SA"
     const val ENGLISH = "en-US"
     const val TURKISH = "tr-TR"
+    const val INDONESIAN = "id-ID"
     val bilingualTags = listOf(ARABIC, ENGLISH)
 
     fun fallbackFor(layout: Lang): String = when (layout) {
         Lang.AR -> ARABIC
         Lang.TR -> TURKISH
+        Lang.ID -> INDONESIAN
         Lang.EN -> ENGLISH
     }
 }
@@ -53,14 +55,20 @@ data class KeyboardLayout(val id: String, val rows: List<List<Key>>)
 enum class Lang(val id: String, val displayName: String, val latin: Boolean, val suggestionScript: Character.UnicodeScript) {
     EN("en", "English", true, Character.UnicodeScript.LATIN),
     AR("ar", "العربية", false, Character.UnicodeScript.ARABIC),
-    TR("tr", "Türkçe", true, Character.UnicodeScript.LATIN);
+    TR("tr", "Türkçe", true, Character.UnicodeScript.LATIN),
+    ID("id", "Bahasa Indonesia", true, Character.UnicodeScript.LATIN);
 
     val layout: KeyboardLayout get() = when (this) {
         EN -> KeyboardLayouts.english
         AR -> KeyboardLayouts.arabic
         TR -> KeyboardLayouts.turkish
+        ID -> KeyboardLayouts.english.copy(id = "id")
     }
-    val locale: Locale get() = if (this == TR) Locale.forLanguageTag("tr-TR") else Locale.ROOT
+    val locale: Locale get() = when (this) {
+        TR -> Locale.forLanguageTag("tr-TR")
+        ID -> Locale.forLanguageTag("id-ID")
+        else -> Locale.ROOT
+    }
     val isRtl: Boolean get() = id in rtlLanguageIds
 
     companion object {
