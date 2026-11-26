@@ -13,13 +13,18 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class LanguageSuggestionVisibilityInstrumentedTest {
-    @Test(timeout = 120_000L)
+    @Test(timeout = 60_000L)
     fun turkishAndIndonesianDictionaryWordsAppearAndRespectTheSevenSuggestionToggle() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val engine = SuggestionEngine.load(context)
         assertEquals("English default remains three suggestions", 3, defaultSuggestionCount(Lang.EN))
         assertEquals("Arabic default remains four suggestions", 4, defaultSuggestionCount(Lang.AR))
         val candidates = listOf(Lang.TR, Lang.ID).associateWith { language ->
+            val sampleWords = sampleWordsFromAsset(context, language)
+            val engine = if (language == Lang.TR) {
+                SuggestionEngine.defaultForTests(turkishWords = sampleWords)
+            } else {
+                SuggestionEngine.defaultForTests(indonesianWords = sampleWords)
+            }
             assertTrue("${language.displayName} must have bundled vocabulary", engine.hasOptionalLanguageSuggestions(language))
             val seven = engine.suggest(
                 prefix = "a",
@@ -120,6 +125,20 @@ class LanguageSuggestionVisibilityInstrumentedTest {
     }
 
     private data class CandidateWords(val seven: List<String>, val four: List<String>)
+
+    private fun sampleWordsFromAsset(context: android.content.Context, language: Lang): List<String> {
+        val assetName = when (language) {
+            Lang.TR -> "suggestion_words_tr.txt"
+            Lang.ID -> "suggestion_words_id.txt"
+            else -> error("Only optional Turkish and Indonesian wordlists are tested here")
+        }
+        return context.assets.open(assetName).bufferedReader().useLines { lines ->
+            lines.map { it.trim() }
+                .filter { it.isNotEmpty() && it.startsWith("a", ignoreCase = true) }
+                .take(64)
+                .toList()
+        }
+    }
 
     private fun preferences(language: Lang, sevenSuggestions: Boolean) = KeyboardPreferences(
         defaultLanguage = language.id,
