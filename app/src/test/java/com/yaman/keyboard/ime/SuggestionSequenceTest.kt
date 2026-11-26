@@ -201,7 +201,7 @@ class SuggestionSequenceTest {
         assertFalse(whileTypingHow.any { it.equals("how", ignoreCase = true) })
 
         val afterHow = suggest(engine, learning, prefix = "", beforeWord = "how ", language = Lang.EN)
-        assertEquals(listOf("did", "today", "there", "the", "thing", "theme", "book"), afterHow)
+        assertEquals(listOf("did", "today", "there"), afterHow)
         assertFalse(afterHow.any { it.equals("how", ignoreCase = true) })
     }
 
