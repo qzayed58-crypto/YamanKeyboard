@@ -144,7 +144,8 @@ class SuggestionEngineTest {
                 learnedRecentNextWords = recent,
                 maxSuggestions = 4,
             )
-            assertEquals(expected, result.first())
+            assertTrue("No direct continuation for '$context': $result", result.isNotEmpty())
+            assertEquals("Wrong direct continuation after '$context': $result", expected, result.first())
             assertTrue(result.size <= 4)
         }
     }
@@ -243,9 +244,9 @@ class SuggestionEngineTest {
             beforeWord = "thank you",
             learned = mapOf("شكرا" to 200),
             enabled = true,
-            learnedNextWords = mapOf("thank you" to mapOf("جزيلا" to 200)),
+            learnedNextWords = mapOf("you" to mapOf("friends" to 200, "hope" to 100, "really" to 50, "جزيلا" to 500)),
             language = Lang.EN,
-            learnedRecentNextWords = mapOf("thank you" to listOf("شكرا")),
+            learnedRecentNextWords = mapOf("you" to listOf("thanks", "شكرا")),
         )
         assertEquals(3, result.size)
         assertTrue(result.all { isSuggestionLanguageText(it, Lang.EN) })
@@ -289,7 +290,7 @@ class SuggestionEngineTest {
         assertTrue(result.isEmpty())
     }
 
-    @Test fun dialectSeedsOfferOneWordAtATimeAndOnlyUnlockRemainderAfterTwoAcceptedWords() {
+    @Test fun dialectSeedsOfferOnlyTheWordFollowingTheImmediatelyPreviousWord() {
         val dialectEngine = SuggestionEngine.defaultForTests(dialectCorpus)
         val firstStep = dialectEngine.suggest("و", "", enabled = true, language = Lang.AR)
         assertEquals(4, firstStep.size)
@@ -301,6 +302,7 @@ class SuggestionEngineTest {
 
         val beforeSecondTap = dialectEngine.suggest("", "وش السالفة", enabled = true, language = Lang.AR)
         assertFalse(beforeSecondTap.contains("يا رجال"))
+        assertEquals(listOf("يا"), beforeSecondTap)
 
         val afterSecondTap = dialectEngine.suggest(
             prefix = "",
@@ -309,8 +311,7 @@ class SuggestionEngineTest {
             language = Lang.AR,
             acceptedDialectPrefixes = setOf(listOf("وش", "السالفة")),
         )
-        assertEquals(4, afterSecondTap.size)
-        assertEquals(4, afterSecondTap.toSet().size)
+        assertEquals(listOf("يا"), afterSecondTap)
         assertTrue(afterSecondTap.all { ' ' !in it })
     }
 

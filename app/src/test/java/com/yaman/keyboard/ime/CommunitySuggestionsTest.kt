@@ -19,7 +19,7 @@ class CommunitySuggestionsTest {
         val result = engine.suggest(
             prefix = "",
             beforeWord = "thank you",
-            learnedNextWords = mapOf("thank you" to mapOf("personally" to 3)),
+            learnedNextWords = mapOf("you" to mapOf("personally" to 3)),
             language = Lang.EN,
         )
         assertEquals("personally", result.first())

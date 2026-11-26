@@ -19,7 +19,7 @@ class SuggestionEngine private constructor(
     // Build static corpus indexes once, while the IME loads this engine on its background executor.
     private val englishNextWordsByContext = indexContextCandidates(englishNextWords, Lang.EN)
     private val arabicNextWordsByContext = indexContextCandidates(arabicNextWords, Lang.AR)
-    private val arabicCorpusNextWordsByContext = indexContextCandidates(arabicCorpusNextWords, Lang.AR)
+    private val arabicCorpusNextWordsByContext = indexDirectContextCandidates(arabicCorpusNextWords, Lang.AR)
     private val englishWordsByPrefix = indexWordsByPrefix(englishWords, Lang.EN)
     private val arabicWordsByPrefix = indexWordsByPrefix(arabicWords, Lang.AR)
     private val arabicCorpusWordsByPrefix = indexWordsByPrefix(arabicCorpusWords, Lang.AR)
@@ -170,11 +170,16 @@ class SuggestionEngine private constructor(
             if (ordered.size < limit) addAll(learned.keys.toList().asReversed(), personal = true)
         }
 
-        // With no active prefix, a completed word can only be followed by a real direct
-        // continuation. Dictionary-wide fillers belong only to a sentence start.
-        if (ordered.size < limit && (prefixKey.isNotEmpty() || contextWords.isEmpty())) {
-            val indexedDictionary = wordsForPrefix(dictionaryWords, dictionaryIndex, prefixKey, language)
-            addAll(indexedDictionary)
+        // Dialect seeds are also one-word prefix completions, never stored phrase remainders.
+        if (language == Lang.AR && previousContextKey == null && prefixKey.isNotEmpty() && ordered.size < limit) {
+            addAll(
+                arabicDialectSuggestions.nextWords(
+                    contextWords = emptyList(),
+                    prefix = prefix,
+                    sentenceStart = true,
+                    dialectProfile = dialectProfile,
+                ).map { it.text },
+            )
         }
 
         if (language == Lang.AR && prefixKey.isNotEmpty() && ordered.size < limit) {
@@ -190,6 +195,13 @@ class SuggestionEngine private constructor(
                     excludedWords = excluded,
                 ).orEmpty().forEach { if (ordered.size < limit) add(it) }
             }
+        }
+
+        // With no active prefix, a completed word can only be followed by a real direct
+        // continuation. Dictionary-wide fillers belong only to a sentence start.
+        if (ordered.size < limit && (prefixKey.isNotEmpty() || contextWords.isEmpty())) {
+            val indexedDictionary = wordsForPrefix(dictionaryWords, dictionaryIndex, prefixKey, language)
+            addAll(indexedDictionary)
         }
 
         val sentenceStart = contextWords.isEmpty()
@@ -294,6 +306,22 @@ class SuggestionEngine private constructor(
                     contextKey(rawContext.split(Regex("\\s+")).filter(String::isNotBlank), language)
                 }
                 if (normalizedContext.isNotBlank()) indexed.getOrPut(normalizedContext) { mutableListOf() }.addAll(candidates)
+            }
+            return indexed.mapValues { (_, candidates) -> candidates.toList() }
+        }
+
+        private fun indexDirectContextCandidates(
+            source: Map<String, List<String>>,
+            language: Lang,
+        ): Map<String, List<String>> {
+            val indexed = linkedMapOf<String, MutableList<String>>()
+            source.forEach { (rawContext, candidates) ->
+                val trimmed = rawContext.trim()
+                val key = if (trimmed == "^") "^" else {
+                    val previousWord = trimmed.split(Regex("\\s+")).lastOrNull().orEmpty()
+                    contextKey(listOf(previousWord), language)
+                }
+                if (key.isNotBlank()) indexed.getOrPut(key) { mutableListOf() }.addAll(candidates)
             }
             return indexed.mapValues { (_, candidates) -> candidates.toList() }
         }

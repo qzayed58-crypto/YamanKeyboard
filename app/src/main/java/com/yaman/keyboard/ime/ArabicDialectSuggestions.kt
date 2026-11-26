@@ -36,6 +36,11 @@ private data class DialectPhrase(
     val text: String,
 )
 
+private data class DialectTransition(
+    val nextWord: String,
+    val dialect: String,
+)
+
 /** Offline phrase seeds and dialect scoring, loaded only from the bundled asset. */
 internal class ArabicDialectSuggestions private constructor(
     private val phrases: List<DialectPhrase>,
@@ -44,12 +49,15 @@ internal class ArabicDialectSuggestions private constructor(
     val dialectNames: Set<String> by lazy { phrases.mapTo(linkedSetOf()) { it.dialect } }
     private val knownPhraseTexts by lazy { phrases.mapTo(hashSetOf()) { it.text } }
 
-    private val nextByPrefix: Map<String, List<DialectPhrase>> by lazy {
-        buildMap<String, MutableList<DialectPhrase>> {
+    private val nextByPreviousWord: Map<String, List<DialectTransition>> by lazy {
+        buildMap<String, MutableList<DialectTransition>> {
             phrases.forEach { phrase ->
-                for (count in 0..minOf(MAX_CONTEXT_WORDS, phrase.words.lastIndex)) {
-                    val context = phrase.words.take(count).joinToString(" ")
-                    getOrPut(context) { mutableListOf() }.add(phrase)
+                phrase.words.firstOrNull()?.let { firstWord ->
+                    getOrPut("") { mutableListOf() } += DialectTransition(firstWord, phrase.dialect)
+                }
+                phrase.words.zipWithNext().forEach { (previousWord, nextWord) ->
+                    getOrPut(normalizeArabicSuggestionPrefix(previousWord)) { mutableListOf() } +=
+                        DialectTransition(nextWord, phrase.dialect)
                 }
             }
         }
@@ -82,7 +90,7 @@ internal class ArabicDialectSuggestions private constructor(
     fun prepareForKeyboard() {
         dialectNames
         knownPhraseTexts
-        nextByPrefix
+        nextByPreviousWord
         prefixes
         dialectsByNgram
         phrasesByLastWord
@@ -98,22 +106,17 @@ internal class ArabicDialectSuggestions private constructor(
         dialectProfile: Map<String, Int>,
         limit: Int = 24,
     ): List<DialectSuggestionCandidate> {
-        val normalizedPrefix = prefix.lowercase(Locale.ROOT)
+        val normalizedPrefix = normalizeArabicSuggestionPrefix(prefix)
         val context = contextWords.map(::normalizeWord).filter(String::isNotBlank)
-        val contextLengths = if (sentenceStart || context.isEmpty()) {
-            listOf(0)
-        } else {
-            (minOf(MAX_CONTEXT_WORDS, context.size) downTo 1).toList()
-        }
+        val previousWord = if (sentenceStart || context.isEmpty()) "" else
+            normalizeArabicSuggestionPrefix(context.last())
         val scores = linkedMapOf<String, Double>()
-        contextLengths.forEach { contextLength ->
-            val key = if (contextLength == 0) "" else context.takeLast(contextLength).joinToString(" ")
-            nextByPrefix[key].orEmpty().forEach phraseLoop@{ phrase ->
-                val next = phrase.words.getOrNull(contextLength) ?: return@phraseLoop
-                if (!next.startsWith(normalizedPrefix)) return@phraseLoop
-                val score = 180.0 + contextLength * 220.0 + dialectBoost(phrase.dialect, dialectProfile)
-                scores[next] = (scores[next] ?: 0.0) + score
-            }
+        nextByPreviousWord[previousWord].orEmpty().forEach { transition ->
+            val next = transition.nextWord
+            if (!normalizeArabicSuggestionPrefix(next).startsWith(normalizedPrefix)) return@forEach
+            val contextBoost = if (previousWord.isEmpty()) 0.0 else 220.0
+            val score = 180.0 + contextBoost + dialectBoost(transition.dialect, dialectProfile)
+            scores[next] = (scores[next] ?: 0.0) + score
         }
         return scores.entries.sortedByDescending { it.value }
             .take(limit).map { DialectSuggestionCandidate(it.key, it.value) }
