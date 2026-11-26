@@ -16,6 +16,7 @@ class LanguageSuggestionAssetIntegrationTest {
             sourceName = "turkish_suggestions_expanded.txt",
             expectedSourceCount = 420_318,
             expectedExcludedCount = 4,
+            expectedIdentityDuplicates = 0,
             expectedAssetCount = 420_314,
         )
         assertAssetMatchesSource(
@@ -25,7 +26,8 @@ class LanguageSuggestionAssetIntegrationTest {
             sourceName = "indonesian_suggestions_expanded.txt",
             expectedSourceCount = 81_031,
             expectedExcludedCount = 4,
-            expectedAssetCount = 81_027,
+            expectedIdentityDuplicates = 3,
+            expectedAssetCount = 81_024,
         )
     }
 
@@ -79,18 +81,21 @@ class LanguageSuggestionAssetIntegrationTest {
         sourceName: String,
         expectedSourceCount: Int,
         expectedExcludedCount: Int,
+        expectedIdentityDuplicates: Int,
         expectedAssetCount: Int,
     ) {
         val assetFile = File(root, "app/src/main/assets/$assetName")
         val asset = assetFile.readLines(Charsets.UTF_8)
         val source = File(root, "tools/data/$sourceName").readLines(Charsets.UTF_8)
         val eligibleSource = source.filterNot(SharedSuggestionPolicy::containsBlockedWord)
+        val uniqueSource = eligibleSource.distinctBy { suggestionIdentityKey(it, language) }
         val identities = asset.map { suggestionIdentityKey(it, language) }
 
         assertEquals(expectedSourceCount, source.size)
         assertEquals(expectedExcludedCount, source.size - eligibleSource.size)
+        assertEquals(expectedIdentityDuplicates, eligibleSource.size - uniqueSource.size)
         assertEquals(expectedAssetCount, asset.size)
-        assertEquals(eligibleSource, asset)
+        assertEquals(uniqueSource, asset)
         assertEquals(expectedAssetCount, identities.toSet().size)
         assertTrue(asset.all { isLearnableSuggestionWord(it, language) })
         assertTrue(asset.none(SharedSuggestionPolicy::containsBlockedWord))

@@ -15658,7 +15658,6 @@ bisik
 bosnya
 bow
 brigadir
-café
 carrie
 cawang
 cicipi
@@ -18445,7 +18444,6 @@ penobatan
 petaka
 petunjuknya
 plester
-pokémon
 privacy
 prize
 process
@@ -26139,7 +26137,6 @@ jadwalkan
 jama
 jm
 jodi
-josé
 jug
 juno
 kalang
