@@ -11,7 +11,7 @@ import java.net.URL
 import java.util.concurrent.Executors
 import java.util.zip.ZipInputStream
 
-/** Downloads only on request, validates every pinned file, then atomically installs the Indonesian pack. */
+/** Downloads on request, validates the indexed archive, and atomically replaces Indonesian data. */
 internal class IndonesianLanguagePackManager(
     context: Context,
     private val onStatusChanged: (IndonesianLanguagePackStatus) -> Unit,
@@ -41,15 +41,31 @@ internal class IndonesianLanguagePackManager(
         }
         publish(IndonesianLanguagePackStatus.DOWNLOADING)
         executor.execute {
-            val result = runCatching { downloadAndInstall() }
+            val result = runCatching {
+                downloadAndInstall(LanguagePackUpdateIndex.fetch(PACK_ID))
+            }
             publish(if (result.isSuccess) IndonesianLanguagePackStatus.INSTALLED else IndonesianLanguagePackStatus.FAILED)
         }
     }
 
-    /** Deletes only the downloaded data; the caller must first deactivate Indonesian. */
+    /** Runs from the connected-network update worker and leaves the installed language active. */
+    fun updateInstalledPackIfNeeded(): Boolean = synchronized(installLock) {
+        if (!isInstalled(appContext)) return@synchronized false
+        val release = runCatching { LanguagePackUpdateIndex.fetch(PACK_ID) }.getOrNull() ?: return@synchronized false
+        val currentManifest = File(installDirectory(appContext), IndonesianLanguagePackPolicy.MANIFEST_FILE)
+        val currentHash = runCatching { LanguagePackManifestPolicy.sha256(currentManifest.readBytes()) }.getOrNull()
+        if (!LanguagePackUpdateIndex.needsUpdate(currentHash, release)) return@synchronized false
+        runCatching {
+            downloadAndInstall(release)
+            publish(IndonesianLanguagePackStatus.INSTALLED)
+            true
+        }.getOrDefault(false)
+    }
+
+    /** Deletes only the local pack; callers must first ensure Indonesian is inactive. */
     @Synchronized
-    fun deleteDownloadedPack(): Boolean {
-        if (status == IndonesianLanguagePackStatus.DOWNLOADING) return false
+    fun deleteDownloadedPack(): Boolean = synchronized(installLock) {
+        if (status == IndonesianLanguagePackStatus.DOWNLOADING) return@synchronized false
         val destination = installDirectory(appContext)
         val backups = destination.parentFile?.listFiles()
             ?.filter { it.isDirectory && it.name.startsWith("indonesian-pack-backup-") }
@@ -57,7 +73,7 @@ internal class IndonesianLanguagePackManager(
         val removed = (listOf(destination) + backups).all { !it.exists() || it.deleteRecursively() }
         invalidateValidationCache()
         publish(if (removed) IndonesianLanguagePackStatus.NOT_DOWNLOADED else IndonesianLanguagePackStatus.FAILED)
-        return removed
+        removed
     }
 
     fun close() = executor.shutdownNow()
@@ -67,7 +83,7 @@ internal class IndonesianLanguagePackManager(
         onStatusChanged(next)
     }
 
-    private fun downloadAndInstall() {
+    private fun downloadAndInstall(release: LanguagePackRelease) = synchronized(installLock) {
         val parent = installDirectory(appContext).parentFile ?: throw IOException("No private storage directory")
         if (!parent.exists() && !parent.mkdirs()) throw IOException("Could not create private storage directory")
         val archiveFile = File(parent, "indonesian-pack-download.tmp")
@@ -79,6 +95,7 @@ internal class IndonesianLanguagePackManager(
                 instanceFollowRedirects = true
                 requestMethod = "GET"
                 setRequestProperty("Accept", "application/zip")
+                setRequestProperty("Cache-Control", "no-cache")
             }
             try {
                 connection.connect()
@@ -100,20 +117,20 @@ internal class IndonesianLanguagePackManager(
             } finally {
                 connection.disconnect()
             }
-            if (IndonesianLanguagePackPolicy.sha256(archiveFile.readBytes()) != IndonesianLanguagePackPolicy.ARCHIVE_SHA256) {
-                throw IOException("Indonesian pack checksum mismatch")
+            if (LanguagePackManifestPolicy.sha256(archiveFile.readBytes()) != release.archiveSha256) {
+                throw IOException("Indonesian pack archive checksum mismatch")
             }
-            extractAndVerify(archiveFile, staging)
+            extractAndVerify(archiveFile, staging, release)
             val destination = installDirectory(appContext)
             val backup = File(parent, "indonesian-pack-backup-${System.nanoTime()}")
             var originalBackedUp = false
             var newPackInstalled = false
             try {
                 if (destination.exists()) {
-                    if (!destination.renameTo(backup)) throw IOException("Could not preserve existing pack")
+                    if (!destination.renameTo(backup)) throw IOException("Could not preserve existing Indonesian pack")
                     originalBackedUp = true
                 }
-                if (!staging.renameTo(destination)) throw IOException("Could not install verified pack")
+                if (!staging.renameTo(destination)) throw IOException("Could not install verified Indonesian pack")
                 invalidateValidationCache()
                 if (!isInstalled(appContext)) throw IOException("Installed Indonesian pack failed verification")
                 newPackInstalled = true
@@ -137,15 +154,9 @@ internal class IndonesianLanguagePackManager(
         }
     }
 
-    private fun extractAndVerify(archive: File, staging: File) {
+    private fun extractAndVerify(archive: File, staging: File, release: LanguagePackRelease) {
         if (!staging.mkdirs()) throw IOException("Could not prepare Indonesian pack installation")
-        val expected = setOf(
-            IndonesianLanguagePackPolicy.LEMMA_FILE,
-            IndonesianLanguagePackPolicy.SUGGESTIONS_FILE,
-            IndonesianLanguagePackPolicy.NOTICE_FILE,
-            IndonesianLanguagePackPolicy.LICENSE_FILE,
-            IndonesianLanguagePackPolicy.MANIFEST_FILE,
-        )
+        val expected = ENTRY_NAMES
         val seen = linkedSetOf<String>()
         var totalBytes = 0L
         ZipInputStream(BufferedInputStream(FileInputStream(archive))).use { zip ->
@@ -170,28 +181,45 @@ internal class IndonesianLanguagePackManager(
             }
         }
         if (seen != expected) throw IOException("Indonesian pack is incomplete")
-        IndonesianLanguagePackPolicy.verifiedWords(
-            File(staging, IndonesianLanguagePackPolicy.LEMMA_FILE).readBytes(),
-            IndonesianLanguagePackPolicy.LEMMA_COUNT,
-            IndonesianLanguagePackPolicy.LEMMA_SHA256,
-        )
-        IndonesianLanguagePackPolicy.verifiedWords(
-            File(staging, IndonesianLanguagePackPolicy.SUGGESTIONS_FILE).readBytes(),
-            IndonesianLanguagePackPolicy.SUGGESTION_COUNT,
-            IndonesianLanguagePackPolicy.SUGGESTION_SHA256,
-        )
-        listOf(
-            Triple(IndonesianLanguagePackPolicy.NOTICE_FILE, IndonesianLanguagePackPolicy.NOTICE_BYTES, IndonesianLanguagePackPolicy.NOTICE_SHA256),
-            Triple(IndonesianLanguagePackPolicy.LICENSE_FILE, IndonesianLanguagePackPolicy.LICENSE_BYTES, IndonesianLanguagePackPolicy.LICENSE_SHA256),
-            Triple(IndonesianLanguagePackPolicy.MANIFEST_FILE, IndonesianLanguagePackPolicy.MANIFEST_BYTES, IndonesianLanguagePackPolicy.MANIFEST_SHA256),
-        ).forEach { (name, bytes, hash) ->
-            if (!IndonesianLanguagePackPolicy.matchesPinnedFile(File(staging, name).readBytes(), bytes, hash)) {
-                throw IOException("Indonesian pack metadata verification failed")
-            }
+        validateDirectory(staging, release.manifestSha256)
+    }
+
+    private fun validateDirectory(directory: File, expectedManifestSha256: String? = null): LanguagePackManifest {
+        val manifestFile = File(directory, IndonesianLanguagePackPolicy.MANIFEST_FILE)
+        val manifestBytes = manifestFile.readBytes()
+        if (expectedManifestSha256 != null && LanguagePackManifestPolicy.sha256(manifestBytes) != expectedManifestSha256) {
+            throw IOException("Indonesian pack manifest checksum mismatch")
         }
+        val manifest = LanguagePackManifestPolicy.parse(manifestBytes, LANGUAGE_NAME, listOf(WORD_FILE_NAMES))
+        if (directory.listFiles()?.map { it.name }?.toSet() != ENTRY_NAMES) {
+            throw IOException("Indonesian pack has missing or unexpected files")
+        }
+        manifest.files.forEach { (name, spec) ->
+            val words = LanguagePackManifestPolicy.verifyWordFile(File(directory, name).readBytes(), spec, Lang.ID)
+            if (words.isEmpty()) throw IOException("Indonesian pack word list is empty")
+        }
+        SUPPORT_FILE_NAMES.filter { it != IndonesianLanguagePackPolicy.MANIFEST_FILE }.forEach { name ->
+            val file = File(directory, name)
+            if (!file.isFile || file.length() !in 1..MAX_SUPPORT_FILE_BYTES) throw IOException("Indonesian pack notice or license is invalid")
+        }
+        return manifest
     }
 
     companion object {
+        private const val PACK_ID = "indonesian"
+        private const val LANGUAGE_NAME = "Indonesian (Bahasa Indonesia)"
+        private const val MAX_SUPPORT_FILE_BYTES = 256_000L
+        private val WORD_FILE_NAMES = setOf(
+            IndonesianLanguagePackPolicy.LEMMA_FILE,
+            IndonesianLanguagePackPolicy.SUGGESTIONS_FILE,
+        )
+        private val SUPPORT_FILE_NAMES = setOf(
+            IndonesianLanguagePackPolicy.NOTICE_FILE,
+            IndonesianLanguagePackPolicy.LICENSE_FILE,
+            IndonesianLanguagePackPolicy.MANIFEST_FILE,
+        )
+        private val ENTRY_NAMES = WORD_FILE_NAMES + SUPPORT_FILE_NAMES
+        private val installLock = Any()
         private val validationLock = Any()
         @Volatile private var validatedDirectorySignature: String? = null
 
@@ -199,31 +227,29 @@ internal class IndonesianLanguagePackManager(
 
         fun isInstalled(context: Context): Boolean {
             val directory = installDirectory(context)
-            val lemma = File(directory, IndonesianLanguagePackPolicy.LEMMA_FILE)
-            val suggestions = File(directory, IndonesianLanguagePackPolicy.SUGGESTIONS_FILE)
-            val pinnedFiles = listOf(
-                Triple(IndonesianLanguagePackPolicy.NOTICE_FILE, IndonesianLanguagePackPolicy.NOTICE_BYTES, IndonesianLanguagePackPolicy.NOTICE_SHA256),
-                Triple(IndonesianLanguagePackPolicy.LICENSE_FILE, IndonesianLanguagePackPolicy.LICENSE_BYTES, IndonesianLanguagePackPolicy.LICENSE_SHA256),
-                Triple(IndonesianLanguagePackPolicy.MANIFEST_FILE, IndonesianLanguagePackPolicy.MANIFEST_BYTES, IndonesianLanguagePackPolicy.MANIFEST_SHA256),
-            ).map { (name, bytes, hash) -> Triple(File(directory, name), bytes, hash) }
-            if (!directory.isDirectory || pinnedFiles.any { !it.first.isFile }) return false
-            if (lemma.length() != IndonesianLanguagePackPolicy.LEMMA_BYTES || suggestions.length() != IndonesianLanguagePackPolicy.SUGGESTION_BYTES) return false
-            if (pinnedFiles.any { it.first.length() != it.second }) return false
-            val allFiles = listOf(lemma, suggestions) + pinnedFiles.map { it.first }
-            val signature = "${directory.absolutePath}:${allFiles.joinToString(":") { "${it.name}:${it.length()}:${it.lastModified()}" }}"
+            val manifest = File(directory, IndonesianLanguagePackPolicy.MANIFEST_FILE)
+            if (!directory.isDirectory || !manifest.isFile) return false
+            val manifestHash = runCatching { LanguagePackManifestPolicy.sha256(manifest.readBytes()) }.getOrNull() ?: return false
+            val files = directory.listFiles()?.filter { it.isFile }.orEmpty()
+            val signature = "${directory.absolutePath}:$manifestHash:${files.sortedBy { it.name }.joinToString(":") { "${it.name}:${it.length()}:${it.lastModified()}" }}"
             if (validatedDirectorySignature == signature) return true
             return synchronized(validationLock) {
                 if (validatedDirectorySignature == signature) return@synchronized true
-                val valid = runCatching {
-                    IndonesianLanguagePackPolicy.verifiedWords(lemma.readBytes(), IndonesianLanguagePackPolicy.LEMMA_COUNT, IndonesianLanguagePackPolicy.LEMMA_SHA256)
-                    IndonesianLanguagePackPolicy.verifiedWords(suggestions.readBytes(), IndonesianLanguagePackPolicy.SUGGESTION_COUNT, IndonesianLanguagePackPolicy.SUGGESTION_SHA256)
-                    pinnedFiles.forEach { (file, bytes, hash) ->
-                        require(IndonesianLanguagePackPolicy.matchesPinnedFile(file.readBytes(), bytes, hash))
-                    }
-                    true
-                }.getOrDefault(false)
+                val valid = runCatching { validateInstalledDirectory(directory); true }.getOrDefault(false)
                 if (valid) validatedDirectorySignature = signature
                 valid
+            }
+        }
+
+        private fun validateInstalledDirectory(directory: File) {
+            val manifestBytes = File(directory, IndonesianLanguagePackPolicy.MANIFEST_FILE).readBytes()
+            val manifest = LanguagePackManifestPolicy.parse(manifestBytes, LANGUAGE_NAME, listOf(WORD_FILE_NAMES))
+            require(directory.listFiles()?.map { it.name }?.toSet() == ENTRY_NAMES)
+            manifest.files.forEach { (name, spec) ->
+                LanguagePackManifestPolicy.verifyWordFile(File(directory, name).readBytes(), spec, Lang.ID)
+            }
+            SUPPORT_FILE_NAMES.filter { it != IndonesianLanguagePackPolicy.MANIFEST_FILE }.forEach { name ->
+                require(File(directory, name).isFile && File(directory, name).length() in 1..MAX_SUPPORT_FILE_BYTES)
             }
         }
 

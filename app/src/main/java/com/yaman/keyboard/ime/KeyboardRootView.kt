@@ -2332,7 +2332,11 @@ private val specialColor get() = colors.special
         }, LayoutParams(dp(44), dp(34)))
         card.addView(heading, LayoutParams(LayoutParams.MATCH_PARENT, dp(36)))
 
-        Lang.values().filterNot { it == Lang.TR || it == Lang.ID }.forEach { language ->
+        val activeOptionalIds = LanguagePackActivationPolicy.activeOptionalIds(lastPrefs.enabledKeyboardLanguages)
+        Lang.values().filter { language ->
+            if (language == Lang.TR || language == Lang.ID) language.id in activeOptionalIds
+            else language.id in lastPrefs.installedKeyboardLanguages
+        }.forEach { language ->
             val selected = language.id in lastPrefs.enabledKeyboardLanguages
             val isDefault = language.id == lastPrefs.defaultLanguage
             val row = LinearLayout(context).apply {
@@ -2382,10 +2386,11 @@ private val specialColor get() = colors.special
             setPadding(dp(8), dp(7), dp(8), dp(8))
             background = roundedStroke(keyColor, 14, withAlpha(textColor, 20), dp(1))
         }
-        card.addView(
+        val otherIds = LanguagePackActivationPolicy.otherLanguageIds(lastPrefs.enabledKeyboardLanguages)
+        if (Lang.TR.id in otherIds) card.addView(
             otherLanguageRow(
                 language = Lang.TR,
-                enabled = Lang.TR.id in lastPrefs.enabledKeyboardLanguages,
+                enabled = false,
                 defaultLanguage = lastPrefs.defaultLanguage == Lang.TR.id,
                 installed = turkishLanguagePackStatus == TurkishLanguagePackStatus.INSTALLED,
                 downloading = turkishLanguagePackStatus == TurkishLanguagePackStatus.DOWNLOADING,
@@ -2394,10 +2399,10 @@ private val specialColor get() = colors.special
             LayoutParams(LayoutParams.MATCH_PARENT, dp(48)),
         )
         // Keep the optional Indonesian choice immediately below Turkish in the languages list.
-        card.addView(
+        if (Lang.ID.id in otherIds) card.addView(
             otherLanguageRow(
                 language = Lang.ID,
-                enabled = Lang.ID.id in lastPrefs.enabledKeyboardLanguages,
+                enabled = false,
                 defaultLanguage = lastPrefs.defaultLanguage == Lang.ID.id,
                 installed = indonesianLanguagePackStatus == IndonesianLanguagePackStatus.INSTALLED,
                 downloading = indonesianLanguagePackStatus == IndonesianLanguagePackStatus.DOWNLOADING,
@@ -2407,6 +2412,7 @@ private val specialColor get() = colors.special
         )
         listOf(Lang.TR, Lang.ID).forEach { language ->
             val enabled = language.id in lastPrefs.enabledKeyboardLanguages
+            if (enabled) return@forEach
             val isDefault = lastPrefs.defaultLanguage == language.id
             val installed = if (language == Lang.TR) turkishLanguagePackStatus == TurkishLanguagePackStatus.INSTALLED
                 else indonesianLanguagePackStatus == IndonesianLanguagePackStatus.INSTALLED

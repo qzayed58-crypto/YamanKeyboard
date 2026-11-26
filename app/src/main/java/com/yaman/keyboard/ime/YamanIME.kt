@@ -3218,6 +3218,14 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         private const val RECENT_CONTEXT_SUGGESTIONS = 7
         private val WORD_REGEX = Regex("[\\p{L}][\\p{L}\\p{M}'’]*")
         private var active: WeakReference<YamanIME>? = null
+        fun onLanguagePackUpdated() {
+            val ime = active?.get() ?: return
+            ime.mainHandler.post {
+                if (ime.imeDestroyed) return@post
+                ime.loadSuggestionEngineInBackground()
+                ime.refresh()
+            }
+        }
         fun onMicPermissionResult(granted: Boolean) { active?.get()?.translationPermissionResult(granted) }
     }
 }

@@ -20,6 +20,9 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.Worker
 import androidx.work.WorkerParameters
+import com.yaman.keyboard.ime.IndonesianLanguagePackManager
+import com.yaman.keyboard.ime.TurkishLanguagePackManager
+import com.yaman.keyboard.ime.YamanIME
 import java.io.File
 import java.io.RandomAccessFile
 import java.net.HttpURLConnection
@@ -32,6 +35,7 @@ class UpdateWorker(context: Context, params: WorkerParameters) : Worker(context,
         val prefs = applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val manual = inputData.getBoolean(KEY_MANUAL, false)
         setStatus(applicationContext, if (manual) "checking" else "background_checking")
+        updateInstalledLanguagePacks()
         val lockFile = File(applicationContext.cacheDir, LOCK_FILE)
         try {
             RandomAccessFile(lockFile, "rw").use { raf ->
@@ -45,6 +49,23 @@ class UpdateWorker(context: Context, params: WorkerParameters) : Worker(context,
             setStatus(applicationContext, "error:${e.message ?: "check_failed"}")
             return if (runAttemptCount < 3) Result.retry() else Result.failure()
         }
+    }
+
+    private fun updateInstalledLanguagePacks() {
+        var changed = false
+        val turkish = TurkishLanguagePackManager(applicationContext) {}
+        try {
+            changed = runCatching { turkish.updateInstalledPackIfNeeded() }.getOrDefault(false) || changed
+        } finally {
+            turkish.close()
+        }
+        val indonesian = IndonesianLanguagePackManager(applicationContext) {}
+        try {
+            changed = runCatching { indonesian.updateInstalledPackIfNeeded() }.getOrDefault(false) || changed
+        } finally {
+            indonesian.close()
+        }
+        if (changed) YamanIME.onLanguagePackUpdated()
     }
 
     private fun checkForUpdate(prefs: android.content.SharedPreferences, manual: Boolean): Result {
