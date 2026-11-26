@@ -267,8 +267,16 @@ class SuggestionEngine private constructor(
                 .filter { isLearnableSuggestionWord(it, Lang.AR) }.distinct()
             val arabicNext = readNextWords(context, "next_words_ar.json")
             val corpusNext = readNextWords(context, "next_words_ar_corpus.json")
-            val turkishWords = TurkishLanguagePackManager.readInstalledSuggestions(context)
-            val indonesianWords = IndonesianLanguagePackManager.readInstalledSuggestions(context)
+            val turkishWords = mergeLanguageSuggestionWords(
+                language = Lang.TR,
+                bundledWords = readWords(context, "suggestion_words_tr.txt", emptyList()),
+                installedWords = TurkishLanguagePackManager.readInstalledSuggestions(context),
+            )
+            val indonesianWords = mergeLanguageSuggestionWords(
+                language = Lang.ID,
+                bundledWords = readWords(context, "suggestion_words_id.txt", emptyList()),
+                installedWords = IndonesianLanguagePackManager.readInstalledSuggestions(context),
+            )
             return SuggestionEngine(
                 englishWords,
                 englishNext,
@@ -457,6 +465,20 @@ internal fun isLearnableSuggestionWord(text: String, language: Lang): Boolean {
     return languageWordRegex(language).matches(word) &&
         word.codePointCount(0, word.length) in 1..40 &&
         isSuggestionLanguageText(word, language)
+}
+
+internal fun mergeLanguageSuggestionWords(
+    language: Lang,
+    bundledWords: List<String>,
+    installedWords: List<String>,
+): List<String> {
+    val seen = hashSetOf<String>()
+    return (installedWords + bundledWords).asSequence()
+        .map { it.trim() }
+        .filter { it.isNotEmpty() && isLearnableSuggestionWord(it, language) }
+        .filterNot(SharedSuggestionPolicy::containsBlockedWord)
+        .filter { seen.add(suggestionIdentityKey(it, language)) }
+        .toList()
 }
 
 private val SUGGESTION_CANDIDATE_REGEX = Regex("[\\p{L}][\\p{L}\\p{M}'’]*(?:\\s+[\\p{L}][\\p{L}\\p{M}'’]*){0,3}")
