@@ -34,7 +34,7 @@ internal class TurkishLanguagePackManager(
 
     @Synchronized
     fun download() {
-        if (status == TurkishLanguagePackStatus.DOWNLOADING) return
+        if (status == TurkishLanguagePackStatus.DOWNLOADING || status == TurkishLanguagePackStatus.DELETING) return
         if (isInstalled(appContext)) {
             publish(TurkishLanguagePackStatus.INSTALLED)
             return
@@ -50,7 +50,7 @@ internal class TurkishLanguagePackManager(
 
     /** Runs from the connected-network update worker; already active languages stay available. */
     fun updateInstalledPackIfNeeded(): Boolean = synchronized(installLock) {
-        if (!isInstalled(appContext)) return@synchronized false
+        if (status == TurkishLanguagePackStatus.DELETING || !isInstalled(appContext)) return@synchronized false
         val release = runCatching { LanguagePackUpdateIndex.fetch(PACK_ID) }.getOrNull() ?: return@synchronized false
         val currentManifest = File(installDirectory(appContext), TurkishLanguagePackPolicy.MANIFEST_FILE)
         val currentHash = runCatching { LanguagePackManifestPolicy.sha256(currentManifest.readBytes()) }.getOrNull()
@@ -64,19 +64,37 @@ internal class TurkishLanguagePackManager(
 
     /** Deletes only the downloaded local data; callers must first ensure Turkish is inactive. */
     @Synchronized
-    fun deleteDownloadedPack(): Boolean = synchronized(installLock) {
-        if (status == TurkishLanguagePackStatus.DOWNLOADING) return@synchronized false
-        val destination = installDirectory(appContext)
-        val backups = destination.parentFile?.listFiles()
-            ?.filter { it.isDirectory && it.name.startsWith("turkish-pack-backup-") }
-            .orEmpty()
-        val removed = (listOf(destination) + backups).all { !it.exists() || it.deleteRecursively() }
-        invalidateValidationCache()
-        publish(if (removed) TurkishLanguagePackStatus.NOT_DOWNLOADED else TurkishLanguagePackStatus.FAILED)
-        removed
+    fun deleteDownloadedPack(onComplete: (Boolean) -> Unit = {}): Boolean {
+        if (status == TurkishLanguagePackStatus.DOWNLOADING || status == TurkishLanguagePackStatus.DELETING) return false
+        publish(TurkishLanguagePackStatus.DELETING)
+        executor.execute {
+            val removed = synchronized(installLock) {
+                val destination = installDirectory(appContext)
+                val artifacts = destination.parentFile?.listFiles()
+                    ?.filter { candidate ->
+                        candidate.name.startsWith("turkish-pack-backup-") ||
+                            candidate.name.startsWith("turkish-pack-staging-") ||
+                            candidate.name.startsWith("turkish-pack-download")
+                    }
+                    .orEmpty()
+                val deleted = (listOf(destination) + artifacts).distinct().all { !it.exists() || it.deleteRecursively() }
+                invalidateValidationCache()
+                deleted
+            }
+            val nextStatus = when {
+                removed -> TurkishLanguagePackStatus.NOT_DOWNLOADED
+                isInstalled(appContext) -> TurkishLanguagePackStatus.INSTALLED
+                else -> TurkishLanguagePackStatus.FAILED
+            }
+            runCatching { onComplete(removed) }
+            publish(nextStatus)
+        }
+        return true
     }
 
-    fun close() = executor.shutdownNow()
+    fun close() {
+        if (status == TurkishLanguagePackStatus.DELETING) executor.shutdown() else executor.shutdownNow()
+    }
 
     private fun publish(next: TurkishLanguagePackStatus) {
         status = next

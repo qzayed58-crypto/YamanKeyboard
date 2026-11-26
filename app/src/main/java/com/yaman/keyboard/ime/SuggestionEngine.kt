@@ -236,6 +236,18 @@ class SuggestionEngine private constructor(
 
         fun load(context: Context): SuggestionEngine = load(context, ArabicDialectSuggestions.load(context))
 
+        /** Load the standard English and Arabic vocabularies first while heavier indexes initialize. */
+        internal fun loadInitialWarmup(context: Context): SuggestionEngine = SuggestionEngine(
+            englishWords = readWords(context, "suggestion_words.txt", listOf("the", "to", "and", "of", "a", "in", "i", "is", "for", "that", "you", "it")),
+            englishNextWords = readNextWords(context, "next_words.json"),
+            arabicWords = readWords(
+                context,
+                "suggestion_words_ar.txt",
+                listOf("أنا", "هو", "هي", "نحن", "هذا", "هذه", "كيف", "ماذا", "هل", "من", "نعم", "لا"),
+            ).filter { isSuggestionLanguageText(it, Lang.AR) },
+            arabicNextWords = readNextWords(context, "next_words_ar.json"),
+        )
+
         internal fun load(
             context: Context,
             arabicDialectSuggestions: ArabicDialectSuggestions,

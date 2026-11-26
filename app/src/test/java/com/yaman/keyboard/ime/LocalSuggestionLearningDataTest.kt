@@ -83,4 +83,28 @@ class LocalSuggestionLearningDataTest {
         assertTrue(learning.nextWords.containsKey("^ hello"))
         assertTrue(learning.nextWords.containsKey("hello"))
     }
+
+    @Test fun clearOnlyEmptiesTheMapsOwnedByThatLanguage() {
+        val turkish = LocalSuggestionLearningData(
+            language = Lang.TR,
+            words = linkedMapOf("merhaba" to 2),
+            nextWords = linkedMapOf("selam" to linkedMapOf("merhaba" to 1)),
+            recentNextWords = linkedMapOf("~" to mutableListOf("merhaba")),
+        )
+        val indonesian = LocalSuggestionLearningData(
+            language = Lang.ID,
+            words = linkedMapOf("halo" to 3),
+            nextWords = linkedMapOf("apa" to linkedMapOf("kabar" to 2)),
+            recentNextWords = linkedMapOf("~" to mutableListOf("halo")),
+        )
+
+        turkish.clear()
+
+        assertTrue(turkish.words.isEmpty())
+        assertTrue(turkish.nextWords.isEmpty())
+        assertTrue(turkish.recentNextWords.isEmpty())
+        assertEquals(mapOf("halo" to 3), indonesian.words)
+        assertEquals(mapOf("apa" to mapOf("kabar" to 2)), indonesian.nextWords)
+        assertEquals(listOf("halo"), indonesian.recentWords)
+    }
 }

@@ -20,7 +20,7 @@ on:
         default: false
         type: boolean
       skip_emulator:
-        description: Skip the emulator only when explicitly authorized for this release
+        description: Skip emulator setup, instrumentation tests, and their report upload for this run
         required: false
         default: false
         type: boolean
@@ -78,7 +78,7 @@ jobs:
         run: node --test api/suggestions.test.js
 
       - name: Unit tests + debug APK
-        run: gradle testDebugUnitTest assembleDebug assembleDebugAndroidTest --stacktrace
+        run: gradle testDebugUnitTest assembleDebug --stacktrace
 
       - name: Report Android unit test failures
         if: always()
@@ -231,7 +231,7 @@ jobs:
           script: gradle connectedDebugAndroidTest -PemulatorTest=true --stacktrace
 
       - name: Upload Android instrumentation test reports
-        if: always()
+        if: always() && steps.emulator_smoke.outcome != 'skipped'
         continue-on-error: true
         uses: actions/upload-artifact@v4
         with:

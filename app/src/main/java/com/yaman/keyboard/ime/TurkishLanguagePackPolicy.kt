@@ -5,6 +5,7 @@ import java.security.MessageDigest
 internal enum class TurkishLanguagePackStatus {
     NOT_DOWNLOADED,
     DOWNLOADING,
+    DELETING,
     INSTALLED,
     FAILED,
 }

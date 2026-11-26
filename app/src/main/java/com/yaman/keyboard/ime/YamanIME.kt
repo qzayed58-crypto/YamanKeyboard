@@ -150,7 +150,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         TurkishLanguagePackManager(this) { status ->
             mainHandler.post {
                 if (imeDestroyed) return@post
-                if (status == TurkishLanguagePackStatus.INSTALLED || status == TurkishLanguagePackStatus.NOT_DOWNLOADED) {
+                if (status == TurkishLanguagePackStatus.INSTALLED) {
                     refresh()
                     loadSuggestionEngineInBackground()
                 } else {
@@ -164,7 +164,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         IndonesianLanguagePackManager(this) { status ->
             mainHandler.post {
                 if (imeDestroyed) return@post
-                if (status == IndonesianLanguagePackStatus.INSTALLED || status == IndonesianLanguagePackStatus.NOT_DOWNLOADED) {
+                if (status == IndonesianLanguagePackStatus.INSTALLED) {
                     refresh()
                     loadSuggestionEngineInBackground()
                 } else {
@@ -216,6 +216,10 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             priority = (Thread.NORM_PRIORITY - 1).coerceAtLeast(Thread.MIN_PRIORITY)
         }
     }
+    private val suggestionEngineLoadLock = Any()
+    private var suggestionEngineLoadInProgress = false
+    private var suggestionEngineReloadRequested = false
+    private var suggestionEngineLoadFailures = 0
     private var skipNextCompletedWordAfterShortcut = false
     private val prefs get() = KeyboardPreferences.read(this)
     private val localPrefs by lazy { getSharedPreferences(KeyboardPreferences.FILE, Context.MODE_PRIVATE) }
@@ -292,22 +296,81 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     }
 
     private fun loadSuggestionEngineInBackground() {
-        suggestionEngineLoadExecutor.execute {
-            val corpus = ArabicDialectSuggestions.load(this).also { it.prepareForKeyboard() }
-            val engine = SuggestionEngine.load(this, corpus)
-            mainHandler.post {
-                if (imeDestroyed) return@post
-                synchronized(YamanSync.identityLock) {
-                    arabicDialectSuggestions = corpus
-                    suggestionEngine = engine
-                    dialectCorpusReady = true
-                    arabicDialectProfile.clear()
-                    favoriteArabicPhrases.clear()
-                    loadArabicDialectLearning()
-                }
-                refresh()
+        val shouldStart = synchronized(suggestionEngineLoadLock) {
+            if (suggestionEngineLoadInProgress) {
+                suggestionEngineReloadRequested = true
+                false
+            } else {
+                suggestionEngineLoadInProgress = true
+                true
             }
         }
+        if (!shouldStart) return
+        suggestionEngineLoadExecutor.execute { runSuggestionEngineLoadPasses() }
+    }
+
+    private fun runSuggestionEngineLoadPasses() {
+        var loadAgain: Boolean
+        do {
+            synchronized(suggestionEngineLoadLock) { suggestionEngineReloadRequested = false }
+            if (suggestionEngine == null) {
+                val warmup = try {
+                    SuggestionEngine.loadInitialWarmup(this)
+                } catch (failure: Exception) {
+                    android.util.Log.w("YamanIME", "Could not prepare the initial suggestion warm-up", failure)
+                    null
+                }
+                if (warmup != null) {
+                    mainHandler.post {
+                        if (imeDestroyed) return@post
+                        if (suggestionEngine == null) {
+                            suggestionEngine = warmup
+                            refresh()
+                        }
+                    }
+                }
+            }
+
+            try {
+                val corpus = ArabicDialectSuggestions.load(this).also { it.prepareForKeyboard() }
+                val engine = SuggestionEngine.load(this, corpus)
+                mainHandler.post {
+                    if (imeDestroyed) return@post
+                    synchronized(YamanSync.identityLock) {
+                        arabicDialectSuggestions = corpus
+                        suggestionEngine = engine
+                        dialectCorpusReady = true
+                        arabicDialectProfile.clear()
+                        favoriteArabicPhrases.clear()
+                        loadArabicDialectLearning()
+                    }
+                    suggestionEngineLoadFailures = 0
+                    refresh()
+                }
+            } catch (failure: Exception) {
+                android.util.Log.e("YamanIME", "Suggestion engine initialization failed", failure)
+                mainHandler.post {
+                    if (imeDestroyed) return@post
+                    refresh()
+                    if (suggestionEngineLoadFailures < 1) {
+                        suggestionEngineLoadFailures += 1
+                        mainHandler.postDelayed({
+                            if (!imeDestroyed) loadSuggestionEngineInBackground()
+                        }, 750L)
+                    }
+                }
+            }
+
+            loadAgain = synchronized(suggestionEngineLoadLock) {
+                if (suggestionEngineReloadRequested && !imeDestroyed) {
+                    suggestionEngineReloadRequested = false
+                    true
+                } else {
+                    suggestionEngineLoadInProgress = false
+                    false
+                }
+            }
+        } while (loadAgain)
     }
 
     override fun onCreateInputView(): View = KeyboardRootView(this, this).also { root = it; refresh() }
@@ -1376,7 +1439,8 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
 
     private fun setTurkishLanguageEnabled(enabled: Boolean) {
         val current = prefs
-        if (enabled && Lang.TR.id !in current.installedKeyboardLanguages) return
+        if (enabled && (turkishPackManager.status == TurkishLanguagePackStatus.DELETING ||
+                Lang.TR.id !in current.installedKeyboardLanguages)) return
         if (!enabled && current.defaultLanguage == Lang.TR.id) return
         val updated = KeyboardLanguagePolicy.toggleEnabled(
             enabled = current.enabledKeyboardLanguages,
@@ -1397,16 +1461,29 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     }
 
     private fun deleteTurkishLanguagePack() {
-        if (Lang.TR.id in prefs.enabledKeyboardLanguages || turkishPackManager.status == TurkishLanguagePackStatus.DOWNLOADING) return
-        if (!turkishPackManager.deleteDownloadedPack()) {
+        if (Lang.TR.id in prefs.enabledKeyboardLanguages || turkishPackManager.status in setOf(
+                TurkishLanguagePackStatus.DOWNLOADING, TurkishLanguagePackStatus.DELETING,
+            )) return
+        val scheduled = turkishPackManager.deleteDownloadedPack { removed ->
+            mainHandler.post {
+                if (removed) clearLanguageLearningData(Lang.TR)
+                if (imeDestroyed) return@post
+                if (!removed) {
+                    Toast.makeText(this, if (prefs.appLanguage == "ar") "تعذّر حذف تنزيل التركية." else "Could not delete the Turkish download.", Toast.LENGTH_SHORT).show()
+                }
+                refresh()
+                if (removed) loadSuggestionEngineInBackground()
+            }
+        }
+        if (!scheduled) {
             Toast.makeText(this, if (prefs.appLanguage == "ar") "تعذّر حذف تنزيل التركية." else "Could not delete the Turkish download.", Toast.LENGTH_SHORT).show()
         }
-        refresh()
     }
 
     private fun setIndonesianLanguageEnabled(enabled: Boolean) {
         val current = prefs
-        if (enabled && Lang.ID.id !in current.installedKeyboardLanguages) return
+        if (enabled && (indonesianPackManager.status == IndonesianLanguagePackStatus.DELETING ||
+                Lang.ID.id !in current.installedKeyboardLanguages)) return
         if (!enabled && current.defaultLanguage == Lang.ID.id) return
         val updated = KeyboardLanguagePolicy.toggleEnabled(
             enabled = current.enabledKeyboardLanguages,
@@ -1427,16 +1504,45 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     }
 
     private fun deleteIndonesianLanguagePack() {
-        if (Lang.ID.id in prefs.enabledKeyboardLanguages || indonesianPackManager.status == IndonesianLanguagePackStatus.DOWNLOADING) return
-        if (!indonesianPackManager.deleteDownloadedPack()) {
+        if (Lang.ID.id in prefs.enabledKeyboardLanguages || indonesianPackManager.status in setOf(
+                IndonesianLanguagePackStatus.DOWNLOADING, IndonesianLanguagePackStatus.DELETING,
+            )) return
+        val scheduled = indonesianPackManager.deleteDownloadedPack { removed ->
+            mainHandler.post {
+                if (removed) clearLanguageLearningData(Lang.ID)
+                if (imeDestroyed) return@post
+                if (!removed) {
+                    Toast.makeText(this, if (prefs.appLanguage == "ar") "تعذّر حذف تنزيل الإندونيسية." else "Could not delete the Indonesian download.", Toast.LENGTH_SHORT).show()
+                }
+                refresh()
+                if (removed) loadSuggestionEngineInBackground()
+            }
+        }
+        if (!scheduled) {
             Toast.makeText(this, if (prefs.appLanguage == "ar") "تعذّر حذف تنزيل الإندونيسية." else "Could not delete the Indonesian download.", Toast.LENGTH_SHORT).show()
         }
-        refresh()
+    }
+
+    private fun clearLanguageLearningData(language: Lang) = synchronized(YamanSync.identityLock) {
+        suggestionLearningByLanguage.getValue(language).clear()
+        learnedEmojiContextsByLanguage.getValue(language).clear()
+        localPrefs.edit()
+            .remove("learned_words_${language.id}")
+            .remove("learned_next_words_${language.id}")
+            .remove("learned_recent_next_words_${language.id}")
+            .remove("learned_emoji_contexts_${language.id}")
+            .apply()
     }
 
     private fun refresh() {
         val v = root ?: return
         val current = prefs
+        if (lang.id !in current.installedKeyboardLanguages) {
+            lang = Lang.fromId(current.defaultLanguage)
+            symbols = false
+            shift = ShiftState.OFF
+            autoCap()
+        }
         val layout = if (symbols) KeyboardLayouts.symbolsFor(lang, symbolPage, symbolShifted) else lang.layout
         val exclusionPolicy = ArabicWordExclusionPolicyProvider.current()
         val candidates = exclusionPolicy.filterSuggestions(

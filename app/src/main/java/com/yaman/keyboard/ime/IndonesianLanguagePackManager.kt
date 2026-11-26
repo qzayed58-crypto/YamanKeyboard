@@ -34,7 +34,7 @@ internal class IndonesianLanguagePackManager(
 
     @Synchronized
     fun download() {
-        if (status == IndonesianLanguagePackStatus.DOWNLOADING) return
+        if (status == IndonesianLanguagePackStatus.DOWNLOADING || status == IndonesianLanguagePackStatus.DELETING) return
         if (isInstalled(appContext)) {
             publish(IndonesianLanguagePackStatus.INSTALLED)
             return
@@ -50,7 +50,7 @@ internal class IndonesianLanguagePackManager(
 
     /** Runs from the connected-network update worker and leaves the installed language active. */
     fun updateInstalledPackIfNeeded(): Boolean = synchronized(installLock) {
-        if (!isInstalled(appContext)) return@synchronized false
+        if (status == IndonesianLanguagePackStatus.DELETING || !isInstalled(appContext)) return@synchronized false
         val release = runCatching { LanguagePackUpdateIndex.fetch(PACK_ID) }.getOrNull() ?: return@synchronized false
         val currentManifest = File(installDirectory(appContext), IndonesianLanguagePackPolicy.MANIFEST_FILE)
         val currentHash = runCatching { LanguagePackManifestPolicy.sha256(currentManifest.readBytes()) }.getOrNull()
@@ -64,19 +64,37 @@ internal class IndonesianLanguagePackManager(
 
     /** Deletes only the local pack; callers must first ensure Indonesian is inactive. */
     @Synchronized
-    fun deleteDownloadedPack(): Boolean = synchronized(installLock) {
-        if (status == IndonesianLanguagePackStatus.DOWNLOADING) return@synchronized false
-        val destination = installDirectory(appContext)
-        val backups = destination.parentFile?.listFiles()
-            ?.filter { it.isDirectory && it.name.startsWith("indonesian-pack-backup-") }
-            .orEmpty()
-        val removed = (listOf(destination) + backups).all { !it.exists() || it.deleteRecursively() }
-        invalidateValidationCache()
-        publish(if (removed) IndonesianLanguagePackStatus.NOT_DOWNLOADED else IndonesianLanguagePackStatus.FAILED)
-        removed
+    fun deleteDownloadedPack(onComplete: (Boolean) -> Unit = {}): Boolean {
+        if (status == IndonesianLanguagePackStatus.DOWNLOADING || status == IndonesianLanguagePackStatus.DELETING) return false
+        publish(IndonesianLanguagePackStatus.DELETING)
+        executor.execute {
+            val removed = synchronized(installLock) {
+                val destination = installDirectory(appContext)
+                val artifacts = destination.parentFile?.listFiles()
+                    ?.filter { candidate ->
+                        candidate.name.startsWith("indonesian-pack-backup-") ||
+                            candidate.name.startsWith("indonesian-pack-staging-") ||
+                            candidate.name.startsWith("indonesian-pack-download")
+                    }
+                    .orEmpty()
+                val deleted = (listOf(destination) + artifacts).distinct().all { !it.exists() || it.deleteRecursively() }
+                invalidateValidationCache()
+                deleted
+            }
+            val nextStatus = when {
+                removed -> IndonesianLanguagePackStatus.NOT_DOWNLOADED
+                isInstalled(appContext) -> IndonesianLanguagePackStatus.INSTALLED
+                else -> IndonesianLanguagePackStatus.FAILED
+            }
+            runCatching { onComplete(removed) }
+            publish(nextStatus)
+        }
+        return true
     }
 
-    fun close() = executor.shutdownNow()
+    fun close() {
+        if (status == IndonesianLanguagePackStatus.DELETING) executor.shutdown() else executor.shutdownNow()
+    }
 
     private fun publish(next: IndonesianLanguagePackStatus) {
         status = next

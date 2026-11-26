@@ -1,6 +1,5 @@
 package com.yaman.keyboard.ime
 
-import android.app.AlertDialog
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -9,6 +8,7 @@ import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Rect
 import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Handler
@@ -291,6 +291,7 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
     private var shortcutEditorError = ""
     private var shortcutEditorInputFocused = false
     private var pendingShortcutDelete: ShortcutEntry? = null
+    private var languagePackDeletionPopup: PopupWindow? = null
     private var activeShortcutLanguage = "en"
     private var activeShortcutLetter = ""
     private var activeShortcutVariants = emptyList<String>()
@@ -2361,7 +2362,10 @@ private val specialColor get() = colors.special
                     }
                 },
             ).apply {
-                isEnabled = !isDefault && (selected || lastPrefs.enabledKeyboardLanguages.size < KeyboardLanguagePolicy.MAX_ENABLED_LANGUAGES)
+                val packDeleting = (language == Lang.TR && turkishLanguagePackStatus == TurkishLanguagePackStatus.DELETING) ||
+                    (language == Lang.ID && indonesianLanguagePackStatus == IndonesianLanguagePackStatus.DELETING)
+                isEnabled = !packDeleting && !isDefault &&
+                    (selected || lastPrefs.enabledKeyboardLanguages.size < KeyboardLanguagePolicy.MAX_ENABLED_LANGUAGES)
                 if (!isEnabled) alpha = 0.55f
             }
             row.addView(toggle, 0, LayoutParams(dp(72), dp(48)))
@@ -2396,6 +2400,7 @@ private val specialColor get() = colors.special
                 defaultLanguage = lastPrefs.defaultLanguage == Lang.TR.id,
                 installed = turkishLanguagePackStatus == TurkishLanguagePackStatus.INSTALLED,
                 downloading = turkishLanguagePackStatus == TurkishLanguagePackStatus.DOWNLOADING,
+                deleting = turkishLanguagePackStatus == TurkishLanguagePackStatus.DELETING,
                 failed = turkishLanguagePackStatus == TurkishLanguagePackStatus.FAILED,
             ),
             LayoutParams(LayoutParams.MATCH_PARENT, dp(48)),
@@ -2408,6 +2413,7 @@ private val specialColor get() = colors.special
                 defaultLanguage = lastPrefs.defaultLanguage == Lang.ID.id,
                 installed = indonesianLanguagePackStatus == IndonesianLanguagePackStatus.INSTALLED,
                 downloading = indonesianLanguagePackStatus == IndonesianLanguagePackStatus.DOWNLOADING,
+                deleting = indonesianLanguagePackStatus == IndonesianLanguagePackStatus.DELETING,
                 failed = indonesianLanguagePackStatus == IndonesianLanguagePackStatus.FAILED,
             ),
             LayoutParams(LayoutParams.MATCH_PARENT, dp(48)),
@@ -2464,6 +2470,7 @@ private val specialColor get() = colors.special
         defaultLanguage: Boolean,
         installed: Boolean,
         downloading: Boolean,
+        deleting: Boolean,
         failed: Boolean,
     ): View {
         val turkish = language == Lang.TR
@@ -2505,15 +2512,16 @@ private val specialColor get() = colors.special
         } else {
             val statusText = when {
                 downloading -> label("جارٍ التنزيل…", "Downloading…")
+                deleting -> label("جارٍ الحذف…", "Deleting…")
                 failed -> label("تعذّر التنزيل", "Download failed")
                 else -> label("غير منزّلة", "Not downloaded")
             }
             val actionText = when {
-                downloading -> "…"
+                downloading || deleting -> "…"
                 failed -> label("إعادة", "Retry")
                 else -> label("تنزيل", "Download")
             }
-            val action = if (downloading) actionButton(actionText, specialColor, mutedColor) {}.apply {
+            val action = if (downloading || deleting) actionButton(actionText, specialColor, mutedColor) {}.apply {
                 isEnabled = false
                 alpha = 0.7f
             } else languageAddButton(actionText) {
@@ -2583,18 +2591,61 @@ private val specialColor get() = colors.special
     }
 
     private fun confirmLanguagePackDeletion(language: Lang, actionPrefix: String) {
+        languagePackDeletionPopup?.dismiss()
         val name = if (language == Lang.TR) label("التركية", "Turkish") else label("الإندونيسية", "Indonesian")
-        AlertDialog.Builder(context)
-            .setTitle(label("حذف تنزيل $name؟", "Delete $name download?"))
-            .setMessage(label(
-                "سيُحذف ملف اللغة من هذا الجهاز فقط. سيبقى خيار $name ظاهرًا ويمكن تنزيلها لاحقًا.",
-                "This removes the language files from this device only. $name will remain listed and can be downloaded again later.",
-            ))
-            .setNegativeButton(label("إلغاء", "Cancel"), null)
-            .setPositiveButton(label("حذف التنزيل", "Delete download")) { _, _ ->
-                listener.onUiAction("${actionPrefix}_pack_delete")
-            }
-            .show()
+        val content = LinearLayout(context).apply {
+            orientation = VERTICAL
+            layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+            setPadding(dp(18), dp(16), dp(18), dp(14))
+            background = roundedStroke(panelColor, 16, withAlpha(textColor, 48), dp(1))
+            elevation = dp(16).toFloat()
+            isClickable = true
+        }
+        content.addView(title(label("حذف تنزيل $name؟", "Delete $name download?")).apply {
+            textSize = 16f
+            typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            gravity = if (isArabic) Gravity.RIGHT or Gravity.CENTER_VERTICAL else Gravity.LEFT or Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, dp(8))
+        }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        content.addView(title(label(
+            "سيُحذف ملف اللغة وسياقاتها المحفوظة على هذا الجهاز فقط. سيبقى خيار $name ظاهرًا ويمكن تنزيلها لاحقًا.",
+            "This removes the language files and its saved learning contexts from this device only. $name will remain listed and can be downloaded again later.",
+        )).apply {
+            textSize = 13f
+            gravity = if (isArabic) Gravity.RIGHT or Gravity.CENTER_VERTICAL else Gravity.LEFT or Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, dp(12))
+        }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+
+        val actions = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            gravity = Gravity.LEFT or Gravity.CENTER_VERTICAL
+        }
+        val popup = PopupWindow(
+            content,
+            minOf(dp(340), (width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels) - dp(32)).coerceAtLeast(dp(240)),
+            LayoutParams.WRAP_CONTENT,
+            false,
+        ).apply {
+            isTouchable = true
+            isFocusable = false
+            isOutsideTouchable = true
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            elevation = dp(16).toFloat()
+            setOnDismissListener { if (languagePackDeletionPopup === this) languagePackDeletionPopup = null }
+        }
+        val cancel = actionButton(label("إلغاء", "Cancel"), keyColor, textColor) {
+            popup.dismiss()
+        }
+        val confirm = actionButton(label("حذف التنزيل", "Delete download"), Color.rgb(179, 38, 30), Color.WHITE) {
+            popup.dismiss()
+            listener.onUiAction("${actionPrefix}_pack_delete")
+        }
+        actions.addView(cancel, LayoutParams(dp(104), dp(40)).apply { rightMargin = dp(8) })
+        actions.addView(confirm, LayoutParams(dp(128), dp(40)))
+        content.addView(actions, LayoutParams(LayoutParams.MATCH_PARENT, dp(42)))
+        languagePackDeletionPopup = popup
+        popup.showAtLocation(this, Gravity.CENTER, 0, 0)
     }
 
     private fun settingCard(item: SettingCard): View {
@@ -4573,6 +4624,8 @@ private val specialColor get() = colors.special
 
     override fun onDetachedFromWindow() {
         dismissLetterShortcutPopup()
+        languagePackDeletionPopup?.dismiss()
+        languagePackDeletionPopup = null
         googleSearchPanel?.destroy()
         googleSearchPanel = null
         googleSearchBody = null

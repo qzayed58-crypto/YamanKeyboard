@@ -90,6 +90,19 @@ class SuggestionEngineTest {
         assertFalse(isLearnableSuggestionWord("a", Lang.AR))
     }
 
+    @Test fun indonesianDictionarySuggestionsKeepSourceOrderAndAcceptHyphenatedForms() {
+        val indonesian = SuggestionEngine.defaultForTests(
+            indonesianWords = listOf("anak-beranak", "anak", "anakan"),
+        )
+        assertEquals(
+            listOf("Anak-beranak", "Anak", "Anakan"),
+            indonesian.suggest(prefix = "Ana", beforeWord = "", language = Lang.ID, maxSuggestions = 3),
+        )
+        assertTrue(isLearnableSuggestionWord("anak-beranak", Lang.ID))
+        assertFalse(isLearnableSuggestionWord("anak--beranak", Lang.ID))
+        assertFalse(isLearnableSuggestionWord("anak-beranak", Lang.EN))
+    }
+
     @Test fun arabicContextReturnsFourCommonFollowingWords() {
         val result = engine.suggest("", "أنا", enabled = false, language = Lang.AR)
         assertEquals(4, result.size)
