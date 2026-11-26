@@ -129,7 +129,7 @@ class SuggestionEngineTest {
         val recent = mapOf(
             "السلام" to listOf("عليكم"),
             "عليكم" to listOf("ورحمة"),
-            "رحمة" to listOf("الله"),
+            "ورحمة" to listOf("الله"),
             "الله" to listOf("وبركاته"),
         )
         val contexts = listOf("السلام", "السلام عليكم", "السلام عليكم ورحمة", "السلام عليكم ورحمة الله")
@@ -144,7 +144,13 @@ class SuggestionEngineTest {
                 learnedRecentNextWords = recent,
                 maxSuggestions = 4,
             )
-            assertTrue("No direct continuation for '$context': $result", result.isNotEmpty())
+            val contextWords = suggestionContextWords(context, Lang.AR)
+            val directContextKey = contextWords.lastOrNull()?.let { contextKey(listOf(it), Lang.AR) }
+            val directCandidates = directContextKey?.let { recent[it] }
+            assertTrue(
+                "No direct continuation for '$context': $result; tokens=$contextWords key=$directContextKey recent=$directCandidates expectedValid=${isLearnableSuggestionWord(expected, Lang.AR)}",
+                result.isNotEmpty(),
+            )
             assertEquals("Wrong direct continuation after '$context': $result", expected, result.first())
             assertTrue(result.size <= 4)
         }

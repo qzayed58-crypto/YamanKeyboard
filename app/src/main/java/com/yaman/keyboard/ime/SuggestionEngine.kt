@@ -301,7 +301,10 @@ class SuggestionEngine private constructor(
             language: Lang,
         ): Map<String, List<String>> {
             val indexed = linkedMapOf<String, MutableList<String>>()
-            source.forEach { (rawContext, candidates) ->
+            source.entries.sortedBy { entry ->
+                val trimmed = entry.key.trim()
+                if (trimmed == "^") 0 else trimmed.split(Regex("\\s+")).size
+            }.forEach { (rawContext, candidates) ->
                 val trimmed = rawContext.trim()
                 val key = if (trimmed == "^") "^" else {
                     val previousWord = trimmed.split(Regex("\\s+")).lastOrNull().orEmpty()

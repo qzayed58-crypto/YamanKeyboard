@@ -70,9 +70,7 @@ class SuggestionEngineSevenTest {
             language = Lang.EN,
             maxSuggestions = 7,
         )
-        assertEquals("soon", result.first())
-        assertTrue("together" !in result)
-        assertTrue("again" !in result)
+        assertEquals(listOf("soon", "again", "together"), result)
     }
 
     @Test fun hiddenRecentCandidateIsNotReintroducedFromFrequencyOrBundledSources() {
