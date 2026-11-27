@@ -14,11 +14,13 @@ SOURCE = ROOT / "tools/data/arabic_suggestions_expanded.txt.gz"
 CONTEXT_SOURCE = ROOT / "app/src/main/assets/suggestion_words_ar_corpus.txt"
 ARTICLE_EXPANSION = ROOT / "tools/data/arabic_article_vocabulary_expansion.txt.gz"
 EXPECTED_SOURCE_ENTRIES = 18_758
-EXPECTED_BASE_ENTRIES = 19_070
+RAW_BASE_ENTRIES = 19_070
+EXPECTED_BASE_ENTRIES = 19_066
+EXPECTED_BASE_DUPLICATES_REMOVED = 4
 EXPECTED_CONTEXT_MIGRATIONS = 12_080
 EXPECTED_ARTICLE_ENTRIES = 10_000
 EXPECTED_TOTAL_ENTRIES = EXPECTED_BASE_ENTRIES + EXPECTED_CONTEXT_MIGRATIONS + EXPECTED_ARTICLE_ENTRIES
-BASE_ASSET_SHA256 = "367c66070d2d2c64600ed486f82623007affebb1ded296b6243e577913c45eb8"
+BASE_ASSET_SHA256 = "a226b96a4e893713d7302440f56d9cfb89af31d09f970f369a44ed843eebafc0"
 
 
 class ArabicSuggestionAssetTest(unittest.TestCase):
@@ -59,13 +61,18 @@ class ArabicSuggestionAssetTest(unittest.TestCase):
             result.append(surface)
         return result
 
-    def test_original_entries_and_order_are_preserved_before_additions(self) -> None:
+    def test_base_keeps_first_occurrences_and_all_source_identities(self) -> None:
         self.assertEqual(EXPECTED_SOURCE_ENTRIES, len(self.source_words))
         self.assertEqual(EXPECTED_SOURCE_ENTRIES, len(set(self.source_words)))
-        self.assertGreaterEqual(len(self.asset_words), EXPECTED_BASE_ENTRIES)
-        self.assertEqual(self.source_words, self.asset_words[EXPECTED_BASE_ENTRIES - EXPECTED_SOURCE_ENTRIES:EXPECTED_BASE_ENTRIES])
-        original_prefix = ("\n".join(self.asset_words[:EXPECTED_BASE_ENTRIES]) + "\n").encode("utf-8")
-        self.assertEqual(BASE_ASSET_SHA256, hashlib.sha256(original_prefix).hexdigest())
+        self.assertEqual(RAW_BASE_ENTRIES - EXPECTED_BASE_ENTRIES, EXPECTED_BASE_DUPLICATES_REMOVED)
+        base = self.asset_words[:EXPECTED_BASE_ENTRIES]
+        identities = [self.normalize(word) for word in base]
+        self.assertEqual(EXPECTED_BASE_ENTRIES, len(base))
+        self.assertEqual(len(base), len(set(identities)))
+        source_identities = {self.normalize(word) for word in self.source_words}
+        self.assertTrue(source_identities.issubset(set(identities)))
+        prefix = ("\n".join(base) + "\n").encode("utf-8")
+        self.assertEqual(BASE_ASSET_SHA256, hashlib.sha256(prefix).hexdigest())
         self.assertTrue(self.asset_bytes.endswith(b"\n"))
 
     def test_all_useful_context_forms_are_migrated_in_source_order(self) -> None:
@@ -80,8 +87,10 @@ class ArabicSuggestionAssetTest(unittest.TestCase):
         self.assertEqual(self.article_words, self.asset_words[-EXPECTED_ARTICLE_ENTRIES:])
         self.assertEqual(EXPECTED_TOTAL_ENTRIES, len(self.asset_words))
         self.assertEqual(len(self.asset_words), len(set(self.asset_words)))
-        old_identities = {self.normalize(word) for word in self.asset_words[:EXPECTED_BASE_ENTRIES + EXPECTED_CONTEXT_MIGRATIONS]}
-        article_identities = [self.normalize(word) for word in self.article_words]
+        identities = [self.normalize(word) for word in self.asset_words]
+        self.assertEqual(len(self.asset_words), len(set(identities)))
+        old_identities = set(identities[:-EXPECTED_ARTICLE_ENTRIES])
+        article_identities = identities[-EXPECTED_ARTICLE_ENTRIES:]
         self.assertEqual(len(article_identities), len(set(article_identities)))
         self.assertTrue(old_identities.isdisjoint(article_identities))
 

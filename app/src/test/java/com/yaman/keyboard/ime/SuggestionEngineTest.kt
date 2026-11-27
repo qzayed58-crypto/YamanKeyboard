@@ -60,6 +60,16 @@ class SuggestionEngineTest {
         assertTrue(suggestions.all { isSuggestionCandidateForLanguage(it, Lang.ID) })
     }
 
+    @Test fun arabicDictionaryKeepsTheSameVisibleSuggestionsAfterRemovingLaterNormalizedDuplicates() {
+        val withDuplicate = SuggestionEngine.defaultForTests(arabicWords = listOf("أمان", "امان", "أمل", "أمير"))
+        val withoutDuplicate = SuggestionEngine.defaultForTests(arabicWords = listOf("أمان", "أمل", "أمير"))
+        val before = withDuplicate.suggest("ا", "", enabled = false, language = Lang.AR, maxSuggestions = 7)
+        val after = withoutDuplicate.suggest("ا", "", enabled = false, language = Lang.AR, maxSuggestions = 7)
+
+        assertEquals(listOf("أمان", "أمل", "أمير"), before)
+        assertEquals(before, after)
+    }
+
     @Test fun englishContextSuggestsFollowingWord() {
         assertEquals("am", engine.suggest("", "I", enabled = false).first())
     }

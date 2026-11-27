@@ -8,7 +8,7 @@
   "migrated_context_entries": 12080,
   "article_new_entries": 10000,
   "new_entries": 22080,
-  "after_core_entries": 41150,
+  "after_core_entries": 41146,
   "article_prefixed_forms": 1614,
   "context_prefixed_forms": 2433,
   "forms_without_initial_al": 8386,
@@ -228,7 +228,9 @@
   ],
   "source_word_file": "tools/data/arabic_article_vocabulary_expansion.txt.gz",
   "source_word_bytes_gzip": 42114,
-  "runtime_asset_bytes": 519418,
+  "runtime_asset_bytes": 519386,
   "article_text_saved": false,
-  "source_titles_saved": false
+  "source_titles_saved": false,
+  "normalized_base_duplicates_removed": 4,
+  "unique_base_entries_after_normalization": 19066
 }

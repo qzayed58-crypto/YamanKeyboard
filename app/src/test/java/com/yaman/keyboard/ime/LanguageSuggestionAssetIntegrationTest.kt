@@ -32,6 +32,16 @@ class LanguageSuggestionAssetIntegrationTest {
     }
 
     @Test
+    fun arabicSuggestionAssetHasNoDuplicateIdentityKeys() {
+        val root = findRepositoryRoot()
+        val asset = File(root, "app/src/main/assets/suggestion_words_ar.txt").readLines(Charsets.UTF_8)
+        val identities = asset.map { suggestionIdentityKey(it, Lang.AR) }
+
+        assertEquals(41_146, asset.size)
+        assertEquals(asset.size, identities.toSet().size)
+    }
+
+    @Test
     fun bundledAndInstalledLanguageWordsMergeInOrderWithoutDuplicateIdentities() {
         val turkish = mergeLanguageSuggestionWords(
             language = Lang.TR,

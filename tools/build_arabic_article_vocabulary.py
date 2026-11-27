@@ -222,7 +222,15 @@ def build(max_per_source: int, max_article_pages_per_source: int, limit_new: int
     if current_asset[-len(legacy_source):] != legacy_source:
         raise ValueError("The existing 18,758-word article source is not the unchanged suffix; refusing to rewrite it.")
 
-    base_identities = {normalize_suggestion(word) for word in current_asset}
+    base_words: list[str] = []
+    base_identities: set[str] = set()
+    for word in current_asset:
+        identity = normalize_suggestion(word)
+        if identity in base_identities:
+            continue
+        base_identities.add(identity)
+        base_words.append(word)
+    removed_base_duplicates = len(current_asset) - len(base_words)
     blocked_words = blocklist_utils.load_blocked_word_keys()
     blocked_fragments = blocklist_utils.load_blocked_fragment_keys()
     context_source = ASSETS / "suggestion_words_ar_corpus.txt"
@@ -366,7 +374,7 @@ def build(max_per_source: int, max_article_pages_per_source: int, limit_new: int
     article_words = [surface for _, surface in ranked[:limit_new]]
 
     # Recheck final output against the live asset and local exclusion rules before
-    # writing. All existing forms and their order are preserved byte-for-byte.
+    # writing. First occurrences retain their original order; normalized later copies are dropped.
     used = set(existing_identities)
     safe_article_words: list[str] = []
     for word in article_words:
@@ -379,7 +387,7 @@ def build(max_per_source: int, max_article_pages_per_source: int, limit_new: int
         raise ValueError(f"Requested {limit_new} new article forms but only {len(safe_article_words)} passed the filters.")
     all_new_words = migrated_context_words + safe_article_words
     write_gzip_lines(expansion_path, safe_article_words)
-    asset_path.write_text("\n".join(current_asset + all_new_words) + "\n", encoding="utf-8")
+    asset_path.write_text("\n".join(base_words + all_new_words) + "\n", encoding="utf-8")
 
     article_prefixed = sum(word.startswith("ال") for word in safe_article_words)
     context_prefixed = sum(word.startswith("ال") for word in migrated_context_words)
@@ -397,7 +405,9 @@ def build(max_per_source: int, max_article_pages_per_source: int, limit_new: int
         "migrated_context_entries": len(migrated_context_words),
         "article_new_entries": len(safe_article_words),
         "new_entries": len(all_new_words),
-        "after_core_entries": len(current_asset) + len(all_new_words),
+        "normalized_base_duplicates_removed": removed_base_duplicates,
+        "unique_base_entries_after_normalization": len(base_words),
+        "after_core_entries": len(base_words) + len(all_new_words),
         "article_prefixed_forms": article_prefixed,
         "context_prefixed_forms": context_prefixed,
         "forms_without_initial_al": len(safe_article_words) - article_prefixed,
@@ -418,7 +428,7 @@ def build(max_per_source: int, max_article_pages_per_source: int, limit_new: int
     manifest_path.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(
         f"Migrated context forms: {len(migrated_context_words)}; new article forms: {len(safe_article_words)}; core asset: "
-        f"{len(current_asset)} -> {len(current_asset) + len(all_new_words)}; "
+        f"{len(current_asset)} -> {len(base_words) + len(all_new_words)}; normalized base duplicates removed: {removed_base_duplicates}; "
         f"article-prefixed forms: {article_prefixed}; compressed source: {expansion_path.stat().st_size} bytes"
     )
     return result
