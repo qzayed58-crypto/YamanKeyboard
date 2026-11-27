@@ -1,0 +1,132 @@
+{
+  "collection_time_utc": "2026-11-27T09:49:02+00:00",
+  "source_type": "originally authored Modern Standard Arabic articles; no external article text used",
+  "source_directory": "tools/data/arabic_authored_articles_batch_03",
+  "source_files": [
+    {
+      "source_file": "01-astronomy.md",
+      "topic_id": "01-astronomy",
+      "article_sections": 5,
+      "arabic_word_tokens": 4080
+    },
+    {
+      "source_file": "02-seed-banks.md",
+      "topic_id": "02-seed-banks",
+      "article_sections": 5,
+      "arabic_word_tokens": 4263
+    },
+    {
+      "source_file": "03-cartography.md",
+      "topic_id": "03-cartography",
+      "article_sections": 5,
+      "arabic_word_tokens": 4260
+    },
+    {
+      "source_file": "04-coral-reefs.md",
+      "topic_id": "04-coral-reefs",
+      "article_sections": 5,
+      "arabic_word_tokens": 4187
+    },
+    {
+      "source_file": "05-ceramics.md",
+      "topic_id": "05-ceramics",
+      "article_sections": 5,
+      "arabic_word_tokens": 4339
+    },
+    {
+      "source_file": "06-parcel-sorting.md",
+      "topic_id": "06-parcel-sorting",
+      "article_sections": 5,
+      "arabic_word_tokens": 4193
+    },
+    {
+      "source_file": "07-stage-acoustics.md",
+      "topic_id": "07-stage-acoustics",
+      "article_sections": 5,
+      "arabic_word_tokens": 4123
+    },
+    {
+      "source_file": "08-public-libraries.md",
+      "topic_id": "08-public-libraries",
+      "article_sections": 5,
+      "arabic_word_tokens": 4222
+    },
+    {
+      "source_file": "09-oasis-irrigation.md",
+      "topic_id": "09-oasis-irrigation",
+      "article_sections": 6,
+      "arabic_word_tokens": 4014
+    },
+    {
+      "source_file": "10-community-emergency.md",
+      "topic_id": "10-community-emergency",
+      "article_sections": 5,
+      "arabic_word_tokens": 4061
+    },
+    {
+      "source_file": "11-data-privacy.md",
+      "topic_id": "11-data-privacy",
+      "article_sections": 5,
+      "arabic_word_tokens": 4252
+    },
+    {
+      "source_file": "12-heritage-restoration.md",
+      "topic_id": "12-heritage-restoration",
+      "article_sections": 5,
+      "arabic_word_tokens": 4283
+    },
+    {
+      "source_file": "13-natural-dyes.md",
+      "topic_id": "13-natural-dyes",
+      "article_sections": 5,
+      "arabic_word_tokens": 4135
+    },
+    {
+      "source_file": "14-court-services.md",
+      "topic_id": "14-court-services",
+      "article_sections": 5,
+      "arabic_word_tokens": 4133
+    },
+    {
+      "source_file": "15-airport-ground-ops.md",
+      "topic_id": "15-airport-ground-ops",
+      "article_sections": 6,
+      "arabic_word_tokens": 4430
+    },
+    {
+      "source_file": "16-cooperative-governance.md",
+      "topic_id": "16-cooperative-governance",
+      "article_sections": 5,
+      "arabic_word_tokens": 4193
+    },
+    {
+      "source_file": "17-inclusive-physical-education.md",
+      "topic_id": "17-inclusive-physical-education",
+      "article_sections": 5,
+      "arabic_word_tokens": 4165
+    },
+    {
+      "source_file": "18-household-repair.md",
+      "topic_id": "18-household-repair",
+      "article_sections": 5,
+      "arabic_word_tokens": 3931
+    }
+  ],
+  "source_file_count": 18,
+  "article_section_count": 92,
+  "filtered_arabic_word_tokens": 75264,
+  "source_corpus_sha256": "facfa9d47bdfb9a9cb984e437cc4dbc81237b5ba838c030bf3e746b9d68df2d3",
+  "before_core_entries": 50083,
+  "new_entries": 296,
+  "after_core_entries": 50379,
+  "normalized_unique_new_entries": 296,
+  "source_attested_surface_forms_only": true,
+  "generated_prefix_or_article_variants": 0,
+  "source_attested_forms_with_initial_al": 57,
+  "source_attested_forms_with_initial_waw": 26,
+  "whole_word_and_fragment_filter_applied": true,
+  "article_text_in_manifest": false,
+  "batch_gzip_path": "tools/data/arabic_authored_vocabulary_expansion_batch_03.txt.gz",
+  "plain_text_review_path": "tools/data/arabic_authored_vocabulary_expansion_batch_03_review.txt",
+  "runtime_asset_bytes": 650755
+}
