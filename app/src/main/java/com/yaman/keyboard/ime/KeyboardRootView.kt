@@ -1018,7 +1018,7 @@ private val specialColor get() = colors.special
             hasInputText = suggestionsNow.isNotEmpty(),
             candidateCount = suggestionsNow.size,
             translationPanelOpen = selectedPanel == "translate",
-        ) && keyboardLayout.id in setOf("ar", "en") && (selectedPanel == null || selectedPanel == "translate")
+        ) && keyboardLayout.id in SUGGESTION_LAYOUT_IDS && (selectedPanel == null || selectedPanel == "translate")
 
     private fun expandedSuggestionMiddleWords(): List<String> {
         if (suggestionsNow.firstOrNull() == SharedSuggestionPolicy.REMINDER_PHRASE) {
@@ -1133,7 +1133,7 @@ private val specialColor get() = colors.special
         val hasSearchSuggestions = suggestionsNow.any { it.isNotBlank() }
         suggestions.visibility = if (googleSearchMode) {
             if (hasSearchSuggestions) View.VISIBLE else View.GONE
-        } else if (profanityReminderActive) View.GONE else if (aiMode) View.VISIBLE else if ((suggestionsNow.isEmpty() && !showClipboardSuggestion) || (keyboardLayout.id !in setOf("en", "ar") && !showClipboardSuggestion) || (selectedPanel != null && selectedPanel != "translate")) View.GONE else View.VISIBLE
+        } else if (profanityReminderActive) View.GONE else if (aiMode) View.VISIBLE else if ((suggestionsNow.isEmpty() && !showClipboardSuggestion) || (keyboardLayout.id !in SUGGESTION_LAYOUT_IDS && !showClipboardSuggestion) || (selectedPanel != null && selectedPanel != "translate")) View.GONE else View.VISIBLE
         if (suggestions.visibility == View.GONE) {
             val expandedDisplayed = if (!googleSearchMode && !aiMode && isExpandedSuggestionToolbarVisible()) {
                 splitSuggestionRows(suggestionsNow).expanded
@@ -1146,8 +1146,8 @@ private val specialColor get() = colors.special
         val suggestionCount = when {
             googleSearchMode -> minOf(GoogleSearchSuggestionsPolicy.TOP_ROW_COUNT, suggestionsNow.count { it.isNotBlank() })
             aiMode -> 4
-            translationSuggestionsActive || lastPrefs.sevenSuggestions || arabicSuggestions -> 4
-            else -> 3
+            translationSuggestionsActive || lastPrefs.sevenSuggestions -> 4
+            else -> defaultSuggestionCount(Lang.fromId(keyboardLayout.id))
         }
         suggestions.layoutDirection = if (arabicSuggestions || lastPrefs.sevenSuggestions) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_INHERIT
         val compactSuggestions = when {

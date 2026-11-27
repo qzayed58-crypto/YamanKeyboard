@@ -3,6 +3,11 @@ package com.yaman.keyboard.ime
 /** The shared ranked list is split into four older top suggestions and three newest middle suggestions. */
 data class SuggestionRows(val compact: List<String>, val expanded: List<String>)
 
+internal val SUGGESTION_LAYOUT_IDS = setOf(Lang.EN.id, Lang.AR.id, Lang.TR.id, Lang.ID.id)
+
+internal fun defaultSuggestionCount(language: Lang): Int =
+    if (language == Lang.AR || language == Lang.TR || language == Lang.ID) 4 else 3
+
 fun splitSuggestionRows(candidates: List<String>): SuggestionRows {
     val newestFirst = candidates.asSequence().filter { it.isNotBlank() }.distinct().take(7).toList()
     return SuggestionRows(compact = newestFirst.drop(3).take(4), expanded = newestFirst.take(3))

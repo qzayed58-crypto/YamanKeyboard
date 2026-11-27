@@ -24,6 +24,11 @@ on:
         required: false
         default: false
         type: boolean
+      instrumentation_test_class:
+        description: Optional instrumentation test class for a focused emulator run
+        required: false
+        default: ''
+        type: string
 
 concurrency:
   group: android-ci-${{ github.ref }}
@@ -216,10 +221,12 @@ jobs:
           echo "Disk available before emulator setup:"
           df -h /
 
-      - name: Google search panel emulator smoke test
+      - name: Android instrumentation emulator tests
         id: emulator_smoke
         if: github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || inputs.skip_emulator != true) && !contains(toJSON(github.event.head_commit.message), '[skip-emulator]') && !contains(github.head_ref, 'skip-emulator')
         uses: reactivecircus/android-emulator-runner@v2
+        env:
+          INSTRUMENTATION_TEST_CLASS: ${{ inputs.instrumentation_test_class }}
         with:
           api-level: 34
           target: google_apis
@@ -228,7 +235,8 @@ jobs:
           disable-animations: true
           disable-linux-hw-accel: false
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
-          script: gradle connectedDebugAndroidTest -PemulatorTest=true --stacktrace
+          script: >-
+            gradle connectedDebugAndroidTest ${INSTRUMENTATION_TEST_CLASS:+"-Pandroid.testInstrumentationRunnerArguments.class=${INSTRUMENTATION_TEST_CLASS}"} -PemulatorTest=true --stacktrace
 
       - name: Upload Android instrumentation test reports
         if: always() && steps.emulator_smoke.outcome != 'skipped'
