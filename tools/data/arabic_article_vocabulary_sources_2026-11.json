@@ -227,10 +227,27 @@
     }
   ],
   "source_word_file": "tools/data/arabic_article_vocabulary_expansion.txt.gz",
-  "source_word_bytes_gzip": 42114,
-  "runtime_asset_bytes": 519386,
+  "source_word_bytes_gzip": 39656,
+  "runtime_asset_bytes": 646879,
   "article_text_saved": false,
   "source_titles_saved": false,
   "normalized_base_duplicates_removed": 4,
-  "unique_base_entries_after_normalization": 19066
+  "unique_base_entries_after_normalization": 19066,
+  "post_audit": {
+    "scope": "Assistant-added entries only; the old baseline and user-provided context corpus were preserved.",
+    "reviewed_entries": 28758,
+    "removed_entries": 985,
+    "retained_entries": 27773,
+    "removed_by_source": {
+      "arabic_suggestions_expanded.txt.gz": 324,
+      "arabic_article_vocabulary_expansion.txt.gz": 661
+    },
+    "retained_by_source": {
+      "arabic_suggestions_expanded.txt.gz": 18434,
+      "arabic_article_vocabulary_expansion.txt.gz": 9339
+    },
+    "protected_context_entries": 12080,
+    "core_entries_before_authored_batch_02": 40161,
+    "final_core_entries_after_all_batches": 50083
+  }
 }

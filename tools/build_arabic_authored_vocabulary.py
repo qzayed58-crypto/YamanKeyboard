@@ -18,37 +18,14 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_ARTICLE_DIR = ROOT / ".tmp_authored_arabic_articles_batch_02"
+DEFAULT_ARTICLE_DIR = ROOT / ".tmp_authored_arabic_articles_batch_03"
 DEFAULT_ASSET = ROOT / "app/src/main/assets/suggestion_words_ar.txt"
-DEFAULT_BATCH_GZIP = ROOT / "tools/data/arabic_authored_vocabulary_expansion_batch_02.txt.gz"
-DEFAULT_MANIFEST = ROOT / "tools/data/arabic_authored_vocabulary_sources_batch_02_2026-11.json"
-DEFAULT_REVIEW_TEXT = ROOT.parent / "YamanKeyboard-Arabic-vocabulary-batch-02-10000.txt"
-EXPECTED_START_ENTRIES = 41_146
+DEFAULT_BATCH_GZIP = ROOT / "tools/data/arabic_authored_vocabulary_expansion_batch_03.txt.gz"
+DEFAULT_MANIFEST = ROOT / "tools/data/arabic_authored_vocabulary_sources_batch_03_2026-11.json"
+DEFAULT_REVIEW_TEXT = ROOT.parent / "YamanKeyboard-Arabic-vocabulary-batch-03-10000.txt"
+EXPECTED_START_ENTRIES: int | None = None
 ARABIC_RE = re.compile(r"[\u0621-\u063a\u0641-\u064a\u066e-\u06d3\u06fa-\u06fc\u0750-\u077f\u08a0-\u08ff]+")
 HEADING_RE = re.compile(r"(?m)^#{1,6}\s+(.+?)\s*$")
-PRIORITY_FORMS = ("الأيام",)
-ARTICLE_FIXED_WORDS = frozenset({
-    "الله", "الآن", "الذي", "التي", "الذين", "اللذان", "اللذين",
-    "اللتان", "اللتين", "اللاتي", "اللائي", "اللواتي", "الألى",
-})
-SHORT_ARTICLE_BASES = frozenset({"أب", "أم", "أخ", "أخت", "يد", "دم", "حق", "كل"})
-WAW_LEXICAL_WORDS = frozenset({
-    "واحد", "واحدة", "واحدا", "واحدان", "واحدين", "واحدتان", "واحدتين",
-    "وحدة", "وحدات", "وزارة", "وزارات", "وزير", "وزيرة", "وزراء",
-    "وطن", "وطني", "وطنية", "وطنية", "وطنهم", "وجه", "وجوه", "واجهة",
-    "وقت", "أوقات", "وقتي", "وصف", "وصفية", "وعدة", "وعد", "وعود",
-    "وضع", "وضعية", "أوضاع", "ورقة", "ورق", "أوراق", "وردة", "ورد",
-    "وسيلة", "وسائل", "وسيط", "وساطة", "وقود", "وزن", "أوزان", "وادي",
-    "وديان", "وظيفة", "وظائف", "وجبة", "وجبات", "وثيقة", "وثائق",
-    "وجود", "واقع", "واقعي", "واقعية", "واجب", "واجبات", "واسع", "واسعة",
-    "واضح", "واضحة", "وارد", "واردة", "وفاة", "وفيات", "وفد", "وفود",
-    "وفاق", "وفرة", "وابل", "واحة", "واحات", "والد", "والدة", "والدان",
-    "والدات", "ولادة", "ولد", "وليد", "ولاية", "ولايات", "ولاء", "وهم",
-    "وهْن", "وراثة", "وريث", "ورثة", "ورشة", "ورش", "ورم", "أورام",
-    "وريد", "وردة", "وسام", "أوسمة", "وسواس", "وسوسة", "وسخ", "وصية",
-    "وصايا", "وصول", "واصل", "وصف", "وقف", "واقف", "وقائع", "وكلاء",
-    "وكيل", "وكالة", "وكالات", "وكب", "وهج", "وهن", "وهم", "وراء",
-})
 
 
 def load_helpers():
@@ -87,53 +64,21 @@ def tokens_in(text: str, clean_surface, is_arabic_word, normalize_suggestion) ->
     return pairs
 
 
-def build_family(surface: str, available_identities: set[str], normalize_suggestion, is_arabic_word) -> tuple[str, dict[str, str]]:
-    """Return the likely unprefixed base and its attested/appropriate variants."""
-    current = surface
-    has_waw = False
-    waw_lexical_ids = {normalize_suggestion(word) for word in WAW_LEXICAL_WORDS}
-    current_id = normalize_suggestion(current)
-    if current.startswith("و") and current_id not in waw_lexical_ids:
-        remainder = current[1:]
-        remainder_id = normalize_suggestion(remainder)
-        if is_arabic_word(remainder) and (
-            remainder_id in available_identities or remainder.startswith("ال")
-        ):
-            has_waw = True
-            current = remainder
-
-    has_al = False
-    if current.startswith("ال") and current not in ARTICLE_FIXED_WORDS:
-        remainder = current[2:]
-        if is_arabic_word(remainder) and (len(remainder) >= 3 or remainder in SHORT_ARTICLE_BASES):
-            has_al = True
-            current = remainder
-
-    base = current
-    if not is_arabic_word(base):
-        return surface, {normalize_suggestion(surface): surface}
-
-    base_id = normalize_suggestion(base)
-    al_surface = "ال" + base
-    waw_surface = "و" + base
-    waw_al_surface = "و" + al_surface
-    al_id = normalize_suggestion(al_surface)
-    waw_id = normalize_suggestion(waw_surface)
-    waw_al_id = normalize_suggestion(waw_al_surface)
-    has_al = has_al or al_id in available_identities or waw_al_id in available_identities
-    has_waw = has_waw or waw_id in available_identities or waw_al_id in available_identities
-
-    variants = {base_id: base}
-    if has_al:
-        variants[al_id] = al_surface
-        # Definite forms identify a noun/adjective family; retain the common
-        # conjunction spelling as a separate flat-list entry, not runtime logic.
-        has_waw = True
-    if has_waw:
-        variants[waw_id] = waw_surface
-        if has_al:
-            variants[waw_al_id] = waw_al_surface
-    return base, variants
+def choose_attested_surface_forms(forms, existing_identities, normalize_suggestion,
+                                  is_arabic_word, blocklist_utils,
+                                  blocked_words, blocked_fragments) -> dict[str, str]:
+    """Choose one attested spelling per identity; never synthesize a clitic or article."""
+    chosen: dict[str, str] = {}
+    for identity, surface_counts in forms.items():
+        if identity in existing_identities or not surface_counts:
+            continue
+        surface = min(surface_counts, key=lambda item: (-surface_counts[item], item))
+        if normalize_suggestion(surface) != identity or not is_arabic_word(surface):
+            continue
+        if blocklist_utils.is_excluded_word(surface, blocked_words, blocked_fragments):
+            continue
+        chosen[identity] = surface
+    return chosen
 
 
 def write_gzip_lines(path: Path, words: list[str]) -> None:
@@ -147,7 +92,7 @@ def build(article_dir: Path, asset_path: Path, batch_gzip: Path, manifest_path: 
           review_path: Path, limit_new: int) -> dict:
     clean_surface, is_arabic_word, normalize_suggestion, blocklist_utils = load_helpers()
     current_asset = read_lines(asset_path)
-    if len(current_asset) != EXPECTED_START_ENTRIES:
+    if EXPECTED_START_ENTRIES is not None and len(current_asset) != EXPECTED_START_ENTRIES:
         raise ValueError(f"Expected the preserved {EXPECTED_START_ENTRIES}-form base; found {len(current_asset)}.")
     if len(current_asset) != len(set(current_asset)):
         raise ValueError("The current asset has exact duplicates; refusing to rewrite it.")
@@ -198,82 +143,30 @@ def build(article_dir: Path, asset_path: Path, batch_gzip: Path, manifest_path: 
         file_records.append({"source_file": path.name, "topic_id": topic,
                              "article_sections": len(sections), "arabic_word_tokens": file_word_count})
 
-    available = existing | set(forms)
-    families: dict[str, dict[str, str]] = {}
-    family_frequency: Counter[str] = Counter()
-    family_documents: dict[str, set[str]] = defaultdict(set)
-    family_topics: dict[str, set[str]] = defaultdict(set)
-    member_to_family: dict[str, str] = {}
-
-    for identity, surface_counts in forms.items():
-        surface = min(surface_counts, key=lambda item: (-surface_counts[item], item))
-        base, variants = build_family(surface, available, normalize_suggestion, is_arabic_word)
-        family_id = normalize_suggestion(base)
-        family = families.setdefault(family_id, {})
-        for variant_id, variant_surface in variants.items():
-            family.setdefault(variant_id, variant_surface)
-            member_to_family[variant_id] = family_id
-        family_frequency[family_id] += frequencies[identity]
-        family_documents[family_id].update(documents[identity])
-        family_topics[family_id].update(topics[identity])
-
-    # Prefer the actually attested display spelling whenever a family member
-    # occurred in the authored articles; generated clitics/articles are used
-    # only to complete a clearly attested noun/adjective family.
-    for family_id, members in families.items():
-        for member_id in list(members):
-            if member_id in forms:
-                counts = forms[member_id]
-                members[member_id] = min(counts, key=lambda item: (-counts[item], item))
-
-    ranked_families: list[tuple[str, dict[str, str]]] = []
-    for family_id, members in families.items():
-        docs = len(family_documents[family_id])
-        topic_count = len(family_topics[family_id])
-        if not ((docs >= 2 and topic_count >= 2) or (docs >= 2 and topic_count >= 1 and family_frequency[family_id] >= 4)):
+    attested_forms = choose_attested_surface_forms(
+        forms, existing, normalize_suggestion, is_arabic_word, blocklist_utils,
+        blocked_words, blocked_fragments,
+    )
+    ranked_forms: list[tuple[int, int, int, str, str]] = []
+    for identity, surface in attested_forms.items():
+        document_count = len(documents[identity])
+        topic_count = len(topics[identity])
+        frequency = frequencies[identity]
+        if not ((document_count >= 2 and topic_count >= 2) or
+                (document_count >= 2 and topic_count >= 1 and frequency >= 4)):
             continue
-        if not any(member_id not in existing for member_id in members):
-            continue
-        ranking_surface = min(members.values())
-        ranked_families.append((family_id, members))
-    ranked_families.sort(key=lambda row: (
-        0 if normalize_suggestion(PRIORITY_FORMS[0]) in row[1] else 1,
-        -len(family_topics[row[0]]),
-        -len(family_documents[row[0]]),
-        -family_frequency[row[0]],
-        min(row[1].values()),
-    ))
+        ranked_forms.append((topic_count, document_count, frequency, surface, identity))
+    ranked_forms.sort(key=lambda row: (-row[0], -row[1], -row[2], row[3]))
 
     selected: list[str] = []
     selected_ids = set(existing)
-    selected_families = 0
-    split_family_members = 0
-    for family_id, members in ranked_families:
-        group: list[tuple[str, str]] = []
-        for member_id, surface in members.items():
-            if member_id in selected_ids or not is_arabic_word(surface):
-                continue
-            if blocklist_utils.is_excluded_word(surface, blocked_words, blocked_fragments):
-                continue
-            group.append((member_id, surface))
-        if not group:
-            continue
-        remaining = limit_new - len(selected)
-        if remaining <= 0:
+    for _topic_count, _document_count, _frequency, surface, identity in ranked_forms:
+        if len(selected) >= limit_new:
             break
-        if len(group) > remaining:
-            # Keep the exact batch size. This can trim only the final family;
-            # all prior variants remain grouped and adjacent in the output.
-            group = group[:remaining]
-            split_family_members += len(group)
-        if not group:
+        if identity in selected_ids:
             continue
-        selected_families += 1
-        for member_id, surface in group:
-            selected_ids.add(member_id)
-            selected.append(surface)
-        if len(selected) == limit_new:
-            break
+        selected_ids.add(identity)
+        selected.append(surface)
 
     if len(selected) != limit_new:
         raise ValueError(f"Only {len(selected)} new Arabic forms passed validation; required exactly {limit_new}.")
@@ -306,10 +199,10 @@ def build(article_dir: Path, asset_path: Path, batch_gzip: Path, manifest_path: 
         "new_entries": len(selected),
         "after_core_entries": len(final_words),
         "normalized_unique_new_entries": len({normalize_suggestion(word) for word in selected}),
-        "selected_variant_families": selected_families,
-        "final_family_truncation_forms": split_family_members,
-        "forms_with_initial_al": sum(word.startswith("ال") for word in selected),
-        "forms_with_conjunction_waw": sum(word.startswith("و") for word in selected),
+        "source_attested_surface_forms_only": True,
+        "generated_prefix_or_article_variants": 0,
+        "source_attested_forms_with_initial_al": sum(word.startswith("ال") for word in selected),
+        "source_attested_forms_with_initial_waw": sum(word.startswith("و") for word in selected),
         "whole_word_and_fragment_filter_applied": True,
         "article_text_in_manifest": False,
         "batch_gzip_path": batch_gzip_display,
@@ -321,7 +214,7 @@ def build(article_dir: Path, asset_path: Path, batch_gzip: Path, manifest_path: 
     print(
         f"Authored articles: {article_count}; Arabic tokens checked: {article_word_count}; "
         f"new forms: {len(selected)}; core asset: {len(current_asset)} -> {len(final_words)}; "
-        f"al-forms: {manifest['forms_with_initial_al']}; waw forms: {manifest['forms_with_conjunction_waw']}"
+        f"source-attested forms only; generated variants: {manifest['generated_prefix_or_article_variants']}"
     )
     return manifest
 

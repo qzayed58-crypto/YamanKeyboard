@@ -5,6 +5,7 @@ from __future__ import annotations
 import gzip
 import hashlib
 import json
+from collections import Counter
 from pathlib import Path
 import sys
 import unittest
@@ -16,15 +17,18 @@ CONTEXT_SOURCE = ROOT / "app/src/main/assets/suggestion_words_ar_corpus.txt"
 ARTICLE_EXPANSION_1 = ROOT / "tools/data/arabic_article_vocabulary_expansion.txt.gz"
 AUTHORED_EXPANSION_2 = ROOT / "tools/data/arabic_authored_vocabulary_expansion_batch_02.txt.gz"
 AUTHORED_MANIFEST_2 = ROOT / "tools/data/arabic_authored_vocabulary_sources_batch_02_2026-11.json"
-REVIEW_TEXT_2 = ROOT.parent / "YamanKeyboard-Arabic-vocabulary-batch-02-10000.txt"
-EXPECTED_SOURCE_ENTRIES = 18_758
-RAW_BASE_ENTRIES = 19_070
-EXPECTED_BASE_ENTRIES = 19_066
+REVIEW_TEXT_2 = ROOT / "tools/data/arabic_authored_vocabulary_expansion_batch_02_review.txt"
+EXPECTED_SOURCE_ENTRIES = 18_434
+RAW_BASE_ENTRIES = 18_746
+EXPECTED_BASE_ENTRIES = 18_742
 EXPECTED_BASE_DUPLICATES_REMOVED = 4
 EXPECTED_CONTEXT_MIGRATIONS = 12_080
-EXPECTED_ARTICLE_ENTRIES_PER_BATCH = 10_000
-EXPECTED_TOTAL_ENTRIES = EXPECTED_BASE_ENTRIES + EXPECTED_CONTEXT_MIGRATIONS + 2 * EXPECTED_ARTICLE_ENTRIES_PER_BATCH
-BASE_ASSET_SHA256 = "a226b96a4e893713d7302440f56d9cfb89af31d09f970f369a44ed843eebafc0"
+EXPECTED_ARTICLE_ENTRIES_BATCH_01 = 9_339
+EXPECTED_ARTICLE_ENTRIES_BATCH_02 = 9_922
+EXPECTED_REVIEWED_ADDITIONS = 38_758
+EXPECTED_AUDIT_REMOVALS = 1_063
+EXPECTED_TOTAL_ENTRIES = EXPECTED_BASE_ENTRIES + EXPECTED_CONTEXT_MIGRATIONS + EXPECTED_ARTICLE_ENTRIES_BATCH_01 + EXPECTED_ARTICLE_ENTRIES_BATCH_02
+BASE_ASSET_SHA256 = "81ef35c5e894f70f9be1de36c269cd9fac3a94462e307095765af2182b862a9d"
 
 
 class ArabicSuggestionAssetTest(unittest.TestCase):
@@ -33,13 +37,13 @@ class ArabicSuggestionAssetTest(unittest.TestCase):
         sys.dont_write_bytecode = True
         sys.path.insert(0, str(ROOT / "tools"))
         from build_arabic_article_vocabulary import clean_surface, is_arabic_word, normalize_suggestion
-        from build_arabic_authored_vocabulary import build_family
+        from build_arabic_authored_vocabulary import choose_attested_surface_forms
         import blocklist_utils
 
         cls.clean_surface = staticmethod(clean_surface)
         cls.is_arabic_word = staticmethod(is_arabic_word)
         cls.normalize = staticmethod(normalize_suggestion)
-        cls.build_family = staticmethod(build_family)
+        cls.choose_attested_surface_forms = staticmethod(choose_attested_surface_forms)
         cls.blocklist_utils = blocklist_utils
         cls.asset_bytes = ASSET.read_bytes()
         cls.asset_words = cls.asset_bytes.decode("utf-8").splitlines()
@@ -93,33 +97,41 @@ class ArabicSuggestionAssetTest(unittest.TestCase):
         self.assertIn("الأيام", migrated)
 
     def test_both_batches_are_exact_and_appended_without_reordering(self) -> None:
-        self.assertEqual(EXPECTED_ARTICLE_ENTRIES_PER_BATCH, len(self.article_words_1))
-        self.assertEqual(EXPECTED_ARTICLE_ENTRIES_PER_BATCH, len(self.article_words_2))
-        self.assertEqual(EXPECTED_ARTICLE_ENTRIES_PER_BATCH, len(self.review_words_2))
+        self.assertEqual(EXPECTED_ARTICLE_ENTRIES_BATCH_01, len(self.article_words_1))
+        self.assertEqual(EXPECTED_ARTICLE_ENTRIES_BATCH_02, len(self.article_words_2))
+        self.assertEqual(EXPECTED_ARTICLE_ENTRIES_BATCH_02, len(self.review_words_2))
         batch_1_start = EXPECTED_BASE_ENTRIES + EXPECTED_CONTEXT_MIGRATIONS
-        batch_2_start = batch_1_start + EXPECTED_ARTICLE_ENTRIES_PER_BATCH
-        self.assertEqual(self.article_words_1, self.asset_words[batch_1_start:batch_2_start])
-        self.assertEqual(self.article_words_2, self.asset_words[batch_2_start:])
+        batch_1_end = batch_1_start + EXPECTED_ARTICLE_ENTRIES_BATCH_01
+        batch_2_end = batch_1_end + EXPECTED_ARTICLE_ENTRIES_BATCH_02
+        self.assertEqual(self.article_words_1, self.asset_words[batch_1_start:batch_1_end])
+        self.assertEqual(self.article_words_2, self.asset_words[batch_1_end:batch_2_end])
         self.assertEqual(self.article_words_2, self.review_words_2)
         self.assertEqual(EXPECTED_TOTAL_ENTRIES, len(self.asset_words))
         identities = [self.normalize(word) for word in self.asset_words]
         self.assertEqual(len(self.asset_words), len(set(identities)))
-        self.assertEqual(EXPECTED_ARTICLE_ENTRIES_PER_BATCH, self.manifest_2["new_entries"])
-        self.assertEqual(EXPECTED_TOTAL_ENTRIES, self.manifest_2["after_core_entries"])
+        audit = self.manifest_2["post_audit"]
+        self.assertEqual(EXPECTED_REVIEWED_ADDITIONS, audit["reviewed_entries"])
+        self.assertEqual(EXPECTED_AUDIT_REMOVALS, audit["removed_entries"])
+        self.assertEqual(EXPECTED_ARTICLE_ENTRIES_BATCH_02, audit["retained_batch_entries"])
+        self.assertEqual(EXPECTED_TOTAL_ENTRIES, audit["final_core_entries"])
         self.assertEqual("originally authored Modern Standard Arabic articles; no external article text used",
                          self.manifest_2["source_type"])
-        self.assertGreater(self.manifest_2["forms_with_initial_al"], 0)
-        self.assertGreater(self.manifest_2["forms_with_conjunction_waw"], 0)
+        self.assertFalse(self.manifest_2.get("source_text_available_for_audit", True))
 
-    def test_waw_and_definite_article_are_saved_as_distinct_flat_forms(self) -> None:
-        available = {self.normalize(word) for word in ("الكتاب", "والكتاب")}
-        base, variants = self.build_family("والكتاب", available, self.normalize, self.is_arabic_word)
-        self.assertEqual("كتاب", base)
-        self.assertEqual({self.normalize(word) for word in ("كتاب", "الكتاب", "وكتاب", "والكتاب")},
-                         set(variants))
-        fixed_base, fixed_variants = self.build_family("الآن", set(), self.normalize, self.is_arabic_word)
-        self.assertEqual("الآن", fixed_base)
-        self.assertEqual({self.normalize("الآن")}, set(fixed_variants))
+    def test_generator_only_selects_literal_source_forms(self) -> None:
+        surface = "والكتاب"
+        identity = self.normalize(surface)
+        forms = {identity: Counter({surface: 1})}
+        blocked = self.blocklist_utils.load_blocked_word_keys()
+        fragments = self.blocklist_utils.load_blocked_fragment_keys()
+        selected = self.choose_attested_surface_forms(
+            forms, set(), self.normalize, self.is_arabic_word,
+            self.blocklist_utils, blocked, fragments,
+        )
+        self.assertEqual({identity: surface}, selected)
+        self.assertNotIn(self.normalize("كتاب"), selected)
+        self.assertNotIn(self.normalize("الكتاب"), selected)
+        self.assertNotIn(self.normalize("وكتاب"), selected)
 
     def test_all_new_entries_pass_the_local_exclusion_filter(self) -> None:
         blocked = self.blocklist_utils.load_blocked_word_keys()

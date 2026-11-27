@@ -342,7 +342,31 @@
   "forms_with_conjunction_waw": 6835,
   "whole_word_and_fragment_filter_applied": true,
   "article_text_in_manifest": false,
-  "batch_gzip_path": "/tmp/yaman_batch_02_stage/batch.gz",
-  "plain_text_review_path": "/tmp/yaman_batch_02_stage/review.txt",
-  "runtime_asset_bytes": 658154
+  "batch_gzip_path": "tools/data/arabic_authored_vocabulary_expansion_batch_02.txt.gz",
+  "plain_text_review_path": "tools/data/arabic_authored_vocabulary_expansion_batch_02_review.txt",
+  "runtime_asset_bytes": 658154,
+  "source_text_available_for_audit": false,
+  "post_audit": {
+    "scope": "Assistant-added entries only; the old baseline and user-provided context corpus were preserved.",
+    "reviewed_entries": 38758,
+    "removed_entries": 1063,
+    "retained_entries": 37695,
+    "removed_by_source": {
+      "arabic_suggestions_expanded.txt.gz": 324,
+      "arabic_article_vocabulary_expansion.txt.gz": 661,
+      "arabic_authored_vocabulary_expansion_batch_02.txt.gz": 78
+    },
+    "retained_by_source": {
+      "arabic_suggestions_expanded.txt.gz": 18434,
+      "arabic_article_vocabulary_expansion.txt.gz": 9339,
+      "arabic_authored_vocabulary_expansion_batch_02.txt.gz": 9922
+    },
+    "retained_batch_entries": 9922,
+    "final_core_entries": 50083,
+    "runtime_asset_bytes": 646879,
+    "forms_with_initial_al": 873,
+    "forms_with_conjunction_waw": 6791,
+    "source_text_available_for_audit": false,
+    "note_ar": "نصوص مقالات الدفعة الثانية الأصلية غير متاحة للتحقق التاريخي؛ لا ندّعي أن كل صيغة متبقية وردت حرفياً فيها. يقتصر هذا التنظيف على سلامة الصيغ والفصحى، ويظل منشئ الدفعات المستقبلية مقيداً بالصيغ الحرفية في المصدر."
+  }
 }
