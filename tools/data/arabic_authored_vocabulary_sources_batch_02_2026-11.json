@@ -1,0 +1,348 @@
+{
+  "collection_time_utc": "2026-11-27T09:00:39+00:00",
+  "source_type": "originally authored Modern Standard Arabic articles; no external article text used",
+  "source_directory": ".tmp_authored_arabic_articles_batch_02",
+  "source_files": [
+    {
+      "source_file": "01-health.md",
+      "topic_id": "01-health",
+      "article_sections": 3,
+      "arabic_word_tokens": 1963
+    },
+    {
+      "source_file": "02-food.md",
+      "topic_id": "02-food",
+      "article_sections": 3,
+      "arabic_word_tokens": 2038
+    },
+    {
+      "source_file": "03-water-environment.md",
+      "topic_id": "03-water-environment",
+      "article_sections": 3,
+      "arabic_word_tokens": 1995
+    },
+    {
+      "source_file": "04-energy.md",
+      "topic_id": "04-energy",
+      "article_sections": 3,
+      "arabic_word_tokens": 1977
+    },
+    {
+      "source_file": "05-home.md",
+      "topic_id": "05-home",
+      "article_sections": 3,
+      "arabic_word_tokens": 1983
+    },
+    {
+      "source_file": "06-transport.md",
+      "topic_id": "06-transport",
+      "article_sections": 3,
+      "arabic_word_tokens": 2002
+    },
+    {
+      "source_file": "07-education.md",
+      "topic_id": "07-education",
+      "article_sections": 3,
+      "arabic_word_tokens": 2005
+    },
+    {
+      "source_file": "08-technology.md",
+      "topic_id": "08-technology",
+      "article_sections": 3,
+      "arabic_word_tokens": 2035
+    },
+    {
+      "source_file": "09-science.md",
+      "topic_id": "09-science",
+      "article_sections": 3,
+      "arabic_word_tokens": 2042
+    },
+    {
+      "source_file": "10-work.md",
+      "topic_id": "10-work",
+      "article_sections": 3,
+      "arabic_word_tokens": 1962
+    },
+    {
+      "source_file": "11-finance.md",
+      "topic_id": "11-finance",
+      "article_sections": 3,
+      "arabic_word_tokens": 2078
+    },
+    {
+      "source_file": "12-civic.md",
+      "topic_id": "12-civic",
+      "article_sections": 3,
+      "arabic_word_tokens": 2007
+    },
+    {
+      "source_file": "13-agriculture.md",
+      "topic_id": "13-agriculture",
+      "article_sections": 3,
+      "arabic_word_tokens": 1998
+    },
+    {
+      "source_file": "14-sport.md",
+      "topic_id": "14-sport",
+      "article_sections": 3,
+      "arabic_word_tokens": 2026
+    },
+    {
+      "source_file": "15-culture.md",
+      "topic_id": "15-culture",
+      "article_sections": 3,
+      "arabic_word_tokens": 2080
+    },
+    {
+      "source_file": "16-travel.md",
+      "topic_id": "16-travel",
+      "article_sections": 3,
+      "arabic_word_tokens": 2045
+    },
+    {
+      "source_file": "17-society.md",
+      "topic_id": "17-society",
+      "article_sections": 3,
+      "arabic_word_tokens": 2187
+    },
+    {
+      "source_file": "18-construction.md",
+      "topic_id": "18-construction",
+      "article_sections": 3,
+      "arabic_word_tokens": 1973
+    },
+    {
+      "source_file": "19-geology.md",
+      "topic_id": "19-geology",
+      "article_sections": 3,
+      "arabic_word_tokens": 5999
+    },
+    {
+      "source_file": "20-marine.md",
+      "topic_id": "20-marine",
+      "article_sections": 3,
+      "arabic_word_tokens": 5997
+    },
+    {
+      "source_file": "21-archaeology.md",
+      "topic_id": "21-archaeology",
+      "article_sections": 3,
+      "arabic_word_tokens": 6132
+    },
+    {
+      "source_file": "22-journalism.md",
+      "topic_id": "22-journalism",
+      "article_sections": 3,
+      "arabic_word_tokens": 10678
+    },
+    {
+      "source_file": "23-publishing.md",
+      "topic_id": "23-publishing",
+      "article_sections": 8,
+      "arabic_word_tokens": 6068
+    },
+    {
+      "source_file": "24-crafts.md",
+      "topic_id": "24-crafts",
+      "article_sections": 3,
+      "arabic_word_tokens": 6228
+    },
+    {
+      "source_file": "25-logistics.md",
+      "topic_id": "25-logistics",
+      "article_sections": 3,
+      "arabic_word_tokens": 5991
+    },
+    {
+      "source_file": "26-manufacturing.md",
+      "topic_id": "26-manufacturing",
+      "article_sections": 3,
+      "arabic_word_tokens": 6060
+    },
+    {
+      "source_file": "27-emergency.md",
+      "topic_id": "27-emergency",
+      "article_sections": 3,
+      "arabic_word_tokens": 6000
+    },
+    {
+      "source_file": "28-legal-literacy.md",
+      "topic_id": "28-legal-literacy",
+      "article_sections": 57,
+      "arabic_word_tokens": 6343
+    },
+    {
+      "source_file": "29-circular-economy.md",
+      "topic_id": "29-circular-economy",
+      "article_sections": 3,
+      "arabic_word_tokens": 5992
+    },
+    {
+      "source_file": "30-wildlife.md",
+      "topic_id": "30-wildlife",
+      "article_sections": 3,
+      "arabic_word_tokens": 6449
+    },
+    {
+      "source_file": "31-urban-design.md",
+      "topic_id": "31-urban-design",
+      "article_sections": 3,
+      "arabic_word_tokens": 14881
+    },
+    {
+      "source_file": "32-hospitality.md",
+      "topic_id": "32-hospitality",
+      "article_sections": 6,
+      "arabic_word_tokens": 5995
+    },
+    {
+      "source_file": "33-mathematics.md",
+      "topic_id": "33-mathematics",
+      "article_sections": 6,
+      "arabic_word_tokens": 6056
+    },
+    {
+      "source_file": "34-archives.md",
+      "topic_id": "34-archives",
+      "article_sections": 6,
+      "arabic_word_tokens": 5996
+    },
+    {
+      "source_file": "35-astronomy.md",
+      "topic_id": "35-astronomy",
+      "article_sections": 3,
+      "arabic_word_tokens": 2484
+    },
+    {
+      "source_file": "36-water-systems.md",
+      "topic_id": "36-water-systems",
+      "article_sections": 3,
+      "arabic_word_tokens": 11946
+    },
+    {
+      "source_file": "37-aviation.md",
+      "topic_id": "37-aviation",
+      "article_sections": 3,
+      "arabic_word_tokens": 6015
+    },
+    {
+      "source_file": "38-railways.md",
+      "topic_id": "38-railways",
+      "article_sections": 8,
+      "arabic_word_tokens": 6187
+    },
+    {
+      "source_file": "39-postal.md",
+      "topic_id": "39-postal",
+      "article_sections": 3,
+      "arabic_word_tokens": 6181
+    },
+    {
+      "source_file": "40-music.md",
+      "topic_id": "40-music",
+      "article_sections": 35,
+      "arabic_word_tokens": 6017
+    },
+    {
+      "source_file": "41-theatre.md",
+      "topic_id": "41-theatre",
+      "article_sections": 3,
+      "arabic_word_tokens": 5990
+    },
+    {
+      "source_file": "42-textiles.md",
+      "topic_id": "42-textiles",
+      "article_sections": 3,
+      "arabic_word_tokens": 5999
+    },
+    {
+      "source_file": "43-food-science.md",
+      "topic_id": "43-food-science",
+      "article_sections": 4,
+      "arabic_word_tokens": 5983
+    },
+    {
+      "source_file": "44-aging-care.md",
+      "topic_id": "44-aging-care",
+      "article_sections": 4,
+      "arabic_word_tokens": 6285
+    },
+    {
+      "source_file": "45-public-admin.md",
+      "topic_id": "45-public-admin",
+      "article_sections": 3,
+      "arabic_word_tokens": 6203
+    },
+    {
+      "source_file": "46-courts.md",
+      "topic_id": "46-courts",
+      "article_sections": 3,
+      "arabic_word_tokens": 3340
+    },
+    {
+      "source_file": "47-accounting.md",
+      "topic_id": "47-accounting",
+      "article_sections": 3,
+      "arabic_word_tokens": 6012
+    },
+    {
+      "source_file": "48-cooperatives.md",
+      "topic_id": "48-cooperatives",
+      "article_sections": 2,
+      "arabic_word_tokens": 2077
+    },
+    {
+      "source_file": "49-population.md",
+      "topic_id": "49-population",
+      "article_sections": 2,
+      "arabic_word_tokens": 8599
+    },
+    {
+      "source_file": "50-meteorology.md",
+      "topic_id": "50-meteorology",
+      "article_sections": 3,
+      "arabic_word_tokens": 6036
+    },
+    {
+      "source_file": "51-household-chemistry.md",
+      "topic_id": "51-household-chemistry",
+      "article_sections": 3,
+      "arabic_word_tokens": 6021
+    },
+    {
+      "source_file": "52-robotics.md",
+      "topic_id": "52-robotics",
+      "article_sections": 3,
+      "arabic_word_tokens": 5992
+    },
+    {
+      "source_file": "53-horticulture.md",
+      "topic_id": "53-horticulture",
+      "article_sections": 3,
+      "arabic_word_tokens": 6005
+    },
+    {
+      "source_file": "54-translation.md",
+      "topic_id": "54-translation",
+      "article_sections": 4,
+      "arabic_word_tokens": 6072
+    }
+  ],
+  "source_file_count": 54,
+  "article_section_count": 268,
+  "filtered_arabic_word_tokens": 266705,
+  "source_corpus_sha256": "5c0f0d1b5ec8b1d387f90c56f52358e4482e1372be7165bae8796ef7a5f424e8",
+  "before_core_entries": 41146,
+  "new_entries": 10000,
+  "after_core_entries": 51146,
+  "normalized_unique_new_entries": 10000,
+  "selected_variant_families": 5484,
+  "final_family_truncation_forms": 3,
+  "forms_with_initial_al": 880,
+  "forms_with_conjunction_waw": 6835,
+  "whole_word_and_fragment_filter_applied": true,
+  "article_text_in_manifest": false,
+  "batch_gzip_path": "/tmp/yaman_batch_02_stage/batch.gz",
+  "plain_text_review_path": "/tmp/yaman_batch_02_stage/review.txt",
+  "runtime_asset_bytes": 658154
+}

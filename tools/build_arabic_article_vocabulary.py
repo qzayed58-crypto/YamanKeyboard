@@ -219,8 +219,13 @@ def build(max_per_source: int, max_article_pages_per_source: int, limit_new: int
         legacy_source = [line.strip() for line in stream if line.strip()]
     if len(current_asset) != len(set(current_asset)):
         raise ValueError("The existing runtime asset has exact duplicates; refusing to rewrite it.")
-    if current_asset[-len(legacy_source):] != legacy_source:
-        raise ValueError("The existing 18,758-word article source is not the unchanged suffix; refusing to rewrite it.")
+    legacy_start = next(
+        (index for index in range(len(current_asset) - len(legacy_source) + 1)
+         if current_asset[index:index + len(legacy_source)] == legacy_source),
+        None,
+    )
+    if legacy_start is None:
+        raise ValueError("The original 18,758-word source segment is missing or reordered; refusing to rewrite it.")
 
     base_words: list[str] = []
     base_identities: set[str] = set()
