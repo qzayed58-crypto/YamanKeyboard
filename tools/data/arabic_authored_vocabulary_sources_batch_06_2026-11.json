@@ -1,0 +1,608 @@
+{
+  "collection_time_utc": "2026-11-27T13:53:17+00:00",
+  "source_type": "originally authored Modern Standard Arabic articles; no external article text used",
+  "source_directory": "tools/data/arabic_authored_articles_batch_05",
+  "source_files": [
+    {
+      "source_file": "01-glacial-hydrology.md",
+      "topic_id": "01-glacial-hydrology",
+      "article_sections": 10,
+      "arabic_word_tokens": 7990
+    },
+    {
+      "source_file": "02-volcanology-monitoring.md",
+      "topic_id": "02-volcanology-monitoring",
+      "article_sections": 12,
+      "arabic_word_tokens": 8014
+    },
+    {
+      "source_file": "03-desert-geomorphology.md",
+      "topic_id": "03-desert-geomorphology",
+      "article_sections": 10,
+      "arabic_word_tokens": 8869
+    },
+    {
+      "source_file": "04-freshwater-limnology.md",
+      "topic_id": "04-freshwater-limnology",
+      "article_sections": 12,
+      "arabic_word_tokens": 7987
+    },
+    {
+      "source_file": "05-mangrove-ecology.md",
+      "topic_id": "05-mangrove-ecology",
+      "article_sections": 30,
+      "arabic_word_tokens": 8438
+    },
+    {
+      "source_file": "06-seagrass-meadows.md",
+      "topic_id": "06-seagrass-meadows",
+      "article_sections": 16,
+      "arabic_word_tokens": 7993
+    },
+    {
+      "source_file": "07-estuary-biogeochemistry.md",
+      "topic_id": "07-estuary-biogeochemistry",
+      "article_sections": 9,
+      "arabic_word_tokens": 8692
+    },
+    {
+      "source_file": "08-peatland-carbon.md",
+      "topic_id": "08-peatland-carbon",
+      "article_sections": 10,
+      "arabic_word_tokens": 8040
+    },
+    {
+      "source_file": "09-soil-salinization.md",
+      "topic_id": "09-soil-salinization",
+      "article_sections": 6,
+      "arabic_word_tokens": 8464
+    },
+    {
+      "source_file": "10-plant-pathology.md",
+      "topic_id": "10-plant-pathology",
+      "article_sections": 10,
+      "arabic_word_tokens": 8928
+    },
+    {
+      "source_file": "11-pollination-networks.md",
+      "topic_id": "11-pollination-networks",
+      "article_sections": 12,
+      "arabic_word_tokens": 8208
+    },
+    {
+      "source_file": "12-fungal-ecology.md",
+      "topic_id": "12-fungal-ecology",
+      "article_sections": 10,
+      "arabic_word_tokens": 7862
+    },
+    {
+      "source_file": "13-ruminant-nutrition.md",
+      "topic_id": "13-ruminant-nutrition",
+      "article_sections": 121,
+      "arabic_word_tokens": 8700
+    },
+    {
+      "source_file": "14-equine-biomechanics.md",
+      "topic_id": "14-equine-biomechanics",
+      "article_sections": 11,
+      "arabic_word_tokens": 8761
+    },
+    {
+      "source_file": "15-animal-cognition.md",
+      "topic_id": "15-animal-cognition",
+      "article_sections": 10,
+      "arabic_word_tokens": 7985
+    },
+    {
+      "source_file": "16-wildlife-conservation-genetics.md",
+      "topic_id": "16-wildlife-conservation-genetics",
+      "article_sections": 10,
+      "arabic_word_tokens": 8981
+    },
+    {
+      "source_file": "17-developmental-embryology.md",
+      "topic_id": "17-developmental-embryology",
+      "article_sections": 10,
+      "arabic_word_tokens": 7983
+    },
+    {
+      "source_file": "18-proteomics.md",
+      "topic_id": "18-proteomics",
+      "article_sections": 10,
+      "arabic_word_tokens": 7987
+    },
+    {
+      "source_file": "19-epigenetics.md",
+      "topic_id": "19-epigenetics",
+      "article_sections": 10,
+      "arabic_word_tokens": 8034
+    },
+    {
+      "source_file": "20-cell-signaling.md",
+      "topic_id": "20-cell-signaling",
+      "article_sections": 44,
+      "arabic_word_tokens": 7935
+    },
+    {
+      "source_file": "21-human-microbiome.md",
+      "topic_id": "21-human-microbiome",
+      "article_sections": 10,
+      "arabic_word_tokens": 8002
+    },
+    {
+      "source_file": "22-medical-imaging-physics.md",
+      "topic_id": "22-medical-imaging-physics",
+      "article_sections": 10,
+      "arabic_word_tokens": 8015
+    },
+    {
+      "source_file": "23-sleep-circadian.md",
+      "topic_id": "23-sleep-circadian",
+      "article_sections": 10,
+      "arabic_word_tokens": 7986
+    },
+    {
+      "source_file": "24-rehabilitation-biomechanics.md",
+      "topic_id": "24-rehabilitation-biomechanics",
+      "article_sections": 11,
+      "arabic_word_tokens": 8056
+    },
+    {
+      "source_file": "25-dental-materials.md",
+      "topic_id": "25-dental-materials",
+      "article_sections": 10,
+      "arabic_word_tokens": 8302
+    },
+    {
+      "source_file": "26-public-health-epidemiology.md",
+      "topic_id": "26-public-health-epidemiology",
+      "article_sections": 26,
+      "arabic_word_tokens": 8109
+    },
+    {
+      "source_file": "27-health-informatics.md",
+      "topic_id": "27-health-informatics",
+      "article_sections": 11,
+      "arabic_word_tokens": 8464
+    },
+    {
+      "source_file": "28-quantum-computing.md",
+      "topic_id": "28-quantum-computing",
+      "article_sections": 11,
+      "arabic_word_tokens": 7986
+    },
+    {
+      "source_file": "29-compiler-construction.md",
+      "topic_id": "29-compiler-construction",
+      "article_sections": 10,
+      "arabic_word_tokens": 7996
+    },
+    {
+      "source_file": "30-database-engines.md",
+      "topic_id": "30-database-engines",
+      "article_sections": 25,
+      "arabic_word_tokens": 8022
+    },
+    {
+      "source_file": "31-distributed-systems.md",
+      "topic_id": "31-distributed-systems",
+      "article_sections": 18,
+      "arabic_word_tokens": 8153
+    },
+    {
+      "source_file": "32-computer-vision.md",
+      "topic_id": "32-computer-vision",
+      "article_sections": 13,
+      "arabic_word_tokens": 8043
+    },
+    {
+      "source_file": "33-embedded-systems.md",
+      "topic_id": "33-embedded-systems",
+      "article_sections": 25,
+      "arabic_word_tokens": 7954
+    },
+    {
+      "source_file": "34-process-control.md",
+      "topic_id": "34-process-control",
+      "article_sections": 10,
+      "arabic_word_tokens": 8007
+    },
+    {
+      "source_file": "35-grid-protection.md",
+      "topic_id": "35-grid-protection",
+      "article_sections": 23,
+      "arabic_word_tokens": 7999
+    },
+    {
+      "source_file": "36-battery-chemistry.md",
+      "topic_id": "36-battery-chemistry",
+      "article_sections": 10,
+      "arabic_word_tokens": 7988
+    },
+    {
+      "source_file": "37-hydrogen-electrolysis.md",
+      "topic_id": "37-hydrogen-electrolysis",
+      "article_sections": 21,
+      "arabic_word_tokens": 7977
+    },
+    {
+      "source_file": "38-wind-turbine-design.md",
+      "topic_id": "38-wind-turbine-design",
+      "article_sections": 11,
+      "arabic_word_tokens": 8636
+    },
+    {
+      "source_file": "39-solar-thermal.md",
+      "topic_id": "39-solar-thermal",
+      "article_sections": 10,
+      "arabic_word_tokens": 8000
+    },
+    {
+      "source_file": "40-carbon-capture.md",
+      "topic_id": "40-carbon-capture",
+      "article_sections": 8,
+      "arabic_word_tokens": 8734
+    },
+    {
+      "source_file": "41-membrane-desalination.md",
+      "topic_id": "41-membrane-desalination",
+      "article_sections": 12,
+      "arabic_word_tokens": 7980
+    },
+    {
+      "source_file": "42-wastewater-treatment.md",
+      "topic_id": "42-wastewater-treatment",
+      "article_sections": 11,
+      "arabic_word_tokens": 8347
+    },
+    {
+      "source_file": "43-airport-operations.md",
+      "topic_id": "43-airport-operations",
+      "article_sections": 11,
+      "arabic_word_tokens": 8015
+    },
+    {
+      "source_file": "44-railway-signalling.md",
+      "topic_id": "44-railway-signalling",
+      "article_sections": 12,
+      "arabic_word_tokens": 8615
+    },
+    {
+      "source_file": "45-urban-transit.md",
+      "topic_id": "45-urban-transit",
+      "article_sections": 1,
+      "arabic_word_tokens": 8788
+    },
+    {
+      "source_file": "46-circular-waste.md",
+      "topic_id": "46-circular-waste",
+      "article_sections": 11,
+      "arabic_word_tokens": 8941
+    },
+    {
+      "source_file": "47-museum-textiles.md",
+      "topic_id": "47-museum-textiles",
+      "article_sections": 7,
+      "arabic_word_tokens": 8282
+    },
+    {
+      "source_file": "48-paper-conservation.md",
+      "topic_id": "48-paper-conservation",
+      "article_sections": 10,
+      "arabic_word_tokens": 7974
+    },
+    {
+      "source_file": "49-modern-cartography.md",
+      "topic_id": "49-modern-cartography",
+      "article_sections": 11,
+      "arabic_word_tokens": 7979
+    },
+    {
+      "source_file": "50-legal-ethics.md",
+      "topic_id": "50-legal-ethics",
+      "article_sections": 10,
+      "arabic_word_tokens": 8008
+    },
+    {
+      "source_file": "51-public-procurement.md",
+      "topic_id": "51-public-procurement",
+      "article_sections": 28,
+      "arabic_word_tokens": 7984
+    },
+    {
+      "source_file": "52-monetary-policy.md",
+      "topic_id": "52-monetary-policy",
+      "article_sections": 10,
+      "arabic_word_tokens": 7999
+    },
+    {
+      "source_file": "53-catastrophe-reinsurance.md",
+      "topic_id": "53-catastrophe-reinsurance",
+      "article_sections": 15,
+      "arabic_word_tokens": 8092
+    },
+    {
+      "source_file": "54-food-fermentation.md",
+      "topic_id": "54-food-fermentation",
+      "article_sections": 11,
+      "arabic_word_tokens": 8695
+    },
+    {
+      "source_file": "55-food-packaging.md",
+      "topic_id": "55-food-packaging",
+      "article_sections": 1,
+      "arabic_word_tokens": 8980
+    },
+    {
+      "source_file": "56-astronomical-instruments.md",
+      "topic_id": "56-astronomical-instruments",
+      "article_sections": 24,
+      "arabic_word_tokens": 7978
+    },
+    {
+      "source_file": "57-acoustic-ecology.md",
+      "topic_id": "57-acoustic-ecology",
+      "article_sections": 11,
+      "arabic_word_tokens": 8036
+    },
+    {
+      "source_file": "58-building-microclimate.md",
+      "topic_id": "58-building-microclimate",
+      "article_sections": 36,
+      "arabic_word_tokens": 8608
+    },
+    {
+      "source_file": "59-sports-biomechanics.md",
+      "topic_id": "59-sports-biomechanics",
+      "article_sections": 10,
+      "arabic_word_tokens": 8380
+    },
+    {
+      "source_file": "60-forensic-accounting.md",
+      "topic_id": "60-forensic-accounting",
+      "article_sections": 9,
+      "arabic_word_tokens": 8527
+    },
+    {
+      "source_file": "61-coastal-fisheries.md",
+      "topic_id": "61-coastal-fisheries",
+      "article_sections": 10,
+      "arabic_word_tokens": 8196
+    },
+    {
+      "source_file": "62-marine-acoustics.md",
+      "topic_id": "62-marine-acoustics",
+      "article_sections": 15,
+      "arabic_word_tokens": 7980
+    },
+    {
+      "source_file": "63-vector-control.md",
+      "topic_id": "63-vector-control",
+      "article_sections": 11,
+      "arabic_word_tokens": 8076
+    },
+    {
+      "source_file": "64-agricultural-cold-chain.md",
+      "topic_id": "64-agricultural-cold-chain",
+      "article_sections": 10,
+      "arabic_word_tokens": 7984
+    },
+    {
+      "source_file": "65-forest-fire-ecology.md",
+      "topic_id": "65-forest-fire-ecology",
+      "article_sections": 25,
+      "arabic_word_tokens": 8489
+    },
+    {
+      "source_file": "66-ocean-currents.md",
+      "topic_id": "66-ocean-currents",
+      "article_sections": 11,
+      "arabic_word_tokens": 8062
+    },
+    {
+      "source_file": "67-karst-caves.md",
+      "topic_id": "67-karst-caves",
+      "article_sections": 10,
+      "arabic_word_tokens": 7983
+    },
+    {
+      "source_file": "68-glacial-lake-hazards.md",
+      "topic_id": "68-glacial-lake-hazards",
+      "article_sections": 11,
+      "arabic_word_tokens": 8025
+    },
+    {
+      "source_file": "69-geothermal-reservoirs.md",
+      "topic_id": "69-geothermal-reservoirs",
+      "article_sections": 9,
+      "arabic_word_tokens": 8023
+    },
+    {
+      "source_file": "70-polymer-science.md",
+      "topic_id": "70-polymer-science",
+      "article_sections": 10,
+      "arabic_word_tokens": 8374
+    },
+    {
+      "source_file": "71-ceramic-engineering.md",
+      "topic_id": "71-ceramic-engineering",
+      "article_sections": 11,
+      "arabic_word_tokens": 7984
+    },
+    {
+      "source_file": "72-leather-processing.md",
+      "topic_id": "72-leather-processing",
+      "article_sections": 11,
+      "arabic_word_tokens": 8010
+    },
+    {
+      "source_file": "73-natural-dyes.md",
+      "topic_id": "73-natural-dyes",
+      "article_sections": 11,
+      "arabic_word_tokens": 7980
+    },
+    {
+      "source_file": "74-pulp-paper-engineering.md",
+      "topic_id": "74-pulp-paper-engineering",
+      "article_sections": 8,
+      "arabic_word_tokens": 8590
+    },
+    {
+      "source_file": "75-radar-microwave.md",
+      "topic_id": "75-radar-microwave",
+      "article_sections": 9,
+      "arabic_word_tokens": 8822
+    },
+    {
+      "source_file": "76-antenna-design.md",
+      "topic_id": "76-antenna-design",
+      "article_sections": 28,
+      "arabic_word_tokens": 7984
+    },
+    {
+      "source_file": "77-network-routing.md",
+      "topic_id": "77-network-routing",
+      "article_sections": 11,
+      "arabic_word_tokens": 8904
+    },
+    {
+      "source_file": "78-cyber-incident-response.md",
+      "topic_id": "78-cyber-incident-response",
+      "article_sections": 10,
+      "arabic_word_tokens": 7998
+    },
+    {
+      "source_file": "79-accessible-web-design.md",
+      "topic_id": "79-accessible-web-design",
+      "article_sections": 26,
+      "arabic_word_tokens": 7974
+    },
+    {
+      "source_file": "80-perception-psychology.md",
+      "topic_id": "80-perception-psychology",
+      "article_sections": 11,
+      "arabic_word_tokens": 8250
+    },
+    {
+      "source_file": "81-memory-science.md",
+      "topic_id": "81-memory-science",
+      "article_sections": 10,
+      "arabic_word_tokens": 8517
+    },
+    {
+      "source_file": "82-ornithology-migration.md",
+      "topic_id": "82-ornithology-migration",
+      "article_sections": 11,
+      "arabic_word_tokens": 8017
+    },
+    {
+      "source_file": "83-amphibian-ecology.md",
+      "topic_id": "83-amphibian-ecology",
+      "article_sections": 1,
+      "arabic_word_tokens": 8793
+    },
+    {
+      "source_file": "84-fish-physiology.md",
+      "topic_id": "84-fish-physiology",
+      "article_sections": 10,
+      "arabic_word_tokens": 7979
+    },
+    {
+      "source_file": "85-insect-systematics.md",
+      "topic_id": "85-insect-systematics",
+      "article_sections": 11,
+      "arabic_word_tokens": 8010
+    },
+    {
+      "source_file": "86-parasitoid-biocontrol.md",
+      "topic_id": "86-parasitoid-biocontrol",
+      "article_sections": 10,
+      "arabic_word_tokens": 7983
+    },
+    {
+      "source_file": "87-silviculture.md",
+      "topic_id": "87-silviculture",
+      "article_sections": 8,
+      "arabic_word_tokens": 6416
+    },
+    {
+      "source_file": "88-agroforestry.md",
+      "topic_id": "88-agroforestry",
+      "article_sections": 10,
+      "arabic_word_tokens": 8135
+    },
+    {
+      "source_file": "89-olive-oil-processing.md",
+      "topic_id": "89-olive-oil-processing",
+      "article_sections": 15,
+      "arabic_word_tokens": 7999
+    },
+    {
+      "source_file": "90-grain-milling.md",
+      "topic_id": "90-grain-milling",
+      "article_sections": 8,
+      "arabic_word_tokens": 7966
+    },
+    {
+      "source_file": "91-coffee-roasting.md",
+      "topic_id": "91-coffee-roasting",
+      "article_sections": 10,
+      "arabic_word_tokens": 7986
+    },
+    {
+      "source_file": "92-cheese-ripening.md",
+      "topic_id": "92-cheese-ripening",
+      "article_sections": 11,
+      "arabic_word_tokens": 8048
+    },
+    {
+      "source_file": "93-marine-plankton.md",
+      "topic_id": "93-marine-plankton",
+      "article_sections": 9,
+      "arabic_word_tokens": 7472
+    },
+    {
+      "source_file": "94-avalanche-dynamics.md",
+      "topic_id": "94-avalanche-dynamics",
+      "article_sections": 9,
+      "arabic_word_tokens": 8826
+    },
+    {
+      "source_file": "95-structural-geology.md",
+      "topic_id": "95-structural-geology",
+      "article_sections": 31,
+      "arabic_word_tokens": 8065
+    },
+    {
+      "source_file": "96-planetary-geology.md",
+      "topic_id": "96-planetary-geology",
+      "article_sections": 10,
+      "arabic_word_tokens": 8009
+    },
+    {
+      "source_file": "97-soil-physics.md",
+      "topic_id": "97-soil-physics",
+      "article_sections": 11,
+      "arabic_word_tokens": 7991
+    }
+  ],
+  "source_file_count": 97,
+  "article_section_count": 1350,
+  "filtered_arabic_word_tokens": 794388,
+  "source_corpus_sha256": "0af961a677937f47a4d562b290b41e7cebbecff62431e92736461275a551bdbb",
+  "before_core_entries": 60000,
+  "new_entries": 10000,
+  "after_core_entries": 70000,
+  "normalized_unique_new_entries": 10000,
+  "source_attested_surface_forms_only": true,
+  "minimum_literal_source_occurrences": 1,
+  "minimum_distinct_source_sections": 1,
+  "generated_prefix_or_article_variants": 0,
+  "source_attested_forms_with_initial_al": 1473,
+  "source_attested_forms_with_initial_waw": 1618,
+  "whole_word_and_fragment_filter_applied": true,
+  "article_text_in_manifest": false,
+  "batch_gzip_path": "tools/data/arabic_authored_vocabulary_expansion_batch_06.txt.gz",
+  "plain_text_review_path": "tools/data/arabic_authored_vocabulary_expansion_batch_06_review.txt",
+  "runtime_asset_bytes": 922300
+}

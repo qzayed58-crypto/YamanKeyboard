@@ -30,6 +30,10 @@ AUTHORED_EXPANSION_5 = ROOT / "tools/data/arabic_authored_vocabulary_expansion_b
 AUTHORED_MANIFEST_5 = ROOT / "tools/data/arabic_authored_vocabulary_sources_batch_05_2026-11.json"
 REVIEW_TEXT_5 = ROOT / "tools/data/arabic_authored_vocabulary_expansion_batch_05_review.txt"
 AUTHORED_ARTICLES_DIR_4 = ROOT / "tools/data/arabic_authored_articles_batch_04"
+AUTHORED_EXPANSION_6 = ROOT / "tools/data/arabic_authored_vocabulary_expansion_batch_06.txt.gz"
+AUTHORED_MANIFEST_6 = ROOT / "tools/data/arabic_authored_vocabulary_sources_batch_06_2026-11.json"
+REVIEW_TEXT_6 = ROOT / "tools/data/arabic_authored_vocabulary_expansion_batch_06_review.txt"
+AUTHORED_ARTICLES_DIR_5 = ROOT / "tools/data/arabic_authored_articles_batch_05"
 EXPECTED_SOURCE_ENTRIES = 18_434
 RAW_BASE_ENTRIES = 18_746
 EXPECTED_BASE_ENTRIES = 18_742
@@ -50,7 +54,11 @@ EXPECTED_TOTAL_ENTRIES_THROUGH_BATCH_03 = (
 EXPECTED_TOTAL_ENTRIES_BEFORE_BATCH_05 = (
     EXPECTED_TOTAL_ENTRIES_THROUGH_BATCH_03 + EXPECTED_ARTICLE_ENTRIES_BATCH_04
 )
-EXPECTED_TOTAL_ENTRIES = EXPECTED_TOTAL_ENTRIES_BEFORE_BATCH_05 + EXPECTED_ARTICLE_ENTRIES_BATCH_05
+EXPECTED_TOTAL_ENTRIES_THROUGH_BATCH_05 = (
+    EXPECTED_TOTAL_ENTRIES_BEFORE_BATCH_05 + EXPECTED_ARTICLE_ENTRIES_BATCH_05
+)
+EXPECTED_ARTICLE_ENTRIES_BATCH_06 = 10_000
+EXPECTED_TOTAL_ENTRIES = EXPECTED_TOTAL_ENTRIES_THROUGH_BATCH_05 + EXPECTED_ARTICLE_ENTRIES_BATCH_06
 BASE_ASSET_SHA256 = "81ef35c5e894f70f9be1de36c269cd9fac3a94462e307095765af2182b862a9d"
 
 
@@ -92,6 +100,10 @@ class ArabicSuggestionAssetTest(unittest.TestCase):
             cls.article_words_5 = expansion.read().splitlines()
         cls.manifest_5 = json.loads(AUTHORED_MANIFEST_5.read_text(encoding="utf-8"))
         cls.review_words_5 = REVIEW_TEXT_5.read_text(encoding="utf-8").splitlines()
+        with gzip.open(AUTHORED_EXPANSION_6, "rt", encoding="utf-8") as expansion:
+            cls.article_words_6 = expansion.read().splitlines()
+        cls.manifest_6 = json.loads(AUTHORED_MANIFEST_6.read_text(encoding="utf-8"))
+        cls.review_words_6 = REVIEW_TEXT_6.read_text(encoding="utf-8").splitlines()
 
     def expected_context_migrations(self) -> list[str]:
         blocked = self.blocklist_utils.load_blocked_word_keys()
@@ -165,25 +177,30 @@ class ArabicSuggestionAssetTest(unittest.TestCase):
         self.assertEqual(EXPECTED_ARTICLE_ENTRIES_BATCH_03, len(self.article_words_3))
         self.assertEqual(EXPECTED_ARTICLE_ENTRIES_BATCH_04, len(self.article_words_4))
         self.assertEqual(EXPECTED_ARTICLE_ENTRIES_BATCH_05, len(self.article_words_5))
+        self.assertEqual(EXPECTED_ARTICLE_ENTRIES_BATCH_06, len(self.article_words_6))
         self.assertEqual(EXPECTED_ARTICLE_ENTRIES_BATCH_02, len(self.review_words_2))
         self.assertEqual(EXPECTED_ARTICLE_ENTRIES_BATCH_03, len(self.review_words_3))
         self.assertEqual(EXPECTED_ARTICLE_ENTRIES_BATCH_04, len(self.review_words_4))
         self.assertEqual(EXPECTED_ARTICLE_ENTRIES_BATCH_05, len(self.review_words_5))
+        self.assertEqual(EXPECTED_ARTICLE_ENTRIES_BATCH_06, len(self.review_words_6))
         batch_1_start = EXPECTED_BASE_ENTRIES + EXPECTED_CONTEXT_MIGRATIONS
         batch_1_end = batch_1_start + EXPECTED_ARTICLE_ENTRIES_BATCH_01
         batch_2_end = batch_1_end + EXPECTED_ARTICLE_ENTRIES_BATCH_02
         batch_3_end = batch_2_end + EXPECTED_ARTICLE_ENTRIES_BATCH_03
         batch_4_end = batch_3_end + EXPECTED_ARTICLE_ENTRIES_BATCH_04
         batch_5_end = batch_4_end + EXPECTED_ARTICLE_ENTRIES_BATCH_05
+        batch_6_end = batch_5_end + EXPECTED_ARTICLE_ENTRIES_BATCH_06
         self.assertEqual(self.article_words_1, self.asset_words[batch_1_start:batch_1_end])
         self.assertEqual(self.article_words_2, self.asset_words[batch_1_end:batch_2_end])
         self.assertEqual(self.article_words_3, self.asset_words[batch_2_end:batch_3_end])
         self.assertEqual(self.article_words_4, self.asset_words[batch_3_end:batch_4_end])
         self.assertEqual(self.article_words_5, self.asset_words[batch_4_end:batch_5_end])
+        self.assertEqual(self.article_words_6, self.asset_words[batch_5_end:batch_6_end])
         self.assertEqual(self.article_words_2, self.review_words_2)
         self.assertEqual(self.article_words_3, self.review_words_3)
         self.assertEqual(self.article_words_4, self.review_words_4)
         self.assertEqual(self.article_words_5, self.review_words_5)
+        self.assertEqual(self.article_words_6, self.review_words_6)
         self.assertEqual(EXPECTED_TOTAL_ENTRIES_BEFORE_BATCH_05, batch_4_end)
         self.assertEqual(EXPECTED_TOTAL_ENTRIES, len(self.asset_words))
         identities = [self.normalize(word) for word in self.asset_words]
@@ -221,7 +238,7 @@ class ArabicSuggestionAssetTest(unittest.TestCase):
 
         manifest_5 = self.manifest_5
         self.assertEqual(EXPECTED_ARTICLE_ENTRIES_BATCH_05, manifest_5["new_entries"])
-        self.assertEqual(EXPECTED_TOTAL_ENTRIES, manifest_5["after_core_entries"])
+        self.assertEqual(EXPECTED_TOTAL_ENTRIES_THROUGH_BATCH_05, manifest_5["after_core_entries"])
         self.assertTrue(manifest_5["source_attested_surface_forms_only"])
         self.assertEqual(1, manifest_5["minimum_literal_source_occurrences"])
         self.assertEqual(1, manifest_5["minimum_distinct_source_sections"])
@@ -236,6 +253,24 @@ class ArabicSuggestionAssetTest(unittest.TestCase):
                 source_path.read_text(encoding="utf-8"),
             ))
         self.assertTrue(set(self.article_words_5).issubset(source_surfaces_5))
+
+        manifest_6 = self.manifest_6
+        self.assertEqual(EXPECTED_TOTAL_ENTRIES_THROUGH_BATCH_05, manifest_6["before_core_entries"])
+        self.assertEqual(EXPECTED_ARTICLE_ENTRIES_BATCH_06, manifest_6["new_entries"])
+        self.assertEqual(EXPECTED_TOTAL_ENTRIES, manifest_6["after_core_entries"])
+        self.assertTrue(manifest_6["source_attested_surface_forms_only"])
+        self.assertEqual(1, manifest_6["minimum_literal_source_occurrences"])
+        self.assertEqual(0, manifest_6["generated_prefix_or_article_variants"])
+        self.assertEqual(97, manifest_6["source_file_count"])
+        source_surfaces_6: set[str] = set()
+        for record in manifest_6["source_files"]:
+            source_path = AUTHORED_ARTICLES_DIR_5 / record["source_file"]
+            self.assertTrue(source_path.is_file())
+            source_surfaces_6.update(re.findall(
+                r"[\u0621-\u063a\u0641-\u064a\u066e-\u06d3\u06fa-\u06fc\u0750-\u077f\u08a0-\u08ff]+",
+                source_path.read_text(encoding="utf-8"),
+            ))
+        self.assertTrue(set(self.article_words_6).issubset(source_surfaces_6))
 
         audit = self.manifest_2["post_audit"]
         self.assertEqual(EXPECTED_REVIEWED_ADDITIONS, audit["reviewed_entries"])
