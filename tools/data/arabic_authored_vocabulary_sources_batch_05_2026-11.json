@@ -1,0 +1,290 @@
+{
+  "collection_time_utc": "2026-11-27T10:19:04+00:00",
+  "source_type": "originally authored Modern Standard Arabic articles; no external article text used",
+  "source_directory": "tools/data/arabic_authored_articles_batch_04",
+  "source_files": [
+    {
+      "source_file": "01-mineral-processing.md",
+      "topic_id": "01-mineral-processing",
+      "article_sections": 8,
+      "arabic_word_tokens": 7174
+    },
+    {
+      "source_file": "02-foundry-alloys.md",
+      "topic_id": "02-foundry-alloys",
+      "article_sections": 8,
+      "arabic_word_tokens": 3500
+    },
+    {
+      "source_file": "03-glass-optics.md",
+      "topic_id": "03-glass-optics",
+      "article_sections": 8,
+      "arabic_word_tokens": 5530
+    },
+    {
+      "source_file": "04-semiconductor-fabrication.md",
+      "topic_id": "04-semiconductor-fabrication",
+      "article_sections": 8,
+      "arabic_word_tokens": 5909
+    },
+    {
+      "source_file": "05-fiber-optics.md",
+      "topic_id": "05-fiber-optics",
+      "article_sections": 8,
+      "arabic_word_tokens": 6910
+    },
+    {
+      "source_file": "06-oilfield-engineering.md",
+      "topic_id": "06-oilfield-engineering",
+      "article_sections": 8,
+      "arabic_word_tokens": 6607
+    },
+    {
+      "source_file": "07-geotechnical-tunnels.md",
+      "topic_id": "07-geotechnical-tunnels",
+      "article_sections": 8,
+      "arabic_word_tokens": 7218
+    },
+    {
+      "source_file": "08-industrial-refrigeration.md",
+      "topic_id": "08-industrial-refrigeration",
+      "article_sections": 8,
+      "arabic_word_tokens": 7033
+    },
+    {
+      "source_file": "09-metrology-calibration.md",
+      "topic_id": "09-metrology-calibration",
+      "article_sections": 8,
+      "arabic_word_tokens": 6115
+    },
+    {
+      "source_file": "10-pharmaceutical-forms.md",
+      "topic_id": "10-pharmaceutical-forms",
+      "article_sections": 9,
+      "arabic_word_tokens": 7122
+    },
+    {
+      "source_file": "11-veterinary-diagnostics.md",
+      "topic_id": "11-veterinary-diagnostics",
+      "article_sections": 8,
+      "arabic_word_tokens": 7314
+    },
+    {
+      "source_file": "12-soil-microbiology.md",
+      "topic_id": "12-soil-microbiology",
+      "article_sections": 8,
+      "arabic_word_tokens": 7078
+    },
+    {
+      "source_file": "13-dam-hydraulics.md",
+      "topic_id": "13-dam-hydraulics",
+      "article_sections": 8,
+      "arabic_word_tokens": 7238
+    },
+    {
+      "source_file": "14-customs-classification.md",
+      "topic_id": "14-customs-classification",
+      "article_sections": 8,
+      "arabic_word_tokens": 6937
+    },
+    {
+      "source_file": "15-satellite-telemetry.md",
+      "topic_id": "15-satellite-telemetry",
+      "article_sections": 8,
+      "arabic_word_tokens": 4201
+    },
+    {
+      "source_file": "16-radiation-safety.md",
+      "topic_id": "16-radiation-safety",
+      "article_sections": 8,
+      "arabic_word_tokens": 7004
+    },
+    {
+      "source_file": "17-seismic-survey.md",
+      "topic_id": "17-seismic-survey",
+      "article_sections": 9,
+      "arabic_word_tokens": 4395
+    },
+    {
+      "source_file": "18-corrosion-coatings.md",
+      "topic_id": "18-corrosion-coatings",
+      "article_sections": 8,
+      "arabic_word_tokens": 7070
+    },
+    {
+      "source_file": "19-cryptography.md",
+      "topic_id": "19-cryptography",
+      "article_sections": 10,
+      "arabic_word_tokens": 7682
+    },
+    {
+      "source_file": "20-signal-processing.md",
+      "topic_id": "20-signal-processing",
+      "article_sections": 9,
+      "arabic_word_tokens": 7833
+    },
+    {
+      "source_file": "21-biostatistics.md",
+      "topic_id": "21-biostatistics",
+      "article_sections": 9,
+      "arabic_word_tokens": 7642
+    },
+    {
+      "source_file": "22-genomics.md",
+      "topic_id": "22-genomics",
+      "article_sections": 9,
+      "arabic_word_tokens": 7756
+    },
+    {
+      "source_file": "23-paleoecology.md",
+      "topic_id": "23-paleoecology",
+      "article_sections": 9,
+      "arabic_word_tokens": 7854
+    },
+    {
+      "source_file": "24-forensic-linguistics.md",
+      "topic_id": "24-forensic-linguistics",
+      "article_sections": 9,
+      "arabic_word_tokens": 7705
+    },
+    {
+      "source_file": "25-hydrography-pilotage.md",
+      "topic_id": "25-hydrography-pilotage",
+      "article_sections": 9,
+      "arabic_word_tokens": 7801
+    },
+    {
+      "source_file": "26-geodesy-lidar.md",
+      "topic_id": "26-geodesy-lidar",
+      "article_sections": 9,
+      "arabic_word_tokens": 7945
+    },
+    {
+      "source_file": "27-welding-testing.md",
+      "topic_id": "27-welding-testing",
+      "article_sections": 9,
+      "arabic_word_tokens": 7803
+    },
+    {
+      "source_file": "28-aerodynamics-engines.md",
+      "topic_id": "28-aerodynamics-engines",
+      "article_sections": 9,
+      "arabic_word_tokens": 2235
+    },
+    {
+      "source_file": "29-immunology-vaccines.md",
+      "topic_id": "29-immunology-vaccines",
+      "article_sections": 9,
+      "arabic_word_tokens": 8174
+    },
+    {
+      "source_file": "30-aquaculture-hatcheries.md",
+      "topic_id": "30-aquaculture-hatcheries",
+      "article_sections": 9,
+      "arabic_word_tokens": 7754
+    },
+    {
+      "source_file": "31-statistical-inference.md",
+      "topic_id": "31-statistical-inference",
+      "article_sections": 10,
+      "arabic_word_tokens": 7695
+    },
+    {
+      "source_file": "32-paleography-codicology.md",
+      "topic_id": "32-paleography-codicology",
+      "article_sections": 11,
+      "arabic_word_tokens": 7676
+    },
+    {
+      "source_file": "33-biocatalysis.md",
+      "topic_id": "33-biocatalysis",
+      "article_sections": 9,
+      "arabic_word_tokens": 6606
+    },
+    {
+      "source_file": "34-actuarial-risk.md",
+      "topic_id": "34-actuarial-risk",
+      "article_sections": 9,
+      "arabic_word_tokens": 7848
+    },
+    {
+      "source_file": "35-human-factors.md",
+      "topic_id": "35-human-factors",
+      "article_sections": 10,
+      "arabic_word_tokens": 7695
+    },
+    {
+      "source_file": "36-arbitration.md",
+      "topic_id": "36-arbitration",
+      "article_sections": 9,
+      "arabic_word_tokens": 7672
+    },
+    {
+      "source_file": "37-archaeometry.md",
+      "topic_id": "37-archaeometry",
+      "article_sections": 10,
+      "arabic_word_tokens": 4499
+    },
+    {
+      "source_file": "38-shipbuilding.md",
+      "topic_id": "38-shipbuilding",
+      "article_sections": 10,
+      "arabic_word_tokens": 8463
+    },
+    {
+      "source_file": "39-pharmacognosy.md",
+      "topic_id": "39-pharmacognosy",
+      "article_sections": 10,
+      "arabic_word_tokens": 7985
+    },
+    {
+      "source_file": "40-analytical-toxicology.md",
+      "topic_id": "40-analytical-toxicology",
+      "article_sections": 10,
+      "arabic_word_tokens": 1974
+    },
+    {
+      "source_file": "41-arabic-phonetics.md",
+      "topic_id": "41-arabic-phonetics",
+      "article_sections": 11,
+      "arabic_word_tokens": 8012
+    },
+    {
+      "source_file": "42-histopathology.md",
+      "topic_id": "42-histopathology",
+      "article_sections": 10,
+      "arabic_word_tokens": 8102
+    },
+    {
+      "source_file": "43-plant-tissue-culture-and-seed-conservation.md",
+      "topic_id": "43-plant-tissue-culture-and-seed-conservation",
+      "article_sections": 9,
+      "arabic_word_tokens": 3641
+    },
+    {
+      "source_file": "44-coral-reef-restoration.md",
+      "topic_id": "44-coral-reef-restoration",
+      "article_sections": 7,
+      "arabic_word_tokens": 1908
+    }
+  ],
+  "source_file_count": 44,
+  "article_section_count": 390,
+  "filtered_arabic_word_tokens": 292315,
+  "source_corpus_sha256": "0c64a4cbae276163bd429fdbd4c74c99a448ab268e1855fcc7dc40e705e22ad0",
+  "before_core_entries": 51207,
+  "new_entries": 8793,
+  "after_core_entries": 60000,
+  "normalized_unique_new_entries": 8793,
+  "source_attested_surface_forms_only": true,
+  "minimum_literal_source_occurrences": 1,
+  "minimum_distinct_source_sections": 1,
+  "generated_prefix_or_article_variants": 0,
+  "source_attested_forms_with_initial_al": 1525,
+  "source_attested_forms_with_initial_waw": 1614,
+  "whole_word_and_fragment_filter_applied": true,
+  "article_text_in_manifest": false,
+  "batch_gzip_path": "tools/data/arabic_authored_vocabulary_expansion_batch_05.txt.gz",
+  "plain_text_review_path": "tools/data/arabic_authored_vocabulary_expansion_batch_05_review.txt",
+  "runtime_asset_bytes": 783048
+}

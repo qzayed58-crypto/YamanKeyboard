@@ -1,0 +1,132 @@
+{
+  "collection_time_utc": "2026-11-27T09:58:02+00:00",
+  "source_type": "originally authored Modern Standard Arabic articles; no external article text used",
+  "source_directory": "tools/data/arabic_authored_articles_batch_04",
+  "source_files": [
+    {
+      "source_file": "01-mineral-processing.md",
+      "topic_id": "01-mineral-processing",
+      "article_sections": 8,
+      "arabic_word_tokens": 7174
+    },
+    {
+      "source_file": "02-foundry-alloys.md",
+      "topic_id": "02-foundry-alloys",
+      "article_sections": 8,
+      "arabic_word_tokens": 3500
+    },
+    {
+      "source_file": "03-glass-optics.md",
+      "topic_id": "03-glass-optics",
+      "article_sections": 8,
+      "arabic_word_tokens": 5530
+    },
+    {
+      "source_file": "04-semiconductor-fabrication.md",
+      "topic_id": "04-semiconductor-fabrication",
+      "article_sections": 8,
+      "arabic_word_tokens": 5909
+    },
+    {
+      "source_file": "05-fiber-optics.md",
+      "topic_id": "05-fiber-optics",
+      "article_sections": 8,
+      "arabic_word_tokens": 6910
+    },
+    {
+      "source_file": "06-oilfield-engineering.md",
+      "topic_id": "06-oilfield-engineering",
+      "article_sections": 8,
+      "arabic_word_tokens": 6607
+    },
+    {
+      "source_file": "07-geotechnical-tunnels.md",
+      "topic_id": "07-geotechnical-tunnels",
+      "article_sections": 8,
+      "arabic_word_tokens": 7218
+    },
+    {
+      "source_file": "08-industrial-refrigeration.md",
+      "topic_id": "08-industrial-refrigeration",
+      "article_sections": 8,
+      "arabic_word_tokens": 7033
+    },
+    {
+      "source_file": "09-metrology-calibration.md",
+      "topic_id": "09-metrology-calibration",
+      "article_sections": 8,
+      "arabic_word_tokens": 6115
+    },
+    {
+      "source_file": "10-pharmaceutical-forms.md",
+      "topic_id": "10-pharmaceutical-forms",
+      "article_sections": 9,
+      "arabic_word_tokens": 7122
+    },
+    {
+      "source_file": "11-veterinary-diagnostics.md",
+      "topic_id": "11-veterinary-diagnostics",
+      "article_sections": 8,
+      "arabic_word_tokens": 7314
+    },
+    {
+      "source_file": "12-soil-microbiology.md",
+      "topic_id": "12-soil-microbiology",
+      "article_sections": 8,
+      "arabic_word_tokens": 7078
+    },
+    {
+      "source_file": "13-dam-hydraulics.md",
+      "topic_id": "13-dam-hydraulics",
+      "article_sections": 8,
+      "arabic_word_tokens": 7238
+    },
+    {
+      "source_file": "14-customs-classification.md",
+      "topic_id": "14-customs-classification",
+      "article_sections": 8,
+      "arabic_word_tokens": 6937
+    },
+    {
+      "source_file": "15-satellite-telemetry.md",
+      "topic_id": "15-satellite-telemetry",
+      "article_sections": 8,
+      "arabic_word_tokens": 4201
+    },
+    {
+      "source_file": "16-radiation-safety.md",
+      "topic_id": "16-radiation-safety",
+      "article_sections": 8,
+      "arabic_word_tokens": 7004
+    },
+    {
+      "source_file": "17-seismic-survey.md",
+      "topic_id": "17-seismic-survey",
+      "article_sections": 9,
+      "arabic_word_tokens": 4395
+    },
+    {
+      "source_file": "18-corrosion-coatings.md",
+      "topic_id": "18-corrosion-coatings",
+      "article_sections": 8,
+      "arabic_word_tokens": 7070
+    }
+  ],
+  "source_file_count": 18,
+  "article_section_count": 146,
+  "filtered_arabic_word_tokens": 114355,
+  "source_corpus_sha256": "52261ca5cacf1bf085a792625af0f8367b39c5387b9ccfd653fbf28cdc7999d7",
+  "before_core_entries": 50379,
+  "new_entries": 828,
+  "after_core_entries": 51207,
+  "normalized_unique_new_entries": 828,
+  "source_attested_surface_forms_only": true,
+  "generated_prefix_or_article_variants": 0,
+  "source_attested_forms_with_initial_al": 248,
+  "source_attested_forms_with_initial_waw": 117,
+  "whole_word_and_fragment_filter_applied": true,
+  "article_text_in_manifest": false,
+  "batch_gzip_path": "tools/data/arabic_authored_vocabulary_expansion_batch_04.txt.gz",
+  "plain_text_review_path": "tools/data/arabic_authored_vocabulary_expansion_batch_04_review.txt",
+  "runtime_asset_bytes": 661659
+}

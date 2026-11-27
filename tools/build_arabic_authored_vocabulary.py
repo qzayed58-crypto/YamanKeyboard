@@ -2,8 +2,9 @@
 """Build the next Arabic suggestion batch from original Modern Standard Arabic articles.
 
 Article text is read from a local working directory and processed in memory.
-Only the selected single-word forms, aggregate counts, and source-file metadata
-are written to the repository outputs.
+Every selected form must occur literally at least once in a source article; no
+clitic or definite-article variants are generated mechanically.
+Only selected single-word forms, aggregate counts, and source metadata are output.
 """
 from __future__ import annotations
 
@@ -88,6 +89,18 @@ def write_gzip_lines(path: Path, words: list[str]) -> None:
             compressed.write(("\n".join(words) + "\n").encode("utf-8"))
 
 
+def rank_attested_forms(attested_forms, documents, topics, frequencies):
+    """Rank all validated, source-attested forms; one literal occurrence suffices."""
+    ranked: list[tuple[int, int, int, str, str]] = []
+    for identity, surface in attested_forms.items():
+        document_count = len(documents[identity])
+        topic_count = len(topics[identity])
+        frequency = frequencies[identity]
+        ranked.append((topic_count, document_count, frequency, surface, identity))
+    ranked.sort(key=lambda row: (-row[0], -row[1], -row[2], row[3]))
+    return ranked
+
+
 def build(article_dir: Path, asset_path: Path, batch_gzip: Path, manifest_path: Path,
           review_path: Path, limit_new: int) -> dict:
     clean_surface, is_arabic_word, normalize_suggestion, blocklist_utils = load_helpers()
@@ -147,16 +160,7 @@ def build(article_dir: Path, asset_path: Path, batch_gzip: Path, manifest_path: 
         forms, existing, normalize_suggestion, is_arabic_word, blocklist_utils,
         blocked_words, blocked_fragments,
     )
-    ranked_forms: list[tuple[int, int, int, str, str]] = []
-    for identity, surface in attested_forms.items():
-        document_count = len(documents[identity])
-        topic_count = len(topics[identity])
-        frequency = frequencies[identity]
-        if not ((document_count >= 2 and topic_count >= 2) or
-                (document_count >= 2 and topic_count >= 1 and frequency >= 4)):
-            continue
-        ranked_forms.append((topic_count, document_count, frequency, surface, identity))
-    ranked_forms.sort(key=lambda row: (-row[0], -row[1], -row[2], row[3]))
+    ranked_forms = rank_attested_forms(attested_forms, documents, topics, frequencies)
 
     selected: list[str] = []
     selected_ids = set(existing)
@@ -200,6 +204,8 @@ def build(article_dir: Path, asset_path: Path, batch_gzip: Path, manifest_path: 
         "after_core_entries": len(final_words),
         "normalized_unique_new_entries": len({normalize_suggestion(word) for word in selected}),
         "source_attested_surface_forms_only": True,
+        "minimum_literal_source_occurrences": 1,
+        "minimum_distinct_source_sections": 1,
         "generated_prefix_or_article_variants": 0,
         "source_attested_forms_with_initial_al": sum(word.startswith("ال") for word in selected),
         "source_attested_forms_with_initial_waw": sum(word.startswith("و") for word in selected),
