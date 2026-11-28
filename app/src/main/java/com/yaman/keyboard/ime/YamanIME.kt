@@ -292,7 +292,11 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             lang = Lang.fromId(prefs.defaultLanguage)
             loadLocalData()
             targetLanguage = localPrefs.getString("translate_target", "en") ?: "en"
-            if (!LocalTranslationEngine.isSupported(targetLanguage)) targetLanguage = "en"
+            if (!TranslationLanguages.isSupportedTarget(
+                    targetLanguage,
+                    localLanguageSupported = { LocalTranslationEngine.isSupported(it) },
+                )
+            ) targetLanguage = "en"
             recentTargetLanguages = localPrefs.getString("recent_translate_targets", "")
                 ?.split(',')?.filter { it.isNotBlank() }.orEmpty()
             if (recentTargetLanguages.isEmpty()) {
@@ -3319,7 +3323,11 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         quranHistory.clear()
         loadRecentEmojiAndQuranHistory()
         targetLanguage = localPrefs.getString("translate_target", "en") ?: "en"
-        if (!LocalTranslationEngine.isSupported(targetLanguage)) targetLanguage = "en"
+        if (!TranslationLanguages.isSupportedTarget(
+                targetLanguage,
+                localLanguageSupported = { LocalTranslationEngine.isSupported(it) },
+            )
+        ) targetLanguage = "en"
         recentTargetLanguages = localPrefs.getString("recent_translate_targets", "")
             ?.split(',')?.filter { it.isNotBlank() }.orEmpty().ifEmpty { listOf(targetLanguage) }
         learnedWordsByLanguage.values.forEach { it.clear() }

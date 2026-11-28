@@ -4211,9 +4211,10 @@ private val specialColor get() = colors.special
     }
 
     private fun renderTargetPickerList() {
-        val languages = TranslationLanguages.all
-            .filter { LocalTranslationEngine.isSupported(it.code) }
-            .distinctBy { com.google.mlkit.nl.translate.TranslateLanguage.fromLanguageTag(it.code) }
+        val languages = TranslationLanguages.targetPickerLanguages(
+            localLanguageSupported = { LocalTranslationEngine.isSupported(it) },
+            canonicalLanguageCode = { com.google.mlkit.nl.translate.TranslateLanguage.fromLanguageTag(it) },
+        )
             .sortedBy { languageDisplayName(it.code, it.name) }
         val recentCodes = context.getSharedPreferences(KeyboardPreferences.FILE, Context.MODE_PRIVATE)
             .getString("recent_translate_targets", currentTarget)?.split(',').orEmpty()
@@ -4288,8 +4289,10 @@ private val specialColor get() = colors.special
 
     private fun languageRow(language: com.yaman.keyboard.translate.TranslationLanguage): TextView {
         val isSelected = language.code.equals(currentTarget, true) ||
-            com.google.mlkit.nl.translate.TranslateLanguage.fromLanguageTag(language.code) ==
-            com.google.mlkit.nl.translate.TranslateLanguage.fromLanguageTag(currentTarget)
+            (!TranslationLanguages.isChineseVariant(language.code) &&
+                !TranslationLanguages.isChineseVariant(currentTarget) &&
+                com.google.mlkit.nl.translate.TranslateLanguage.fromLanguageTag(language.code) ==
+                com.google.mlkit.nl.translate.TranslateLanguage.fromLanguageTag(currentTarget))
         return TextView(context).apply {
             text = languageDisplayName(language.code, language.name)
             textSize = 12f

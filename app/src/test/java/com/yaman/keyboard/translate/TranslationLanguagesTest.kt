@@ -9,6 +9,21 @@ class TranslationLanguagesTest {
     @Test fun hasManyLanguages() = assertTrue(TranslationLanguages.all.size > 200)
     @Test fun autoIsNotATarget() = assertNull(TranslationLanguages.byCode(TranslationLanguages.AUTO))
     @Test fun lookupIsCaseInsensitive() = assertEquals("Chinese (Simplified)", TranslationLanguages.byCode("zh-cn")?.name)
+    @Test fun targetPickerKeepsSimplifiedAndTraditionalChineseSeparateWhenLocalEngineAliasesThem() {
+        val languages = TranslationLanguages.targetPickerLanguages(
+            localLanguageSupported = { it in setOf("zh-CN", "zh-TW", "he", "iw") },
+            canonicalLanguageCode = { code -> when (code) {
+                "zh-CN", "zh-TW" -> "zh"
+                "he", "iw" -> "he"
+                else -> code
+            } },
+        )
+        assertEquals(listOf("zh-CN", "zh-TW", "he"), languages.map { it.code })
+    }
+    @Test fun chineseApiTargetsRemainSupportedWithoutLocalEngineSupport() {
+        assertTrue(TranslationLanguages.isSupportedTarget("zh-CN") { false })
+        assertTrue(TranslationLanguages.isSupportedTarget("zh-TW") { false })
+    }
     @Test fun recentLanguageMovesToFrontWithoutDuplicatesAndKeepsOnlyFive() {
         val result = TranslationLanguages.recordRecent(listOf("fr", "de", "ar", "it", "en"), "DE")
         assertEquals(listOf("DE", "fr", "ar", "it", "en"), result)
