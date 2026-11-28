@@ -14,6 +14,25 @@ class IndonesianLanguagePackPolicyTest {
         assertEquals(listOf("en", "ar", "tr", "id"), IndonesianLanguagePackPolicy.availableLanguageIds(true, true))
     }
 
+    @Test fun ChineseFollowsTurkishAndIndonesianInTheInstalledLanguageList() {
+        assertEquals(
+            listOf("en", "ar", "zh"),
+            IndonesianLanguagePackPolicy.availableLanguageIds(
+                turkishInstalled = false,
+                indonesianInstalled = false,
+                chineseInstalled = true,
+            ),
+        )
+        assertEquals(
+            listOf("en", "ar", "tr", "id", "zh"),
+            IndonesianLanguagePackPolicy.availableLanguageIds(
+                turkishInstalled = true,
+                indonesianInstalled = true,
+                chineseInstalled = true,
+            ),
+        )
+    }
+
     @Test fun verifiedWordListAcceptsIndonesianReduplicationAndChecksBytesCountAndUniqueness() {
         val bytes = "buku\nbuku-buku\nkeadaan\n".toByteArray(Charsets.UTF_8)
         val digest = IndonesianLanguagePackPolicy.sha256(bytes)

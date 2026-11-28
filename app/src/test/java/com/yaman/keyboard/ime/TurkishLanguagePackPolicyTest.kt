@@ -12,6 +12,25 @@ class TurkishLanguagePackPolicyTest {
         assertEquals(listOf("en", "ar", "tr"), TurkishLanguagePackPolicy.availableLanguageIds(turkishInstalled = true))
     }
 
+    @Test fun availableLanguagesIncludeEveryInstalledOptionalPackInStableOrder() {
+        assertEquals(
+            listOf("en", "ar", "id", "zh"),
+            TurkishLanguagePackPolicy.availableLanguageIds(
+                turkishInstalled = false,
+                indonesianInstalled = true,
+                chineseInstalled = true,
+            ),
+        )
+        assertEquals(
+            listOf("en", "ar", "tr", "id", "zh"),
+            TurkishLanguagePackPolicy.availableLanguageIds(
+                turkishInstalled = true,
+                indonesianInstalled = true,
+                chineseInstalled = true,
+            ),
+        )
+    }
+
     @Test fun verifiedWordListChecksHashCountUniquenessAndTurkishWordShape() {
         val bytes = "İzmir\nışık\n".toByteArray(Charsets.UTF_8)
         val digest = TurkishLanguagePackPolicy.sha256(bytes)
