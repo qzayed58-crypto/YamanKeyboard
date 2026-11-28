@@ -46,6 +46,7 @@ class SuggestionEngine private constructor(
         learnedSentenceStartNextWords: Map<String, Map<String, Int>> = emptyMap(),
         learnedRecentSentenceStartNextWords: Map<String, List<String>> = emptyMap(),
         learnedRecentWords: List<String> = emptyList(),
+        personalChinesePinyinWords: List<String> = emptyList(),
     ): List<String> = suggestLanguage(
         prefix = prefix,
         beforeWord = beforeWord,
@@ -58,7 +59,32 @@ class SuggestionEngine private constructor(
         dialectProfile = dialectProfile,
         limit = maxSuggestions.coerceIn(1, 7),
         suppressedCandidates = suppressedCandidates,
+        personalChinesePinyinWords = personalChinesePinyinWords,
     )
+
+    internal fun selectedChinesePinyinSyllable(word: String, input: String): ChinesePinyinSyllable? =
+        chinesePinyinIndex?.selectedSyllableFor(word, input)
+
+    internal fun chinesePinyinReadingForPrefix(word: String, input: String): List<ChinesePinyinSyllable>? =
+        chinesePinyinIndex?.readingForPrefix(word, input)
+
+    internal fun suggestChineseFollowing(
+        firstCharacter: String,
+        firstSyllable: ChinesePinyinSyllable,
+        learned: Map<String, Int> = emptyMap(),
+        maxSuggestions: Int = 7,
+        suppressedCandidates: Set<String> = emptySet(),
+        personalWords: List<String> = emptyList(),
+        preferredNext: ChinesePinyinNextChoice? = null,
+    ): List<String> = chinesePinyinIndex?.suggestFollowing(
+        firstCharacter = firstCharacter,
+        firstSyllable = firstSyllable,
+        maxSuggestions = maxSuggestions,
+        learned = learned,
+        suppressedCandidates = suppressedCandidates,
+        personalWords = personalWords,
+        preferredNext = preferredNext,
+    ).orEmpty()
 
     internal fun hasOptionalLanguageSuggestions(language: Lang): Boolean = when (language) {
         Lang.TR -> turkishWords.isNotEmpty()
@@ -79,12 +105,14 @@ class SuggestionEngine private constructor(
         dialectProfile: Map<String, Int>,
         limit: Int,
         suppressedCandidates: Set<String>,
+        personalChinesePinyinWords: List<String>,
     ): List<String> {
         if (language == Lang.ZH) return chinesePinyinIndex?.suggest(
             input = prefix,
             maxSuggestions = limit,
             learned = if (enabled) learned else emptyMap(),
             suppressedCandidates = suppressedCandidates,
+            personalWords = if (enabled) personalChinesePinyinWords else emptyList(),
         ).orEmpty()
         val prefixKey = normalizeSuggestionText(prefix, language)
         val contextWords = suggestionContextWords(beforeWord, language)

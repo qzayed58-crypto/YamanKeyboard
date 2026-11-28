@@ -1,0 +1,200 @@
+package com.yaman.keyboard.ime
+
+import org.json.JSONObject
+import java.util.LinkedHashMap
+
+internal data class ChinesePinyinSelection(
+    val character: String,
+    val inputKey: String,
+    val syllable: ChinesePinyinSyllable,
+)
+
+/** On-device personal Pinyin choices; the compact JSON is allowlisted for normal settings sync. */
+internal class ChinesePinyinLearningData(
+    private val maxKeys: Int = DEFAULT_MAX_KEYS,
+    private val maxChoicesPerKey: Int = DEFAULT_MAX_CHOICES_PER_KEY,
+    private val wordExclusionPolicy: () -> ArabicWordExclusionPolicy = { ArabicWordExclusionPolicyProvider.current() },
+) {
+    private val wordsByPinyin = LinkedHashMap<String, LinkedHashMap<String, Int>>()
+    private val nextSyllablesByPinyin = LinkedHashMap<String, LinkedHashMap<String, Int>>()
+    private var clearedAt = 0L
+
+    fun rememberChoice(input: String, word: String): Boolean {
+        val keys = keysForInput(input)
+        if (keys.isEmpty() || !isSafeChineseWord(word)) return false
+        keys.forEach { key -> rememberRanked(wordsByPinyin, key, word.trim()) }
+        return true
+    }
+
+    fun rememberNextSyllable(firstInput: String, secondInput: String, character: String): Boolean {
+        val firstKeys = keysForInput(firstInput)
+        val secondKey = ChinesePinyinIndex.canonicalInputKey(secondInput) ?: return false
+        if (firstKeys.isEmpty() || !isSingleHanCharacter(character) || !isSafeChineseWord(character)) return false
+        firstKeys.forEach { key -> rememberRanked(nextSyllablesByPinyin, key, "$secondKey|$character") }
+        return true
+    }
+
+    fun wordsFor(input: String): List<String> = keysForInput(input)
+        .flatMap { wordsByPinyin[it].orEmpty().entries.sortedByDescending(Map.Entry<String, Int>::value).map(Map.Entry<String, Int>::key) }
+        .distinctBy { suggestionIdentityKey(it, Lang.ZH) }
+        .filter(::isSafeChineseWord)
+        .take(maxChoicesPerKey)
+
+    fun preferredNextSyllable(input: String): ChinesePinyinNextChoice? {
+        for (key in keysForInput(input)) {
+            val chosen = nextSyllablesByPinyin[key].orEmpty().entries.maxByOrNull(Map.Entry<String, Int>::value)
+                ?: continue
+            val parts = chosen.key.split('|', limit = 2)
+            if (parts.size != 2 || !isSafePinyinKey(parts[0]) || !isSafeChineseWord(parts[1]) || !isSingleHanCharacter(parts[1])) continue
+            return ChinesePinyinNextChoice(parts[0], parts[1])
+        }
+        return null
+    }
+
+    /** Loads and prunes malformed or excluded entries. Returns true when stored data was rejected. */
+    fun load(serialized: String?): Boolean {
+        wordsByPinyin.clear()
+        nextSyllablesByPinyin.clear()
+        clearedAt = 0L
+        var rejected = false
+        val root = runCatching { JSONObject(serialized ?: "{}") }.getOrNull() ?: return serialized != null
+        if (root.has("clearedAt")) {
+            val rawClearTime = root.opt("clearedAt") as? Number
+            val clearTime = rawClearTime?.toDouble()
+            if (clearTime == null || !clearTime.isFinite() || clearTime < 0 || clearTime % 1.0 != 0.0) rejected = true
+            else clearedAt = clearTime.toLong()
+        }
+        val words = root.optJSONObject("words")
+        val next = root.optJSONObject("next")
+        if (root.has("words") && words == null) rejected = true
+        if (root.has("next") && next == null) rejected = true
+        rejected = readChoices(words, wordsByPinyin) || rejected
+        rejected = readChoices(next, nextSyllablesByPinyin, nextSyllableValues = true) || rejected
+        return rejected
+    }
+
+    fun serialize(): String = JSONObject()
+        .put("words", choicesAsJson(wordsByPinyin))
+        .put("next", choicesAsJson(nextSyllablesByPinyin))
+        .put("clearedAt", clearedAt)
+        .toString()
+
+    fun clear() {
+        wordsByPinyin.clear()
+        nextSyllablesByPinyin.clear()
+        clearedAt = maxOf(System.currentTimeMillis(), clearedAt + 1)
+    }
+
+    private fun readChoices(
+        source: JSONObject?,
+        target: LinkedHashMap<String, LinkedHashMap<String, Int>>,
+        nextSyllableValues: Boolean = false,
+    ): Boolean {
+        if (source == null) return false
+        var rejected = false
+        val validKeys = mutableListOf<Pair<String, LinkedHashMap<String, Int>>>()
+        val keys = source.keys()
+        while (keys.hasNext()) {
+            val pinyin = keys.next()
+            if (!isSafePinyinKey(pinyin)) {
+                rejected = true
+                continue
+            }
+            val values = source.optJSONObject(pinyin)
+            if (values == null) {
+                rejected = true
+                continue
+            }
+            val rankedChoices = mutableListOf<Pair<String, Int>>()
+            val choiceKeys = values.keys()
+            while (choiceKeys.hasNext()) {
+                val stored = choiceKeys.next()
+                val validValue = if (nextSyllableValues) {
+                    val parts = stored.split('|', limit = 2)
+                    if (parts.size != 2 || !isSafePinyinKey(parts[0]) || !isSingleHanCharacter(parts[1]) || !isSafeChineseWord(parts[1])) {
+                        rejected = true
+                        continue
+                    }
+                    stored
+                } else {
+                    if (!isSafeChineseWord(stored)) {
+                        rejected = true
+                        continue
+                    }
+                    stored
+                }
+                if (validValue == null) continue
+                val rawRank = values.opt(stored) as? Number
+                val rank = rawRank?.toDouble()
+                if (rank == null || !rank.isFinite() || rank % 1.0 != 0.0 || rank !in 1.0..1000.0) {
+                    rejected = true
+                    continue
+                }
+                rankedChoices += validValue to rank.toInt()
+            }
+            if (rankedChoices.size > maxChoicesPerKey) rejected = true
+            val choices = linkedMapOf<String, Int>()
+            rankedChoices.sortedWith(compareByDescending<Pair<String, Int>> { it.second }.thenBy { it.first })
+                .take(maxChoicesPerKey).forEach { (value, rank) -> choices[value] = rank }
+            if (choices.isNotEmpty()) validKeys += pinyin to choices
+        }
+        if (validKeys.size > maxKeys) rejected = true
+        validKeys.sortedWith(compareByDescending<Pair<String, LinkedHashMap<String, Int>>> { it.second.values.maxOrNull() ?: 0 }
+            .thenBy { it.first })
+            .take(maxKeys).forEach { (pinyin, choices) -> target[pinyin] = choices }
+        return rejected
+    }
+
+    private fun choicesAsJson(source: LinkedHashMap<String, LinkedHashMap<String, Int>>): JSONObject = JSONObject().also { output ->
+        source.forEach { (pinyin, choices) -> output.put(pinyin, JSONObject(choices as Map<*, *>)) }
+    }
+
+    private fun rememberRanked(
+        target: LinkedHashMap<String, LinkedHashMap<String, Int>>,
+        pinyin: String,
+        value: String,
+    ) {
+        val choices = target.remove(pinyin) ?: linkedMapOf()
+        val identity = if (value.contains('|')) value else suggestionIdentityKey(value, Lang.ZH)
+        val previous = choices.keys.firstOrNull { stored ->
+            val storedIdentity = if (stored.contains('|')) {
+                val parts = stored.split('|', limit = 2)
+                if (parts.size == 2) "${parts[0]}|${suggestionIdentityKey(parts[1], Lang.ZH)}" else stored
+            } else suggestionIdentityKey(stored, Lang.ZH)
+            storedIdentity == identity || (value.contains('|') && stored == value)
+        }
+        if (previous != null) choices.remove(previous)
+        if (choices.values.maxOrNull() ?: 0 >= 999) {
+            choices.entries.forEach { entry -> entry.setValue((entry.value / 2).coerceAtLeast(1)) }
+        }
+        val rank = (choices.values.maxOrNull() ?: 0) + 1
+        choices[value] = rank.coerceAtMost(1000)
+        while (choices.size > maxChoicesPerKey) {
+            choices.minByOrNull(Map.Entry<String, Int>::value)?.key?.let(choices::remove) ?: break
+        }
+        target[pinyin] = choices
+        while (target.size > maxKeys) target.remove(target.keys.first())
+    }
+
+    private fun keysForInput(input: String): List<String> {
+        val exact = ChinesePinyinIndex.canonicalInputKey(input) ?: return emptyList()
+        val letters = ChinesePinyinIndex.canonicalLettersKey(input)
+        return listOfNotNull(exact, letters).distinct()
+    }
+
+    private fun isSafeChineseWord(word: String): Boolean {
+        val candidate = word.trim()
+        return isLearnableSuggestionWord(candidate, Lang.ZH) &&
+            !SharedSuggestionPolicy.containsBlockedWord(candidate) &&
+            !wordExclusionPolicy().isBlockedWord(candidate)
+    }
+
+    private fun isSafePinyinKey(key: String): Boolean =
+        key.isNotBlank() && key.all { it in 'a'..'z' || it in '1'..'5' } &&
+            ChinesePinyinIndex.canonicalInputKey(key) == key
+
+    companion object {
+        const val DEFAULT_MAX_KEYS = 256
+        const val DEFAULT_MAX_CHOICES_PER_KEY = 7
+    }
+}

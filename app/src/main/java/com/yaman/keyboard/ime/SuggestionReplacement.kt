@@ -11,7 +11,7 @@ internal data class SuggestionReplacementPlan(
 }
 
 internal fun suggestionPrefix(beforeCursor: String, language: Lang = Lang.EN): String =
-    if (language == Lang.ZH) chinesePinyinPrefix(beforeCursor)
+    if (language == Lang.ZH) chinesePinyinComposition(beforeCursor)
     else if (language != Lang.ID) SUGGESTION_PREFIX_REGEX.find(beforeCursor)?.value.orEmpty()
     else languageWordRegex(language).findAll(beforeCursor).lastOrNull()
         ?.takeIf { it.range.last == beforeCursor.lastIndex }?.value.orEmpty()
@@ -143,6 +143,21 @@ internal fun suggestionReplacementPlan(
         if (needsTrailingSpace) append(' ')
     }
     return SuggestionReplacementPlan(prefix, contextBefore, committed)
+}
+
+internal fun chineseContinuationReplacementPlan(
+    beforeCursor: String,
+    firstCharacter: String,
+    suggestion: String,
+): SuggestionReplacementPlan? {
+    if (!isSingleHanCharacter(firstCharacter) || !beforeCursor.endsWith(firstCharacter) ||
+        !suggestion.startsWith(firstCharacter) || suggestion.codePointCount(0, suggestion.length) < 2
+    ) return null
+    return SuggestionReplacementPlan(
+        prefix = firstCharacter,
+        contextBefore = beforeCursor.dropLast(firstCharacter.length),
+        textToCommit = suggestion,
+    )
 }
 
 internal const val MAX_SUGGESTION_CONTEXT_LENGTH = 1_048_576

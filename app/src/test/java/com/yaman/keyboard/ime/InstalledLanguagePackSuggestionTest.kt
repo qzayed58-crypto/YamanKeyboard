@@ -61,11 +61,17 @@ class InstalledLanguagePackSuggestionTest {
         assertTrue(engine.suggest("th", "", enabled = false, language = Lang.EN).isNotEmpty())
         assertEquals(
             listOf("merhaba", "merkez", "merak"),
-            engine.suggest("mer", "", enabled = false, language = Lang.TR, maxSuggestions = 7),
+            engine.suggest(
+                "mer", "", enabled = false, language = Lang.TR, maxSuggestions = 7,
+                personalChinesePinyinWords = listOf("马上"),
+            ),
         )
         assertEquals(
             listOf("buku-buku"),
-            engine.suggest("buku-", "", enabled = false, language = Lang.ID, maxSuggestions = 7),
+            engine.suggest(
+                "buku-", "", enabled = false, language = Lang.ID, maxSuggestions = 7,
+                personalChinesePinyinWords = listOf("马上"),
+            ),
         )
     }
 

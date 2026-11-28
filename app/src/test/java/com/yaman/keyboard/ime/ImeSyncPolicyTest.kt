@@ -10,6 +10,7 @@ class ImeSyncPolicyTest {
             "enabled_keyboard_languages", "app_language", "learn_words", "seven_suggestions",
             "toolbar_order", "learned_words_en", "learned_words_ar",
             "learned_next_words_en", "learned_recent_next_words_ar", "learned_emoji_contexts_en",
+            "learned_chinese_pinyin",
             "translate_target", "recent_translate_targets", "recent_emojis", "quran_history", "suppressed_suggestions",
             "arabic_dialect_profile", "favorite_arabic_dialect_phrases").forEach {
             assertTrue("expected sync scope: $it", ImeSyncPolicy.isSyncablePreference(it))
