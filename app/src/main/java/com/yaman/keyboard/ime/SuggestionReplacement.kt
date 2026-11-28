@@ -11,7 +11,8 @@ internal data class SuggestionReplacementPlan(
 }
 
 internal fun suggestionPrefix(beforeCursor: String, language: Lang = Lang.EN): String =
-    if (language != Lang.ID) SUGGESTION_PREFIX_REGEX.find(beforeCursor)?.value.orEmpty()
+    if (language == Lang.ZH) chinesePinyinPrefix(beforeCursor)
+    else if (language != Lang.ID) SUGGESTION_PREFIX_REGEX.find(beforeCursor)?.value.orEmpty()
     else languageWordRegex(language).findAll(beforeCursor).lastOrNull()
         ?.takeIf { it.range.last == beforeCursor.lastIndex }?.value.orEmpty()
 
@@ -132,6 +133,7 @@ internal fun suggestionReplacementPlan(
 ): SuggestionReplacementPlan {
     val prefix = suggestionPrefix(beforeCursor, language)
     val contextBefore = if (prefix.isEmpty()) beforeCursor else beforeCursor.dropLast(prefix.length)
+    if (language == Lang.ZH) return SuggestionReplacementPlan(prefix, contextBefore, suggestion)
     val needsLeadingSpace = prefix.isEmpty() && beforeCursor.isNotEmpty() &&
         !beforeCursor.last().isWhitespace() && beforeCursor.last() !in "([{\""
     val needsTrailingSpace = afterCursor.firstOrNull()?.isWhitespace() != true

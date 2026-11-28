@@ -24,26 +24,32 @@ class LanguagePackIndexTest(unittest.TestCase):
             root = Path(tmp)
             turkish = root / "turkish.zip"
             indonesian = root / "indonesian.zip"
+            chinese = root / "chinese.zip"
             turkish_manifest = self.make_archive(turkish, "Turkish (standard Türkiye Turkish)")
             indonesian_manifest = self.make_archive(indonesian, "Indonesian (Bahasa Indonesia)")
+            chinese_manifest = self.make_archive(chinese, "Chinese (Simplified and Traditional)")
 
-            index = create_index(turkish, indonesian)
+            index = create_index(turkish, indonesian, chinese)
 
             self.assertEqual(1, index["schema"])
             self.assertEqual(sha256(turkish.read_bytes()), index["packs"]["turkish"]["archive_sha256"])
             self.assertEqual(sha256(turkish_manifest), index["packs"]["turkish"]["manifest_sha256"])
             self.assertEqual(sha256(indonesian.read_bytes()), index["packs"]["indonesian"]["archive_sha256"])
             self.assertEqual(sha256(indonesian_manifest), index["packs"]["indonesian"]["manifest_sha256"])
+            self.assertEqual(sha256(chinese.read_bytes()), index["packs"]["chinese"]["archive_sha256"])
+            self.assertEqual(sha256(chinese_manifest), index["packs"]["chinese"]["manifest_sha256"])
 
     def test_rejects_archive_for_wrong_language(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             turkish = root / "turkish.zip"
             indonesian = root / "indonesian.zip"
+            chinese = root / "chinese.zip"
             self.make_archive(turkish, "Indonesian (Bahasa Indonesia)")
             self.make_archive(indonesian, "Indonesian (Bahasa Indonesia)")
+            self.make_archive(chinese, "Chinese (Simplified and Traditional)")
             with self.assertRaises(ValueError):
-                create_index(turkish, indonesian)
+                create_index(turkish, indonesian, chinese)
 
 
 if __name__ == "__main__":

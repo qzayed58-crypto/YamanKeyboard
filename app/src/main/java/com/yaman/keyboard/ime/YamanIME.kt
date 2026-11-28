@@ -174,6 +174,20 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         }
     }
     private val indonesianPackManager by indonesianPackManagerDelegate
+    private val chinesePackManagerDelegate = lazy {
+        ChineseLanguagePackManager(this) { status ->
+            mainHandler.post {
+                if (imeDestroyed) return@post
+                if (status == ChineseLanguagePackStatus.INSTALLED) {
+                    refresh()
+                    loadSuggestionEngineInBackground()
+                } else {
+                    refresh()
+                }
+            }
+        }
+    }
+    private val chinesePackManager by chinesePackManagerDelegate
     private lateinit var clipboard: ClipboardManager
     private val clipboardSuggestionState = ClipboardSuggestionState()
     private var clipboardSuggestionExpiry: Runnable? = null
@@ -525,6 +539,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         translationKeyLookupExecutor.shutdownNow()
         if (turkishPackManagerDelegate.isInitialized()) turkishPackManager.close()
         if (indonesianPackManagerDelegate.isInitialized()) indonesianPackManager.close()
+        if (chinesePackManagerDelegate.isInitialized()) chinesePackManager.close()
         suggestionEngineLoadExecutor.shutdownNow()
         clearOfflineTranslationNotice()
         translationEngine?.close()
@@ -619,6 +634,13 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         }
         when (action) {
             is KeyAction.Text -> {
+                if (lang == Lang.ZH && pinyinBaseForToneVariant(action.text) != null) {
+                    replaceHostPinyinTone(action.text)
+                    recordManualSuggestionKey(action, action.text)
+                    if (shift == ShiftState.ON) shift = ShiftState.OFF
+                    autoCap()
+                    return
+                }
                 val t = if (shift != ShiftState.OFF && lang.latin) uppercaseForLanguage(action.text, lang) else action.text
                 val boundary = isWordBoundary(t)
                 var maskedBlockedWord = false
@@ -684,9 +706,37 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         if (!keepEmojiPanel || keepTranslationPanelVisible) refresh()
     }
 
+    private fun replaceHostPinyinTone(tone: String): Boolean {
+        val ic = currentInputConnection ?: return false
+        if (!ic.getSelectedText(0).isNullOrEmpty()) return false
+        val before = ic.getTextBeforeCursor(128, 0)?.toString().orEmpty()
+        val replacement = replacePinyinToneAtCursor(before, before.length, before.length, tone) ?: return false
+        ic.deleteSurroundingText(before.length - replacement.replacedIndex, 0)
+        ic.commitText(replacement.text.substring(replacement.replacedIndex), 1)
+        return true
+    }
+
     // Transient attempt state is UI-thread owned and must not wait on the sync snapshot lock.
     override fun onSuggestionsDisplayed(candidates: List<String>) {
         suggestionAttemptSuppression.recordDisplayed(candidates, lang)
+    }
+
+    override fun pinyinToneVariantsFor(base: String): List<String> {
+        if (lang != Lang.ZH || isSensitiveInput()) return emptyList()
+        val beforeCursor = when {
+            googleSearchUiActive -> root?.googleSearchTextBeforeCursor() ?: return emptyList()
+            activePanel == "translate" && root?.translationInputFocused == true -> {
+                if (translationSelectionStart != translationSelectionEnd) return emptyList()
+                translationDraft.substring(0, translationSelectionStart.coerceIn(0, translationDraft.length))
+            }
+            activePanel == "ai" -> return emptyList()
+            else -> {
+                val ic = currentInputConnection ?: return emptyList()
+                if (!ic.getSelectedText(0).isNullOrEmpty()) return emptyList()
+                ic.getTextBeforeCursor(128, 0)?.toString() ?: return emptyList()
+            }
+        }
+        return pinyinToneVariantsForInput(base, beforeCursor)
     }
 
     private fun performConfiguredLongPress(targetId: String) {
@@ -905,6 +955,11 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private fun handleGoogleSearchKey(action: KeyAction) {
         when (action) {
             is KeyAction.Text -> {
+                if (lang == Lang.ZH && pinyinBaseForToneVariant(action.text) != null) {
+                    root?.replaceGoogleSearchPinyinTone(action.text)
+                    if (shift == ShiftState.ON) shift = ShiftState.OFF
+                    return
+                }
                 val text = if (shift != ShiftState.OFF && lang.latin) uppercaseForLanguage(action.text, lang) else action.text
                 root?.appendGoogleSearchText(text)
                 if (shift == ShiftState.ON) shift = ShiftState.OFF
@@ -1245,6 +1300,10 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             "indonesian_language_add" -> setIndonesianLanguageEnabled(enabled = true)
             "indonesian_language_remove" -> setIndonesianLanguageEnabled(enabled = false)
             "indonesian_pack_delete" -> deleteIndonesianLanguagePack()
+            "chinese_pack_download" -> chinesePackManager.download()
+            "chinese_language_add" -> setChineseLanguageEnabled(enabled = true)
+            "chinese_language_remove" -> setChineseLanguageEnabled(enabled = false)
+            "chinese_pack_delete" -> deleteChineseLanguagePack()
             "key_long_press" -> performConfiguredLongPress(value)
             "setting" -> {
                 val key = value.substringBefore('|')
@@ -1529,6 +1588,52 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         }
     }
 
+    private fun setChineseLanguageEnabled(enabled: Boolean) {
+        val current = prefs
+        if (enabled && (chinesePackManager.status == ChineseLanguagePackStatus.DELETING ||
+                Lang.ZH.id !in current.installedKeyboardLanguages)) return
+        if (!enabled && current.defaultLanguage == Lang.ZH.id) return
+        val updated = KeyboardLanguagePolicy.toggleEnabled(
+            enabled = current.enabledKeyboardLanguages,
+            languageId = Lang.ZH.id,
+            defaultLanguage = current.defaultLanguage,
+            availableIds = current.installedKeyboardLanguages,
+        )
+        if (updated == current.enabledKeyboardLanguages) return
+        KeyboardPreferences.set(this, "enabled_keyboard_languages", updated.joinToString(","))
+        notifySyncDataChanged("enabled_keyboard_languages")
+        if (enabled && suggestionEngine?.hasOptionalLanguageSuggestions(Lang.ZH) != true) {
+            loadSuggestionEngineInBackground()
+        }
+        if (!enabled && lang.id == Lang.ZH.id) {
+            lang = Lang.fromId(prefs.defaultLanguage)
+            symbols = false
+            shift = ShiftState.OFF
+            autoCap()
+        }
+        refresh()
+    }
+
+    private fun deleteChineseLanguagePack() {
+        if (Lang.ZH.id in prefs.enabledKeyboardLanguages || chinesePackManager.status in setOf(
+                ChineseLanguagePackStatus.DOWNLOADING, ChineseLanguagePackStatus.DELETING,
+            )) return
+        val scheduled = chinesePackManager.deleteDownloadedPack { removed ->
+            mainHandler.post {
+                if (removed) clearLanguageLearningData(Lang.ZH)
+                if (imeDestroyed) return@post
+                if (!removed) {
+                    Toast.makeText(this, if (prefs.appLanguage == "ar") "تعذّر حذف تنزيل الصينية." else "Could not delete the Chinese download.", Toast.LENGTH_SHORT).show()
+                }
+                refresh()
+                if (removed) loadSuggestionEngineInBackground()
+            }
+        }
+        if (!scheduled) {
+            Toast.makeText(this, if (prefs.appLanguage == "ar") "تعذّر حذف تنزيل الصينية." else "Could not delete the Chinese download.", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     private fun clearLanguageLearningData(language: Lang) = synchronized(YamanSync.identityLock) {
         suggestionLearningByLanguage.getValue(language).clear()
         learnedEmojiContextsByLanguage.getValue(language).clear()
@@ -1580,7 +1685,8 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             voiceTranscriptionStatus = voiceSettingsStatus,
             clipboardSuggestion = clipboardSuggestionState.visibleText?.takeUnless(exclusionPolicy::containsBlockedWord),
             turkishLanguagePackStatus = turkishPackManager.status,
-            indonesianLanguagePackStatus = indonesianPackManager.status)
+            indonesianLanguagePackStatus = indonesianPackManager.status,
+            chineseLanguagePackStatus = chinesePackManager.status)
         v.setGoogleSearchMode(googleSearchUiActive)
         v.setPanel(activePanel)
         v.setExpandedSuggestionMode(
@@ -2021,6 +2127,19 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private fun handleTranslationKey(action: KeyAction) {
         when (action) {
             is KeyAction.Text -> {
+                if (lang == Lang.ZH && pinyinBaseForToneVariant(action.text) != null) {
+                    val replacement = replacePinyinToneAtCursor(
+                        translationDraft, translationSelectionStart, translationSelectionEnd, action.text,
+                    )
+                    if (replacement != null) {
+                        translationDraft = replacement.text
+                        translationSelectionStart = replacement.cursorPosition
+                        translationSelectionEnd = replacement.cursorPosition
+                        translationDraftChanged()
+                    }
+                    if (shift == ShiftState.ON) shift = ShiftState.OFF
+                    return
+                }
                 val value = if (shift != ShiftState.OFF && lang.latin) uppercaseForLanguage(action.text, lang) else action.text
                 if (isWordBoundary(value)) learnCompletedTranslationWord()
                 replaceTranslationSelection(value)

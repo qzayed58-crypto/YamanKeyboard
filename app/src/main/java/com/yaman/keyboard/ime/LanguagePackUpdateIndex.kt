@@ -18,7 +18,7 @@ internal object LanguagePackUpdateIndex {
     private val sha256Pattern = Regex("[0-9a-f]{64}")
 
     fun fetch(packId: String): LanguagePackRelease {
-        require(packId == "turkish" || packId == "indonesian") { "Unknown language pack" }
+        require(packId in setOf("turkish", "indonesian", "chinese")) { "Unknown language pack" }
         val connection = (URL(INDEX_URL).openConnection() as HttpURLConnection).apply {
             connectTimeout = 15_000
             readTimeout = 20_000

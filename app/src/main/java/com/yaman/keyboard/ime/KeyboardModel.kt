@@ -32,12 +32,14 @@ object DictationLanguagePolicy {
     const val ENGLISH = "en-US"
     const val TURKISH = "tr-TR"
     const val INDONESIAN = "id-ID"
+    const val CHINESE = "zh-CN"
     val bilingualTags = listOf(ARABIC, ENGLISH)
 
     fun fallbackFor(layout: Lang): String = when (layout) {
         Lang.AR -> ARABIC
         Lang.TR -> TURKISH
         Lang.ID -> INDONESIAN
+        Lang.ZH -> CHINESE
         Lang.EN -> ENGLISH
     }
 }
@@ -56,17 +58,20 @@ enum class Lang(val id: String, val displayName: String, val latin: Boolean, val
     EN("en", "English", true, Character.UnicodeScript.LATIN),
     AR("ar", "العربية", false, Character.UnicodeScript.ARABIC),
     TR("tr", "Türkçe", true, Character.UnicodeScript.LATIN),
-    ID("id", "Bahasa Indonesia", true, Character.UnicodeScript.LATIN);
+    ID("id", "Bahasa Indonesia", true, Character.UnicodeScript.LATIN),
+    ZH("zh", "中文", true, Character.UnicodeScript.HAN);
 
     val layout: KeyboardLayout get() = when (this) {
         EN -> KeyboardLayouts.english
         AR -> KeyboardLayouts.arabic
         TR -> KeyboardLayouts.turkish
         ID -> KeyboardLayouts.indonesian
+        ZH -> KeyboardLayouts.chinese
     }
     val locale: Locale get() = when (this) {
         TR -> Locale.forLanguageTag("tr-TR")
         ID -> Locale.forLanguageTag("id-ID")
+        ZH -> Locale.forLanguageTag("zh-CN")
         else -> Locale.ROOT
     }
     val isRtl: Boolean get() = id in rtlLanguageIds
@@ -157,6 +162,12 @@ object KeyboardLayouts {
     )))
 
     val indonesian = english.copy(id = "id")
+
+    /** Pinyin uses QWERTY; tone marks are offered on vowel taps, never by long press. */
+    val chinese = english.copy(
+        id = "zh",
+        rows = english.rows.map { row -> row.map { it.copy(popup = emptyList()) } },
+    )
 
     val arabic = removeSelfPopupDuplicates(KeyboardLayout("ar", listOf(
         numberRow(true),

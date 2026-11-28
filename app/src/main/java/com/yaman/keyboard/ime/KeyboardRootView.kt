@@ -50,6 +50,7 @@ import kotlin.math.abs
 class KeyboardRootView(context: Context, private val listener: Listener) : LinearLayout(context) {
     interface Listener {
         fun onKey(action: KeyAction)
+        fun pinyinToneVariantsFor(base: String): List<String> = pinyinToneVariants(base)
         fun onUiAction(action: String, value: String = "")
         fun onSuggestionsDisplayed(candidates: List<String>) {}
     }
@@ -168,6 +169,8 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
                 else if (quranSearchFocused) handleQuranSearchKey(action)
                 else this@KeyboardRootView.listener.onKey(action)
             }
+            override fun pinyinToneVariantsFor(base: String): List<String> =
+                this@KeyboardRootView.listener.pinyinToneVariantsFor(base)
             override fun onKeyLongPress(action: KeyAction, behavior: KeyLongPressAction) {
                 LongPressKeyTarget.fromKeyAction(action)?.let {
                     this@KeyboardRootView.listener.onUiAction("key_long_press", it.id)
@@ -219,6 +222,7 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
     private var lastPrefs = KeyboardPreferences()
     private var turkishLanguagePackStatus = TurkishLanguagePackStatus.NOT_DOWNLOADED
     private var indonesianLanguagePackStatus = IndonesianLanguagePackStatus.NOT_DOWNLOADED
+    private var chineseLanguagePackStatus = ChineseLanguagePackStatus.NOT_DOWNLOADED
     private var isArabic = true
     private var lastClipRows: List<Pair<String, Boolean>> = emptyList()
     private var lastRecents: List<String> = emptyList()
@@ -483,10 +487,12 @@ private val specialColor get() = colors.special
         clipboardSuggestion: String? = null,
         turkishLanguagePackStatus: TurkishLanguagePackStatus = TurkishLanguagePackStatus.NOT_DOWNLOADED,
         indonesianLanguagePackStatus: IndonesianLanguagePackStatus = IndonesianLanguagePackStatus.NOT_DOWNLOADED,
+        chineseLanguagePackStatus: ChineseLanguagePackStatus = ChineseLanguagePackStatus.NOT_DOWNLOADED,
     ) {
         lastPrefs = prefs
         this.turkishLanguagePackStatus = turkishLanguagePackStatus
         this.indonesianLanguagePackStatus = indonesianLanguagePackStatus
+        this.chineseLanguagePackStatus = chineseLanguagePackStatus
         if (!prefs.sevenSuggestions) expandedSuggestionMode = false
         keyboardLayout = layout
         calculatorTextDirection = CalculatorTextDirection.fromKeyboardLanguage(lang)
@@ -847,6 +853,10 @@ private val specialColor get() = colors.special
         googleSearchPanel?.appendText(text)
     }
 
+    fun googleSearchTextBeforeCursor(): String? = googleSearchPanel?.textBeforeCursor()
+
+    fun replaceGoogleSearchPinyinTone(tone: String): Boolean = googleSearchPanel?.replacePinyinToneAtCursor(tone) == true
+
     fun deleteGoogleSearchBackward() {
         googleSearchPanel?.deleteBackward()
     }
@@ -1033,6 +1043,7 @@ private val specialColor get() = colors.special
         return middleSuggestionChildOrder(
             splitSuggestionRows(suggestionsNow).expanded,
             rightToLeft = keyboardLayout.id == "ar",
+            primaryLeft = keyboardLayout.id == Lang.ZH.id,
         )
     }
 
@@ -2335,7 +2346,7 @@ private val specialColor get() = colors.special
 
         val activeOptionalIds = LanguagePackActivationPolicy.activeOptionalIds(lastPrefs.enabledKeyboardLanguages)
         Lang.values().filter { language ->
-            if (language == Lang.TR || language == Lang.ID) language.id in activeOptionalIds
+            if (LanguagePackActivationPolicy.isOptionalLanguage(language)) language.id in activeOptionalIds
             else language.id in lastPrefs.installedKeyboardLanguages
         }.forEach { language ->
             val selected = language.id in lastPrefs.enabledKeyboardLanguages
@@ -2363,7 +2374,8 @@ private val specialColor get() = colors.special
                 },
             ).apply {
                 val packDeleting = (language == Lang.TR && turkishLanguagePackStatus == TurkishLanguagePackStatus.DELETING) ||
-                    (language == Lang.ID && indonesianLanguagePackStatus == IndonesianLanguagePackStatus.DELETING)
+                    (language == Lang.ID && indonesianLanguagePackStatus == IndonesianLanguagePackStatus.DELETING) ||
+                    (language == Lang.ZH && chineseLanguagePackStatus == ChineseLanguagePackStatus.DELETING)
                 isEnabled = !packDeleting && !isDefault &&
                     (selected || lastPrefs.enabledKeyboardLanguages.size < KeyboardLanguagePolicy.MAX_ENABLED_LANGUAGES)
                 if (!isEnabled) alpha = 0.55f
@@ -2418,12 +2430,28 @@ private val specialColor get() = colors.special
             ),
             LayoutParams(LayoutParams.MATCH_PARENT, dp(48)),
         )
-        listOf(Lang.TR, Lang.ID).forEach { language ->
+        if (Lang.ZH.id in otherIds) card.addView(
+            otherLanguageRow(
+                language = Lang.ZH,
+                enabled = false,
+                defaultLanguage = lastPrefs.defaultLanguage == Lang.ZH.id,
+                installed = chineseLanguagePackStatus == ChineseLanguagePackStatus.INSTALLED,
+                downloading = chineseLanguagePackStatus == ChineseLanguagePackStatus.DOWNLOADING,
+                deleting = chineseLanguagePackStatus == ChineseLanguagePackStatus.DELETING,
+                failed = chineseLanguagePackStatus == ChineseLanguagePackStatus.FAILED,
+            ),
+            LayoutParams(LayoutParams.MATCH_PARENT, dp(48)),
+        )
+        listOf(Lang.TR, Lang.ID, Lang.ZH).forEach { language ->
             val enabled = language.id in lastPrefs.enabledKeyboardLanguages
             if (enabled) return@forEach
             val isDefault = lastPrefs.defaultLanguage == language.id
-            val installed = if (language == Lang.TR) turkishLanguagePackStatus == TurkishLanguagePackStatus.INSTALLED
-                else indonesianLanguagePackStatus == IndonesianLanguagePackStatus.INSTALLED
+            val installed = when (language) {
+                Lang.TR -> turkishLanguagePackStatus == TurkishLanguagePackStatus.INSTALLED
+                Lang.ID -> indonesianLanguagePackStatus == IndonesianLanguagePackStatus.INSTALLED
+                Lang.ZH -> chineseLanguagePackStatus == ChineseLanguagePackStatus.INSTALLED
+                else -> false
+            }
             val note = when {
                 enabled && isDefault -> if (language == Lang.TR) label(
                     "اختر لغة افتراضية أخرى أولًا لإزالة التركية. سيبقى التنزيل محفوظًا عند الإزالة.",
@@ -2450,9 +2478,13 @@ private val specialColor get() = colors.special
                     "البيانات اختيارية ولا تُنزّل تلقائيًا. تشمل مفردات تركية قياسية وصيغها.",
                     "Optional standard Turkish vocabulary and forms; nothing is downloaded automatically.",
                 )
-                else -> label(
+                language == Lang.ID -> label(
                     "حزمة اختيارية تضم 70,383 مدخلًا أساسيًا و81,031 صيغة للاقتراح؛ لا تُنزّل تلقائيًا.",
                     "Optional pack with 70,383 base entries and 81,031 suggestion forms; nothing downloads automatically.",
+                )
+                else -> label(
+                    "حزمة اختيارية للصينية المبسطة والتقليدية مع اقتراحات Pinyin؛ لا تُنزّل تلقائيًا.",
+                    "Optional Simplified and Traditional Chinese pack with Pinyin suggestions; nothing downloads automatically.",
                 )
             }
             card.addView(title(note).apply {
@@ -2473,9 +2505,18 @@ private val specialColor get() = colors.special
         deleting: Boolean,
         failed: Boolean,
     ): View {
-        val turkish = language == Lang.TR
-        val actionPrefix = if (turkish) "turkish" else "indonesian"
-        val languageName = if (turkish) label("التركية", "Turkish") else label("الإندونيسية", "Indonesian")
+        val actionPrefix = when (language) {
+            Lang.TR -> "turkish"
+            Lang.ID -> "indonesian"
+            Lang.ZH -> "chinese"
+            else -> error("Not an optional language")
+        }
+        val languageName = when (language) {
+            Lang.TR -> label("التركية", "Turkish")
+            Lang.ID -> label("الإندونيسية", "Indonesian")
+            Lang.ZH -> label("الصينية", "Chinese")
+            else -> language.displayName
+        }
         val row = LinearLayout(context).apply {
             orientation = HORIZONTAL
             layoutDirection = View.LAYOUT_DIRECTION_LTR
@@ -2539,8 +2580,12 @@ private val specialColor get() = colors.special
         orientation = VERTICAL
         gravity = Gravity.CENTER_VERTICAL
         layoutDirection = View.LAYOUT_DIRECTION_RTL
-        val name = if (language == Lang.TR) label("اللغة التركية", "Turkish language")
-            else label("اللغة الإندونيسية", "Indonesian language")
+        val name = when (language) {
+            Lang.TR -> label("اللغة التركية", "Turkish language")
+            Lang.ID -> label("اللغة الإندونيسية", "Indonesian language")
+            Lang.ZH -> label("اللغة الصينية", "Chinese language")
+            else -> language.displayName
+        }
         addView(title(name).apply {
             textSize = 13f
             maxLines = 1
@@ -2592,7 +2637,12 @@ private val specialColor get() = colors.special
 
     private fun confirmLanguagePackDeletion(language: Lang, actionPrefix: String) {
         languagePackDeletionPopup?.dismiss()
-        val name = if (language == Lang.TR) label("التركية", "Turkish") else label("الإندونيسية", "Indonesian")
+        val name = when (language) {
+            Lang.TR -> label("التركية", "Turkish")
+            Lang.ID -> label("الإندونيسية", "Indonesian")
+            Lang.ZH -> label("الصينية", "Chinese")
+            else -> language.displayName
+        }
         val content = LinearLayout(context).apply {
             orientation = VERTICAL
             layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR

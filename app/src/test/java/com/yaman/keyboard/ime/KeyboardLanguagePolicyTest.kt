@@ -37,16 +37,16 @@ class KeyboardLanguagePolicyTest {
     @Test fun optionalPacksMoveBetweenActiveAndOtherLanguagesOnlyWhenAddedOrTurnedOff() {
         val downloadedOnly = listOf("ar", "en")
         assertEquals(emptyList<String>(), LanguagePackActivationPolicy.activeOptionalIds(downloadedOnly))
-        assertEquals(listOf("tr", "id"), LanguagePackActivationPolicy.otherLanguageIds(downloadedOnly))
+        assertEquals(listOf("tr", "id", "zh"), LanguagePackActivationPolicy.otherLanguageIds(downloadedOnly))
 
         val turkishAdded = downloadedOnly + "tr"
         assertEquals(listOf("tr"), LanguagePackActivationPolicy.activeOptionalIds(turkishAdded))
-        assertEquals(listOf("id"), LanguagePackActivationPolicy.otherLanguageIds(turkishAdded))
+        assertEquals(listOf("id", "zh"), LanguagePackActivationPolicy.otherLanguageIds(turkishAdded))
 
         val turkishTurnedOff = KeyboardLanguagePolicy.toggleEnabled(turkishAdded, "tr", "en", available)
         assertEquals(downloadedOnly, turkishTurnedOff)
         assertEquals(emptyList<String>(), LanguagePackActivationPolicy.activeOptionalIds(turkishTurnedOff))
-        assertEquals(listOf("tr", "id"), LanguagePackActivationPolicy.otherLanguageIds(turkishTurnedOff))
+        assertEquals(listOf("tr", "id", "zh"), LanguagePackActivationPolicy.otherLanguageIds(turkishTurnedOff))
     }
 
     @Test fun languageKeyCyclesInSavedOrderAndWraps() {
@@ -81,5 +81,26 @@ class KeyboardLanguagePolicyTest {
         val removed = KeyboardLanguagePolicy.toggleEnabled(added, Lang.ID.id, Lang.EN.id, installed)
         assertEquals(enabled, removed)
         assertTrue(Lang.ID.id in installed)
+    }
+
+    @Test fun chineseCanBeAddedOnlyWhenItsPackIsInstalledAndDeactivationKeepsItAvailable() {
+        val enabled = listOf(Lang.EN.id, Lang.AR.id)
+        val notInstalled = ChineseLanguagePackPolicy.availableLanguageIds(
+            turkishInstalled = false,
+            indonesianInstalled = false,
+            chineseInstalled = false,
+        )
+        assertEquals(enabled, KeyboardLanguagePolicy.toggleEnabled(enabled, Lang.ZH.id, Lang.EN.id, notInstalled))
+
+        val installed = ChineseLanguagePackPolicy.availableLanguageIds(
+            turkishInstalled = false,
+            indonesianInstalled = false,
+            chineseInstalled = true,
+        )
+        val added = KeyboardLanguagePolicy.toggleEnabled(enabled, Lang.ZH.id, Lang.EN.id, installed)
+        assertEquals(listOf(Lang.EN.id, Lang.AR.id, Lang.ZH.id), added)
+        val removed = KeyboardLanguagePolicy.toggleEnabled(added, Lang.ZH.id, Lang.EN.id, installed)
+        assertEquals(enabled, removed)
+        assertTrue(Lang.ZH.id in installed)
     }
 }

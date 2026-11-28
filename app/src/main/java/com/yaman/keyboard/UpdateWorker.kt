@@ -21,6 +21,7 @@ import androidx.work.WorkManager
 import androidx.work.Worker
 import androidx.work.WorkerParameters
 import com.yaman.keyboard.ime.IndonesianLanguagePackManager
+import com.yaman.keyboard.ime.ChineseLanguagePackManager
 import com.yaman.keyboard.ime.TurkishLanguagePackManager
 import com.yaman.keyboard.ime.YamanIME
 import java.io.File
@@ -64,6 +65,12 @@ class UpdateWorker(context: Context, params: WorkerParameters) : Worker(context,
             changed = runCatching { indonesian.updateInstalledPackIfNeeded() }.getOrDefault(false) || changed
         } finally {
             indonesian.close()
+        }
+        val chinese = ChineseLanguagePackManager(applicationContext) {}
+        try {
+            changed = runCatching { chinese.updateInstalledPackIfNeeded() }.getOrDefault(false) || changed
+        } finally {
+            chinese.close()
         }
         if (changed) YamanIME.onLanguagePackUpdated()
     }

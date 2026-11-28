@@ -284,6 +284,7 @@ internal class IndonesianLanguagePackManager(
         fun availableLanguageIds(context: Context): List<String> = IndonesianLanguagePackPolicy.availableLanguageIds(
             turkishInstalled = TurkishLanguagePackManager.isInstalled(context),
             indonesianInstalled = isInstalled(context),
+            chineseInstalled = ChineseLanguagePackManager.isInstalled(context),
         )
 
         private fun invalidateValidationCache() {

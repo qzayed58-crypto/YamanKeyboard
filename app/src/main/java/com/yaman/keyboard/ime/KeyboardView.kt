@@ -28,6 +28,7 @@ class KeyboardView(context: android.content.Context) : View(context) {
 
     interface Listener {
         fun onKey(action: KeyAction)
+        fun pinyinToneVariantsFor(base: String): List<String> = pinyinToneVariants(base)
         fun onKeyLongPress(action: KeyAction, behavior: KeyLongPressAction)
         fun onLetterLongPress(letter: String, variants: List<String>, centerXInWindow: Int, topInWindow: Int)
         fun onHarakatDismissed() { onKey(KeyAction.SwitchHarakat) }
@@ -77,6 +78,9 @@ class KeyboardView(context: android.content.Context) : View(context) {
     private var popupIndex = 0
     private var popupLeft = 0f
     private var popupTop = 0f
+    private var pinyinTonePopupItems: List<String> = emptyList()
+    private var pinyinTonePressedIndex: Int? = null
+    private var pinyinToneTouchActive = false
     private var longPressHandled = false
     private var repeatIntervalMs = KeyboardTiming.BACKSPACE_REPEAT_INTERVAL_MS
     private var harakatTouchActive = false
@@ -250,6 +254,23 @@ class KeyboardView(context: android.content.Context) : View(context) {
                 textPaint.textSize = dp(preferences.fontSize.toFloat())
                 val fm = textPaint.fontMetrics
                 canvas.drawText(s, l + popupItemW / 2, popupTop + keyH / 2 - (fm.ascent + fm.descent) / 2, textPaint)
+            }
+        }
+
+        if (pinyinTonePopupItems.isNotEmpty()) {
+            val total = pinyinTonePopupItems.size * popupItemW
+            keyPaint.color = colors.special
+            canvas.drawRoundRect(popupLeft, popupTop, popupLeft + total, popupTop + keyH, radius, radius, keyPaint)
+            pinyinTonePopupItems.forEachIndexed { index, text ->
+                val left = popupLeft + index * popupItemW
+                if (index == pinyinTonePressedIndex) {
+                    keyPaint.color = colors.accent
+                    canvas.drawRoundRect(left + 2, popupTop + 2, left + popupItemW - 2, popupTop + keyH - 2, radius, radius, keyPaint)
+                }
+                textPaint.color = colors.text
+                textPaint.textSize = dp(preferences.fontSize.toFloat())
+                val fm = textPaint.fontMetrics
+                canvas.drawText(text, left + popupItemW / 2, popupTop + keyH / 2 - (fm.ascent + fm.descent) / 2, textPaint)
             }
         }
 
@@ -442,6 +463,18 @@ class KeyboardView(context: android.content.Context) : View(context) {
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 if (rects.isEmpty()) computeRects()
+                if (pinyinTonePopupItems.isNotEmpty()) {
+                    val toneIndex = pinyinTonePopupItemAt(e.x, e.y)
+                    if (toneIndex != null) {
+                        pinyinToneTouchActive = true
+                        pinyinTonePressedIndex = toneIndex
+                        performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                        invalidate()
+                        return true
+                    }
+                    pinyinTonePopupItems = emptyList()
+                    pinyinTonePressedIndex = null
+                }
                 if (harakatPopupVisible) {
                     val markIndex = harakatPalette()?.itemAt(e.x, e.y)
                     if (markIndex != null) {
@@ -480,7 +513,10 @@ class KeyboardView(context: android.content.Context) : View(context) {
                 invalidate()
             }
             MotionEvent.ACTION_MOVE -> {
-                if (dismissingHarakatTouch) {
+                if (pinyinToneTouchActive) {
+                    pinyinTonePressedIndex = pinyinTonePopupItemAt(e.x, e.y)
+                    invalidate()
+                } else if (dismissingHarakatTouch) {
                     return true
                 } else if (harakatTouchActive) {
                     pressedHarakatIndex = harakatPalette()?.itemAt(e.x, e.y)
@@ -496,6 +532,16 @@ class KeyboardView(context: android.content.Context) : View(context) {
                 }
             }
             MotionEvent.ACTION_UP -> {
+                if (pinyinToneTouchActive) {
+                    val index = pinyinTonePopupItemAt(e.x, e.y)
+                    val tone = index?.let(pinyinTonePopupItems::getOrNull)
+                    pinyinToneTouchActive = false
+                    pinyinTonePressedIndex = null
+                    pinyinTonePopupItems = emptyList()
+                    if (tone != null) listener?.onKey(KeyAction.Text(tone))
+                    invalidate()
+                    return true
+                }
                 if (dismissingHarakatTouch) {
                     dismissingHarakatTouch = false
                     return true
@@ -524,11 +570,41 @@ class KeyboardView(context: android.content.Context) : View(context) {
                     KeyboardPreferences.longPressAction(LongPressKeyTarget.BACKSPACE, preferences) ==
                     KeyLongPressAction.DELETE_BEFORE_CURSOR
                 ) listener?.onKey(KeyAction.Backspace)
-                else if (p != null && p.key.action != KeyAction.Backspace && !repeating && !longPressHandled) listener?.onKey(p.key.action)
+                else if (p != null && p.key.action != KeyAction.Backspace && !repeating && !longPressHandled) {
+                    listener?.onKey(p.key.action)
+                    val letter = (p.key.action as? KeyAction.Text)?.text
+                    if (layout.id == "zh" && letter != null) {
+                        val toneVariants = listener?.pinyinToneVariantsFor(letter).orEmpty()
+                        if (toneVariants.isNotEmpty()) showPinyinTonePopup(toneVariants, p.rect)
+                    }
+                }
                 cancelPress()
             }
-            MotionEvent.ACTION_CANCEL -> cancelPress()
+            MotionEvent.ACTION_CANCEL -> {
+                pinyinToneTouchActive = false
+                pinyinTonePressedIndex = null
+                cancelPress()
+            }
         }
         return true
+    }
+
+    private fun showPinyinTonePopup(variants: List<String>, keyRect: RectF) {
+        pinyinTonePopupItems = variants.take(4)
+        if (pinyinTonePopupItems.size != 4) {
+            pinyinTonePopupItems = emptyList()
+            return
+        }
+        val total = pinyinTonePopupItems.size * popupItemW
+        popupLeft = (keyRect.centerX() - total / 2).coerceIn(0f, (width - total).coerceAtLeast(0f))
+        popupTop = (keyRect.top - keyH - dp(6f)).coerceAtLeast(0f)
+        invalidate()
+    }
+
+    private fun pinyinTonePopupItemAt(x: Float, y: Float): Int? {
+        if (pinyinTonePopupItems.isEmpty()) return null
+        val total = pinyinTonePopupItems.size * popupItemW
+        if (x < popupLeft || x >= popupLeft + total || y < popupTop || y >= popupTop + keyH) return null
+        return ((x - popupLeft) / popupItemW).toInt().coerceIn(0, pinyinTonePopupItems.lastIndex)
     }
 }

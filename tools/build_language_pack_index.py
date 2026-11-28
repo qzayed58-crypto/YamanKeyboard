@@ -11,6 +11,7 @@ from pathlib import Path
 EXPECTED_LANGUAGES = {
     "turkish": "Turkish (standard Türkiye Turkish)",
     "indonesian": "Indonesian (Bahasa Indonesia)",
+    "chinese": "Chinese (Simplified and Traditional)",
 }
 
 
@@ -35,12 +36,13 @@ def pack_record(path: Path, expected_language: str) -> dict[str, str | int]:
     }
 
 
-def create_index(turkish: Path, indonesian: Path) -> dict[str, object]:
+def create_index(turkish: Path, indonesian: Path, chinese: Path) -> dict[str, object]:
     return {
         "schema": 1,
         "packs": {
             "turkish": pack_record(turkish, EXPECTED_LANGUAGES["turkish"]),
             "indonesian": pack_record(indonesian, EXPECTED_LANGUAGES["indonesian"]),
+            "chinese": pack_record(chinese, EXPECTED_LANGUAGES["chinese"]),
         },
     }
 
@@ -49,14 +51,16 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--turkish", type=Path, required=True)
     parser.add_argument("--indonesian", type=Path, required=True)
+    parser.add_argument("--chinese", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    index = create_index(args.turkish, args.indonesian)
+    index = create_index(args.turkish, args.indonesian, args.chinese)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(index, ensure_ascii=False, sort_keys=True, indent=2) + "\n", encoding="utf-8")
     print(f"index={args.output}")
     print(f"turkish_sha256={index['packs']['turkish']['archive_sha256']}")
     print(f"indonesian_sha256={index['packs']['indonesian']['archive_sha256']}")
+    print(f"chinese_sha256={index['packs']['chinese']['archive_sha256']}")
 
 
 if __name__ == "__main__":

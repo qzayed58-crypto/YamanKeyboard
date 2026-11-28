@@ -27,8 +27,11 @@ class InputPrivacyTest {
     @Test fun localLearningAcceptsOnlyPlainWordTokens() {
         assertTrue(isPlainLearningText("hello world", Lang.EN))
         assertTrue(isPlainLearningText("مرحبا بالعالم", Lang.AR))
+        assertTrue(isPlainLearningText("你好 世界", Lang.ZH))
         assertFalse(isPlainLearningText("hello@example.com", Lang.EN))
         assertFalse(isPlainLearningText("hello2", Lang.EN))
+        assertFalse(isPlainLearningText("ni hao", Lang.ZH))
+        assertFalse(isPlainLearningText("你好A", Lang.ZH))
         assertFalse(isPlainLearningText("مرحبا1", Lang.AR))
         assertFalse(isPlainLearningText("مرحبا!", Lang.AR))
     }

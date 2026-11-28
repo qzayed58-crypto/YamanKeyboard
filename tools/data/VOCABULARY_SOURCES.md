@@ -1,5 +1,11 @@
 # Vocabulary sources, provenance, and licenses
 
+## Chinese inputs and Pinyin candidates
+
+The Chinese lexical source is the CC-CEDICT formatted release snapshot [2026-10-31](https://github.com/scillidan/share_cc-cedict/releases/download/20261031/_CC-CEDICT-20261031-formatted.txt), SHA-256 `50b5babd14bc0ba2a01eee60a06e5bc2fdd28c71da1a2aff8e8c3367e0b4cac4` and 17,756,698 bytes. The release identifies its CC-CEDICT source as CC BY-SA 4.0; the builder does not access MDBG or redistribute glosses. Frequency ordering uses Wordfreq `large_zh.msgpack.gz` pinned to revision [`912caf64b657478d1dff1138efdc078947d54bb1`](https://github.com/rspeer/wordfreq/commit/912caf64b657478d1dff1138efdc078947d54bb1), SHA-256 `e079d7aaff1cfb92874850cb3ffbc7b611af939d9d671c1cbda932d968467cdd`, under CC BY-SA 4.0 for the data.
+
+`tools/build_chinese_language_pack.py` retains only attested Han lexical forms, both Simplified and Traditional spellings, and numeric-tone Pinyin readings. Runtime lookup is tone-insensitive when no tone is typed; explicit Pinyin tones are retained and filter readings to the matching tone (`ü`, `u:`, and `v` are equivalent). Candidates are ordered common-first by Wordfreq bucket, then deterministic CEDICT order. Mixed/non-Han forms, duplicates, and local blocklist matches are excluded; no mechanical morphology or definitions are copied. The generated ZIP contains flat Han words, a Pinyin TSV, Chinese attribution, the CC BY-SA 4.0 license text, and a checksum manifest.
+
 ## English inputs
 
 The English expansion uses Wordfreq `large_en.msgpack.gz` pinned to revision [`912caf64b657478d1dff1138efdc078947d54bb1`](https://github.com/rspeer/wordfreq/commit/912caf64b657478d1dff1138efdc078947d54bb1), SHA-256 `dffae8066b78dce0a6667cf5f58e567054f902674667090a7ac8a8a44628b05c`, under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). The builder checks frequent alphabetic tokens against [Princeton WordNet](https://wordnet.princeton.edu/license-and-commercial-use) as a filter, but does not copy WordNet data into the app.
