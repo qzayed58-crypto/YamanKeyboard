@@ -73,6 +73,7 @@ def generate(baseline_path: Path, frequency_path: Path) -> list[Row]:
     blocked = load_blocked_word_keys()
     fragments = load_blocked_fragment_keys()
     accepted: dict[str, Row] = {}
+    verb_lemmas: set[str] = set()
 
     def eligible(form: str) -> bool:
         return (
@@ -107,6 +108,8 @@ def generate(baseline_path: Path, frequency_path: Path) -> list[Row]:
             allowable = {form.lower() for tag in tags for form in forms.get(tag, ())}
             if seed != lemma and seed not in allowable:
                 continue
+            if pos == 'v':
+                verb_lemmas.add(lemma)
             for tag in tags:
                 for raw_form in forms.get(tag, ()):
                     form = raw_form.lower()
@@ -116,6 +119,20 @@ def generate(baseline_path: Path, frequency_path: Path) -> list[Row]:
                         and wn.synsets(form, pos=pos)
                     ):
                         add(form, seed, lemma, upos, tag)
+
+    ranked_verbs = sorted(
+        verb_lemmas,
+        key=lambda item: (frequency.get(item, WORDNET_NO_FREQUENCY), item),
+    )
+    if len(ranked_verbs) > 2_000:
+        cutoff = frequency.get(ranked_verbs[1_999], WORDNET_NO_FREQUENCY)
+        priority_verbs = {
+            item for item in ranked_verbs
+            if frequency.get(item, WORDNET_NO_FREQUENCY) <= cutoff
+        }
+    else:
+        priority_verbs = set(ranked_verbs)
+    priority_verb_adjectives: dict[str, set[tuple[str, str]]] = {}
 
     # Adjectives directly derived from existing common nouns or verbs. Do not
     # generate from proper-name lemmas, compound spellings, or invented suffixes.
@@ -132,11 +149,16 @@ def generate(baseline_path: Path, frequency_path: Path) -> list[Row]:
                         if derived.synset().pos() != 'a':
                             continue
                         form = derived.name().lower()
-                        if eligible(form) and wn.synsets(form, pos=wn.ADJ):
+                        if not WORD_RE.fullmatch(form) or not wn.synsets(form, pos=wn.ADJ):
+                            continue
+                        if source_pos == 'v' and source_name in priority_verbs:
+                            priority_verb_adjectives.setdefault(form, set()).add((seed, source_name))
+                        if eligible(form):
                             source_label = 'NOUN' if source_pos == 'n' else 'VERB'
                             add(form, seed, source_lemma.name(), source_label, 'DERIVED_ADJ')
 
-    # Adverbs linked by WordNet to an adjective that is in the pinned baseline.
+    # Adverbs linked by WordNet to baseline adjectives or adjectives derived
+    # from one of the highest-frequency existing verb lemmas.
     for synset in wn.all_synsets(wn.ADV):
         for adverb in synset.lemmas():
             form = adverb.name().lower()
@@ -144,10 +166,15 @@ def generate(baseline_path: Path, frequency_path: Path) -> list[Row]:
                 continue
             for adjective in sorted(adverb.pertainyms(), key=lambda item: item.name().lower()):
                 seed = adjective.name().lower()
-                if seed != adjective.name() or seed not in baseline:
+                if seed != adjective.name() or not wn.synsets(form, pos=wn.ADV):
                     continue
-                if wn.synsets(form, pos=wn.ADV):
+                if seed in baseline:
                     add(form, seed, seed, 'ADJ', 'ADVERB')
+                    break
+                sources = priority_verb_adjectives.get(seed)
+                if sources:
+                    source_entry, _verb_lemma = min(sources)
+                    add(form, source_entry, seed, 'VERB', 'ADVERB')
                     break
 
     return sorted(accepted.values(), key=lambda row: (row[5], row[0]))

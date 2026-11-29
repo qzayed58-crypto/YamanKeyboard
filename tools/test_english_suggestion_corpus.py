@@ -23,7 +23,9 @@ PINNED_BASELINE_SHA256 = "57400d3e1e76e2dd4d1b91f72f43d5ef469105f70c3275851336f4
 PINNED_PREVIOUS_FORM_COUNT = 1_079
 PINNED_PREVIOUS_FORM_PREFIX_SHA256 = "2ff61d61d60084c2043f4b93d31cc13077532c2b7d6ffa574cbbc3f3961a06c9"
 WORDNET_NO_FREQUENCY = 800
-EXPECTED_REVIEWED_FORM_COUNT = 2_280
+EXPECTED_REVIEWED_FORM_COUNT = 2_281
+PINNED_EXPANDED_FORM_PREFIX_COUNT = 2_280
+PINNED_EXPANDED_FORM_PREFIX_SHA256 = "33beaa18474157c5998084ab18ca6f1af8489d2d60a993eb54f9770d24948b87"
 
 
 class EnglishSuggestionCorpusTest(unittest.TestCase):
@@ -95,6 +97,8 @@ class EnglishSuggestionCorpusTest(unittest.TestCase):
         self.assertEqual(len(forms), len(set(forms)))
         previous_prefix = ("\n".join(forms[:PINNED_PREVIOUS_FORM_COUNT]) + "\n").encode("utf-8")
         self.assertEqual(hashlib.sha256(previous_prefix).hexdigest(), PINNED_PREVIOUS_FORM_PREFIX_SHA256)
+        expanded_prefix = ("\n".join(forms[:PINNED_EXPANDED_FORM_PREFIX_COUNT]) + "\n").encode("utf-8")
+        self.assertEqual(hashlib.sha256(expanded_prefix).hexdigest(), PINNED_EXPANDED_FORM_PREFIX_SHA256)
         self.assertTrue(set(forms).isdisjoint(baseline))
         blocked, fragments = load_blocked_word_keys(), load_blocked_fragment_keys()
         self.assertFalse(any(is_excluded_word(form, blocked, fragments) for form in forms))
@@ -108,21 +112,35 @@ class EnglishSuggestionCorpusTest(unittest.TestCase):
             rows = list(csv.DictReader(source, delimiter="\t"))
         self.assertEqual([row["form"] for row in rows], forms)
         allowed = {
-            "VERB": {"VB", "VBD", "VBN", "VBG", "VBZ", "VBP", "DERIVED_ADJ"},
+            "VERB": {"VB", "VBD", "VBN", "VBG", "VBZ", "VBP", "DERIVED_ADJ", "ADVERB"},
             "NOUN": {"NN", "NNS", "DERIVED_ADJ"},
             "ADJ": {"JJ", "JJR", "JJS", "ADVERB"},
         }
+        derived_adjectives = {row["form"]: row for row in rows if row["tag"] == "DERIVED_ADJ"}
         for row in rows:
             self.assertIn(row["baseline_entry"], baseline)
             self.assertIn(row["tag"], allowed[row["part_of_speech"]])
             self.assertTrue(0 <= int(row["wordfreq_bucket"]) <= WORDNET_NO_FREQUENCY)
             if row["tag"] == "ADVERB":
-                self.assertEqual(row["lemma"], row["baseline_entry"])
+                if row["part_of_speech"] == "ADJ":
+                    self.assertEqual(row["lemma"], row["baseline_entry"])
+                else:
+                    adjective = derived_adjectives.get(row["lemma"])
+                    self.assertIsNotNone(adjective, f"Missing derived adjective source for {row['form']}")
+                    self.assertEqual(adjective["baseline_entry"], row["baseline_entry"])
             if row["tag"] == "DERIVED_ADJ":
                 self.assertIn(row["part_of_speech"], {"NOUN", "VERB"})
                 self.assertTrue(row["lemma"].isalpha())
-        self.assertTrue({"hungrily", "prettily", "shakily", "whirr", "nectarine"}.issubset(forms))
+        self.assertTrue({"hungrily", "prettily", "shakily", "punitorily", "whirr", "nectarine"}.issubset(forms))
         self.assertIn("nodular", forms)
+        punitorily = next(row for row in rows if row["form"] == "punitorily")
+        self.assertEqual(("penalise", "punitory", "VERB", "ADVERB"), (
+            punitorily["baseline_entry"], punitorily["lemma"], punitorily["part_of_speech"], punitorily["tag"]
+        ))
+        punitory = derived_adjectives["punitory"]
+        self.assertEqual(("penalise", "punish", "VERB"), (
+            punitory["baseline_entry"], punitory["lemma"], punitory["part_of_speech"]
+        ))
 
     def test_exactly_one_thousand_unique_phrases_have_full_sequential_transitions(self) -> None:
         self.assertEqual(1_000, len(self.phrases))
