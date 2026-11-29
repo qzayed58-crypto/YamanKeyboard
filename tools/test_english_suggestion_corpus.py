@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import csv
+import hashlib
 import json
 import re
 import unittest
 from pathlib import Path
 
-from tools.blocklist_utils import load_blocked_word_keys
+from tools.blocklist_utils import is_excluded_word, load_blocked_fragment_keys, load_blocked_word_keys
 
 ROOT = Path(__file__).resolve().parents[1]
 ASSETS = ROOT / "app/src/main/assets"
@@ -14,6 +16,10 @@ EXPANSION_WORDS = ROOT / "tools/data/english_vocabulary_expansion.txt"
 BASE_WORDS = ROOT / "tools/data/english_existing_wordlist.txt"
 BASE_NEXT_WORDS = ROOT / "tools/data/english_existing_next_words.json"
 PHRASE_TOKEN_RE = re.compile(r"[A-Za-z]+(?:['’][A-Za-z]+)*")
+EXISTING_FORMS = ROOT / "tools/data/english_existing_word_forms.txt"
+EXISTING_FORMS_PROVENANCE = ROOT / "tools/data/english_existing_word_forms.tsv"
+PINNED_BASELINE_COUNT = 74_835
+PINNED_BASELINE_SHA256 = "57400d3e1e76e2dd4d1b91f72f43d5ef469105f70c3275851336f437ad3cc38f"
 
 
 class EnglishSuggestionCorpusTest(unittest.TestCase):
@@ -74,6 +80,38 @@ class EnglishSuggestionCorpusTest(unittest.TestCase):
     def test_adjective_comparative_and_superlative_forms_are_available(self) -> None:
         expected = {"good", "better", "best", "happy", "happier", "happiest", "large", "larger", "largest"}
         self.assertTrue(expected.issubset(self.word_set), f"Missing adjective forms: {sorted(expected - self.word_set)}")
+
+    def test_existing_word_forms_append_to_unchanged_baseline(self) -> None:
+        baseline = self.words[:PINNED_BASELINE_COUNT]
+        baseline_bytes = ("\n".join(baseline) + "\n").encode("utf-8")
+        self.assertEqual(hashlib.sha256(baseline_bytes).hexdigest(), PINNED_BASELINE_SHA256)
+        forms = EXISTING_FORMS.read_text(encoding="utf-8").splitlines()
+        self.assertEqual(self.words[PINNED_BASELINE_COUNT:], forms)
+        self.assertEqual(len(forms), len(set(forms)))
+        self.assertTrue(set(forms).isdisjoint(baseline))
+        blocked, fragments = load_blocked_word_keys(), load_blocked_fragment_keys()
+        self.assertFalse(any(is_excluded_word(form, blocked, fragments) for form in forms))
+        self.assertTrue(all(re.fullmatch(r"[a-z]{2,40}", form) for form in forms))
+        self.assertTrue({"trueer", "weeer", "weeest", "inlayinging", "envelopping"}.isdisjoint(forms))
+
+    def test_each_new_form_has_a_preexisting_source_and_allowed_type(self) -> None:
+        baseline = set(self.words[:PINNED_BASELINE_COUNT])
+        forms = EXISTING_FORMS.read_text(encoding="utf-8").splitlines()
+        with EXISTING_FORMS_PROVENANCE.open(encoding="utf-8", newline="") as source:
+            rows = list(csv.DictReader(source, delimiter="\t"))
+        self.assertEqual([row["form"] for row in rows], forms)
+        allowed = {
+            "VERB": {"VB", "VBD", "VBN", "VBG", "VBZ", "VBP"},
+            "NOUN": {"NN", "NNS"},
+            "ADJ": {"JJ", "JJR", "JJS", "ADVERB"},
+        }
+        for row in rows:
+            self.assertIn(row["baseline_entry"], baseline)
+            self.assertIn(row["tag"], allowed[row["part_of_speech"]])
+            self.assertTrue(0 <= int(row["wordfreq_bucket"]) <= 799)
+            if row["tag"] == "ADVERB":
+                self.assertEqual(row["lemma"], row["baseline_entry"])
+        self.assertTrue({"hungrily", "prettily", "shakily", "whirr", "nectarine"}.issubset(forms))
 
     def test_exactly_one_thousand_unique_phrases_have_full_sequential_transitions(self) -> None:
         self.assertEqual(1_000, len(self.phrases))
