@@ -1,0 +1,9 @@
+YamanKeyboard Korean optional suggestion vocabulary
+
+The vocabulary file contains 79,358 Hangul dictionary-form entries selected in source frequency order from the 80,000-row Shiberu Korean Word Frequency List 2026. It contains words only; it does not include source sentences, definitions, or glosses. The entries are filtered for Hangul-only form, duplicates, and the local exclusion rules before packaging.
+
+Vocabulary attribution: Shiberu Korean Word Frequency List 2026 by Shiberu (https://shiberu.app/korean-frequency-list), licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+
+The accompanying SOURCE-README.txt is the source provider's README and includes attribution for the upstream corpora. The full CC BY 4.0 legal code is included as LICENSE-CC-BY-4.0.txt. Please keep all three documents with redistributed copies of the vocabulary.
+
+This pack provides a frequency-ranked offline suggestion lexicon for Korean Hangul. It is not a Korean morphology analyzer and does not generate inflected forms at runtime.

@@ -188,6 +188,34 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         }
     }
     private val chinesePackManager by chinesePackManagerDelegate
+    private val koreanPackManagerDelegate = lazy {
+        KoreanLanguagePackManager(this) { status ->
+            mainHandler.post {
+                if (imeDestroyed) return@post
+                if (status == KoreanLanguagePackStatus.INSTALLED) {
+                    refresh()
+                    loadSuggestionEngineInBackground()
+                } else {
+                    refresh()
+                }
+            }
+        }
+    }
+    private val koreanPackManager by koreanPackManagerDelegate
+    private val japanesePackManagerDelegate = lazy {
+        JapaneseLanguagePackManager(this) { status ->
+            mainHandler.post {
+                if (imeDestroyed) return@post
+                if (status == JapaneseLanguagePackStatus.INSTALLED) {
+                    refresh()
+                    loadSuggestionEngineInBackground()
+                } else {
+                    refresh()
+                }
+            }
+        }
+    }
+    private val japanesePackManager by japanesePackManagerDelegate
     private lateinit var clipboard: ClipboardManager
     private val clipboardSuggestionState = ClipboardSuggestionState()
     private var clipboardSuggestionExpiry: Runnable? = null
@@ -215,6 +243,14 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private val suggestionAttemptSuppression = SuggestionAttemptSuppressionState()
     private val chinesePinyinLearning = ChinesePinyinLearningData()
     private var pendingChinesePinyinSelection: ChinesePinyinSelection? = null
+    private val koreanHangulComposer = KoreanHangulComposer()
+    private var koreanRenderedText = ""
+    private val translationKoreanHangulComposer = KoreanHangulComposer()
+    private var translationKoreanRenderedText = ""
+    private val japaneseRomajiComposer = JapaneseRomajiComposer()
+    private var japaneseRenderedText = ""
+    private val translationJapaneseRomajiComposer = JapaneseRomajiComposer()
+    private var translationJapaneseRenderedText = ""
     private val arabicDialectProfile = linkedMapOf<String, Int>()
     private val favoriteArabicPhrases = linkedMapOf<String, Int>()
     private val acceptedArabicPhrasePrefixes = linkedSetOf<List<String>>()
@@ -422,7 +458,13 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         }
         val keepGoogleSearch = GoogleSearchSession.active && isGoogleSearchHost
         val keepAiPanel = activePanel == "ai" && restarting && activeEditorIdentity == editorIdentity
-        if (!restarting || activeEditorIdentity != editorIdentity) pendingChinesePinyinSelection = null
+        if (!restarting || activeEditorIdentity != editorIdentity) {
+            pendingChinesePinyinSelection = null
+            resetJapaneseComposition()
+            resetJapaneseTranslationComposition()
+            resetKoreanComposition()
+            resetKoreanTranslationComposition()
+        }
         if (!restarting || activeEditorIdentity != editorIdentity) clearAcceptedDialectSuggestions()
         if (!restarting || activeEditorIdentity != editorIdentity) suggestionSuppression.resetManualProgress()
         if (!restarting || activeEditorIdentity != editorIdentity) suggestionAttemptSuppression.resetAttempt()
@@ -483,6 +525,12 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             newSelEnd,
             SystemClock.uptimeMillis(),
         )
+        if (koreanRenderedText.isNotEmpty() &&
+            (newSelStart != newSelEnd || currentInputConnection?.getTextBeforeCursor(koreanRenderedText.length, 0)?.toString() != koreanRenderedText)
+        ) resetKoreanComposition()
+        if (japaneseRenderedText.isNotEmpty() &&
+            (newSelStart != newSelEnd || currentInputConnection?.getTextBeforeCursor(japaneseRenderedText.length, 0)?.toString() != japaneseRenderedText)
+        ) resetJapaneseComposition()
         hostSelectionStart = newSelStart
         hostSelectionEnd = newSelEnd
         // Keep translation open; if the host cleared a sent message, clear its source for the next one.
@@ -502,6 +550,10 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
 
     override fun onFinishInputView(finishingInput: Boolean) {
         harakat = false
+        finishJapaneseHostComposition(currentInputConnection)
+        finishJapaneseTranslationComposition()
+        resetKoreanComposition()
+        resetKoreanTranslationComposition()
         clipboardSuggestionState.onKeyboardDismissed()
         clearClipboardSuggestionExpiry()
         if (GoogleSearchSession.active) closeGoogleSearch(refreshUi = false)
@@ -547,6 +599,8 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         if (turkishPackManagerDelegate.isInitialized()) turkishPackManager.close()
         if (indonesianPackManagerDelegate.isInitialized()) indonesianPackManager.close()
         if (chinesePackManagerDelegate.isInitialized()) chinesePackManager.close()
+        if (koreanPackManagerDelegate.isInitialized()) koreanPackManager.close()
+        if (japanesePackManagerDelegate.isInitialized()) japanesePackManager.close()
         suggestionEngineLoadExecutor.shutdownNow()
         clearOfflineTranslationNotice()
         translationEngine?.close()
@@ -612,8 +666,13 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 KeyAction.ToggleSymbolPage -> { symbolPage = 1 - symbolPage; symbolShifted = false }
                 KeyAction.ToggleSymbolShift -> symbolShifted = !symbolShifted
                 KeyAction.SwitchLanguage -> {
+                    finishJapaneseTranslationComposition()
                     lang = Lang.fromId(KeyboardLanguagePolicy.nextLanguage(lang.id, prefs.enabledKeyboardLanguages, prefs.installedKeyboardLanguages))
                     pendingChinesePinyinSelection = null
+                    resetJapaneseComposition()
+                    resetJapaneseTranslationComposition()
+                    resetKoreanComposition()
+                    resetKoreanTranslationComposition()
                     symbols = false
                     symbolPage = 0
                     symbolShifted = false
@@ -628,9 +687,26 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             suggestionToolbarDismissed = false
         }
         if (action is KeyAction.Text || action == KeyAction.Space) clipboardSuggestionState.onTypedInput()
+        if (action == KeyAction.SwitchSymbols || action == KeyAction.SwitchLanguage) {
+            if (activePanel == "translate" && root?.translationInputFocused == true) {
+                finishJapaneseTranslationComposition()
+            } else {
+                finishJapaneseHostComposition(currentInputConnection)
+            }
+            resetJapaneseComposition()
+            resetJapaneseTranslationComposition()
+            resetKoreanComposition()
+            resetKoreanTranslationComposition()
+        }
         if (activePanel == "translate" && (root?.translationInputFocused == true || action == KeyAction.Enter)) {
             handleTranslationKey(action)
-            recordManualSuggestionKey(action)
+            if (lang == Lang.KO && action is KeyAction.Text && KoreanHangulComposer.isInputJamo(action.text)) {
+                suggestionAttemptSuppression.noteManualInput(action.text, lang)
+            } else if (lang == Lang.JA && action is KeyAction.Text && isJapaneseRomajiKey(action.text)) {
+                suggestionAttemptSuppression.noteManualInput(action.text, lang)
+            } else {
+                recordManualSuggestionKey(action)
+            }
             refresh()
             return
         }
@@ -642,6 +718,24 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         }
         when (action) {
             is KeyAction.Text -> {
+                val koreanText = appendKoreanHostJamo(action.text, shift != ShiftState.OFF, ic)
+                if (koreanText != null) {
+                    suggestionAttemptSuppression.noteManualInput(action.text, lang)
+                    if (shift == ShiftState.ON) shift = ShiftState.OFF
+                    autoCap()
+                    refresh()
+                    return
+                }
+                val japaneseText = appendJapaneseHostRomaji(action.text, ic)
+                if (japaneseText != null) {
+                    suggestionAttemptSuppression.noteManualInput(action.text, lang)
+                    if (shift == ShiftState.ON) shift = ShiftState.OFF
+                    autoCap()
+                    refresh()
+                    return
+                }
+                if (lang == Lang.JA) finishJapaneseHostComposition(ic)
+                if (lang == Lang.KO) resetKoreanComposition()
                 if (lang == Lang.ZH && pinyinBaseForToneVariant(action.text) != null) {
                     replaceHostPinyinTone(action.text)
                     recordManualSuggestionKey(action, action.text)
@@ -660,6 +754,8 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                     ic.getTextBeforeCursor(1, 0)?.toString() == " ") ic.deleteSurroundingText(1, 0)
                 ic.commitText(t, 1)
                 if (lang == Lang.ZH && boundary) pendingChinesePinyinSelection = null
+                if (lang == Lang.JA && boundary) resetJapaneseComposition()
+                if (lang == Lang.KO && boundary) resetKoreanComposition()
                 if (maskedBlockedWord) profanityReminderVisible = true
                 else if (!boundary) updateProfanityReminderForCurrentWord()
                 recordManualSuggestionKey(action, t)
@@ -667,15 +763,32 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 autoCap()
             }
             KeyAction.Space -> {
+                finishJapaneseHostComposition(ic)
+                resetJapaneseComposition()
                 learnCompletedWord()
                 if (maskCompletedWordBeforeBoundary()) profanityReminderVisible = true
                 ic.commitText(" ", 1)
                 pendingChinesePinyinSelection = null
+                resetKoreanComposition()
                 recordManualSuggestionKey(action, " ")
                 autoCap()
             }
             KeyAction.Backspace -> {
                 profanityReminderVisible = false
+                if (lang == Lang.KO && !symbols) {
+                    recordManualSuggestionKey(action)
+                    if (backspaceKoreanHostJamo(ic)) {
+                        refresh()
+                        return
+                    }
+                }
+                if (lang == Lang.JA && !symbols) {
+                    recordManualSuggestionKey(action)
+                    if (backspaceJapaneseHostRomaji(ic)) {
+                        refresh()
+                        return
+                    }
+                }
                 recordManualSuggestionKey(action)
                 sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
                 if (lang == Lang.ZH) {
@@ -687,9 +800,12 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 }
             }
             KeyAction.Enter -> {
+                finishJapaneseHostComposition(ic)
+                resetJapaneseComposition()
                 learnCompletedWord()
                 if (maskCompletedWordBeforeBoundary()) profanityReminderVisible = true
                 recordManualSuggestionKey(action, "\n")
+                resetKoreanComposition()
                 handleEnter()
                 pendingChinesePinyinSelection = null
                 clipboardSuggestionState.onSent()
@@ -710,6 +826,11 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             KeyAction.ToggleSymbolShift -> symbolShifted = !symbolShifted
             KeyAction.SwitchLanguage -> {
                 suggestionAttemptSuppression.resetAttempt()
+                finishJapaneseHostComposition(ic)
+                resetJapaneseComposition()
+                resetJapaneseTranslationComposition()
+                resetKoreanComposition()
+                resetKoreanTranslationComposition()
                 lang = Lang.fromId(KeyboardLanguagePolicy.nextLanguage(lang.id, prefs.enabledKeyboardLanguages, prefs.installedKeyboardLanguages))
                 pendingChinesePinyinSelection = null
                 symbols = false; symbolPage = 0; symbolShifted = false; shift = ShiftState.OFF
@@ -733,6 +854,278 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         ic.deleteSurroundingText(before.length - replacement.replacedIndex, 0)
         ic.commitText(replacement.text.substring(replacement.replacedIndex), 1)
         return true
+    }
+
+    private fun appendKoreanHostJamo(input: String, shifted: Boolean, ic: InputConnection): String? {
+        if (lang != Lang.KO || symbols || !KoreanHangulComposer.isInputJamo(input)) return null
+        if (!ic.getSelectedText(0).isNullOrEmpty() ||
+            (koreanRenderedText.isNotEmpty() && ic.getTextBeforeCursor(koreanRenderedText.length, 0)?.toString() != koreanRenderedText)
+        ) resetKoreanComposition()
+
+        val jamo = if (shifted) KoreanHangulComposer.shiftedKey(input) ?: input else input
+        val next = koreanHangulComposer.append(jamo)
+        val previous = koreanRenderedText
+        ic.beginBatchEdit()
+        val success = try {
+            val removed = previous.isEmpty() || ic.deleteSurroundingText(previous.length, 0)
+            removed && (next.isEmpty() || ic.commitText(next, 1))
+        } finally {
+            ic.endBatchEdit()
+        }
+        if (!success) {
+            if (previous.isNotEmpty()) ic.commitText(previous, 1)
+            koreanHangulComposer.backspace()
+            return previous
+        }
+        koreanRenderedText = next
+        suggestionSuppression.resetManualProgress()
+        suggestionSuppression.noteManualInput(next)
+        return next
+    }
+
+    private fun backspaceKoreanHostJamo(ic: InputConnection): Boolean {
+        if (koreanRenderedText.isEmpty()) return false
+        if (!ic.getSelectedText(0).isNullOrEmpty() ||
+            ic.getTextBeforeCursor(koreanRenderedText.length, 0)?.toString() != koreanRenderedText
+        ) {
+            resetKoreanComposition()
+            return false
+        }
+        val previous = koreanRenderedText
+        val next = koreanHangulComposer.backspace()
+        ic.beginBatchEdit()
+        val success = try {
+            ic.deleteSurroundingText(previous.length, 0) && (next.isEmpty() || ic.commitText(next, 1))
+        } finally {
+            ic.endBatchEdit()
+        }
+        if (!success) {
+            resetKoreanComposition()
+            return false
+        }
+        koreanRenderedText = next
+        suggestionSuppression.resetManualProgress()
+        if (next.isNotEmpty()) suggestionSuppression.noteManualInput(next)
+        return true
+    }
+
+    private fun resetKoreanComposition() {
+        koreanHangulComposer.clear()
+        koreanRenderedText = ""
+    }
+
+    private fun appendJapaneseHostRomaji(input: String, ic: InputConnection): String? {
+        if (lang != Lang.JA || symbols || !isJapaneseRomajiKey(input)) return null
+        if (!ic.getSelectedText(0).isNullOrEmpty() ||
+            (japaneseRenderedText.isNotEmpty() && ic.getTextBeforeCursor(japaneseRenderedText.length, 0)?.toString() != japaneseRenderedText)
+        ) resetJapaneseComposition()
+        val previous = japaneseRenderedText
+        val next = japaneseRomajiComposer.append(input)
+        ic.beginBatchEdit()
+        val success = try {
+            val removed = previous.isEmpty() || ic.deleteSurroundingText(previous.length, 0)
+            removed && ic.commitText(next, 1)
+        } finally {
+            ic.endBatchEdit()
+        }
+        if (!success) {
+            if (previous.isNotEmpty()) ic.commitText(previous, 1)
+            japaneseRomajiComposer.backspace()
+            return null
+        }
+        japaneseRenderedText = next
+        suggestionSuppression.resetManualProgress()
+        suggestionSuppression.noteManualInput(next)
+        return next
+    }
+
+    private fun backspaceJapaneseHostRomaji(ic: InputConnection): Boolean {
+        if (japaneseRenderedText.isEmpty()) return false
+        if (!ic.getSelectedText(0).isNullOrEmpty() ||
+            ic.getTextBeforeCursor(japaneseRenderedText.length, 0)?.toString() != japaneseRenderedText
+        ) {
+            resetJapaneseComposition()
+            return false
+        }
+        val previous = japaneseRenderedText
+        val next = japaneseRomajiComposer.backspace()
+        ic.beginBatchEdit()
+        val success = try {
+            ic.deleteSurroundingText(previous.length, 0) && (next.isEmpty() || ic.commitText(next, 1))
+        } finally {
+            ic.endBatchEdit()
+        }
+        if (!success) {
+            resetJapaneseComposition()
+            return false
+        }
+        japaneseRenderedText = next
+        suggestionSuppression.resetManualProgress()
+        if (next.isNotEmpty()) suggestionSuppression.noteManualInput(next)
+        return true
+    }
+
+    private fun finishJapaneseHostComposition(ic: InputConnection?) {
+        if (japaneseRenderedText.isEmpty()) {
+            resetJapaneseComposition()
+            return
+        }
+        if (lang != Lang.JA || ic == null || !ic.getSelectedText(0).isNullOrEmpty() ||
+            ic.getTextBeforeCursor(japaneseRenderedText.length, 0)?.toString() != japaneseRenderedText
+        ) {
+            resetJapaneseComposition()
+            return
+        }
+        val previous = japaneseRenderedText
+        val finalized = japaneseRomajiComposer.finish()
+        if (finalized != previous) {
+            ic.beginBatchEdit()
+            try {
+                replaceJapaneseCompositionText(
+                    previous = previous,
+                    finalized = finalized,
+                    deletePrevious = { ic.deleteSurroundingText(previous.length, 0) },
+                    commitText = { value -> ic.commitText(value, 1) },
+                )
+            } finally {
+                ic.endBatchEdit()
+            }
+        }
+        resetJapaneseComposition()
+    }
+
+    private fun resetJapaneseComposition() {
+        japaneseRomajiComposer.clear()
+        japaneseRenderedText = ""
+    }
+
+    private fun isJapaneseRomajiKey(input: String): Boolean =
+        input.length == 1 && (input[0] in 'a'..'z' || input[0] in 'A'..'Z' || input[0] == '\'')
+
+    private fun appendKoreanTranslationJamo(input: String, shifted: Boolean): Boolean {
+        if (lang != Lang.KO || symbols || !KoreanHangulComposer.isInputJamo(input)) return false
+        var start = minOf(translationSelectionStart, translationSelectionEnd).coerceIn(0, translationDraft.length)
+        var end = maxOf(translationSelectionStart, translationSelectionEnd).coerceIn(0, translationDraft.length)
+        if (translationKoreanRenderedText.isNotEmpty()) {
+            val expectedStart = start - translationKoreanRenderedText.length
+            val matches = start == end && expectedStart >= 0 &&
+                translationDraft.substring(expectedStart, start) == translationKoreanRenderedText
+            if (!matches) resetKoreanTranslationComposition()
+            else start = expectedStart
+        }
+        val jamo = if (shifted) KoreanHangulComposer.shiftedKey(input) ?: input else input
+        val next = translationKoreanHangulComposer.append(jamo)
+        translationDraft = translationDraft.substring(0, start) + next + translationDraft.substring(end)
+        translationSelectionStart = start + next.length
+        translationSelectionEnd = translationSelectionStart
+        translationKoreanRenderedText = next
+        suggestionSuppression.resetManualProgress()
+        suggestionSuppression.noteManualInput(next)
+        translationDraftChanged()
+        return true
+    }
+
+    private fun backspaceKoreanTranslationJamo(): Boolean {
+        if (translationKoreanRenderedText.isEmpty()) return false
+        val start = minOf(translationSelectionStart, translationSelectionEnd).coerceIn(0, translationDraft.length)
+        val end = maxOf(translationSelectionStart, translationSelectionEnd).coerceIn(0, translationDraft.length)
+        val expectedStart = start - translationKoreanRenderedText.length
+        if (start != end || expectedStart < 0 ||
+            translationDraft.substring(expectedStart, start) != translationKoreanRenderedText
+        ) {
+            resetKoreanTranslationComposition()
+            return false
+        }
+        val next = translationKoreanHangulComposer.backspace()
+        translationDraft = translationDraft.substring(0, expectedStart) + next + translationDraft.substring(end)
+        translationSelectionStart = expectedStart + next.length
+        translationSelectionEnd = translationSelectionStart
+        translationKoreanRenderedText = next
+        suggestionSuppression.resetManualProgress()
+        if (next.isNotEmpty()) suggestionSuppression.noteManualInput(next)
+        translationDraftChanged()
+        return true
+    }
+
+    private fun resetKoreanTranslationComposition() {
+        translationKoreanHangulComposer.clear()
+        translationKoreanRenderedText = ""
+    }
+
+    private fun appendJapaneseTranslationRomaji(input: String): Boolean {
+        if (lang != Lang.JA || symbols || !isJapaneseRomajiKey(input)) return false
+        var start = minOf(translationSelectionStart, translationSelectionEnd).coerceIn(0, translationDraft.length)
+        var end = maxOf(translationSelectionStart, translationSelectionEnd).coerceIn(0, translationDraft.length)
+        if (translationJapaneseRenderedText.isNotEmpty()) {
+            val expectedStart = start - translationJapaneseRenderedText.length
+            val matches = start == end && expectedStart >= 0 &&
+                translationDraft.substring(expectedStart, start) == translationJapaneseRenderedText
+            if (!matches) resetJapaneseTranslationComposition()
+            else {
+                start = expectedStart
+                end = translationSelectionStart.coerceIn(0, translationDraft.length)
+            }
+        }
+        val next = translationJapaneseRomajiComposer.append(input)
+        translationDraft = translationDraft.substring(0, start) + next + translationDraft.substring(end)
+        translationSelectionStart = start + next.length
+        translationSelectionEnd = translationSelectionStart
+        translationJapaneseRenderedText = next
+        suggestionSuppression.resetManualProgress()
+        suggestionSuppression.noteManualInput(next)
+        translationDraftChanged()
+        return true
+    }
+
+    private fun backspaceJapaneseTranslationRomaji(): Boolean {
+        if (translationJapaneseRenderedText.isEmpty()) return false
+        val start = minOf(translationSelectionStart, translationSelectionEnd).coerceIn(0, translationDraft.length)
+        val end = maxOf(translationSelectionStart, translationSelectionEnd).coerceIn(0, translationDraft.length)
+        val expectedStart = start - translationJapaneseRenderedText.length
+        if (start != end || expectedStart < 0 ||
+            translationDraft.substring(expectedStart, start) != translationJapaneseRenderedText
+        ) {
+            resetJapaneseTranslationComposition()
+            return false
+        }
+        val next = translationJapaneseRomajiComposer.backspace()
+        translationDraft = translationDraft.substring(0, expectedStart) + next + translationDraft.substring(end)
+        translationSelectionStart = expectedStart + next.length
+        translationSelectionEnd = translationSelectionStart
+        translationJapaneseRenderedText = next
+        suggestionSuppression.resetManualProgress()
+        if (next.isNotEmpty()) suggestionSuppression.noteManualInput(next)
+        translationDraftChanged()
+        return true
+    }
+
+    private fun finishJapaneseTranslationComposition() {
+        if (translationJapaneseRenderedText.isEmpty()) {
+            resetJapaneseTranslationComposition()
+            return
+        }
+        val start = minOf(translationSelectionStart, translationSelectionEnd).coerceIn(0, translationDraft.length)
+        val end = maxOf(translationSelectionStart, translationSelectionEnd).coerceIn(0, translationDraft.length)
+        val expectedStart = start - translationJapaneseRenderedText.length
+        if (lang != Lang.JA || start != end || expectedStart < 0 ||
+            translationDraft.substring(expectedStart, start) != translationJapaneseRenderedText
+        ) {
+            resetJapaneseTranslationComposition()
+            return
+        }
+        val finalized = translationJapaneseRomajiComposer.finish()
+        if (finalized != translationJapaneseRenderedText) {
+            translationDraft = translationDraft.substring(0, expectedStart) + finalized + translationDraft.substring(end)
+            translationSelectionStart = expectedStart + finalized.length
+            translationSelectionEnd = translationSelectionStart
+            translationDraftChanged()
+        }
+        resetJapaneseTranslationComposition()
+    }
+
+    private fun resetJapaneseTranslationComposition() {
+        translationJapaneseRomajiComposer.clear()
+        translationJapaneseRenderedText = ""
     }
 
     // Transient attempt state is UI-thread owned and must not wait on the sync snapshot lock.
@@ -1066,6 +1459,13 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 if (start != null && end != null) {
                     translationSelectionStart = start.coerceIn(0, translationDraft.length)
                     translationSelectionEnd = end.coerceIn(0, translationDraft.length)
+                    if (translationJapaneseRenderedText.isNotEmpty()) {
+                        val cursor = translationSelectionStart
+                        val expectedStart = cursor - translationJapaneseRenderedText.length
+                        if (translationSelectionStart != translationSelectionEnd || expectedStart < 0 ||
+                            translationDraft.substring(expectedStart, cursor) != translationJapaneseRenderedText
+                        ) resetJapaneseTranslationComposition()
+                    }
                 }
             }
             "tool" -> {
@@ -1323,6 +1723,14 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             "chinese_language_add" -> setChineseLanguageEnabled(enabled = true)
             "chinese_language_remove" -> setChineseLanguageEnabled(enabled = false)
             "chinese_pack_delete" -> deleteChineseLanguagePack()
+            "korean_pack_download" -> koreanPackManager.download()
+            "korean_language_add" -> setKoreanLanguageEnabled(enabled = true)
+            "korean_language_remove" -> setKoreanLanguageEnabled(enabled = false)
+            "korean_pack_delete" -> deleteKoreanLanguagePack()
+            "japanese_pack_download" -> japanesePackManager.download()
+            "japanese_language_add" -> setJapaneseLanguageEnabled(enabled = true)
+            "japanese_language_remove" -> setJapaneseLanguageEnabled(enabled = false)
+            "japanese_pack_delete" -> deleteJapaneseLanguagePack()
             "key_long_press" -> performConfiguredLongPress(value)
             "setting" -> {
                 val key = value.substringBefore('|')
@@ -1332,9 +1740,17 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 if (key == "seven_suggestions" && v == "true") suggestionToolbarDismissed = false
                 if (key == "default_language") {
                     suggestionAttemptSuppression.resetAttempt()
+                    finishJapaneseHostComposition(currentInputConnection)
+                    finishJapaneseTranslationComposition()
+                    resetJapaneseComposition()
+                    resetJapaneseTranslationComposition()
                     lang = Lang.fromId(prefs.defaultLanguage)
                 }
                 if (key == "enabled_keyboard_languages" && lang.id !in prefs.enabledKeyboardLanguages) {
+                    finishJapaneseHostComposition(currentInputConnection)
+                    finishJapaneseTranslationComposition()
+                    resetJapaneseComposition()
+                    resetJapaneseTranslationComposition()
                     lang = Lang.fromId(prefs.defaultLanguage)
                     symbols = false
                     shift = ShiftState.OFF
@@ -1653,6 +2069,104 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         }
     }
 
+    private fun setKoreanLanguageEnabled(enabled: Boolean) {
+        val current = prefs
+        if (enabled && (koreanPackManager.status == KoreanLanguagePackStatus.DELETING ||
+                Lang.KO.id !in current.installedKeyboardLanguages)) return
+        if (!enabled && current.defaultLanguage == Lang.KO.id) return
+        val updated = KeyboardLanguagePolicy.toggleEnabled(
+            enabled = current.enabledKeyboardLanguages,
+            languageId = Lang.KO.id,
+            defaultLanguage = current.defaultLanguage,
+            availableIds = current.installedKeyboardLanguages,
+        )
+        if (updated == current.enabledKeyboardLanguages) return
+        KeyboardPreferences.set(this, "enabled_keyboard_languages", updated.joinToString(","))
+        notifySyncDataChanged("enabled_keyboard_languages")
+        if (enabled && suggestionEngine?.hasOptionalLanguageSuggestions(Lang.KO) != true) {
+            loadSuggestionEngineInBackground()
+        }
+        if (!enabled && lang == Lang.KO) {
+            lang = Lang.fromId(prefs.defaultLanguage)
+            resetKoreanComposition()
+            resetKoreanTranslationComposition()
+            symbols = false
+            shift = ShiftState.OFF
+            autoCap()
+        }
+        refresh()
+    }
+
+    private fun deleteKoreanLanguagePack() {
+        if (Lang.KO.id in prefs.enabledKeyboardLanguages || koreanPackManager.status in setOf(
+                KoreanLanguagePackStatus.DOWNLOADING, KoreanLanguagePackStatus.DELETING,
+            )) return
+        val scheduled = koreanPackManager.deleteDownloadedPack { removed ->
+            mainHandler.post {
+                if (removed) clearLanguageLearningData(Lang.KO)
+                if (imeDestroyed) return@post
+                if (!removed) {
+                    Toast.makeText(this, if (prefs.appLanguage == "ar") "تعذّر حذف تنزيل الكورية." else "Could not delete the Korean download.", Toast.LENGTH_SHORT).show()
+                }
+                refresh()
+                if (removed) loadSuggestionEngineInBackground()
+            }
+        }
+        if (!scheduled) {
+            Toast.makeText(this, if (prefs.appLanguage == "ar") "تعذّر حذف تنزيل الكورية." else "Could not delete the Korean download.", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun setJapaneseLanguageEnabled(enabled: Boolean) {
+        val current = prefs
+        if (enabled && (japanesePackManager.status == JapaneseLanguagePackStatus.DELETING ||
+                Lang.JA.id !in current.installedKeyboardLanguages)) return
+        if (!enabled && current.defaultLanguage == Lang.JA.id) return
+        val updated = KeyboardLanguagePolicy.toggleEnabled(
+            enabled = current.enabledKeyboardLanguages,
+            languageId = Lang.JA.id,
+            defaultLanguage = current.defaultLanguage,
+            availableIds = current.installedKeyboardLanguages,
+        )
+        if (updated == current.enabledKeyboardLanguages) return
+        KeyboardPreferences.set(this, "enabled_keyboard_languages", updated.joinToString(","))
+        notifySyncDataChanged("enabled_keyboard_languages")
+        if (enabled && suggestionEngine?.hasOptionalLanguageSuggestions(Lang.JA) != true) {
+            loadSuggestionEngineInBackground()
+        }
+        if (!enabled && lang == Lang.JA) {
+            finishJapaneseHostComposition(currentInputConnection)
+            finishJapaneseTranslationComposition()
+            resetJapaneseComposition()
+            resetJapaneseTranslationComposition()
+            lang = Lang.fromId(prefs.defaultLanguage)
+            symbols = false
+            shift = ShiftState.OFF
+            autoCap()
+        }
+        refresh()
+    }
+
+    private fun deleteJapaneseLanguagePack() {
+        if (Lang.JA.id in prefs.enabledKeyboardLanguages || japanesePackManager.status in setOf(
+                JapaneseLanguagePackStatus.DOWNLOADING, JapaneseLanguagePackStatus.DELETING,
+            )) return
+        val scheduled = japanesePackManager.deleteDownloadedPack { removed ->
+            mainHandler.post {
+                if (removed) clearLanguageLearningData(Lang.JA)
+                if (imeDestroyed) return@post
+                if (!removed) {
+                    Toast.makeText(this, if (prefs.appLanguage == "ar") "تعذّر حذف تنزيل اليابانية." else "Could not delete the Japanese download.", Toast.LENGTH_SHORT).show()
+                }
+                refresh()
+                if (removed) loadSuggestionEngineInBackground()
+            }
+        }
+        if (!scheduled) {
+            Toast.makeText(this, if (prefs.appLanguage == "ar") "تعذّر حذف تنزيل اليابانية." else "Could not delete the Japanese download.", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     private fun clearLanguageLearningData(language: Lang) = synchronized(YamanSync.identityLock) {
         suggestionLearningByLanguage.getValue(language).clear()
         learnedEmojiContextsByLanguage.getValue(language).clear()
@@ -1711,7 +2225,9 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             clipboardSuggestion = clipboardSuggestionState.visibleText?.takeUnless(exclusionPolicy::containsBlockedWord),
             turkishLanguagePackStatus = turkishPackManager.status,
             indonesianLanguagePackStatus = indonesianPackManager.status,
-            chineseLanguagePackStatus = chinesePackManager.status)
+            chineseLanguagePackStatus = chinesePackManager.status,
+            koreanLanguagePackStatus = koreanPackManager.status,
+            japaneseLanguagePackStatus = japanesePackManager.status)
         v.setGoogleSearchMode(googleSearchUiActive)
         v.setPanel(activePanel)
         v.setExpandedSuggestionMode(
@@ -1841,6 +2357,8 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private fun acceptSuggestion(word: String) {
         val exclusionPolicy = ArabicWordExclusionPolicyProvider.current()
         if (exclusionPolicy.containsBlockedWord(word)) return
+        resetJapaneseComposition()
+        resetKoreanComposition()
         profanityReminderVisible = false
         suggestionAttemptSuppression.resetAttempt()
         suggestionSuppression.resetManualProgress()
@@ -2280,6 +2798,16 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private fun handleTranslationKey(action: KeyAction) {
         when (action) {
             is KeyAction.Text -> {
+                if (appendKoreanTranslationJamo(action.text, shift != ShiftState.OFF)) {
+                    if (shift == ShiftState.ON) shift = ShiftState.OFF
+                    return
+                }
+                if (appendJapaneseTranslationRomaji(action.text)) {
+                    if (shift == ShiftState.ON) shift = ShiftState.OFF
+                    return
+                }
+                if (lang == Lang.JA) finishJapaneseTranslationComposition()
+                if (lang == Lang.KO) resetKoreanTranslationComposition()
                 if (lang == Lang.ZH && pinyinBaseForToneVariant(action.text) != null) {
                     val replacement = replacePinyinToneAtCursor(
                         translationDraft, translationSelectionStart, translationSelectionEnd, action.text,
@@ -2295,14 +2823,23 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 }
                 val value = if (shift != ShiftState.OFF && lang.latin) uppercaseForLanguage(action.text, lang) else action.text
                 if (isWordBoundary(value)) learnCompletedTranslationWord()
+                if (isWordBoundary(value)) resetJapaneseTranslationComposition()
+                if (isWordBoundary(value)) resetKoreanTranslationComposition()
                 replaceTranslationSelection(value)
                 if (shift == ShiftState.ON) shift = ShiftState.OFF
             }
             KeyAction.Space -> {
+                finishJapaneseTranslationComposition()
+                resetJapaneseTranslationComposition()
                 learnCompletedTranslationWord()
+                resetKoreanTranslationComposition()
                 replaceTranslationSelection(" ")
             }
             KeyAction.Backspace -> {
+                if (lang == Lang.KO && backspaceKoreanTranslationJamo()) return
+                if (lang == Lang.JA && backspaceJapaneseTranslationRomaji()) return
+                resetJapaneseTranslationComposition()
+                resetKoreanTranslationComposition()
                 val start = minOf(translationSelectionStart, translationSelectionEnd).coerceIn(0, translationDraft.length)
                 val end = maxOf(translationSelectionStart, translationSelectionEnd).coerceIn(0, translationDraft.length)
                 if (start != end) {
@@ -2316,7 +2853,10 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 }
             }
             KeyAction.Enter -> {
+                finishJapaneseTranslationComposition()
+                resetJapaneseTranslationComposition()
                 learnCompletedTranslationWord()
+                resetKoreanTranslationComposition()
                 submitTranslation(showOfflineToast = true, finishAfterTranslation = true)
             }
             KeyAction.Shift -> {
@@ -2330,6 +2870,8 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             KeyAction.ToggleSymbolPage -> { symbolPage = 1 - symbolPage; symbolShifted = false }
             KeyAction.ToggleSymbolShift -> symbolShifted = !symbolShifted
             KeyAction.SwitchLanguage -> {
+                finishJapaneseTranslationComposition()
+                resetJapaneseTranslationComposition()
                 lang = Lang.fromId(KeyboardLanguagePolicy.nextLanguage(lang.id, prefs.enabledKeyboardLanguages, prefs.installedKeyboardLanguages))
                 symbols = false
                 symbolPage = 0
@@ -2340,6 +2882,8 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     }
 
     private fun replaceTranslationSelection(inserted: String) {
+        resetJapaneseTranslationComposition()
+        resetKoreanTranslationComposition()
         val start = minOf(translationSelectionStart, translationSelectionEnd).coerceIn(0, translationDraft.length)
         val end = maxOf(translationSelectionStart, translationSelectionEnd).coerceIn(0, translationDraft.length)
         translationDraft = translationDraft.substring(0, start) + inserted + translationDraft.substring(end)
@@ -2357,6 +2901,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             suggestion = suggestion,
         )
         remember(suggestion, plan.contextBefore)
+        resetJapaneseTranslationComposition()
         translationDraft = plan.text
         translationSelectionStart = plan.cursorPosition
         translationSelectionEnd = plan.cursorPosition

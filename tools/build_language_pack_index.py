@@ -12,6 +12,8 @@ EXPECTED_LANGUAGES = {
     "turkish": "Turkish (standard Türkiye Turkish)",
     "indonesian": "Indonesian (Bahasa Indonesia)",
     "chinese": "Chinese (Simplified and Traditional)",
+    "korean": "Korean (한국어, Hangul)",
+    "japanese": "Japanese (日本語, Romaji/Hiragana input)",
 }
 
 
@@ -36,13 +38,25 @@ def pack_record(path: Path, expected_language: str) -> dict[str, str | int]:
     }
 
 
-def create_index(turkish: Path, indonesian: Path, chinese: Path) -> dict[str, object]:
+def create_index(
+    turkish: Path,
+    indonesian: Path,
+    chinese: Path,
+    korean: Path,
+    japanese: Path,
+) -> dict[str, object]:
+    archives = {
+        "turkish": turkish,
+        "indonesian": indonesian,
+        "chinese": chinese,
+        "korean": korean,
+        "japanese": japanese,
+    }
     return {
         "schema": 1,
         "packs": {
-            "turkish": pack_record(turkish, EXPECTED_LANGUAGES["turkish"]),
-            "indonesian": pack_record(indonesian, EXPECTED_LANGUAGES["indonesian"]),
-            "chinese": pack_record(chinese, EXPECTED_LANGUAGES["chinese"]),
+            language: pack_record(path, EXPECTED_LANGUAGES[language])
+            for language, path in archives.items()
         },
     }
 
@@ -52,15 +66,16 @@ def main() -> None:
     parser.add_argument("--turkish", type=Path, required=True)
     parser.add_argument("--indonesian", type=Path, required=True)
     parser.add_argument("--chinese", type=Path, required=True)
+    parser.add_argument("--korean", type=Path, required=True)
+    parser.add_argument("--japanese", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    index = create_index(args.turkish, args.indonesian, args.chinese)
+    index = create_index(args.turkish, args.indonesian, args.chinese, args.korean, args.japanese)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(index, ensure_ascii=False, sort_keys=True, indent=2) + "\n", encoding="utf-8")
     print(f"index={args.output}")
-    print(f"turkish_sha256={index['packs']['turkish']['archive_sha256']}")
-    print(f"indonesian_sha256={index['packs']['indonesian']['archive_sha256']}")
-    print(f"chinese_sha256={index['packs']['chinese']['archive_sha256']}")
+    for language, record in index["packs"].items():
+        print(f"{language}_sha256={record['archive_sha256']}")
 
 
 if __name__ == "__main__":

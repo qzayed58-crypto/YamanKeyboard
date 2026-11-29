@@ -37,16 +37,16 @@ class KeyboardLanguagePolicyTest {
     @Test fun optionalPacksMoveBetweenActiveAndOtherLanguagesOnlyWhenAddedOrTurnedOff() {
         val downloadedOnly = listOf("ar", "en")
         assertEquals(emptyList<String>(), LanguagePackActivationPolicy.activeOptionalIds(downloadedOnly))
-        assertEquals(listOf("tr", "id", "zh"), LanguagePackActivationPolicy.otherLanguageIds(downloadedOnly))
+        assertEquals(listOf("tr", "id", "zh", "ko", "ja"), LanguagePackActivationPolicy.otherLanguageIds(downloadedOnly))
 
         val turkishAdded = downloadedOnly + "tr"
         assertEquals(listOf("tr"), LanguagePackActivationPolicy.activeOptionalIds(turkishAdded))
-        assertEquals(listOf("id", "zh"), LanguagePackActivationPolicy.otherLanguageIds(turkishAdded))
+        assertEquals(listOf("id", "zh", "ko", "ja"), LanguagePackActivationPolicy.otherLanguageIds(turkishAdded))
 
         val turkishTurnedOff = KeyboardLanguagePolicy.toggleEnabled(turkishAdded, "tr", "en", available)
         assertEquals(downloadedOnly, turkishTurnedOff)
         assertEquals(emptyList<String>(), LanguagePackActivationPolicy.activeOptionalIds(turkishTurnedOff))
-        assertEquals(listOf("tr", "id", "zh"), LanguagePackActivationPolicy.otherLanguageIds(turkishTurnedOff))
+        assertEquals(listOf("tr", "id", "zh", "ko", "ja"), LanguagePackActivationPolicy.otherLanguageIds(turkishTurnedOff))
     }
 
     @Test fun languageKeyCyclesInSavedOrderAndWraps() {
@@ -102,5 +102,37 @@ class KeyboardLanguagePolicyTest {
         val removed = KeyboardLanguagePolicy.toggleEnabled(added, Lang.ZH.id, Lang.EN.id, installed)
         assertEquals(enabled, removed)
         assertTrue(Lang.ZH.id in installed)
+    }
+
+    @Test fun koreanAndJapaneseRequireDownloadThenExplicitActivationAndStayInstalledWhenTurnedOff() {
+        val enabled = listOf(Lang.EN.id, Lang.AR.id)
+        val unavailable = IndonesianLanguagePackPolicy.availableLanguageIds(
+            turkishInstalled = false,
+            indonesianInstalled = false,
+            chineseInstalled = false,
+            koreanInstalled = false,
+            japaneseInstalled = false,
+        )
+        assertEquals(enabled, KeyboardLanguagePolicy.toggleEnabled(enabled, Lang.KO.id, Lang.EN.id, unavailable))
+        assertEquals(enabled, KeyboardLanguagePolicy.toggleEnabled(enabled, Lang.JA.id, Lang.EN.id, unavailable))
+
+        val downloaded = IndonesianLanguagePackPolicy.availableLanguageIds(
+            turkishInstalled = false,
+            indonesianInstalled = false,
+            chineseInstalled = false,
+            koreanInstalled = true,
+            japaneseInstalled = true,
+        )
+        val koreanAdded = KeyboardLanguagePolicy.toggleEnabled(enabled, Lang.KO.id, Lang.EN.id, downloaded)
+        val bothAdded = KeyboardLanguagePolicy.toggleEnabled(koreanAdded, Lang.JA.id, Lang.EN.id, downloaded)
+        assertEquals(listOf(Lang.EN.id, Lang.AR.id, Lang.KO.id, Lang.JA.id), bothAdded)
+        assertEquals(listOf(Lang.KO.id, Lang.JA.id), LanguagePackActivationPolicy.activeOptionalIds(bothAdded))
+
+        val japaneseTurnedOff = KeyboardLanguagePolicy.toggleEnabled(bothAdded, Lang.JA.id, Lang.EN.id, downloaded)
+        val bothTurnedOff = KeyboardLanguagePolicy.toggleEnabled(japaneseTurnedOff, Lang.KO.id, Lang.EN.id, downloaded)
+        assertEquals(enabled, bothTurnedOff)
+        assertTrue(Lang.KO.id in downloaded)
+        assertTrue(Lang.JA.id in downloaded)
+        assertEquals(listOf("tr", "id", "zh", "ko", "ja"), LanguagePackActivationPolicy.otherLanguageIds(bothTurnedOff))
     }
 }

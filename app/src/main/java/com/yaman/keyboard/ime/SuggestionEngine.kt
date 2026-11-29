@@ -18,6 +18,8 @@ class SuggestionEngine private constructor(
     private val turkishWords: List<String> = emptyList(),
     private val indonesianWords: List<String> = emptyList(),
     private val chinesePinyinRecords: List<ChinesePinyinRecord> = emptyList(),
+    private val koreanWords: List<String> = emptyList(),
+    private val japaneseReadingRecords: List<JapaneseReadingRecord> = emptyList(),
 ) {
     // Build static corpus indexes once, while the IME loads this engine on its background executor.
     private val englishNextWordsByContext = indexDirectContextCandidates(englishNextWords, Lang.EN)
@@ -28,7 +30,9 @@ class SuggestionEngine private constructor(
     private val arabicCorpusWordsByPrefix = indexWordsByPrefix(arabicCorpusWords, Lang.AR)
     private val turkishWordsByPrefix = indexWordsByPrefix(turkishWords, Lang.TR)
     private val indonesianWordsByPrefix = indexWordsByPrefix(indonesianWords, Lang.ID)
+    private val koreanWordsByPrefix = indexWordsByPrefix(koreanWords, Lang.KO)
     private val chinesePinyinIndex = chinesePinyinRecords.takeIf { it.isNotEmpty() }?.let(::ChinesePinyinIndex)
+    private val japaneseSuggestionIndex = japaneseReadingRecords.takeIf { it.isNotEmpty() }?.let(::JapaneseSuggestionIndex)
 
     fun suggest(
         prefix: String,
@@ -90,6 +94,8 @@ class SuggestionEngine private constructor(
         Lang.TR -> turkishWords.isNotEmpty()
         Lang.ID -> indonesianWords.isNotEmpty()
         Lang.ZH -> chinesePinyinIndex != null
+        Lang.KO -> koreanWords.isNotEmpty()
+        Lang.JA -> japaneseSuggestionIndex != null
         else -> false
     }
 
@@ -114,6 +120,12 @@ class SuggestionEngine private constructor(
             suppressedCandidates = suppressedCandidates,
             personalWords = if (enabled) personalChinesePinyinWords else emptyList(),
         ).orEmpty()
+        if (language == Lang.JA) return japaneseSuggestionIndex?.suggest(
+            input = prefix,
+            maxSuggestions = limit,
+            learned = if (enabled) learned else emptyMap(),
+            suppressedCandidates = suppressedCandidates,
+        ).orEmpty().map(SharedSuggestionPolicy::maskText)
         val prefixKey = normalizeSuggestionText(prefix, language)
         val contextWords = suggestionContextWords(beforeWord, language)
         val previousContextKey = contextWords.lastOrNull()?.let { contextKey(listOf(it), language) }
@@ -130,6 +142,8 @@ class SuggestionEngine private constructor(
             Lang.TR -> emptyMap()
             Lang.ID -> emptyMap()
             Lang.ZH -> emptyMap()
+            Lang.KO -> emptyMap()
+            Lang.JA -> emptyMap()
         }
         val dictionaryWords = when (language) {
             Lang.AR -> arabicWords
@@ -137,6 +151,8 @@ class SuggestionEngine private constructor(
             Lang.TR -> turkishWords
             Lang.ID -> indonesianWords
             Lang.ZH -> emptyList()
+            Lang.KO -> koreanWords
+            Lang.JA -> emptyList()
         }
         val dictionaryIndex = when (language) {
             Lang.AR -> arabicWordsByPrefix
@@ -144,6 +160,8 @@ class SuggestionEngine private constructor(
             Lang.TR -> turkishWordsByPrefix
             Lang.ID -> indonesianWordsByPrefix
             Lang.ZH -> emptyMap()
+            Lang.KO -> koreanWordsByPrefix
+            Lang.JA -> emptyMap()
         }
 
         fun add(
@@ -318,6 +336,12 @@ class SuggestionEngine private constructor(
                 installedWords = IndonesianLanguagePackManager.readInstalledSuggestions(context),
             )
             val chinesePinyinRecords = ChineseLanguagePackManager.readInstalledPinyin(context)
+            val koreanWords = mergeLanguageSuggestionWords(
+                language = Lang.KO,
+                bundledWords = emptyList(),
+                installedWords = KoreanLanguagePackManager.readInstalledSuggestions(context),
+            )
+            val japaneseReadings = JapaneseLanguagePackManager.readInstalledReadings(context)
             return SuggestionEngine(
                 englishWords,
                 englishNext,
@@ -330,6 +354,8 @@ class SuggestionEngine private constructor(
                 turkishWords,
                 indonesianWords,
                 chinesePinyinRecords,
+                koreanWords,
+                japaneseReadings,
             )
         }
 
@@ -373,6 +399,8 @@ class SuggestionEngine private constructor(
             turkishWords: List<String> = emptyList(),
             indonesianWords: List<String> = emptyList(),
             chinesePinyinRecords: List<ChinesePinyinRecord> = emptyList(),
+            koreanWords: List<String> = emptyList(),
+            japaneseReadingRecords: List<JapaneseReadingRecord> = emptyList(),
         ) = SuggestionEngine(
             englishWords,
             englishNextWords,
@@ -385,6 +413,8 @@ class SuggestionEngine private constructor(
             turkishWords,
             indonesianWords,
             chinesePinyinRecords,
+            koreanWords,
+            japaneseReadingRecords,
         )
 
         private fun indexDirectContextCandidates(
@@ -479,6 +509,7 @@ internal fun normalizeArabicSuggestionPrefix(text: String): String = buildString
 
 /** True only when every letter in a candidate belongs to the selected language's script. */
 internal fun isSuggestionLanguageText(text: String, language: Lang): Boolean {
+    if (language == Lang.JA) return JapaneseScriptPolicy.isJapaneseWord(text)
     if (language == Lang.ZH) {
         var offset = 0
         var hasHan = false
@@ -516,6 +547,10 @@ internal fun languageWordRegex(language: Lang): Regex =
     if (language == Lang.ID) INDONESIAN_WORD_REGEX else LEARNABLE_WORD_REGEX
 
 internal fun isLearnableSuggestionWord(text: String, language: Lang): Boolean {
+    if (language == Lang.JA) {
+        val word = text.trim()
+        return word.codePointCount(0, word.length) in 1..40 && JapaneseScriptPolicy.isJapaneseWord(word)
+    }
     val word = text.trim().lowercase(language.locale)
     return languageWordRegex(language).matches(word) &&
         word.codePointCount(0, word.length) in 1..40 &&

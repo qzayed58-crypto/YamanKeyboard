@@ -224,6 +224,15 @@ class KeyboardLayoutsTest {
         assertEquals(KeyAction.Space, arabic.rows.last()[3].action)
     }
 
+    @Test fun koreanLayoutUsesStandardTwoBeolsikRowsAndKoreanDictationTag() {
+        assertEquals("ko", Lang.KO.layout.id)
+        assertEquals("ㅂㅈㄷㄱㅅㅛㅕㅑㅐㅔ", KeyboardLayouts.korean.rows[1].joinToString("") { (it.action as KeyAction.Text).text })
+        assertEquals("ㅁㄴㅇㄹㅎㅗㅓㅏㅣ", KeyboardLayouts.korean.rows[2].joinToString("") { (it.action as KeyAction.Text).text })
+        assertEquals("ㅋㅌㅊㅍㅠㅜㅡ", KeyboardLayouts.korean.rows[3].drop(1).dropLast(1).joinToString("") { (it.action as KeyAction.Text).text })
+        assertEquals("ko-KR", DictationLanguagePolicy.fallbackFor(Lang.KO))
+        assertEquals(Lang.KO, Lang.fromId("ko"))
+    }
+
     @Test fun harakatPaletteRowsMatchTheApprovedRightToLeftOrder() {
         assertEquals(listOf("\u064E", "\u064F", "\u0650", "\u0652", "\u0651"), KeyboardLayouts.harakatRows[0])
         assertEquals(listOf("\u064B", "\u064C", "\u064D", "\u0651\u064B", "\u0651\u064C"), KeyboardLayouts.harakatRows[1])
