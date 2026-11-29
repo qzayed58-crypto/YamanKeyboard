@@ -186,7 +186,11 @@ class KeyboardView(context: android.content.Context) : View(context) {
     }
 
     private fun labelFor(k: Key): String = when (k.action) {
-        is KeyAction.Text -> if (shift != ShiftState.OFF && layout.id != "ar" && layout.id != "harakat") displayCase(k.label) else k.label
+        is KeyAction.Text -> when {
+            layout.id == "ko" && shift != ShiftState.OFF -> KoreanHangulComposer.shiftedKey(k.label) ?: k.label
+            shift != ShiftState.OFF && layout.id != "ar" && layout.id != "harakat" -> displayCase(k.label)
+            else -> k.label
+        }
         KeyAction.Enter -> enterLabel
         KeyAction.Space -> if (spaceSwitched && languageSwitchEnabled) "‹ $nextSpaceLabel ›" else "‹ $spaceLabel ›"
         KeyAction.Shift -> if (shift == ShiftState.CAPS) "⇪" else "⇧"

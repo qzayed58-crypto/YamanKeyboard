@@ -27,10 +27,12 @@ internal object ChineseLanguagePackPolicy {
         turkishInstalled: Boolean,
         indonesianInstalled: Boolean,
         chineseInstalled: Boolean,
+        koreanInstalled: Boolean = false,
     ): List<String> = listOf(Lang.EN.id, Lang.AR.id) + buildList {
         if (turkishInstalled) add(Lang.TR.id)
         if (indonesianInstalled) add(Lang.ID.id)
         if (chineseInstalled) add(Lang.ZH.id)
+        if (koreanInstalled) add(Lang.KO.id)
     }
 
     fun sha256(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256")

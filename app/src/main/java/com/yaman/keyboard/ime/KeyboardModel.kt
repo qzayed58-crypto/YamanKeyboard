@@ -33,6 +33,8 @@ object DictationLanguagePolicy {
     const val TURKISH = "tr-TR"
     const val INDONESIAN = "id-ID"
     const val CHINESE = "zh-CN"
+    const val KOREAN = "ko-KR"
+    const val JAPANESE = "ja-JP"
     val bilingualTags = listOf(ARABIC, ENGLISH)
 
     fun fallbackFor(layout: Lang): String = when (layout) {
@@ -40,6 +42,8 @@ object DictationLanguagePolicy {
         Lang.TR -> TURKISH
         Lang.ID -> INDONESIAN
         Lang.ZH -> CHINESE
+        Lang.KO -> KOREAN
+        Lang.JA -> JAPANESE
         Lang.EN -> ENGLISH
     }
 }
@@ -59,7 +63,9 @@ enum class Lang(val id: String, val displayName: String, val latin: Boolean, val
     AR("ar", "العربية", false, Character.UnicodeScript.ARABIC),
     TR("tr", "Türkçe", true, Character.UnicodeScript.LATIN),
     ID("id", "Bahasa Indonesia", true, Character.UnicodeScript.LATIN),
-    ZH("zh", "中文", true, Character.UnicodeScript.HAN);
+    ZH("zh", "中文", true, Character.UnicodeScript.HAN),
+    KO("ko", "한국어", false, Character.UnicodeScript.HANGUL),
+    JA("ja", "日本語", true, Character.UnicodeScript.HIRAGANA);
 
     val layout: KeyboardLayout get() = when (this) {
         EN -> KeyboardLayouts.english
@@ -67,11 +73,15 @@ enum class Lang(val id: String, val displayName: String, val latin: Boolean, val
         TR -> KeyboardLayouts.turkish
         ID -> KeyboardLayouts.indonesian
         ZH -> KeyboardLayouts.chinese
+        KO -> KeyboardLayouts.korean
+        JA -> KeyboardLayouts.japanese
     }
     val locale: Locale get() = when (this) {
         TR -> Locale.forLanguageTag("tr-TR")
         ID -> Locale.forLanguageTag("id-ID")
         ZH -> Locale.forLanguageTag("zh-CN")
+        KO -> Locale.forLanguageTag("ko-KR")
+        JA -> Locale.forLanguageTag("ja-JP")
         else -> Locale.ROOT
     }
     val isRtl: Boolean get() = id in rtlLanguageIds
@@ -168,6 +178,21 @@ object KeyboardLayouts {
         id = "zh",
         rows = english.rows.map { row -> row.map { it.copy(popup = emptyList()) } },
     )
+
+    /** Japanese uses the same QWERTY key positions; romaji composition is handled by the IME. */
+    val japanese = english.copy(
+        id = "ja",
+        rows = english.rows.map { row -> row.map { it.copy(popup = emptyList()) } },
+    )
+
+    /** Standard Korean 2-beolsik key order; Shift selects the doubled jamo in the IME. */
+    val korean = removeSelfPopupDuplicates(KeyboardLayout("ko", listOf(
+        numberRow(true),
+        letters("ㅂㅈㄷㄱㅅㅛㅕㅑㅐㅔ"),
+        letters("ㅁㄴㅇㄹㅎㅗㅓㅏㅣ"),
+        listOf(Key("⇧", KeyAction.Shift, 1.5f, special = true)) + letters("ㅋㅌㅊㅍㅠㅜㅡ") + back,
+        bottomRow(",", listOf("'", "\""), listOf("!", "?", ";", ":", "…")),
+    )))
 
     val arabic = removeSelfPopupDuplicates(KeyboardLayout("ar", listOf(
         numberRow(true),

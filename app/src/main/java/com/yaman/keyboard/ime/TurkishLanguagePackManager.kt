@@ -310,6 +310,7 @@ internal class TurkishLanguagePackManager(
             turkishInstalled = isInstalled(context),
             indonesianInstalled = IndonesianLanguagePackManager.isInstalled(context),
             chineseInstalled = ChineseLanguagePackManager.isInstalled(context),
+            koreanInstalled = KoreanLanguagePackManager.isInstalled(context),
         )
 
         private fun invalidateValidationCache() {
