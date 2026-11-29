@@ -32,6 +32,8 @@ object DictationLanguagePolicy {
     const val ENGLISH = "en-US"
     const val TURKISH = "tr-TR"
     const val INDONESIAN = "id-ID"
+    const val FRENCH = "fr-FR"
+    const val SPANISH = "es-ES"
     const val CHINESE = "zh-CN"
     const val KOREAN = "ko-KR"
     const val JAPANESE = "ja-JP"
@@ -41,6 +43,8 @@ object DictationLanguagePolicy {
         Lang.AR -> ARABIC
         Lang.TR -> TURKISH
         Lang.ID -> INDONESIAN
+        Lang.FR -> FRENCH
+        Lang.ES -> SPANISH
         Lang.ZH -> CHINESE
         Lang.KO -> KOREAN
         Lang.JA -> JAPANESE
@@ -65,7 +69,9 @@ enum class Lang(val id: String, val displayName: String, val latin: Boolean, val
     ID("id", "Bahasa Indonesia", true, Character.UnicodeScript.LATIN),
     ZH("zh", "中文", true, Character.UnicodeScript.HAN),
     KO("ko", "한국어", false, Character.UnicodeScript.HANGUL),
-    JA("ja", "日本語", true, Character.UnicodeScript.HIRAGANA);
+    JA("ja", "日本語", true, Character.UnicodeScript.HIRAGANA),
+    FR("fr", "Français", true, Character.UnicodeScript.LATIN),
+    ES("es", "Español", true, Character.UnicodeScript.LATIN);
 
     val layout: KeyboardLayout get() = when (this) {
         EN -> KeyboardLayouts.english
@@ -75,6 +81,8 @@ enum class Lang(val id: String, val displayName: String, val latin: Boolean, val
         ZH -> KeyboardLayouts.chinese
         KO -> KeyboardLayouts.korean
         JA -> KeyboardLayouts.japanese
+        FR -> KeyboardLayouts.french
+        ES -> KeyboardLayouts.spanish
     }
     val locale: Locale get() = when (this) {
         TR -> Locale.forLanguageTag("tr-TR")
@@ -82,6 +90,8 @@ enum class Lang(val id: String, val displayName: String, val latin: Boolean, val
         ZH -> Locale.forLanguageTag("zh-CN")
         KO -> Locale.forLanguageTag("ko-KR")
         JA -> Locale.forLanguageTag("ja-JP")
+        FR -> Locale.forLanguageTag("fr-FR")
+        ES -> Locale.forLanguageTag("es-ES")
         else -> Locale.ROOT
     }
     val isRtl: Boolean get() = id in rtlLanguageIds
@@ -94,7 +104,7 @@ enum class Lang(val id: String, val displayName: String, val latin: Boolean, val
 }
 
 internal fun uppercaseForLanguage(text: String, language: Lang): String =
-    if (language == Lang.TR) text.uppercase(language.locale) else text.uppercase()
+    text.uppercase(language.locale)
 
 object KeyboardLayouts {
 
@@ -169,6 +179,24 @@ object KeyboardLayouts {
         letters("asdfghjklşi"),
         listOf(Key("⇧", KeyAction.Shift, 1.5f, special = true)) + letters("zxcvbnmöç") + back,
         bottomRow(",", listOf("'", "\""), listOf("!", "?", ";", ":", "…")),
+    )))
+
+    /** French AZERTY keeps accented variants available from the corresponding vowel keys. */
+    val french = removeSelfPopupDuplicates(KeyboardLayout("fr", listOf(
+        numberRow(true),
+        letters("azertyuiop", latinPopups),
+        letters("qsdfghjklm", latinPopups),
+        listOf(Key("⇧", KeyAction.Shift, 1.5f, special = true)) + letters("wxcvbn", latinPopups) + back,
+        bottomRow(",", listOf("'", "\"", "«", "»"), listOf("!", "?", ";", ":", "…")),
+    )))
+
+    /** Spanish QWERTY includes ñ as a primary key and accented vowels on long press. */
+    val spanish = removeSelfPopupDuplicates(KeyboardLayout("es", listOf(
+        numberRow(true),
+        letters("qwertyuiop", latinPopups),
+        letters("asdfghjklñ", latinPopups),
+        listOf(Key("⇧", KeyAction.Shift, 1.5f, special = true)) + letters("zxcvbnm", latinPopups) + back,
+        bottomRow(",", listOf("'", "\"", "¡", "¿"), listOf("!", "?", ";", ":", "…")),
     )))
 
     val indonesian = english.copy(id = "id")

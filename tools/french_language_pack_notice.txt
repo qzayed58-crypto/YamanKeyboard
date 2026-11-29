@@ -1,0 +1,4 @@
+French optional suggestion pack: 690,541 Hunspell-expanded forms, ranked using Wordfreq frequency data.
+French dictionary source: LibreOffice/dictionaries, pinned at 79195b017e6d70151337856c59e7d13d311d6630; French dictionary attribution and MPL 2.0 terms are included in the pack archive.
+Frequency data source: rspeer/wordfreq, pinned at 912caf64b657478d1dff1138efdc078947d54bb1; its data is distributed under CC BY-SA 4.0 with attribution.
+The archive includes the source README, notices, license texts, manifest, ranked word list, and lookup indexes.

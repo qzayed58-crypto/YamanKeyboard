@@ -24,6 +24,8 @@ import com.yaman.keyboard.ime.IndonesianLanguagePackManager
 import com.yaman.keyboard.ime.ChineseLanguagePackManager
 import com.yaman.keyboard.ime.JapaneseLanguagePackManager
 import com.yaman.keyboard.ime.KoreanLanguagePackManager
+import com.yaman.keyboard.ime.Lang
+import com.yaman.keyboard.ime.RomanceLanguagePackManager
 import com.yaman.keyboard.ime.TurkishLanguagePackManager
 import com.yaman.keyboard.ime.YamanIME
 import java.io.File
@@ -86,6 +88,12 @@ class UpdateWorker(context: Context, params: WorkerParameters) : Worker(context,
         } finally {
             japanese.close()
         }
+        changed = runCatching {
+            RomanceLanguagePackManager.updateInstalledPackIfNeeded(applicationContext, Lang.FR)
+        }.getOrDefault(false) || changed
+        changed = runCatching {
+            RomanceLanguagePackManager.updateInstalledPackIfNeeded(applicationContext, Lang.ES)
+        }.getOrDefault(false) || changed
         if (changed) YamanIME.onLanguagePackUpdated()
     }
 

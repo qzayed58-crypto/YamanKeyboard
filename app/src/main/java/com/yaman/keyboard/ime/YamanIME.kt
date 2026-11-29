@@ -216,6 +216,34 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         }
     }
     private val japanesePackManager by japanesePackManagerDelegate
+    private val frenchPackManagerDelegate = lazy {
+        RomanceLanguagePackManager(this, Lang.FR) { status ->
+            mainHandler.post {
+                if (imeDestroyed) return@post
+                if (status == RomanceLanguagePackStatus.INSTALLED) {
+                    refresh()
+                    loadSuggestionEngineInBackground()
+                } else {
+                    refresh()
+                }
+            }
+        }
+    }
+    private val frenchPackManager by frenchPackManagerDelegate
+    private val spanishPackManagerDelegate = lazy {
+        RomanceLanguagePackManager(this, Lang.ES) { status ->
+            mainHandler.post {
+                if (imeDestroyed) return@post
+                if (status == RomanceLanguagePackStatus.INSTALLED) {
+                    refresh()
+                    loadSuggestionEngineInBackground()
+                } else {
+                    refresh()
+                }
+            }
+        }
+    }
+    private val spanishPackManager by spanishPackManagerDelegate
     private lateinit var clipboard: ClipboardManager
     private val clipboardSuggestionState = ClipboardSuggestionState()
     private var clipboardSuggestionExpiry: Runnable? = null
@@ -389,7 +417,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
 
             try {
                 val corpus = ArabicDialectSuggestions.load(this).also { it.prepareForKeyboard() }
-                val engine = SuggestionEngine.load(this, corpus)
+                val engine = SuggestionEngine.load(this, corpus, prefs.enabledKeyboardLanguages.toSet())
                 mainHandler.post {
                     if (imeDestroyed) return@post
                     synchronized(YamanSync.identityLock) {
@@ -601,6 +629,8 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         if (chinesePackManagerDelegate.isInitialized()) chinesePackManager.close()
         if (koreanPackManagerDelegate.isInitialized()) koreanPackManager.close()
         if (japanesePackManagerDelegate.isInitialized()) japanesePackManager.close()
+        if (frenchPackManagerDelegate.isInitialized()) frenchPackManager.close()
+        if (spanishPackManagerDelegate.isInitialized()) spanishPackManager.close()
         suggestionEngineLoadExecutor.shutdownNow()
         clearOfflineTranslationNotice()
         translationEngine?.close()
@@ -1731,6 +1761,14 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             "japanese_language_add" -> setJapaneseLanguageEnabled(enabled = true)
             "japanese_language_remove" -> setJapaneseLanguageEnabled(enabled = false)
             "japanese_pack_delete" -> deleteJapaneseLanguagePack()
+            "french_pack_download" -> frenchPackManager.download()
+            "french_language_add" -> setRomanceLanguageEnabled(Lang.FR, frenchPackManager, enabled = true)
+            "french_language_remove" -> setRomanceLanguageEnabled(Lang.FR, frenchPackManager, enabled = false)
+            "french_pack_delete" -> deleteRomanceLanguagePack(Lang.FR, frenchPackManager)
+            "spanish_pack_download" -> spanishPackManager.download()
+            "spanish_language_add" -> setRomanceLanguageEnabled(Lang.ES, spanishPackManager, enabled = true)
+            "spanish_language_remove" -> setRomanceLanguageEnabled(Lang.ES, spanishPackManager, enabled = false)
+            "spanish_pack_delete" -> deleteRomanceLanguagePack(Lang.ES, spanishPackManager)
             "key_long_press" -> performConfiguredLongPress(value)
             "setting" -> {
                 val key = value.substringBefore('|')
@@ -2167,6 +2205,62 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         }
     }
 
+    private fun setRomanceLanguageEnabled(
+        language: Lang,
+        manager: RomanceLanguagePackManager,
+        enabled: Boolean,
+    ) {
+        val current = prefs
+        if (enabled && (manager.status == RomanceLanguagePackStatus.DELETING ||
+                language.id !in current.installedKeyboardLanguages)) return
+        if (!enabled && current.defaultLanguage == language.id) return
+        val updated = KeyboardLanguagePolicy.toggleEnabled(
+            enabled = current.enabledKeyboardLanguages,
+            languageId = language.id,
+            defaultLanguage = current.defaultLanguage,
+            availableIds = current.installedKeyboardLanguages,
+        )
+        if (updated == current.enabledKeyboardLanguages) return
+        KeyboardPreferences.set(this, "enabled_keyboard_languages", updated.joinToString(","))
+        notifySyncDataChanged("enabled_keyboard_languages")
+        if (enabled && suggestionEngine?.hasOptionalLanguageSuggestions(language) != true) {
+            loadSuggestionEngineInBackground()
+        }
+        if (!enabled && lang == language) {
+            lang = Lang.fromId(prefs.defaultLanguage)
+            symbols = false
+            shift = ShiftState.OFF
+            autoCap()
+        }
+        if (!enabled) loadSuggestionEngineInBackground()
+        refresh()
+    }
+
+    private fun deleteRomanceLanguagePack(language: Lang, manager: RomanceLanguagePackManager) {
+        if (language.id in prefs.enabledKeyboardLanguages || manager.status in setOf(
+                RomanceLanguagePackStatus.DOWNLOADING, RomanceLanguagePackStatus.DELETING,
+            )) return
+        val languageName = when (language) {
+            Lang.FR -> if (prefs.appLanguage == "ar") "الفرنسية" else "French"
+            Lang.ES -> if (prefs.appLanguage == "ar") "الإسبانية" else "Spanish"
+            else -> return
+        }
+        val scheduled = manager.deleteDownloadedPack { removed ->
+            mainHandler.post {
+                if (removed) clearLanguageLearningData(language)
+                if (imeDestroyed) return@post
+                if (!removed) {
+                    Toast.makeText(this, if (prefs.appLanguage == "ar") "تعذّر حذف تنزيل $languageName." else "Could not delete the $languageName download.", Toast.LENGTH_SHORT).show()
+                }
+                refresh()
+                if (removed) loadSuggestionEngineInBackground()
+            }
+        }
+        if (!scheduled) {
+            Toast.makeText(this, if (prefs.appLanguage == "ar") "تعذّر حذف تنزيل $languageName." else "Could not delete the $languageName download.", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     private fun clearLanguageLearningData(language: Lang) = synchronized(YamanSync.identityLock) {
         suggestionLearningByLanguage.getValue(language).clear()
         learnedEmojiContextsByLanguage.getValue(language).clear()
@@ -2227,7 +2321,9 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             indonesianLanguagePackStatus = indonesianPackManager.status,
             chineseLanguagePackStatus = chinesePackManager.status,
             koreanLanguagePackStatus = koreanPackManager.status,
-            japaneseLanguagePackStatus = japanesePackManager.status)
+            japaneseLanguagePackStatus = japanesePackManager.status,
+            frenchLanguagePackStatus = frenchPackManager.status,
+            spanishLanguagePackStatus = spanishPackManager.status)
         v.setGoogleSearchMode(googleSearchUiActive)
         v.setPanel(activePanel)
         v.setExpandedSuggestionMode(

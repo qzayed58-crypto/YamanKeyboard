@@ -15,6 +15,8 @@ LANGUAGES = {
     "chinese": "Chinese (Simplified and Traditional)",
     "korean": "Korean (한국어, Hangul)",
     "japanese": "Japanese (日本語, Romaji/Hiragana input)",
+    "french": "french",
+    "spanish": "spanish",
 }
 
 
@@ -55,6 +57,12 @@ class LanguagePackIndexTest(unittest.TestCase):
             paths, _ = self.make_archives(Path(tmp), overrides={"japanese": LANGUAGES["korean"]})
             with self.assertRaises(ValueError):
                 create_index(*(paths[name] for name in LANGUAGES))
+
+    def test_french_and_spanish_archives_must_be_supplied_together(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            paths, _ = self.make_archives(Path(tmp))
+            with self.assertRaisesRegex(ValueError, "supplied together"):
+                create_index(*(paths[name] for name in list(LANGUAGES)[:5]), paths["french"])
 
 
 if __name__ == "__main__":

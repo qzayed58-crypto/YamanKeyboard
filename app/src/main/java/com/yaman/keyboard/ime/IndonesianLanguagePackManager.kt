@@ -287,6 +287,8 @@ internal class IndonesianLanguagePackManager(
             chineseInstalled = ChineseLanguagePackManager.isInstalled(context),
             koreanInstalled = KoreanLanguagePackManager.isInstalled(context),
             japaneseInstalled = JapaneseLanguagePackManager.isInstalled(context),
+            frenchInstalled = RomanceLanguagePackManager.isInstalled(context, Lang.FR),
+            spanishInstalled = RomanceLanguagePackManager.isInstalled(context, Lang.ES),
         )
 
         private fun invalidateValidationCache() {

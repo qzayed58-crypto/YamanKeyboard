@@ -40,6 +40,8 @@ internal object IndonesianLanguagePackPolicy {
         chineseInstalled: Boolean = false,
         koreanInstalled: Boolean = false,
         japaneseInstalled: Boolean = false,
+        frenchInstalled: Boolean = false,
+        spanishInstalled: Boolean = false,
     ): List<String> =
         listOf(Lang.EN.id, Lang.AR.id) + buildList {
             if (turkishInstalled) add(Lang.TR.id)
@@ -47,6 +49,8 @@ internal object IndonesianLanguagePackPolicy {
             if (chineseInstalled) add(Lang.ZH.id)
             if (koreanInstalled) add(Lang.KO.id)
             if (japaneseInstalled) add(Lang.JA.id)
+            if (frenchInstalled) add(Lang.FR.id)
+            if (spanishInstalled) add(Lang.ES.id)
         }
 
     fun sha256(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256")

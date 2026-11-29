@@ -225,6 +225,8 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
     private var chineseLanguagePackStatus = ChineseLanguagePackStatus.NOT_DOWNLOADED
     private var koreanLanguagePackStatus = KoreanLanguagePackStatus.NOT_DOWNLOADED
     private var japaneseLanguagePackStatus = JapaneseLanguagePackStatus.NOT_DOWNLOADED
+    private var frenchLanguagePackStatus = RomanceLanguagePackStatus.NOT_DOWNLOADED
+    private var spanishLanguagePackStatus = RomanceLanguagePackStatus.NOT_DOWNLOADED
     private var isArabic = true
     private var lastClipRows: List<Pair<String, Boolean>> = emptyList()
     private var lastRecents: List<String> = emptyList()
@@ -493,6 +495,8 @@ private val specialColor get() = colors.special
         chineseLanguagePackStatus: ChineseLanguagePackStatus = ChineseLanguagePackStatus.NOT_DOWNLOADED,
         koreanLanguagePackStatus: KoreanLanguagePackStatus = KoreanLanguagePackStatus.NOT_DOWNLOADED,
         japaneseLanguagePackStatus: JapaneseLanguagePackStatus = JapaneseLanguagePackStatus.NOT_DOWNLOADED,
+        frenchLanguagePackStatus: RomanceLanguagePackStatus = RomanceLanguagePackStatus.NOT_DOWNLOADED,
+        spanishLanguagePackStatus: RomanceLanguagePackStatus = RomanceLanguagePackStatus.NOT_DOWNLOADED,
     ) {
         lastPrefs = prefs
         this.turkishLanguagePackStatus = turkishLanguagePackStatus
@@ -500,6 +504,8 @@ private val specialColor get() = colors.special
         this.chineseLanguagePackStatus = chineseLanguagePackStatus
         this.koreanLanguagePackStatus = koreanLanguagePackStatus
         this.japaneseLanguagePackStatus = japaneseLanguagePackStatus
+        this.frenchLanguagePackStatus = frenchLanguagePackStatus
+        this.spanishLanguagePackStatus = spanishLanguagePackStatus
         if (!prefs.sevenSuggestions) expandedSuggestionMode = false
         keyboardLayout = layout
         calculatorTextDirection = CalculatorTextDirection.fromKeyboardLanguage(lang)
@@ -2384,7 +2390,9 @@ private val specialColor get() = colors.special
                     (language == Lang.ID && indonesianLanguagePackStatus == IndonesianLanguagePackStatus.DELETING) ||
                     (language == Lang.ZH && chineseLanguagePackStatus == ChineseLanguagePackStatus.DELETING) ||
                     (language == Lang.KO && koreanLanguagePackStatus == KoreanLanguagePackStatus.DELETING) ||
-                    (language == Lang.JA && japaneseLanguagePackStatus == JapaneseLanguagePackStatus.DELETING)
+                    (language == Lang.JA && japaneseLanguagePackStatus == JapaneseLanguagePackStatus.DELETING) ||
+                    (language == Lang.FR && frenchLanguagePackStatus == RomanceLanguagePackStatus.DELETING) ||
+                    (language == Lang.ES && spanishLanguagePackStatus == RomanceLanguagePackStatus.DELETING)
                 isEnabled = !packDeleting && !isDefault &&
                     (selected || lastPrefs.enabledKeyboardLanguages.size < KeyboardLanguagePolicy.MAX_ENABLED_LANGUAGES)
                 if (!isEnabled) alpha = 0.55f
@@ -2475,7 +2483,31 @@ private val specialColor get() = colors.special
             ),
             LayoutParams(LayoutParams.MATCH_PARENT, dp(48)),
         )
-        listOf(Lang.TR, Lang.ID, Lang.ZH, Lang.KO, Lang.JA).forEach { language ->
+        if (Lang.FR.id in otherIds) card.addView(
+            otherLanguageRow(
+                language = Lang.FR,
+                enabled = false,
+                defaultLanguage = lastPrefs.defaultLanguage == Lang.FR.id,
+                installed = frenchLanguagePackStatus == RomanceLanguagePackStatus.INSTALLED,
+                downloading = frenchLanguagePackStatus == RomanceLanguagePackStatus.DOWNLOADING,
+                deleting = frenchLanguagePackStatus == RomanceLanguagePackStatus.DELETING,
+                failed = frenchLanguagePackStatus == RomanceLanguagePackStatus.FAILED,
+            ),
+            LayoutParams(LayoutParams.MATCH_PARENT, dp(48)),
+        )
+        if (Lang.ES.id in otherIds) card.addView(
+            otherLanguageRow(
+                language = Lang.ES,
+                enabled = false,
+                defaultLanguage = lastPrefs.defaultLanguage == Lang.ES.id,
+                installed = spanishLanguagePackStatus == RomanceLanguagePackStatus.INSTALLED,
+                downloading = spanishLanguagePackStatus == RomanceLanguagePackStatus.DOWNLOADING,
+                deleting = spanishLanguagePackStatus == RomanceLanguagePackStatus.DELETING,
+                failed = spanishLanguagePackStatus == RomanceLanguagePackStatus.FAILED,
+            ),
+            LayoutParams(LayoutParams.MATCH_PARENT, dp(48)),
+        )
+        listOf(Lang.TR, Lang.ID, Lang.ZH, Lang.KO, Lang.JA, Lang.FR, Lang.ES).forEach { language ->
             val enabled = language.id in lastPrefs.enabledKeyboardLanguages
             if (enabled) return@forEach
             val isDefault = lastPrefs.defaultLanguage == language.id
@@ -2485,6 +2517,8 @@ private val specialColor get() = colors.special
                 Lang.ZH -> chineseLanguagePackStatus == ChineseLanguagePackStatus.INSTALLED
                 Lang.KO -> koreanLanguagePackStatus == KoreanLanguagePackStatus.INSTALLED
                 Lang.JA -> japaneseLanguagePackStatus == JapaneseLanguagePackStatus.INSTALLED
+                Lang.FR -> frenchLanguagePackStatus == RomanceLanguagePackStatus.INSTALLED
+                Lang.ES -> spanishLanguagePackStatus == RomanceLanguagePackStatus.INSTALLED
                 else -> false
             }
             val note = when {
@@ -2492,12 +2526,16 @@ private val specialColor get() = colors.special
                     Lang.TR -> label("اختر لغة افتراضية أخرى أولًا لإزالة التركية. سيبقى التنزيل محفوظًا عند الإزالة.", "Choose another default first to remove Turkish. Its download stays on this device when removed.")
                     Lang.ID -> label("اختر لغة افتراضية أخرى أولًا لإزالة الإندونيسية. سيبقى التنزيل محفوظًا عند الإزالة.", "Choose another default first to remove Indonesian. Its download stays on this device when removed.")
                     Lang.JA -> label("اختر لغة افتراضية أخرى أولًا لإزالة اليابانية. سيبقى التنزيل محفوظًا عند الإزالة.", "Choose another default first to remove Japanese. Its download stays on this device when removed.")
+                    Lang.FR -> label("اختر لغة افتراضية أخرى أولًا لإزالة الفرنسية. سيبقى التنزيل محفوظًا عند الإزالة.", "Choose another default first to remove French. Its download stays on this device when removed.")
+                    Lang.ES -> label("اختر لغة افتراضية أخرى أولًا لإزالة الإسبانية. سيبقى التنزيل محفوظًا عند الإزالة.", "Choose another default first to remove Spanish. Its download stays on this device when removed.")
                     else -> label("اختر لغة افتراضية أخرى أولًا لإزالة الكورية. سيبقى التنزيل محفوظًا عند الإزالة.", "Choose another default first to remove Korean. Its download stays on this device when removed.")
                 }
                 enabled -> when (language) {
                     Lang.TR -> label("الإزالة تُبقي بيانات التركية على الجهاز لإضافتها مجددًا دون تنزيل.", "Removing Turkish keeps its data on this device so it can be added again without downloading.")
                     Lang.ID -> label("الإزالة تُبقي بيانات الإندونيسية على الجهاز لإضافتها مجددًا دون تنزيل.", "Removing Indonesian keeps its data on this device so it can be added again without downloading.")
                     Lang.JA -> label("الإزالة تُبقي بيانات اليابانية على الجهاز لإضافتها مجددًا دون تنزيل.", "Removing Japanese keeps its data on this device so it can be added again without downloading.")
+                    Lang.FR -> label("الإزالة تُبقي بيانات الفرنسية على الجهاز لإضافتها مجددًا دون تنزيل.", "Removing French keeps its data on this device so it can be added again without downloading.")
+                    Lang.ES -> label("الإزالة تُبقي بيانات الإسبانية على الجهاز لإضافتها مجددًا دون تنزيل.", "Removing Spanish keeps its data on this device so it can be added again without downloading.")
                     else -> label("الإزالة تُبقي بيانات الكورية على الجهاز لإضافتها مجددًا دون تنزيل.", "Removing Korean keeps its data on this device so it can be added again without downloading.")
                 }
                 installed -> when (language) {
@@ -2505,6 +2543,8 @@ private val specialColor get() = colors.special
                     Lang.ID -> label("يمكن حذف التنزيل منفصلًا؛ سيبقى خيار الإندونيسية ظاهرًا كغير منزّلة.", "Delete the download separately; Indonesian will remain listed as not downloaded.")
                     Lang.KO -> label("يمكن حذف التنزيل منفصلًا؛ سيبقى خيار الكورية ظاهرًا كغير منزّلة.", "Delete the download separately; Korean will remain listed as not downloaded.")
                     Lang.JA -> label("يمكن حذف التنزيل منفصلًا؛ سيبقى خيار اليابانية ظاهرًا كغير منزّلة.", "Delete the download separately; Japanese will remain listed as not downloaded.")
+                    Lang.FR -> label("يمكن حذف التنزيل منفصلًا؛ سيبقى خيار الفرنسية ظاهرًا كغير منزّلة.", "Delete the download separately; French will remain listed as not downloaded.")
+                    Lang.ES -> label("يمكن حذف التنزيل منفصلًا؛ سيبقى خيار الإسبانية ظاهرًا كغير منزّلة.", "Delete the download separately; Spanish will remain listed as not downloaded.")
                     else -> label("يمكن حذف التنزيل منفصلًا؛ سيبقى خيار الصينية ظاهرًا كغير منزّلة.", "Delete the download separately; Chinese will remain listed as not downloaded.")
                 }
                 language == Lang.TR -> label(
@@ -2522,6 +2562,14 @@ private val specialColor get() = colors.special
                 language == Lang.JA -> label(
                     "حزمة اختيارية تضم 20,335 صيغة يابانية و20,339 زوج قراءة/صيغة مع إدخال Romaji؛ لا تُنزّل تلقائيًا.",
                     "Optional pack with 20,335 Japanese forms and 20,339 reading-to-form pairs for Romaji input; nothing downloads automatically.",
+                )
+                language == Lang.FR -> label(
+                    "حزمة اختيارية واسعة للفرنسية تشمل تصريفات الأفعال وأشكال الكلمات؛ التنزيل لا يفعّل اللغة.",
+                    "Optional broad French pack with verb conjugations and inflected forms; downloading does not activate the language.",
+                )
+                language == Lang.ES -> label(
+                    "حزمة اختيارية واسعة للإسبانية تشمل تصريفات الأفعال وأشكال الكلمات؛ التنزيل لا يفعّل اللغة.",
+                    "Optional broad Spanish pack with verb conjugations and inflected forms; downloading does not activate the language.",
                 )
                 else -> label(
                     "حزمة اختيارية للصينية المبسطة والتقليدية مع اقتراحات Pinyin؛ لا تُنزّل تلقائيًا.",
@@ -2561,6 +2609,8 @@ private val specialColor get() = colors.special
             Lang.ZH -> "chinese"
             Lang.KO -> "korean"
             Lang.JA -> "japanese"
+            Lang.FR -> "french"
+            Lang.ES -> "spanish"
             else -> error("Not an optional language")
         }
         val languageName = when (language) {
@@ -2569,6 +2619,8 @@ private val specialColor get() = colors.special
             Lang.ZH -> label("الصينية", "Chinese")
             Lang.KO -> label("الكورية", "Korean")
             Lang.JA -> label("اليابانية", "Japanese")
+            Lang.FR -> label("الفرنسية", "French")
+            Lang.ES -> label("الإسبانية", "Spanish")
             else -> language.displayName
         }
         val row = LinearLayout(context).apply {

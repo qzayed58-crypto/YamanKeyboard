@@ -14,6 +14,8 @@ EXPECTED_LANGUAGES = {
     "chinese": "Chinese (Simplified and Traditional)",
     "korean": "Korean (한국어, Hangul)",
     "japanese": "Japanese (日本語, Romaji/Hiragana input)",
+    "french": "french",
+    "spanish": "spanish",
 }
 
 
@@ -30,7 +32,7 @@ def pack_record(path: Path, expected_language: str) -> dict[str, str | int]:
         raise ValueError(f"{path}: unexpected language name")
     files = manifest.get("files")
     if not isinstance(files, dict) or not files:
-        raise ValueError(f"{path}: manifest has no word files")
+        raise ValueError(f"{path}: manifest has no pack files")
     return {
         "archive_sha256": sha256(archive),
         "archive_bytes": len(archive),
@@ -44,7 +46,11 @@ def create_index(
     chinese: Path,
     korean: Path,
     japanese: Path,
+    french: Path | None = None,
+    spanish: Path | None = None,
 ) -> dict[str, object]:
+    if (french is None) != (spanish is None):
+        raise ValueError("French and Spanish pack archives must be supplied together")
     archives = {
         "turkish": turkish,
         "indonesian": indonesian,
@@ -52,6 +58,9 @@ def create_index(
         "korean": korean,
         "japanese": japanese,
     }
+    if french is not None and spanish is not None:
+        archives["french"] = french
+        archives["spanish"] = spanish
     return {
         "schema": 1,
         "packs": {
@@ -68,9 +77,14 @@ def main() -> None:
     parser.add_argument("--chinese", type=Path, required=True)
     parser.add_argument("--korean", type=Path, required=True)
     parser.add_argument("--japanese", type=Path, required=True)
+    parser.add_argument("--french", type=Path)
+    parser.add_argument("--spanish", type=Path)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    index = create_index(args.turkish, args.indonesian, args.chinese, args.korean, args.japanese)
+    index = create_index(
+        args.turkish, args.indonesian, args.chinese, args.korean, args.japanese,
+        args.french, args.spanish,
+    )
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(index, ensure_ascii=False, sort_keys=True, indent=2) + "\n", encoding="utf-8")
     print(f"index={args.output}")

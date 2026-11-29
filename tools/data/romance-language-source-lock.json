@@ -1,0 +1,398 @@
+{
+  "libreoffice_revision": "79195b017e6d70151337856c59e7d13d311d6630",
+  "sources": [
+    {
+      "bytes": 199870,
+      "file": "fr.aff",
+      "name": "French fr_FR/dictionaries/fr.aff",
+      "sha256": "c176610cd5dc4846806a65ddd029f422d87978bf58f224aa44222662a16a2de5",
+      "url": "https://raw.githubusercontent.com/LibreOffice/dictionaries/79195b017e6d70151337856c59e7d13d311d6630/fr_FR/dictionaries/fr.aff"
+    },
+    {
+      "bytes": 1236490,
+      "file": "fr.dic",
+      "name": "French fr_FR/dictionaries/fr.dic",
+      "sha256": "b78a868e31dd6e373b6c3217969afb898a9acde828a5e7ef97308da42218c88c",
+      "url": "https://raw.githubusercontent.com/LibreOffice/dictionaries/79195b017e6d70151337856c59e7d13d311d6630/fr_FR/dictionaries/fr.dic"
+    },
+    {
+      "bytes": 171527,
+      "file": "es_AR.aff",
+      "name": "Spanish es/es_AR.aff",
+      "sha256": "e9a96514295f8664db270d024c345700ccb9410a384eb71aec0fe5f0931d8c70",
+      "url": "https://raw.githubusercontent.com/LibreOffice/dictionaries/79195b017e6d70151337856c59e7d13d311d6630/es/es_AR.aff"
+    },
+    {
+      "bytes": 707817,
+      "file": "es_AR.dic",
+      "name": "Spanish es/es_AR.dic",
+      "sha256": "4fe3e193425bb3841ee218d36a9fc95d85b8daa8909363bdbba55a2f9f4e3d1d",
+      "url": "https://raw.githubusercontent.com/LibreOffice/dictionaries/79195b017e6d70151337856c59e7d13d311d6630/es/es_AR.dic"
+    },
+    {
+      "bytes": 162395,
+      "file": "es_BO.aff",
+      "name": "Spanish es/es_BO.aff",
+      "sha256": "dc8213bb8fb08e51dd5869b348d873de23f89e3315656396ca3031fe1d7ffcea",
+      "url": "https://raw.githubusercontent.com/LibreOffice/dictionaries/79195b017e6d70151337856c59e7d13d311d6630/es/es_BO.aff"
+    },
+    {
+      "bytes": 702886,
+      "file": "es_BO.dic",
+      "name": "Spanish es/es_BO.dic",
+      "sha256": "c882b993a0ae83c94ab94c4b84a8f8300979e0e44fc4dceb2f15eaba521a30e7",
+      "url": "https://raw.githubusercontent.com/LibreOffice/dictionaries/79195b017e6d70151337856c59e7d13d311d6630/es/es_BO.dic"
+    },
+    {
+      "bytes": 162395,
+      "file": "es_CL.aff",
+      "name": "Spanish es/es_CL.aff",
+      "sha256": "dc8213bb8fb08e51dd5869b348d873de23f89e3315656396ca3031fe1d7ffcea",
+      "url": "https://raw.githubusercontent.com/LibreOffice/dictionaries/79195b017e6d70151337856c59e7d13d311d6630/es/es_CL.aff"
+    },
+    {
+      "bytes": 705568,
+      "file": "es_CL.dic",
+      "name": "Spanish es/es_CL.dic",
+      "sha256": "e249a50ed9c9b939801bd2ba12099c9decb59217782c59fc65e7f72831b0b401",
+      "url": "https://raw.githubusercontent.com/LibreOffice/dictionaries/79195b017e6d70151337856c59e7d13d311d6630/es/es_CL.dic"
+    },
+    {
+      "bytes": 160081,
+      "file": "es_CO.aff",
+      "name": "Spanish es/es_CO.aff",
+      "sha256": "243d5dc50b68261dd10118799724beb95a6c19d4f9d6848ebfc977430bf2f8e2",
+      "url": "https://raw.githubusercontent.com/LibreOffice/dictionaries/79195b017e6d70151337856c59e7d13d311d6630/es/es_CO.aff"
+    },
+    {
+      "bytes": 751422,
+      "file": "es_CO.dic",
+      "name": "Spanish es/es_CO.dic",
+      "sha256": "10f5e38e1c6898194cd860c237b1569725f721eb5eb0705e3a7158c69652c226",
+      "url": "https://raw.githubusercontent.com/LibreOffice/dictionaries/79195b017e6d70151337856c59e7d13d311d6630/es/es_CO.dic"
+    },
+    {
+      "bytes": 162395,
+      "file": "es_CR.aff",
+      "name": "Spanish es/es_CR.aff",
+      "sha256": "dc8213bb8fb08e51dd5869b348d873de23f89e3315656396ca3031fe1d7ffcea",
+      "url": "https://raw.githubusercontent.com/LibreOffice/dictionaries/79195b017e6d70151337856c59e7d13d311d6630/es/es_CR.aff"
+    },
+    {
+      "bytes": 700936,
+      "file": "es_CR.dic",
+      "name": "Spanish es/es_CR.dic",
+      "sha256": "073b27663394a297eb1c896419b5b5518bd5b345acfe244d00968433ad9709bd",
+      "url": "https://raw.githubusercontent.com/LibreOffice/dictionaries/79195b017e6d70151337856c59e7d13d311d6630/es/es_CR.dic"
+    },
+    {
+      "bytes": 162395,
+      "file": "es_CU.aff",
+      "name": "Spanish es/es_CU.aff",
+      "sha256": "dc8213bb8fb08e51dd5869b348d873de23f89e3315656396ca3031fe1d7ffcea",
+      "url": "https://raw.githubusercontent.com/LibreOffice/dictionaries/79195b017e6d70151337856c59e7d13d311d6630/es/es_CU.aff"
+    },
+    {
+      "bytes": 702808,
+      "file": "es_CU.dic",
+      "name": "Spanish es/es_CU.dic",
+      "sha256": "3fc1bb0eeffdb99ec8851166453b8d32745da51e9d1036c689f2512dd22c887c",
+      "url": "https://raw.githubusercontent.com/LibreOffice/dictionaries/79195b017e6d70151337856c59e7d13d311d6630/es/es_CU.dic"
+    },
+    {
+      "bytes": 162395,
+      "file": "es_DO.aff",
+      "name": "Spanish es/es_DO.aff",
+      "sha256": "dc8213bb8fb08e51dd5869b348d873de23f89e3315656396ca3031fe1d7ffcea",
+      "url": "https://raw.githubusercontent.com/LibreOffice/dictionaries/79195b017e6d70151337856c59e7d13d311d6630/es/es_DO.aff"
+    },
+    {
+      "bytes": 699651,
+      "file": "es_DO.dic",
+      "name": "Spanish es/es_DO.dic",
+      "sha256": "194293e1785b2a0ce9b8166cdc4164afebc1ef57db92305786b32350fcb13832",
+      "url": "https://raw.githubusercontent.com/LibreOffice/dictionaries/79195b017e6d70151337856c59e7d13d311d6630/es/es_DO.dic"
+    },
+    {
+      "bytes": 162395,
+      "file": "es_EC.aff",
+      "name": "Spanish es/es_EC.aff",
+      "sha256": "dc8213bb8fb08e51dd5869b348d873de23f89e3315656396ca3031fe1d7ffcea",
+      "url": "https://raw.githubusercontent.com/LibreOffice/dictionaries/79195b017e6d70151337856c59e7d13d311d6630/es/es_EC.aff"
+    },
+    {
+      "bytes": 701539,
+      "file": "es_EC.dic",
+      "name": "Spanish es/es_EC.dic",
+      "sha256": "caeea1b6bb09c80ca1ff36c81a02ca868fe709f330ac4303806cbf1cd7a6bc0b",
+      "url": "https://raw.githubusercontent.com/LibreOffice/dictionaries/79195b017e6d70151337856c59e7d13d311d6630/es/es_EC.dic"
+    },
+    {
+      "bytes": 169202,
+      "file": "es_ES.aff",
+      "name": "Spanish es/es_ES.aff",
+      "sha256": "e73a9bf8e1383f4986a5dc9e2fbed49371c0c61f511c626d15586bd433c1cad9",
+      "url": "https://raw.githubusercontent.com/LibreOffice/dictionaries/79195b017e6d70151337856c59e7d13d311d6630/es/es_ES.aff"
+    },
+    {
+      "bytes": 715989,
+      "file": "es_ES.dic",
+      "name": "Spanish es/es_ES.dic",
+      "sha256": "6975dddec3d5d2c676069537bc67b4b5f786c65c5d4cf6703a82acf779ac9ec1",
+      "url": "https://raw.githubusercontent.com/LibreOffice/dictionaries/79195b017e6d70151337856c59e7d13d311d6630/es/es_ES.dic"
+    },
+    {
+      "bytes": 171524,
+      "file": "es_GQ.aff",
+      "name": "Spanish es/es_GQ.aff",
+      "sha256": "674c5a4b4d39fd3b4452f045a4e6e0649db4a2ce23f5903df8c311e21f1a757c",
+      "url": "https://raw.githubusercontent.com/LibreOffice/dictionaries/79195b017e6d70151337856c59e7d13d311d6630/es/es_GQ.aff"
+    },
+    {
+      "bytes": 835304,
+      "file": "es_GQ.dic",
+      "name": "Spanish es/es_GQ.dic",
+      "sha256": "967175eb16b2cccd8f1ed327098c279848840fff6fe0f729fcf614ec77c54380",
+      "url": "https://raw.githubusercontent.com/LibreOffice/dictionaries/79195b017e6d70151337856c59e7d13d311d6630/es/es_GQ.dic"
+    },
+    {
+      "bytes": 162395,
+      "file": "es_GT.aff",
+      "name": "Spanish es/es_GT.aff",
+      "sha256": "2cdfcb8d86b70090b3f23f2fe2b6d9d6cfa5f76c803fa8229c674af2b87e6adc",
+      "url": "https://raw.githubusercontent.com/LibreOffice/dictionaries/79195b017e6d70151337856c59e7d13d311d6630/es/es_GT.aff"
+    },
+    {
+      "bytes": 700565,
+      "file": "es_GT.dic",
+      "name": "Spanish es/es_GT.dic",
+      "sha256": "f424e3546db88d36b38bbc735fd01126296a4f7500ca1368d7017fac561107e7",
+      "url": "https://raw.githubusercontent.com/LibreOffice/dictionaries/79195b017e6d70151337856c59e7d13d311d6630/es/es_GT.dic"
+    },
+    {
+      "bytes": 162395,
+      "file": "es_HN.aff",
+      "name": "Spanish es/es_HN.aff",
+      "sha256": "dc8213bb8fb08e51dd5869b348d873de23f89e3315656396ca3031fe1d7ffcea",
+      "url": "https://raw.githubusercontent.com/LibreOffice/dictionaries/79195b017e6d70151337856c59e7d13d311d6630/es/es_HN.aff"
+    },
+    {
+      "bytes": 702581,
+      "file": "es_HN.dic",
+      "name": "Spanish es/es_HN.dic",
+      "sha256": "a1fa7c74a68cb4e7746bae221dd53a27467c320a1cdc2d712cf55926896ee28d",
+      "url": "https://raw.githubusercontent.com/LibreOffice/dictionaries/79195b017e6d70151337856c59e7d13d311d6630/es/es_HN.dic"
+    },
+    {
+      "bytes": 160081,
+      "file": "es_MX.aff",
+      "name": "Spanish es/es_MX.aff",
+      "sha256": "d966cb748e4a688ed75ec84b50c0835ac438e5325ee4fce703a093794f9cba7e",
+      "url": "https://raw.githubusercontent.com/LibreOffice/dictionaries/79195b017e6d70151337856c59e7d13d311d6630/es/es_MX.aff"
+    },
+    {
+      "bytes": 723507,
+      "file": "es_MX.dic",
+      "name": "Spanish es/es_MX.dic",
+      "sha256": "44ce35af220962c68f97962776639bef271f7d90a85ba924b539a36e33315f82",
+      "url": "https://raw.githubusercontent.com/LibreOffice/dictionaries/79195b017e6d70151337856c59e7d13d311d6630/es/es_MX.dic"
+    },
+    {
+      "bytes": 162395,
+      "file": "es_NI.aff",
+      "name": "Spanish es/es_NI.aff",
+      "sha256": "dc8213bb8fb08e51dd5869b348d873de23f89e3315656396ca3031fe1d7ffcea",
+      "url": "https://raw.githubusercontent.com/LibreOffice/dictionaries/79195b017e6d70151337856c59e7d13d311d6630/es/es_NI.aff"
+    },
+    {
+      "bytes": 701487,
+      "file": "es_NI.dic",
+      "name": "Spanish es/es_NI.dic",
+      "sha256": "4d7ecc54d369aab904733e64729fffa42413412e14e6a27a32f7fbd56e9161b9",
+      "url": "https://raw.githubusercontent.com/LibreOffice/dictionaries/79195b017e6d70151337856c59e7d13d311d6630/es/es_NI.dic"
+    },
+    {
+      "bytes": 162395,
+      "file": "es_PA.aff",
+      "name": "Spanish es/es_PA.aff",
+      "sha256": "dc8213bb8fb08e51dd5869b348d873de23f89e3315656396ca3031fe1d7ffcea",
+      "url": "https://raw.githubusercontent.com/LibreOffice/dictionaries/79195b017e6d70151337856c59e7d13d311d6630/es/es_PA.aff"
+    },
+    {
+      "bytes": 700221,
+      "file": "es_PA.dic",
+      "name": "Spanish es/es_PA.dic",
+      "sha256": "bd87e7e25b776d8fe96c4197360909b41d45289ec91c7c47eb000948c04a3ae2",
+      "url": "https://raw.githubusercontent.com/LibreOffice/dictionaries/79195b017e6d70151337856c59e7d13d311d6630/es/es_PA.dic"
+    },
+    {
+      "bytes": 160081,
+      "file": "es_PE.aff",
+      "name": "Spanish es/es_PE.aff",
+      "sha256": "d966cb748e4a688ed75ec84b50c0835ac438e5325ee4fce703a093794f9cba7e",
+      "url": "https://raw.githubusercontent.com/LibreOffice/dictionaries/79195b017e6d70151337856c59e7d13d311d6630/es/es_PE.aff"
+    },
+    {
+      "bytes": 715404,
+      "file": "es_PE.dic",
+      "name": "Spanish es/es_PE.dic",
+      "sha256": "1d810a0a319fee329000538cf4df76621bb71228172558b87490f8b9c19b9d75",
+      "url": "https://raw.githubusercontent.com/LibreOffice/dictionaries/79195b017e6d70151337856c59e7d13d311d6630/es/es_PE.dic"
+    },
+    {
+      "bytes": 171524,
+      "file": "es_PH.aff",
+      "name": "Spanish es/es_PH.aff",
+      "sha256": "674c5a4b4d39fd3b4452f045a4e6e0649db4a2ce23f5903df8c311e21f1a757c",
+      "url": "https://raw.githubusercontent.com/LibreOffice/dictionaries/79195b017e6d70151337856c59e7d13d311d6630/es/es_PH.aff"
+    },
+    {
+      "bytes": 797554,
+      "file": "es_PH.dic",
+      "name": "Spanish es/es_PH.dic",
+      "sha256": "ce05ef779b88e398b9949cb873ee3cf0827685884116d48250d157f50faeb9b3",
+      "url": "https://raw.githubusercontent.com/LibreOffice/dictionaries/79195b017e6d70151337856c59e7d13d311d6630/es/es_PH.dic"
+    },
+    {
+      "bytes": 162395,
+      "file": "es_PR.aff",
+      "name": "Spanish es/es_PR.aff",
+      "sha256": "dc8213bb8fb08e51dd5869b348d873de23f89e3315656396ca3031fe1d7ffcea",
+      "url": "https://raw.githubusercontent.com/LibreOffice/dictionaries/79195b017e6d70151337856c59e7d13d311d6630/es/es_PR.aff"
+    },
+    {
+      "bytes": 699760,
+      "file": "es_PR.dic",
+      "name": "Spanish es/es_PR.dic",
+      "sha256": "11e0815f41a25aac5d6871a13767b1c14a1c6ad5a7c40b359fc4c22f8297ff7f",
+      "url": "https://raw.githubusercontent.com/LibreOffice/dictionaries/79195b017e6d70151337856c59e7d13d311d6630/es/es_PR.dic"
+    },
+    {
+      "bytes": 162395,
+      "file": "es_PY.aff",
+      "name": "Spanish es/es_PY.aff",
+      "sha256": "dc8213bb8fb08e51dd5869b348d873de23f89e3315656396ca3031fe1d7ffcea",
+      "url": "https://raw.githubusercontent.com/LibreOffice/dictionaries/79195b017e6d70151337856c59e7d13d311d6630/es/es_PY.aff"
+    },
+    {
+      "bytes": 700375,
+      "file": "es_PY.dic",
+      "name": "Spanish es/es_PY.dic",
+      "sha256": "f9a18929f9e5234bc4aba83df1744351156932cb47b77b2ed3358c3170bb41ff",
+      "url": "https://raw.githubusercontent.com/LibreOffice/dictionaries/79195b017e6d70151337856c59e7d13d311d6630/es/es_PY.dic"
+    },
+    {
+      "bytes": 162395,
+      "file": "es_SV.aff",
+      "name": "Spanish es/es_SV.aff",
+      "sha256": "dc8213bb8fb08e51dd5869b348d873de23f89e3315656396ca3031fe1d7ffcea",
+      "url": "https://raw.githubusercontent.com/LibreOffice/dictionaries/79195b017e6d70151337856c59e7d13d311d6630/es/es_SV.aff"
+    },
+    {
+      "bytes": 700941,
+      "file": "es_SV.dic",
+      "name": "Spanish es/es_SV.dic",
+      "sha256": "3a015f4469046d37806bf374c4d88149cdf570f467a60732f50d736f23d9cac5",
+      "url": "https://raw.githubusercontent.com/LibreOffice/dictionaries/79195b017e6d70151337856c59e7d13d311d6630/es/es_SV.dic"
+    },
+    {
+      "bytes": 171524,
+      "file": "es_US.aff",
+      "name": "Spanish es/es_US.aff",
+      "sha256": "674c5a4b4d39fd3b4452f045a4e6e0649db4a2ce23f5903df8c311e21f1a757c",
+      "url": "https://raw.githubusercontent.com/LibreOffice/dictionaries/79195b017e6d70151337856c59e7d13d311d6630/es/es_US.aff"
+    },
+    {
+      "bytes": 696235,
+      "file": "es_US.dic",
+      "name": "Spanish es/es_US.dic",
+      "sha256": "d46932a5c0ec3881fdf265333df4de45a73de51741baedcb5bb54d37b03979c8",
+      "url": "https://raw.githubusercontent.com/LibreOffice/dictionaries/79195b017e6d70151337856c59e7d13d311d6630/es/es_US.dic"
+    },
+    {
+      "bytes": 162371,
+      "file": "es_UY.aff",
+      "name": "Spanish es/es_UY.aff",
+      "sha256": "d7ace3a7ef1fdf6dc89701d37f109730c0bc19aeaeda0ecf59fc67a1c5c28232",
+      "url": "https://raw.githubusercontent.com/LibreOffice/dictionaries/79195b017e6d70151337856c59e7d13d311d6630/es/es_UY.aff"
+    },
+    {
+      "bytes": 702491,
+      "file": "es_UY.dic",
+      "name": "Spanish es/es_UY.dic",
+      "sha256": "9f05b75265a78bcd394993b7fee5f9f0e4031c41ce8915828c6fce8ee6579e13",
+      "url": "https://raw.githubusercontent.com/LibreOffice/dictionaries/79195b017e6d70151337856c59e7d13d311d6630/es/es_UY.dic"
+    },
+    {
+      "bytes": 160081,
+      "file": "es_VE.aff",
+      "name": "Spanish es/es_VE.aff",
+      "sha256": "d966cb748e4a688ed75ec84b50c0835ac438e5325ee4fce703a093794f9cba7e",
+      "url": "https://raw.githubusercontent.com/LibreOffice/dictionaries/79195b017e6d70151337856c59e7d13d311d6630/es/es_VE.aff"
+    },
+    {
+      "bytes": 704472,
+      "file": "es_VE.dic",
+      "name": "Spanish es/es_VE.dic",
+      "sha256": "57eb3aa695c24e1f8f469ac86367b952194c08ee25bc2b761ba4681686ccc723",
+      "url": "https://raw.githubusercontent.com/LibreOffice/dictionaries/79195b017e6d70151337856c59e7d13d311d6630/es/es_VE.dic"
+    },
+    {
+      "bytes": 2758,
+      "file": "README_dict_fr.txt",
+      "name": "French source README",
+      "sha256": "4a25abf740ad6ba5e8d0cfc0d2ffadc3c13c303f8fe389f323b061a389350f83",
+      "url": "https://raw.githubusercontent.com/LibreOffice/dictionaries/79195b017e6d70151337856c59e7d13d311d6630/fr_FR/dictionaries/README_dict_fr.txt"
+    },
+    {
+      "bytes": 2615,
+      "file": "README_hunspell_es.txt",
+      "name": "Spanish source README",
+      "sha256": "0b5c39a863ecb61f5c5631ec1cd977667ef9bda6da6f90e80e9fc0edcbfadd97",
+      "url": "https://raw.githubusercontent.com/LibreOffice/dictionaries/79195b017e6d70151337856c59e7d13d311d6630/es/README_hunspell_es.txt"
+    },
+    {
+      "bytes": 25755,
+      "file": "MPL-1.1.txt",
+      "name": "MPL 1.1 license",
+      "sha256": "53692a2ed6c6a2c6ec9b32dd0b820dfae91e0a1fcdf625ca9ed0bdf8705fcc4f",
+      "url": "https://raw.githubusercontent.com/LibreOffice/dictionaries/79195b017e6d70151337856c59e7d13d311d6630/es/MPL-1.1.txt"
+    },
+    {
+      "bytes": 16726,
+      "file": "MPL-2.0.txt",
+      "name": "MPL 2.0 license",
+      "sha256": "fab3dd6bdab226f1c08630b1dd917e11fcb4ec5e1e020e2c16f83a0a13863e85",
+      "url": "https://www.mozilla.org/media/MPL/2.0/index.815ca599c9df.txt"
+    },
+    {
+      "bytes": 2891,
+      "file": "wordfreq-NOTICE.md",
+      "name": "Wordfreq source notice",
+      "sha256": "d9b104dafe63886af55e7cea7484824e32e12d4e1f57f319923dd643b36d6b15",
+      "url": "https://raw.githubusercontent.com/rspeer/wordfreq/912caf64b657478d1dff1138efdc078947d54bb1/NOTICE.md"
+    },
+    {
+      "bytes": 20138,
+      "file": "CC-BY-SA-4.0.txt",
+      "name": "CC BY-SA 4.0 license",
+      "sha256": "28a9529c7d0bb4dc51f4bf5c116a3d16ef247a052f7591466768ddf563fd1cf5",
+      "url": "https://creativecommons.org/licenses/by-sa/4.0/legalcode.txt"
+    },
+    {
+      "bytes": 1491216,
+      "file": "large_fr.msgpack.gz",
+      "name": "Wordfreq French frequency data",
+      "sha256": "6f16cd80b9b66c5698ed002becea83ae30d0584c3205f1cf01714ad562c00c8b",
+      "url": "https://raw.githubusercontent.com/rspeer/wordfreq/912caf64b657478d1dff1138efdc078947d54bb1/wordfreq/data/large_fr.msgpack.gz"
+    },
+    {
+      "bytes": 1652691,
+      "file": "large_es.msgpack.gz",
+      "name": "Wordfreq Spanish frequency data",
+      "sha256": "14f326b4f68d517f9b8b99c1e26ef56a508d2dc8d0ee7a9e6e8732ddab1aa65e",
+      "url": "https://raw.githubusercontent.com/rspeer/wordfreq/912caf64b657478d1dff1138efdc078947d54bb1/wordfreq/data/large_es.msgpack.gz"
+    }
+  ],
+  "wordfreq_revision": "912caf64b657478d1dff1138efdc078947d54bb1"
+}
