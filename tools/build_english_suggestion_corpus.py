@@ -14,14 +14,15 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 try:
-    from .blocklist_utils import load_blocked_word_keys
+    from .blocklist_utils import is_excluded_word, load_blocked_fragment_keys, load_blocked_word_keys
 except ImportError:
-    from blocklist_utils import load_blocked_word_keys
+    from blocklist_utils import is_excluded_word, load_blocked_fragment_keys, load_blocked_word_keys
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE_WORDS = ROOT / "tools/data/english_wordlist_20k.txt"
 EXPANSION_WORDS = ROOT / "tools/data/english_vocabulary_expansion.txt"
 BASE_WORDS = ROOT / "tools/data/english_existing_wordlist.txt"
+EXISTING_FORMS = ROOT / "tools/data/english_existing_word_forms.txt"
 PHRASES = ROOT / "app/src/main/assets/english_context_phrases.txt"
 WORD_ASSET = ROOT / "app/src/main/assets/suggestion_words.txt"
 BASE_NEXT_WORDS = ROOT / "tools/data/english_existing_next_words.json"
@@ -139,6 +140,16 @@ def generate_words() -> tuple[list[str], dict[str, int]]:
                 add_form(form)
 
     ordered.extend(morphology)
+    # Append the pre-audited forms; do not reorder existing suggestions.
+    blocked_fragments = load_blocked_fragment_keys()
+    for form in read_unique_lines(EXISTING_FORMS):
+        if (
+            _is_alpha_word(form)
+            and form.casefold() not in morphology_seen
+            and not is_excluded_word(form, blocked, blocked_fragments)
+        ):
+            morphology_seen.add(form.casefold())
+            ordered.append(form)
     return ordered, {
         "provided_multi_letter_words": len(provided),
         "provided_words_added": added_provided,
@@ -194,7 +205,7 @@ def main() -> None:
         help="Update the English vocabulary asset without touching next-word contexts.",
     )
     args = parser.parse_args()
-    required_paths = [BASE_WORDS, SOURCE_WORDS, EXPANSION_WORDS, WORD_ASSET]
+    required_paths = [BASE_WORDS, SOURCE_WORDS, EXPANSION_WORDS, EXISTING_FORMS, WORD_ASSET]
     if not args.vocabulary_only:
         required_paths.extend((BASE_NEXT_WORDS, PHRASES, NEXT_WORDS_ASSET))
     for path in required_paths:
