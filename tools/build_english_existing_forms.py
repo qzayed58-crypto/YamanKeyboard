@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
-"""Generate only attested forms of entries in the pinned existing English asset.
+"""Generate standard English forms only from entries in a pinned old asset.
 
-The input is the exact pre-change suggestion_words.txt, supplied separately so
-that regenerating never treats an earlier addition as a new vocabulary seed.
-Wordfreq supplies an occurrence check; it is not a source of vocabulary seeds.
-Requires WordNet and the versions documented in VOCABULARY_SOURCES.md.
+WordNet must confirm the requested part of speech and lemma relationship.
+Adverbs use explicit adjective pertainyms; additional adjectives use explicit
+noun/verb derivational links. Wordfreq ranks candidates when available but is
+not a vocabulary source or a hard frequency cutoff.
 """
 from __future__ import annotations
 
 import argparse
+import csv
 import gzip
 import hashlib
 import re
@@ -28,18 +29,26 @@ ROOT = Path(__file__).resolve().parents[1]
 BASELINE_SHA256 = '57400d3e1e76e2dd4d1b91f72f43d5ef469105f70c3275851336f437ad3cc38f'
 WORDFREQ_SHA256 = 'dffae8066b78dce0a6667cf5f58e567054f902674667090a7ac8a8a44628b05c'
 WORD_RE = re.compile(r'^[a-z]{2,40}$')
+WORDNET_NO_FREQUENCY = 800
 CONFIGS = (
     ('v', 'VERB', ('VB', 'VBD', 'VBN', 'VBG', 'VBZ', 'VBP')),
     ('n', 'NOUN', ('NN', 'NNS')),
     ('a', 'ADJ', ('JJ', 'JJR', 'JJS')),
 )
+TSV_FIELDS = ('form', 'baseline_entry', 'lemma', 'part_of_speech', 'tag', 'wordfreq_bucket')
+TAG_ORDER = {
+    'VB': 0, 'VBD': 1, 'VBN': 2, 'VBG': 3, 'VBZ': 4, 'VBP': 5,
+    'NN': 6, 'NNS': 7, 'JJ': 8, 'JJR': 9, 'JJS': 10,
+    'DERIVED_ADJ': 11, 'ADVERB': 12,
+}
+Row = tuple[str, str, str, str, str, int]
 
 
 def sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def generate(baseline_path: Path, frequency_path: Path) -> list[tuple[str, str, str, str, str, int]]:
+def generate(baseline_path: Path, frequency_path: Path) -> list[Row]:
     if sha256(baseline_path) != BASELINE_SHA256:
         raise ValueError('Baseline does not match the pinned existing English asset')
     if sha256(frequency_path) != WORDFREQ_SHA256:
@@ -63,17 +72,31 @@ def generate(baseline_path: Path, frequency_path: Path) -> list[tuple[str, str, 
     }
     blocked = load_blocked_word_keys()
     fragments = load_blocked_fragment_keys()
-    accepted: dict[str, tuple[str, str, str, str, str, int]] = {}
+    accepted: dict[str, Row] = {}
 
     def eligible(form: str) -> bool:
         return (
             WORD_RE.fullmatch(form) is not None
-            and form not in baseline and form not in accepted
-            and form in frequency
+            and form not in baseline
             and not is_excluded_word(form, blocked, fragments)
         )
 
-    for seed in words:
+    def add(form: str, source: str, lemma: str, source_pos: str, tag: str) -> None:
+        form = form.lower()
+        if not eligible(form):
+            return
+        row: Row = (form, source.lower(), lemma.lower(), source_pos, tag, frequency.get(form, WORDNET_NO_FREQUENCY))
+        previous = accepted.get(form)
+        row_key = (row[5], TAG_ORDER.get(row[4], 99), row[1], row[2], row[3])
+        previous_key = (
+            previous[5], TAG_ORDER.get(previous[4], 99), previous[1], previous[2], previous[3]
+        ) if previous else None
+        if previous_key is None or row_key < previous_key:
+            accepted[form] = row
+
+    # Verbs (all standard forms), nouns (singular and plural), and adjectives
+    # (positive, comparative, superlative), always tied to an old entry.
+    for seed in sorted(words):
         if not WORD_RE.fullmatch(seed):
             continue
         for pos, upos, tags in CONFIGS:
@@ -81,29 +104,52 @@ def generate(baseline_path: Path, frequency_path: Path) -> list[tuple[str, str, 
             if not lemma or not WORD_RE.fullmatch(lemma):
                 continue
             forms = getAllInflections(lemma, upos=upos)
-            all_forms = {form.lower() for tag in tags for form in forms.get(tag, ())}
-            # An inflected seed must itself be confirmed in this exact family;
-            # this prevents unrelated WordNet lemmatization from expanding it.
-            if seed != lemma and seed not in all_forms:
+            allowable = {form.lower() for tag in tags for form in forms.get(tag, ())}
+            if seed != lemma and seed not in allowable:
                 continue
             for tag in tags:
                 for raw_form in forms.get(tag, ()):
                     form = raw_form.lower()
-                    if eligible(form) and lemma in wn._morphy(form, pos):
-                        accepted[form] = (form, seed, lemma, upos, tag, frequency[form])
+                    if (
+                        eligible(form)
+                        and lemma in wn._morphy(form, pos)
+                        and wn.synsets(form, pos=pos)
+                    ):
+                        add(form, seed, lemma, upos, tag)
 
-    # WordNet explicitly links adverb lemmas back to their source adjective.
-    # Do not manufacture an '-ly' spelling or derive from a non-baseline word.
-    for synset in wn.all_synsets('r'):
+    # Adjectives directly derived from existing common nouns or verbs. Do not
+    # generate from proper-name lemmas, compound spellings, or invented suffixes.
+    for seed in sorted(words):
+        if not WORD_RE.fullmatch(seed):
+            continue
+        for source_pos in ('n', 'v'):
+            for synset in wn.synsets(seed, pos=source_pos):
+                for source_lemma in synset.lemmas():
+                    source_name = source_lemma.name()
+                    if source_name != source_name.lower() or not WORD_RE.fullmatch(source_name):
+                        continue
+                    for derived in source_lemma.derivationally_related_forms():
+                        if derived.synset().pos() != 'a':
+                            continue
+                        form = derived.name().lower()
+                        if eligible(form) and wn.synsets(form, pos=wn.ADJ):
+                            source_label = 'NOUN' if source_pos == 'n' else 'VERB'
+                            add(form, seed, source_lemma.name(), source_label, 'DERIVED_ADJ')
+
+    # Adverbs linked by WordNet to an adjective that is in the pinned baseline.
+    for synset in wn.all_synsets(wn.ADV):
         for adverb in synset.lemmas():
             form = adverb.name().lower()
             if not eligible(form):
                 continue
-            for adjective in adverb.pertainyms():
+            for adjective in sorted(adverb.pertainyms(), key=lambda item: item.name().lower()):
                 seed = adjective.name().lower()
-                if seed in baseline:
-                    accepted[form] = (form, seed, seed, 'ADJ', 'ADVERB', frequency[form])
+                if seed != adjective.name() or seed not in baseline:
+                    continue
+                if wn.synsets(form, pos=wn.ADV):
+                    add(form, seed, seed, 'ADJ', 'ADVERB')
                     break
+
     return sorted(accepted.values(), key=lambda row: (row[5], row[0]))
 
 
@@ -114,13 +160,47 @@ def main() -> None:
     parser.add_argument('--forms-output', type=Path, default=ROOT / 'tools/data/english_existing_word_forms.txt')
     parser.add_argument('--provenance-output', type=Path, default=ROOT / 'tools/data/english_existing_word_forms.tsv')
     args = parser.parse_args()
-    rows = generate(args.baseline, args.wordfreq)
+    candidates = generate(args.baseline, args.wordfreq)
+    candidates_by_form = {row[0]: row for row in candidates}
+
+    # Preserve every previously reviewed item and its exact ordering. New items
+    # are appended by pinned Wordfreq rank, with WordNet-only items last.
+    prior_forms: list[str] = []
+    prior_rows: dict[str, Row] = {}
+    if args.forms_output.exists() or args.provenance_output.exists():
+        if not args.forms_output.is_file() or not args.provenance_output.is_file():
+            raise ValueError('The forms review file and provenance must both exist or both be absent')
+        prior_forms = args.forms_output.read_text(encoding='utf-8').splitlines()
+        with args.provenance_output.open(encoding='utf-8', newline='') as source:
+            reader = csv.DictReader(source, delimiter='\t')
+            if tuple(reader.fieldnames or ()) != TSV_FIELDS:
+                raise ValueError('Unexpected provenance columns')
+            for row in reader:
+                form = row['form']
+                prior_rows[form] = (
+                    form, row['baseline_entry'], row['lemma'], row['part_of_speech'],
+                    row['tag'], int(row['wordfreq_bucket']),
+                )
+        if len(prior_forms) != len(set(prior_forms)) or prior_forms != list(prior_rows):
+            raise ValueError('Existing review forms and provenance do not match in order')
+        baseline = set(args.baseline.read_text(encoding='utf-8').splitlines())
+        for form, row in prior_rows.items():
+            if row[1] not in baseline or form in baseline or form not in candidates_by_form:
+                raise ValueError(f'Existing reviewed form is not reproducible from the pinned baseline: {form}')
+
+    new_rows = [row for row in candidates if row[0] not in prior_rows]
+    rows = [prior_rows[form] for form in prior_forms] + new_rows
+    args.forms_output.parent.mkdir(parents=True, exist_ok=True)
+    args.provenance_output.parent.mkdir(parents=True, exist_ok=True)
     args.forms_output.write_text(''.join(row[0] + '\n' for row in rows), encoding='utf-8')
-    args.provenance_output.write_text(
-        'form\tbaseline_entry\tlemma\tpart_of_speech\ttag\twordfreq_bucket\n'
-        + ''.join('\t'.join(map(str, row)) + '\n' for row in rows), encoding='utf-8'
+    with args.provenance_output.open('w', encoding='utf-8', newline='') as output:
+        writer = csv.writer(output, delimiter='\t', lineterminator='\n')
+        writer.writerow(TSV_FIELDS)
+        writer.writerows(rows)
+    print(
+        f'Forms in review file: {len(rows)}; preserved prior entries: {len(prior_forms)}; '
+        f'appended newly verified forms: {len(new_rows)}.'
     )
-    print(f'Generated {len(rows)} attested forms linked to the pinned existing vocabulary.')
 
 
 if __name__ == '__main__':
