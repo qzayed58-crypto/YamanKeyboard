@@ -18,9 +18,9 @@ class SuggestionEngineTest {
         """.trimIndent(),
     )
 
-    @Test fun englishPrefixReturnsThreeMatchingSuggestions() {
+    @Test fun englishPrefixReturnsFourMatchingSuggestions() {
         val result = engine.suggest("th", "", enabled = false)
-        assertEquals(3, result.size)
+        assertEquals(4, result.size)
         assertTrue(result.all { it.lowercase().startsWith("th") })
     }
 
@@ -311,7 +311,7 @@ class SuggestionEngineTest {
             language = Lang.EN,
             learnedRecentNextWords = mapOf("you" to listOf("thanks", "شكرا")),
         )
-        assertEquals(3, result.size)
+        assertEquals(4, result.size)
         assertTrue(result.all { isSuggestionLanguageText(it, Lang.EN) })
         assertFalse(result.any { it == "شكرا" || it == "جزيلا" })
     }
