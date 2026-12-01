@@ -201,12 +201,12 @@ object KeyboardLayouts {
 
     val indonesian = english.copy(id = "id")
 
-    /** Pinyin uses QWERTY; tapping the dot opens tone marks, and long-press keeps Chinese punctuation. */
+    /** Pinyin uses QWERTY; the ǎ key opens context-specific tone marks and long-press keeps punctuation. */
     val chinese = english.copy(
         id = "zh",
         rows = english.rows.map { row -> row.map { key ->
             if ((key.action as? KeyAction.Text)?.text == ".") {
-                key.copy(popup = listOf("。", "、", "，", "！", "？"))
+                key.copy(label = "ǎ", action = KeyAction.Text("ǎ"), popup = listOf("。", "、", "，", "！", "？"))
             } else key.copy(popup = emptyList())
         } },
     )

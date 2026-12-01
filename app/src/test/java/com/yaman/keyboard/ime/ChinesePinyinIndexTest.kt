@@ -178,10 +178,13 @@ class ChinesePinyinIndexTest {
         assertEquals(null, replacePinyinToneAtCursor("ma", 1, 2, "ǎ"))
     }
 
-    @Test fun tappingTheChineseDotOpensFourToneOptionsAndSelectedToneFiltersHanzi() {
-        assertTrue(isChinesePinyinTonePickerKey("zh", KeyAction.Text(".")))
-        assertFalse(isChinesePinyinTonePickerKey("en", KeyAction.Text(".")))
+    @Test fun tappingTheChineseToneKeyOpensFourOptionsAndSelectedToneFiltersHanzi() {
+        assertTrue(isChinesePinyinTonePickerKey("zh", KeyAction.Text("ǎ")))
+        assertFalse(isChinesePinyinTonePickerKey("zh", KeyAction.Text(".")))
+        assertFalse(isChinesePinyinTonePickerKey("en", KeyAction.Text("ǎ")))
         assertFalse(isChinesePinyinTonePickerKey("zh", KeyAction.Text("a")))
+        assertEquals(emptyList<String>(), pinyinToneVariantsAtCursor(""))
+        assertEquals(emptyList<String>(), pinyinToneVariantsAtCursor("你好 "))
 
         val options = pinyinToneVariantsAtCursor("ma")
         assertEquals(listOf("ā", "á", "ǎ", "à"), options)
