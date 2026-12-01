@@ -30,15 +30,24 @@ internal class SuggestionAttemptSuppressionState {
         }
     }
 
-    fun suppressedCandidates(language: Lang, currentPrefix: String = ""): Set<String> =
+    fun suppressedCandidates(
+        language: Lang,
+        currentPrefix: String = "",
+        matchesByReading: ((String, String) -> Boolean)? = null,
+    ): Set<String> =
         ignored.asSequence()
-            .filter { (key, value) -> key.language == language && !stillMatches(value, language, currentPrefix) }
+            .filter { (key, value) -> key.language == language && !stillMatches(value, language, currentPrefix, matchesByReading) }
             .map { it.value }
             .toSet()
 
-    fun isSuppressed(candidate: String, language: Lang, currentPrefix: String = ""): Boolean {
+    fun isSuppressed(
+        candidate: String,
+        language: Lang,
+        currentPrefix: String = "",
+        matchesByReading: ((String, String) -> Boolean)? = null,
+    ): Boolean {
         val key = CandidateKey(language, suggestionIdentityKey(candidate, language))
-        return key in ignored && !stillMatches(candidate, language, currentPrefix)
+        return key in ignored && !stillMatches(candidate, language, currentPrefix, matchesByReading)
     }
 
     fun resetAttempt() {
@@ -46,10 +55,16 @@ internal class SuggestionAttemptSuppressionState {
         visible.clear()
     }
 
-    private fun stillMatches(candidate: String, language: Lang, currentPrefix: String): Boolean {
+    private fun stillMatches(
+        candidate: String,
+        language: Lang,
+        currentPrefix: String,
+        matchesByReading: ((String, String) -> Boolean)?,
+    ): Boolean {
         val prefixKey = suggestionIdentityKey(currentPrefix, language)
         if (prefixKey.isEmpty()) return false
         if (language == Lang.ZH) return true
+        if (language == Lang.JA) return matchesByReading?.invoke(candidate, currentPrefix) == true
         return suggestionIdentityKey(candidate, language).startsWith(prefixKey)
     }
 

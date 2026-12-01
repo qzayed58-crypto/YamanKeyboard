@@ -100,18 +100,18 @@ class ChinesePinyinIndexTest {
         assertFalse(index.isExactSingleSyllableMatch("你好", "ni"))
     }
 
-    @Test fun rememberedPinyinChoiceIsMovedToTheMiddleWithoutReorderingOtherCandidates() {
+    @Test fun rememberedPinyinChoiceIsPrioritizedBeforeOtherCandidates() {
         val ordinary = index.suggest("ma", maxSuggestions = 7)
         val personalized = index.suggest("ma", maxSuggestions = 7, personalWords = listOf("马上"))
 
         assertEquals(7, personalized.size)
-        assertEquals(3, personalized.indexOf("马上"))
-        assertEquals(ordinary.filterNot { it == "马上" }.take(3), personalized.take(3).filterNot { it == "马上" })
+        assertEquals("马上", personalized.first())
+        assertEquals(ordinary.filterNot { it == "马上" }.take(6), personalized.drop(1))
     }
 
-    @Test fun selectingOneHanCharacterOffersCommonWordsAndTheNextSyllable() {
+    @Test fun selectingOneHanCharacterOffersCompatibleSingleCharacterContinuationsBeforeWords() {
         assertEquals(
-            listOf("马路", "马上", "马车", "马匹", "马达", "马术", "马尾"),
+            listOf("路", "上", "车", "匹", "达", "术", "尾"),
             continuationIndex.suggestFollowing("马", ChinesePinyinSyllable("ma", 3)),
         )
 
@@ -123,10 +123,14 @@ class ChinesePinyinIndexTest {
         )
         assertEquals(7, learned.size)
         assertEquals("上", learned.first())
-        assertEquals(3, learned.indexOf("马上"))
+        assertFalse(learned.contains("马上"))
         assertEquals(emptyList<String>(), continuationIndex.suggestFollowing("马", ChinesePinyinSyllable("ma", 2)))
         assertFalse(continuationIndex.suggestFollowing("行", ChinesePinyinSyllable("xing", 2)).contains("行业"))
-        assertEquals(listOf("行人"), continuationIndex.suggestFollowing("行", ChinesePinyinSyllable("xing", 2)))
+        assertEquals(listOf("人", "行人"), continuationIndex.suggestFollowing("行", ChinesePinyinSyllable("xing", 2)))
+        assertEquals(
+            ChinesePinyinSyllable("shang", 4),
+            continuationIndex.followingSyllable("马", ChinesePinyinSyllable("ma", 3), "上"),
+        )
     }
 
     @Test fun aNewPinyinPrefixDisablesTheContinuationStateAndRestoresNormalPinyinMatching() {
@@ -172,6 +176,18 @@ class ChinesePinyinIndexTest {
         assertEquals(null, replacePinyinToneAtCursor("ma", 1, 1, "ǎ"))
         assertEquals(null, replacePinyinToneAtCursor("ma", 2, 2, "ǘ"))
         assertEquals(null, replacePinyinToneAtCursor("ma", 1, 2, "ǎ"))
+    }
+
+    @Test fun tappingTheChineseDotOpensFourToneOptionsAndSelectedToneFiltersHanzi() {
+        assertTrue(isChinesePinyinTonePickerKey("zh", KeyAction.Text(".")))
+        assertFalse(isChinesePinyinTonePickerKey("en", KeyAction.Text(".")))
+        assertFalse(isChinesePinyinTonePickerKey("zh", KeyAction.Text("a")))
+
+        val options = pinyinToneVariantsAtCursor("ma")
+        assertEquals(listOf("ā", "á", "ǎ", "à"), options)
+        val replacement = replacePinyinToneAtCursor("ma", 2, 2, options[2])!!
+        assertEquals("mǎ", replacement.text)
+        assertEquals(listOf("马", "马上"), index.suggest(replacement.text, maxSuggestions = 7))
     }
 
     @Test fun toneOptionsAndReplacementHandleDecomposedUnicodeMarks() {

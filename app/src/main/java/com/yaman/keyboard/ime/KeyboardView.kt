@@ -29,6 +29,7 @@ class KeyboardView(context: android.content.Context) : View(context) {
     interface Listener {
         fun onKey(action: KeyAction)
         fun pinyinToneVariantsFor(base: String): List<String> = pinyinToneVariants(base)
+        fun pinyinToneVariantsForCurrentInput(): List<String> = emptyList()
         fun onKeyLongPress(action: KeyAction, behavior: KeyLongPressAction)
         fun onKeyLongPressEnded(action: KeyAction, behavior: KeyLongPressAction, cancelled: Boolean) {}
         fun onLetterLongPress(letter: String, variants: List<String>, centerXInWindow: Int, topInWindow: Int)
@@ -125,16 +126,6 @@ class KeyboardView(context: android.content.Context) : View(context) {
                 location[0] + p.rect.centerX().toInt(),
                 location[1] + p.rect.top.toInt(),
             )
-            invalidate()
-            return@Runnable
-        }
-        val pinyinVowel = (p.key.action as? KeyAction.Text)?.text
-        if (layout.id == "zh" && pinyinVowel != null && pinyinToneVariants(pinyinVowel).isNotEmpty()) {
-            longPressHandled = true
-            performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-            listener?.onKey(p.key.action)
-            val toneVariants = listener?.pinyinToneVariantsFor(pinyinVowel).orEmpty()
-            if (toneVariants.isNotEmpty()) showPinyinTonePopup(toneVariants, p.rect)
             invalidate()
             return@Runnable
         }
@@ -609,7 +600,11 @@ class KeyboardView(context: android.content.Context) : View(context) {
                     KeyLongPressAction.DELETE_BEFORE_CURSOR
                 ) listener?.onKey(KeyAction.Backspace)
                 else if (p != null && p.key.action != KeyAction.Backspace && !repeating && !longPressHandled) {
-                    listener?.onKey(p.key.action)
+                    if (isChinesePinyinTonePickerKey(layout.id, p.key.action)) {
+                        val variants = listener?.pinyinToneVariantsForCurrentInput().orEmpty()
+                        if (variants.size == 4) showPinyinTonePopup(variants, p.rect)
+                        else listener?.onKey(p.key.action)
+                    } else listener?.onKey(p.key.action)
                 }
                 finishActiveLongPress(cancelled = switchLanguage)
                 cancelPress(notifyLongPressEnd = false)
@@ -642,3 +637,6 @@ class KeyboardView(context: android.content.Context) : View(context) {
         return ((x - popupLeft) / popupItemW).toInt().coerceIn(0, pinyinTonePopupItems.lastIndex)
     }
 }
+
+internal fun isChinesePinyinTonePickerKey(layoutId: String, action: KeyAction): Boolean =
+    layoutId == "zh" && action == KeyAction.Text(".")

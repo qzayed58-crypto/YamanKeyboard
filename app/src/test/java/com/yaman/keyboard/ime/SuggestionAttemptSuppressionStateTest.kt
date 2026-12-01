@@ -1,5 +1,6 @@
 package com.yaman.keyboard.ime
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -47,6 +48,30 @@ class SuggestionAttemptSuppressionStateTest {
 
         assertTrue(state.isSuppressed("امل", Lang.AR))
         assertTrue(state.suppressedCandidates(Lang.AR).contains("أَمَل"))
+    }
+
+    @Test fun japaneseKanjiCandidateIsNotSuppressedByItsHiraganaReadingPrefix() {
+        val engine = SuggestionEngine.defaultForTests(
+            japaneseReadingRecords = listOf(
+                JapaneseReadingRecord("にほん", "日本"), JapaneseReadingRecord("あめ", "雨"),
+            ),
+        )
+        assertTrue(engine.japaneseReadingMatches("日本", "に"))
+        assertFalse(engine.japaneseReadingMatches("雨", "に"))
+
+        val state = SuggestionAttemptSuppressionState()
+        state.recordDisplayed(listOf("日本", "雨"), Lang.JA)
+        state.noteManualInput("に", Lang.JA)
+
+        assertFalse(state.isSuppressed(
+            "日本", Lang.JA, currentPrefix = "に", matchesByReading = engine::japaneseReadingMatches,
+        ))
+        assertTrue(state.isSuppressed(
+            "雨", Lang.JA, currentPrefix = "に", matchesByReading = engine::japaneseReadingMatches,
+        ))
+        assertEquals(setOf("雨"), state.suppressedCandidates(
+            Lang.JA, currentPrefix = "に", matchesByReading = engine::japaneseReadingMatches,
+        ))
     }
 
     @Test fun stateIsLanguageScopedAndCanBeClearedAfterSuggestionSelection() {

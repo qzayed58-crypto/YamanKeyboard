@@ -201,10 +201,14 @@ object KeyboardLayouts {
 
     val indonesian = english.copy(id = "id")
 
-    /** Pinyin uses QWERTY; tone marks are offered on vowel taps, never by long press. */
+    /** Pinyin uses QWERTY; tapping the dot opens tone marks, and long-press keeps Chinese punctuation. */
     val chinese = english.copy(
         id = "zh",
-        rows = english.rows.map { row -> row.map { it.copy(popup = emptyList()) } },
+        rows = english.rows.map { row -> row.map { key ->
+            if ((key.action as? KeyAction.Text)?.text == ".") {
+                key.copy(popup = listOf("。", "、", "，", "！", "？"))
+            } else key.copy(popup = emptyList())
+        } },
     )
 
     /** Japanese uses the same QWERTY key positions; romaji composition is handled by the IME. */

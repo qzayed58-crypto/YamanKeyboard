@@ -1181,21 +1181,30 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     }
 
     override fun pinyinToneVariantsFor(base: String): List<String> {
-        if (lang != Lang.ZH || isSensitiveInput()) return emptyList()
-        val beforeCursor = when {
-            googleSearchUiActive -> root?.googleSearchTextBeforeCursor() ?: return emptyList()
+        val beforeCursor = currentPinyinToneInputBeforeCursor() ?: return emptyList()
+        return pinyinToneVariantsForInput(base, beforeCursor)
+    }
+
+    override fun pinyinToneVariantsForCurrentInput(): List<String> {
+        val beforeCursor = currentPinyinToneInputBeforeCursor() ?: return emptyList()
+        return pinyinToneVariantsAtCursor(beforeCursor)
+    }
+
+    private fun currentPinyinToneInputBeforeCursor(): String? {
+        if (lang != Lang.ZH || isSensitiveInput()) return null
+        return when {
+            googleSearchUiActive -> root?.googleSearchTextBeforeCursor()
             activePanel == "translate" && root?.translationInputFocused == true -> {
-                if (translationSelectionStart != translationSelectionEnd) return emptyList()
-                translationDraft.substring(0, translationSelectionStart.coerceIn(0, translationDraft.length))
+                if (translationSelectionStart != translationSelectionEnd) null
+                else translationDraft.substring(0, translationSelectionStart.coerceIn(0, translationDraft.length))
             }
-            activePanel == "ai" -> return emptyList()
+            activePanel == "ai" -> null
             else -> {
-                val ic = currentInputConnection ?: return emptyList()
-                if (!ic.getSelectedText(0).isNullOrEmpty()) return emptyList()
-                ic.getTextBeforeCursor(128, 0)?.toString() ?: return emptyList()
+                val ic = currentInputConnection ?: return null
+                if (!ic.getSelectedText(0).isNullOrEmpty()) return null
+                ic.getTextBeforeCursor(128, 0)?.toString()
             }
         }
-        return pinyinToneVariantsForInput(base, beforeCursor)
     }
 
     private fun performConfiguredLongPress(targetId: String) {
@@ -2412,12 +2421,16 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         chineseSuggestionFirstPageCandidates = emptyList()
     }
 
-    private fun suggestionEngineFor(language: Lang, preferences: KeyboardPreferences): SuggestionEngine? {
-        val engine = suggestionEngine
-        if (language == Lang.EN || language == Lang.AR || language.id !in preferences.enabledKeyboardLanguages) return engine
-        return if (engine?.hasOptionalLanguageSuggestions(language) == true) engine
-        else SuggestionEngine.immediateOptionalFallback
-    }
+    private fun suggestionEngineFor(
+        language: Lang,
+        preferences: KeyboardPreferences,
+        allowImmediateFallback: Boolean = false,
+    ): SuggestionEngine? = SuggestionEngine.forLanguage(
+        language = language,
+        enabledLanguageIds = preferences.enabledKeyboardLanguages.toSet(),
+        currentEngine = suggestionEngine,
+        allowImmediateFallback = allowImmediateFallback,
+    )
 
     private fun currentSuggestions(
         prefs: KeyboardPreferences,
@@ -2467,9 +2480,16 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             language = lang,
             learned = if (prefs.learnWords) learnedEmojiContextsByLanguage.getValue(lang) else emptyMap(),
         )
+        val japaneseReadingMatcher: ((String, String) -> Boolean)? = if (lang == Lang.JA) {
+            suggestionEngineFor(lang, prefs, allowImmediateFallback = true)?.let { engine ->
+                { candidate, typedPrefix -> engine.japaneseReadingMatches(candidate, typedPrefix) }
+            }
+        } else null
         val candidates = (wordSuggestions + emojiSuggestions).distinct()
             .filterNot(suggestionSuppression::isSuppressed)
-            .filterNot { suggestionAttemptSuppression.isSuppressed(it, lang, activePrefix) }
+            .filterNot {
+                suggestionAttemptSuppression.isSuppressed(it, lang, activePrefix, japaneseReadingMatcher)
+            }
             .take(when {
                 aiPromptActive -> 4
                 initialSuggestionRow -> 4
@@ -2492,8 +2512,13 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         val contextWords = suggestionContextWords(context, lang)
         val activePrefixes = activeDialectPrefixes(contextWords, acceptedArabicSuggestionTrail, acceptedArabicPhrasePrefixes)
         if (acceptedArabicPhrasePrefixes.isNotEmpty() && activePrefixes.isEmpty()) clearAcceptedDialectSuggestions()
-        val engine = suggestionEngineFor(lang, prefs) ?: return emptyList()
-        val suppressed = suggestionSuppression.hiddenCandidates() + suggestionAttemptSuppression.suppressedCandidates(lang, prefix)
+        val engine = suggestionEngineFor(lang, prefs, allowImmediateFallback = true) ?: return emptyList()
+        val japaneseReadingMatcher: ((String, String) -> Boolean)? = if (lang == Lang.JA) {
+            { candidate, typedPrefix -> engine.japaneseReadingMatches(candidate, typedPrefix) }
+        } else null
+        val suppressed = suggestionSuppression.hiddenCandidates() + suggestionAttemptSuppression.suppressedCandidates(
+            lang, prefix, japaneseReadingMatcher,
+        )
         val suppressedIdentities = suppressed.mapTo(hashSetOf()) { suggestionIdentityKey(it, lang) }
         val chineseContinuation = if (lang == Lang.ZH && activePanel == null && prefix.isEmpty()) {
             pendingChinesePinyinSelection?.takeIf { safeBefore.endsWith(it.character) }
@@ -2503,7 +2528,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         )
         val limit = maxSuggestions ?: if (initialSuggestionsRow) 4 else if (prefs.sevenSuggestions) 7 else defaultSuggestionCount(lang)
         if (chineseContinuation != null) {
-            return exclusionPolicy.filterSuggestions(engine.suggestChineseFollowing(
+            val candidates = exclusionPolicy.filterSuggestions(engine.suggestChineseFollowing(
                 firstCharacter = chineseContinuation.character,
                 firstSyllable = chineseContinuation.syllable,
                 learned = if (prefs.learnWords) learnedWords else emptyMap(),
@@ -2512,6 +2537,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 personalWords = if (prefs.learnWords) chinesePinyinLearning.wordsFor(chineseContinuation.inputKey) else emptyList(),
                 preferredNext = if (prefs.learnWords) chinesePinyinLearning.preferredNextSyllable(chineseContinuation.inputKey) else null,
             ))
+            return keepOptionalFallbackSuggestions(engine, candidates, initialSuggestionsRow, limit)
         }
         val personalChineseWords = if (prefs.learnWords && lang == Lang.ZH && activePanel != "ai") {
             chinesePinyinLearning.wordsFor(prefix)
@@ -2531,7 +2557,9 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 personalWords = personalChineseWords,
             )
             chineseSuggestionHasMore = page.hasMore
-            if (!isFirstPage) return exclusionPolicy.filterSuggestions(page.candidates)
+            if (!isFirstPage) return keepOptionalFallbackSuggestions(
+                engine, exclusionPolicy.filterSuggestions(page.candidates), initialSuggestionsRow, limit,
+            )
             val progressive = progressiveOptionalSuggestionCandidates.apply(
                 language = lang,
                 context = context,
@@ -2547,9 +2575,10 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                     if (engine.isExactChinesePinyinSyllable(candidate, typedPrefix)) 0 else 1
                 },
             )
-            return exclusionPolicy.filterSuggestions(progressive).also {
-                chineseSuggestionFirstPageCandidates = it
-            }
+            val candidates = keepOptionalFallbackSuggestions(
+                engine, exclusionPolicy.filterSuggestions(progressive), initialSuggestionsRow, limit,
+            )
+            return candidates.also { chineseSuggestionFirstPageCandidates = it }
         }
         if (lang == Lang.ZH) chineseSuggestionHasMore = false
         val suggestions = exclusionPolicy.filterSuggestions(engine.suggest(
@@ -2568,7 +2597,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             suppressedCandidates = suppressed,
             personalChinesePinyinWords = personalChineseWords,
         ))
-        return progressiveOptionalSuggestionCandidates.apply(
+        val progressive = progressiveOptionalSuggestionCandidates.apply(
             language = lang,
             context = context,
             prefix = prefix,
@@ -2588,7 +2617,17 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 if (lang == Lang.ZH && engine.isExactChinesePinyinSyllable(candidate, typedPrefix)) 0 else 1
             },
         )
+        return keepOptionalFallbackSuggestions(engine, progressive, initialSuggestionsRow, limit)
     }
+
+    private fun keepOptionalFallbackSuggestions(
+        engine: SuggestionEngine,
+        candidates: List<String>,
+        initialSuggestionsRow: Boolean,
+        requiredCount: Int,
+    ): List<String> = if (engine !== SuggestionEngine.immediateOptionalFallback ||
+        SuggestionEngine.hasEnoughOptionalFallbackSuggestions(candidates.size, requiredCount, initialSuggestionsRow)
+    ) candidates else emptyList()
 
     private fun acceptSuggestion(word: String) {
         val exclusionPolicy = ArabicWordExclusionPolicyProvider.current()
@@ -2656,8 +2695,11 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         preferredNext: ChinesePinyinNextChoice?,
         isContinuationWord: Boolean,
     ) {
-        val engine = suggestionEngineFor(Lang.ZH, prefs)
+        val engine = suggestionEngineFor(Lang.ZH, prefs, allowImmediateFallback = true)
         val canLearn = prefs.learnWords && !isSensitiveInput()
+        val followingSelection = if (continuation != null && pinyinInput.isEmpty() && isSingleHanCharacter(word)) {
+            chineseFollowingSelection(engine, continuation, word, preferredNext)
+        } else null
         var changed = false
         if (canLearn) {
             if (pinyinInput.isNotBlank()) changed = chinesePinyinLearning.rememberChoice(pinyinInput, word) || changed
@@ -2671,8 +2713,10 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                             changed = chinesePinyinLearning.rememberChoice(continuation.inputKey, continuation.character + word) || changed
                         }
                     }
-                    pinyinInput.isEmpty() && isSingleHanCharacter(word) && preferredNext?.character == word -> {
-                        changed = chinesePinyinLearning.rememberNextSyllable(continuation.inputKey, preferredNext.pinyinKey, word) || changed
+                    pinyinInput.isEmpty() && followingSelection != null -> {
+                        changed = chinesePinyinLearning.rememberNextSyllable(
+                            continuation.inputKey, followingSelection.inputKey, word,
+                        ) || changed
                         changed = chinesePinyinLearning.rememberChoice(continuation.inputKey, continuation.character + word) || changed
                     }
                     pinyinInput.isEmpty() && isContinuationWord -> {
@@ -2712,13 +2756,27 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 val inputKey = ChinesePinyinIndex.canonicalInputKey(pinyinInput)
                 if (syllable != null && inputKey != null) ChinesePinyinSelection(word, inputKey, syllable) else null
             }
-            continuation != null && pinyinInput.isEmpty() && isSingleHanCharacter(word) && preferredNext?.character == word -> {
-                val syllable = engine?.selectedChinesePinyinSyllable(word, preferredNext.pinyinKey)
-                val inputKey = ChinesePinyinIndex.canonicalInputKey(preferredNext.pinyinKey)
-                if (syllable != null && inputKey != null) ChinesePinyinSelection(word, inputKey, syllable) else null
-            }
+            continuation != null && pinyinInput.isEmpty() && isSingleHanCharacter(word) -> followingSelection
             else -> null
         }
+    }
+
+    private fun chineseFollowingSelection(
+        engine: SuggestionEngine?,
+        continuation: ChinesePinyinSelection,
+        word: String,
+        preferredNext: ChinesePinyinNextChoice?,
+    ): ChinesePinyinSelection? {
+        val preferred = preferredNext?.takeIf { it.character == word }
+        val preferredSyllable = preferred?.let { engine?.selectedChinesePinyinSyllable(word, it.pinyinKey) }
+        val syllable = preferredSyllable ?: engine?.chinesePinyinFollowingSyllable(
+            continuation.character, continuation.syllable, word,
+        ) ?: return null
+        val rawInputKey = if (preferredSyllable != null && preferred != null) preferred.pinyinKey else {
+            syllable.letters + syllable.tone.takeIf { it in 1..5 }?.toString().orEmpty()
+        }
+        val inputKey = ChinesePinyinIndex.canonicalInputKey(rawInputKey) ?: return null
+        return ChinesePinyinSelection(word, inputKey, syllable)
     }
 
     private fun chineseCharacterAt(word: String, index: Int): String? {

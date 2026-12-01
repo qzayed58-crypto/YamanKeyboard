@@ -27,6 +27,7 @@ internal class ChinesePinyinIndex(records: List<ChinesePinyinRecord>) {
         val isBlocked: Boolean,
         val toneSignature: String,
     )
+    private data class FollowingKey(val character: String, val pinyin: String, val tone: Int)
 
     private val entries: List<Entry> = records.mapIndexedNotNull { index, record ->
         if (!isLearnableSuggestionWord(record.word, Lang.ZH)) return@mapIndexedNotNull null
@@ -41,6 +42,12 @@ internal class ChinesePinyinIndex(records: List<ChinesePinyinRecord>) {
             toneSignature(reading, reading.letters.length),
         )
     }
+    private val followingEntriesByKey: Map<FollowingKey, List<Entry>> = entries.mapNotNull { entry ->
+        val firstCharacter = hanCharacterAt(entry.word, 0) ?: return@mapNotNull null
+        val firstSyllable = entry.reading.syllables.firstOrNull() ?: return@mapNotNull null
+        val letters = entry.reading.letters.substring(firstSyllable.start, firstSyllable.endExclusive)
+        FollowingKey(firstCharacter, letters, firstSyllable.tone) to entry
+    }.groupBy({ it.first }, { it.second })
     private val entriesByWord = entries.groupBy(Entry::word)
     private val byAnyLetter = entries.flatMap { entry ->
         entry.reading.letters.toSet().map { letter -> letter.toString() to entry }
@@ -328,31 +335,57 @@ internal class ChinesePinyinIndex(records: List<ChinesePinyinRecord>) {
         if (!isSingleHanCharacter(firstCharacter)) return emptyList()
         val limit = maxSuggestions.coerceIn(1, 7)
         val suppressed = suppressedCandidates.mapTo(hashSetOf()) { suggestionIdentityKey(it, Lang.ZH) }
-        val matching = entries.asSequence()
-            .filter { entry ->
-                entry.word.startsWith(firstCharacter) && entry.word.codePointCount(0, entry.word.length) > 1 &&
-                    entry.reading.syllables.firstOrNull()?.let { syllable ->
-                        entry.reading.letters.substring(syllable.start, syllable.endExclusive) == firstSyllable.letters &&
-                            syllable.tone == firstSyllable.tone
-                    } == true
-            }
+        val matching = followingEntriesByKey[FollowingKey(firstCharacter, firstSyllable.letters, firstSyllable.tone)]
+            .orEmpty().asSequence()
             .filterNot { it.identityKey in suppressed || it.isBlocked }
             .distinctBy { it.identityKey }
             .sortedWith(compareByDescending<Entry> { learned[it.identityKey] ?: 0 }.thenBy { it.sourceOrder })
             .toList()
-        if (matching.isEmpty() && preferredNext == null) return emptyList()
-        val base = matching.take(limit).map(Entry::word)
-        val personal = personalWords.firstOrNull { word ->
-            val key = suggestionIdentityKey(word, Lang.ZH)
-            matching.any { it.identityKey == key }
+        val continuationEntries = matching.filter { entry ->
+            entry.word.codePointCount(0, entry.word.length) >= 2 && entry.reading.syllables.size >= 2
         }
+        if (continuationEntries.isEmpty() && preferredNext == null) return emptyList()
+        val singleCharacterCandidates = continuationEntries.mapNotNull { entry ->
+            val start = entry.word.offsetByCodePoints(0, 1)
+            val end = entry.word.offsetByCodePoints(start, 1)
+            entry.word.substring(start, end).takeIf(::isSingleHanCharacter)
+        }.distinctBy { suggestionIdentityKey(it, Lang.ZH) }
+        val personalCompound = personalWords.firstOrNull { word ->
+            val key = suggestionIdentityKey(word, Lang.ZH)
+            continuationEntries.any { it.identityKey == key }
+        }
+        val compounds = if (personalCompound == null) continuationEntries.map(Entry::word)
+        else listOf(personalCompound) + continuationEntries.map(Entry::word).filterNot { it == personalCompound }
         val preferred = preferredNext?.takeIf { next ->
             isSingleHanCharacter(next.character) &&
                 suggestionIdentityKey(next.character, Lang.ZH) !in suppressed &&
                 !SharedSuggestionPolicy.containsBlockedWord(next.character) &&
                 matchesInput(next.character, next.pinyinKey)
         }?.character
-        return placeChinesePersonalization(base, personal, preferred, limit)
+        return placeChinesePersonalization(singleCharacterCandidates + compounds, null, preferred, limit)
+    }
+
+    fun followingSyllable(
+        firstCharacter: String,
+        firstSyllable: ChinesePinyinSyllable,
+        nextCharacter: String,
+    ): ChinesePinyinSyllable? {
+        if (!isSingleHanCharacter(firstCharacter) || !isSingleHanCharacter(nextCharacter)) return null
+        return followingEntriesByKey[FollowingKey(firstCharacter, firstSyllable.letters, firstSyllable.tone)]
+            .orEmpty().asSequence()
+            .filterNot(Entry::isBlocked)
+            .filter { it.reading.syllables.size >= 2 }
+            .filter { entry -> suggestionIdentityKey(hanCharacterAt(entry.word, 1).orEmpty(), Lang.ZH) ==
+                suggestionIdentityKey(nextCharacter, Lang.ZH) }
+            .minByOrNull(Entry::sourceOrder)?.let { syllableAt(it, 1) }
+    }
+
+    private fun hanCharacterAt(word: String, index: Int): String? {
+        val count = word.codePointCount(0, word.length)
+        if (index !in 0 until count) return null
+        val start = word.offsetByCodePoints(0, index)
+        val end = word.offsetByCodePoints(start, 1)
+        return word.substring(start, end).takeIf(::isSingleHanCharacter)
     }
 
     private fun syllableAt(entry: Entry, index: Int): ChinesePinyinSyllable {
@@ -528,8 +561,11 @@ private fun placeChinesePersonalization(
             val removed = result.removeAt(result.lastIndex)
             seen.remove(suggestionIdentityKey(removed, Lang.ZH))
         }
-        val center = (result.size / 2).coerceIn(0, result.size)
-        result.add(center, personal)
+        while (result.size >= limit.coerceAtLeast(1)) {
+            val removed = result.removeAt(result.lastIndex)
+            seen.remove(suggestionIdentityKey(removed, Lang.ZH))
+        }
+        result.add(0, personal)
         seen.add(key)
     }
     return result.take(limit)
@@ -640,6 +676,12 @@ internal fun pinyinToneVariantsForInput(typedVowel: String, beforeCursor: String
     val lastBase = pinyinVowelBaseAt(beforeCursor, beforeCursor.lastIndex) ?: return emptyList()
     if (typedBase != lastBase) return emptyList()
     val toneBase = pinyinToneTargetIndex(beforeCursor)?.let { pinyinVowelBaseAt(beforeCursor, it) } ?: typedBase
+    return pinyinToneVariants(toneBase)
+}
+
+internal fun pinyinToneVariantsAtCursor(beforeCursor: String): List<String> {
+    val target = pinyinToneTargetIndex(beforeCursor) ?: return emptyList()
+    val toneBase = pinyinVowelBaseAt(beforeCursor, target) ?: return emptyList()
     return pinyinToneVariants(toneBase)
 }
 
