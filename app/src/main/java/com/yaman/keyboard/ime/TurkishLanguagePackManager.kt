@@ -25,12 +25,23 @@ internal class TurkishLanguagePackManager(
     }
 
     @Volatile
-    var status: TurkishLanguagePackStatus = if (isInstalled(appContext)) {
+    private var localStatus: TurkishLanguagePackStatus = if (isInstalled(appContext)) {
         TurkishLanguagePackStatus.INSTALLED
+    } else if (LanguagePackDownloadStore.isActive(appContext, PACK_ID)) {
+        TurkishLanguagePackStatus.DOWNLOADING
+    } else if (LanguagePackDownloadStore.isFailed(appContext, PACK_ID)) {
+        TurkishLanguagePackStatus.FAILED
     } else {
         TurkishLanguagePackStatus.NOT_DOWNLOADED
     }
-        private set
+
+    var status: TurkishLanguagePackStatus
+        get() = when {
+            localStatus == TurkishLanguagePackStatus.DOWNLOADING && LanguagePackDownloadStore.read(appContext, PACK_ID)?.stage == LanguagePackDownloadStage.COMPLETE -> TurkishLanguagePackStatus.INSTALLED
+            localStatus == TurkishLanguagePackStatus.DOWNLOADING && LanguagePackDownloadStore.isFailed(appContext, PACK_ID) -> TurkishLanguagePackStatus.FAILED
+            else -> localStatus
+        }
+        private set(value) { localStatus = value }
 
     @Synchronized
     fun download() {
@@ -40,15 +51,15 @@ internal class TurkishLanguagePackManager(
             return
         }
         publish(TurkishLanguagePackStatus.DOWNLOADING)
-        executor.execute {
-            val result = runCatching {
-                downloadAndInstall(LanguagePackUpdateIndex.fetch(PACK_ID))
-            }
-            publish(if (result.isSuccess) TurkishLanguagePackStatus.INSTALLED else TurkishLanguagePackStatus.FAILED)
-        }
+        if (!LanguagePackDownloadWorker.enqueue(appContext, PACK_ID)) publish(TurkishLanguagePackStatus.FAILED)
     }
 
     /** Runs from the connected-network update worker; already active languages stay available. */
+    internal fun downloadForWorker(reporter: LanguagePackDownloadReporter) {
+        downloadAndInstall(LanguagePackUpdateIndex.fetch(PACK_ID), reporter)
+        publish(TurkishLanguagePackStatus.INSTALLED)
+    }
+
     fun updateInstalledPackIfNeeded(): Boolean = synchronized(installLock) {
         if (status == TurkishLanguagePackStatus.DELETING || !isInstalled(appContext)) return@synchronized false
         val release = runCatching { LanguagePackUpdateIndex.fetch(PACK_ID) }.getOrNull() ?: return@synchronized false
@@ -81,6 +92,7 @@ internal class TurkishLanguagePackManager(
                 invalidateValidationCache()
                 deleted
             }
+            if (removed) LanguagePackDownloadStore.clear(appContext, PACK_ID)
             val nextStatus = when {
                 removed -> TurkishLanguagePackStatus.NOT_DOWNLOADED
                 isInstalled(appContext) -> TurkishLanguagePackStatus.INSTALLED
@@ -102,7 +114,7 @@ internal class TurkishLanguagePackManager(
         onStatusChanged(next)
     }
 
-    private fun downloadAndInstall(release: LanguagePackRelease) = synchronized(installLock) {
+    private fun downloadAndInstall(release: LanguagePackRelease, reporter: LanguagePackDownloadReporter = LanguagePackDownloadReporter.NONE) = synchronized(installLock) {
         val parent = installDirectory(appContext).parentFile ?: throw IOException("No private storage directory")
         if (!parent.exists() && !parent.mkdirs()) throw IOException("Could not create private storage directory")
         val archiveFile = File(parent, "turkish-pack-download.tmp")
@@ -119,27 +131,38 @@ internal class TurkishLanguagePackManager(
             try {
                 connection.connect()
                 if (connection.responseCode !in 200..299) throw IOException("Turkish pack download failed")
-                if (connection.contentLengthLong > TurkishLanguagePackPolicy.MAX_ARCHIVE_BYTES) throw IOException("Turkish pack is too large")
+                reporter.onStage(LanguagePackDownloadStage.DOWNLOADING)
+                val expectedArchiveBytes = release.archiveBytes
+                val contentLength = connection.contentLengthLong
+                LanguagePackArchiveSizePolicy.validateDeclaration(
+                    expectedArchiveBytes, contentLength, TurkishLanguagePackPolicy.MAX_ARCHIVE_BYTES, "Turkish",
+                )
+                var total = 0L
                 connection.inputStream.use { input ->
                     FileOutputStream(archiveFile).use { output ->
                         val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-                        var total = 0L
                         while (true) {
                             val count = input.read(buffer)
                             if (count < 0) break
                             total += count
+                            LanguagePackArchiveSizePolicy.validateNotTooLong(total, expectedArchiveBytes, "Turkish")
+                            reporter.onTransfer(total, expectedArchiveBytes)
                             if (total > TurkishLanguagePackPolicy.MAX_ARCHIVE_BYTES) throw IOException("Turkish pack is too large")
                             output.write(buffer, 0, count)
                         }
                     }
                 }
+                LanguagePackArchiveSizePolicy.validateDownloaded(total, expectedArchiveBytes, "Turkish")
             } finally {
                 connection.disconnect()
             }
+            reporter.onStage(LanguagePackDownloadStage.VERIFYING)
             if (LanguagePackManifestPolicy.sha256(archiveFile.readBytes()) != release.archiveSha256) {
                 throw IOException("Turkish pack archive checksum mismatch")
             }
+            reporter.onStage(LanguagePackDownloadStage.EXTRACTING)
             extractAndVerify(archiveFile, staging, release)
+            reporter.onStage(LanguagePackDownloadStage.INSTALLING)
             val destination = installDirectory(appContext)
             val backup = File(parent, "turkish-pack-backup-${System.nanoTime()}")
             var originalBackedUp = false

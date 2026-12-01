@@ -25,12 +25,23 @@ internal class IndonesianLanguagePackManager(
     }
 
     @Volatile
-    var status: IndonesianLanguagePackStatus = if (isInstalled(appContext)) {
+    private var localStatus: IndonesianLanguagePackStatus = if (isInstalled(appContext)) {
         IndonesianLanguagePackStatus.INSTALLED
+    } else if (LanguagePackDownloadStore.isActive(appContext, PACK_ID)) {
+        IndonesianLanguagePackStatus.DOWNLOADING
+    } else if (LanguagePackDownloadStore.isFailed(appContext, PACK_ID)) {
+        IndonesianLanguagePackStatus.FAILED
     } else {
         IndonesianLanguagePackStatus.NOT_DOWNLOADED
     }
-        private set
+
+    var status: IndonesianLanguagePackStatus
+        get() = when {
+            localStatus == IndonesianLanguagePackStatus.DOWNLOADING && LanguagePackDownloadStore.read(appContext, PACK_ID)?.stage == LanguagePackDownloadStage.COMPLETE -> IndonesianLanguagePackStatus.INSTALLED
+            localStatus == IndonesianLanguagePackStatus.DOWNLOADING && LanguagePackDownloadStore.isFailed(appContext, PACK_ID) -> IndonesianLanguagePackStatus.FAILED
+            else -> localStatus
+        }
+        private set(value) { localStatus = value }
 
     @Synchronized
     fun download() {
@@ -40,15 +51,15 @@ internal class IndonesianLanguagePackManager(
             return
         }
         publish(IndonesianLanguagePackStatus.DOWNLOADING)
-        executor.execute {
-            val result = runCatching {
-                downloadAndInstall(LanguagePackUpdateIndex.fetch(PACK_ID))
-            }
-            publish(if (result.isSuccess) IndonesianLanguagePackStatus.INSTALLED else IndonesianLanguagePackStatus.FAILED)
-        }
+        if (!LanguagePackDownloadWorker.enqueue(appContext, PACK_ID)) publish(IndonesianLanguagePackStatus.FAILED)
     }
 
     /** Runs from the connected-network update worker and leaves the installed language active. */
+    internal fun downloadForWorker(reporter: LanguagePackDownloadReporter) {
+        downloadAndInstall(LanguagePackUpdateIndex.fetch(PACK_ID), reporter)
+        publish(IndonesianLanguagePackStatus.INSTALLED)
+    }
+
     fun updateInstalledPackIfNeeded(): Boolean = synchronized(installLock) {
         if (status == IndonesianLanguagePackStatus.DELETING || !isInstalled(appContext)) return@synchronized false
         val release = runCatching { LanguagePackUpdateIndex.fetch(PACK_ID) }.getOrNull() ?: return@synchronized false
@@ -81,6 +92,7 @@ internal class IndonesianLanguagePackManager(
                 invalidateValidationCache()
                 deleted
             }
+            if (removed) LanguagePackDownloadStore.clear(appContext, PACK_ID)
             val nextStatus = when {
                 removed -> IndonesianLanguagePackStatus.NOT_DOWNLOADED
                 isInstalled(appContext) -> IndonesianLanguagePackStatus.INSTALLED
@@ -102,7 +114,7 @@ internal class IndonesianLanguagePackManager(
         onStatusChanged(next)
     }
 
-    private fun downloadAndInstall(release: LanguagePackRelease) = synchronized(installLock) {
+    private fun downloadAndInstall(release: LanguagePackRelease, reporter: LanguagePackDownloadReporter = LanguagePackDownloadReporter.NONE) = synchronized(installLock) {
         val parent = installDirectory(appContext).parentFile ?: throw IOException("No private storage directory")
         if (!parent.exists() && !parent.mkdirs()) throw IOException("Could not create private storage directory")
         val archiveFile = File(parent, "indonesian-pack-download.tmp")
@@ -119,27 +131,38 @@ internal class IndonesianLanguagePackManager(
             try {
                 connection.connect()
                 if (connection.responseCode !in 200..299) throw IOException("Indonesian pack download failed")
-                if (connection.contentLengthLong > IndonesianLanguagePackPolicy.MAX_ARCHIVE_BYTES) throw IOException("Indonesian pack is too large")
+                reporter.onStage(LanguagePackDownloadStage.DOWNLOADING)
+                val expectedArchiveBytes = release.archiveBytes
+                val contentLength = connection.contentLengthLong
+                LanguagePackArchiveSizePolicy.validateDeclaration(
+                    expectedArchiveBytes, contentLength, IndonesianLanguagePackPolicy.MAX_ARCHIVE_BYTES, "Indonesian",
+                )
+                var total = 0L
                 connection.inputStream.use { input ->
                     FileOutputStream(archiveFile).use { output ->
                         val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-                        var total = 0L
                         while (true) {
                             val count = input.read(buffer)
                             if (count < 0) break
                             total += count
+                            LanguagePackArchiveSizePolicy.validateNotTooLong(total, expectedArchiveBytes, "Indonesian")
+                            reporter.onTransfer(total, expectedArchiveBytes)
                             if (total > IndonesianLanguagePackPolicy.MAX_ARCHIVE_BYTES) throw IOException("Indonesian pack is too large")
                             output.write(buffer, 0, count)
                         }
                     }
                 }
+                LanguagePackArchiveSizePolicy.validateDownloaded(total, expectedArchiveBytes, "Indonesian")
             } finally {
                 connection.disconnect()
             }
+            reporter.onStage(LanguagePackDownloadStage.VERIFYING)
             if (LanguagePackManifestPolicy.sha256(archiveFile.readBytes()) != release.archiveSha256) {
                 throw IOException("Indonesian pack archive checksum mismatch")
             }
+            reporter.onStage(LanguagePackDownloadStage.EXTRACTING)
             extractAndVerify(archiveFile, staging, release)
+            reporter.onStage(LanguagePackDownloadStage.INSTALLING)
             val destination = installDirectory(appContext)
             val backup = File(parent, "indonesian-pack-backup-${System.nanoTime()}")
             var originalBackedUp = false

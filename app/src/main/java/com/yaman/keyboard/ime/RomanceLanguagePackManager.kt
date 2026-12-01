@@ -34,12 +34,23 @@ internal class RomanceLanguagePackManager(
     }
 
     @Volatile
-    var status: RomanceLanguagePackStatus = if (isInstalled(appContext, language)) {
+    private var localStatus: RomanceLanguagePackStatus = if (isInstalled(appContext, language)) {
         RomanceLanguagePackStatus.INSTALLED
+    } else if (LanguagePackDownloadStore.isActive(appContext, id)) {
+        RomanceLanguagePackStatus.DOWNLOADING
+    } else if (LanguagePackDownloadStore.isFailed(appContext, id)) {
+        RomanceLanguagePackStatus.FAILED
     } else {
         RomanceLanguagePackStatus.NOT_DOWNLOADED
     }
-        private set
+
+    var status: RomanceLanguagePackStatus
+        get() = when {
+            localStatus == RomanceLanguagePackStatus.DOWNLOADING && LanguagePackDownloadStore.read(appContext, id)?.stage == LanguagePackDownloadStage.COMPLETE -> RomanceLanguagePackStatus.INSTALLED
+            localStatus == RomanceLanguagePackStatus.DOWNLOADING && LanguagePackDownloadStore.isFailed(appContext, id) -> RomanceLanguagePackStatus.FAILED
+            else -> localStatus
+        }
+        private set(value) { localStatus = value }
 
     @Synchronized
     fun download() {
@@ -49,13 +60,15 @@ internal class RomanceLanguagePackManager(
             return
         }
         publish(RomanceLanguagePackStatus.DOWNLOADING)
-        executor.execute {
-            val result = runCatching { downloadAndInstall(LanguagePackUpdateIndex.fetch(id)) }
-            publish(if (result.isSuccess) RomanceLanguagePackStatus.INSTALLED else RomanceLanguagePackStatus.FAILED)
-        }
+        if (!LanguagePackDownloadWorker.enqueue(appContext, id)) publish(RomanceLanguagePackStatus.FAILED)
     }
 
     /** Updates an already-installed pack; a background update never downloads an uninstalled language. */
+    internal fun downloadForWorker(reporter: LanguagePackDownloadReporter) {
+        downloadAndInstall(LanguagePackUpdateIndex.fetch(id), reporter)
+        publish(RomanceLanguagePackStatus.INSTALLED)
+    }
+
     fun updateInstalledPackIfNeeded(): Boolean = synchronized(installLock) {
         if (status == RomanceLanguagePackStatus.DELETING || !isInstalled(appContext, language)) return@synchronized false
         val release = runCatching { LanguagePackUpdateIndex.fetch(id) }.getOrNull() ?: return@synchronized false
@@ -84,6 +97,7 @@ internal class RomanceLanguagePackManager(
                 invalidateValidationCache(language)
                 deleted
             }
+            if (removed) LanguagePackDownloadStore.clear(appContext, id)
             val nextStatus = when {
                 removed -> RomanceLanguagePackStatus.NOT_DOWNLOADED
                 isInstalled(appContext, language) -> RomanceLanguagePackStatus.INSTALLED
@@ -105,7 +119,7 @@ internal class RomanceLanguagePackManager(
         onStatusChanged(next)
     }
 
-    private fun downloadAndInstall(release: LanguagePackRelease) = synchronized(installLock) {
+    private fun downloadAndInstall(release: LanguagePackRelease, reporter: LanguagePackDownloadReporter = LanguagePackDownloadReporter.NONE) = synchronized(installLock) {
         val parent = installDirectory(appContext, language).parentFile
             ?: throw IOException("No private storage directory")
         if (!parent.exists() && !parent.mkdirs()) throw IOException("Could not create private storage directory")
@@ -123,27 +137,36 @@ internal class RomanceLanguagePackManager(
             try {
                 connection.connect()
                 if (connection.responseCode !in 200..299) throw IOException("$id pack download failed")
-                if (connection.contentLengthLong > RomanceLanguagePackPolicy.MAX_ARCHIVE_BYTES) {
-                    throw IOException("$id pack archive is too large")
-                }
+                reporter.onStage(LanguagePackDownloadStage.DOWNLOADING)
+                val expectedArchiveBytes = release.archiveBytes
+                val contentLength = connection.contentLengthLong
+                LanguagePackArchiveSizePolicy.validateDeclaration(
+                    expectedArchiveBytes, contentLength, RomanceLanguagePackPolicy.MAX_ARCHIVE_BYTES, id,
+                )
+                var total = 0L
                 connection.inputStream.use { input ->
                     FileOutputStream(archiveFile).use { output ->
                         val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-                        var total = 0L
                         while (true) {
                             val count = input.read(buffer)
                             if (count < 0) break
                             total += count
+                            LanguagePackArchiveSizePolicy.validateNotTooLong(total, expectedArchiveBytes, id)
+                            reporter.onTransfer(total, expectedArchiveBytes)
                             if (total > RomanceLanguagePackPolicy.MAX_ARCHIVE_BYTES) throw IOException("$id pack archive is too large")
                             output.write(buffer, 0, count)
                         }
                     }
                 }
+                LanguagePackArchiveSizePolicy.validateDownloaded(total, expectedArchiveBytes, id)
             } finally {
                 connection.disconnect()
             }
+            reporter.onStage(LanguagePackDownloadStage.VERIFYING)
             if (sha256File(archiveFile) != release.archiveSha256) throw IOException("$id pack archive checksum mismatch")
+            reporter.onStage(LanguagePackDownloadStage.EXTRACTING)
             extractAndVerify(archiveFile, staging, release)
+            reporter.onStage(LanguagePackDownloadStage.INSTALLING)
             atomicallyInstall(staging, parent)
         } finally {
             archiveFile.delete()
@@ -389,6 +412,7 @@ internal class RomanceLanguagePackManager(
             val release = LanguagePackRelease(
                 archiveSha256 = sha256File(archive),
                 manifestSha256 = LanguagePackManifestPolicy.sha256(manifestBytes),
+                archiveBytes = archive.length(),
             )
             val manager = RomanceLanguagePackManager(context, language) {}
             val staging = File(parent, "${RomanceLanguagePackPolicy.packId(language)}-pack-test-stage-${System.nanoTime()}")

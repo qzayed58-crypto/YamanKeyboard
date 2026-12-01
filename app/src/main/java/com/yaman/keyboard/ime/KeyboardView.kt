@@ -30,6 +30,7 @@ class KeyboardView(context: android.content.Context) : View(context) {
         fun onKey(action: KeyAction)
         fun pinyinToneVariantsFor(base: String): List<String> = pinyinToneVariants(base)
         fun pinyinToneVariantsForCurrentInput(): List<String> = emptyList()
+        fun onPinyinToneSelected(index: Int) {}
         fun onKeyLongPress(action: KeyAction, behavior: KeyLongPressAction)
         fun onKeyLongPressEnded(action: KeyAction, behavior: KeyLongPressAction, cancelled: Boolean) {}
         fun onLetterLongPress(letter: String, variants: List<String>, centerXInWindow: Int, topInWindow: Int)
@@ -563,11 +564,10 @@ class KeyboardView(context: android.content.Context) : View(context) {
             MotionEvent.ACTION_UP -> {
                 if (pinyinToneTouchActive) {
                     val index = pinyinTonePopupItemAt(e.x, e.y)
-                    val tone = index?.let(pinyinTonePopupItems::getOrNull)
                     pinyinToneTouchActive = false
                     pinyinTonePressedIndex = null
                     pinyinTonePopupItems = emptyList()
-                    if (tone != null) listener?.onKey(KeyAction.Text(tone))
+                    if (index != null) listener?.onPinyinToneSelected(index)
                     invalidate()
                     return true
                 }
@@ -602,7 +602,7 @@ class KeyboardView(context: android.content.Context) : View(context) {
                 else if (p != null && p.key.action != KeyAction.Backspace && !repeating && !longPressHandled) {
                     if (isChinesePinyinTonePickerKey(layout.id, p.key.action)) {
                         val variants = listener?.pinyinToneVariantsForCurrentInput().orEmpty()
-                        if (variants.size == 4) showPinyinTonePopup(variants, p.rect)
+                        showPinyinTonePopup(pinyinTonePickerOptions(variants), p.rect)
                     } else listener?.onKey(p.key.action)
                 }
                 finishActiveLongPress(cancelled = switchLanguage)

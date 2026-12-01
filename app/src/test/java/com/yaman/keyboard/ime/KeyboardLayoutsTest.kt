@@ -87,6 +87,23 @@ class KeyboardLayoutsTest {
         ('a'..'z').forEach { assertTrue("missing $it", it.toString() in present) }
     }
 
+    @Test fun englishHasNoGeneratedAccentOptionsAndOtherLatinLayoutsKeepTheirs() {
+        val englishLetters = KeyboardLayouts.english.keys().filter { key ->
+            val text = (key.action as? KeyAction.Text)?.text
+            text?.length == 1 && text[0] in 'a'..'z'
+        }
+        assertEquals(26, englishLetters.size)
+        assertTrue(englishLetters.all { it.popup.isEmpty() })
+        fun iPopup(layout: KeyboardLayout) = layout.keys()
+            .single { (it.action as? KeyAction.Text)?.text == "i" }
+            .popup
+        val iAccents = listOf("ì", "í", "î", "ï")
+        assertEquals(iAccents, iPopup(KeyboardLayouts.indonesian))
+        assertEquals(iAccents, iPopup(KeyboardLayouts.french))
+        assertEquals(iAccents, iPopup(KeyboardLayouts.spanish))
+        assertEquals("I agree.", LetterShortcutDefaults.phrase("en", "i"))
+    }
+
     @Test fun arabicDigitsAvailableOnNumberRow() {
         val one = KeyboardLayouts.arabic.rows[0].first { (it.action as KeyAction.Text).text == "1" }
         assertEquals(listOf("١"), one.popup)
@@ -140,12 +157,14 @@ class KeyboardLayoutsTest {
         assertTrue("." in KeyboardLayouts.symbols.texts())
     }
 
-    @Test fun chineseToneKeyReplacesDotAndKeepsChinesePunctuationOnLongPress() {
+    @Test fun chineseToneKeyShowsFourMarksAndKeepsChinesePunctuationOnCommaLongPress() {
         val tone = KeyboardLayouts.chinese.keys().single { (it.action as? KeyAction.Text)?.text == "ǎ" }
-        assertEquals("ǎ", tone.label)
-        assertEquals(listOf("。", "、", "，", "！", "？"), tone.popup)
+        assertEquals("ˉˊˇˋ", tone.label)
+        assertTrue(tone.popup.isEmpty())
         assertTrue(isChinesePinyinTonePickerKey(KeyboardLayouts.chinese.id, tone.action))
         assertFalse(isChinesePinyinTonePickerKey(KeyboardLayouts.chinese.id, KeyAction.Text(".")))
+        val comma = KeyboardLayouts.chinese.keys().single { (it.action as? KeyAction.Text)?.text == "," }
+        assertEquals(listOf("。", "、", "，", "！", "？"), comma.popup)
         assertFalse("." in KeyboardLayouts.chinese.texts())
     }
 

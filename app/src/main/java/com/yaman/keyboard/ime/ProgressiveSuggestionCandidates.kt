@@ -16,14 +16,22 @@ internal class ProgressiveSuggestionCandidates {
         matchesPrefix: (candidate: String, prefix: String) -> Boolean,
         rank: (candidate: String, prefix: String) -> Int = { _, _ -> 0 },
     ): List<String> {
-        if (!LanguagePackActivationPolicy.isOptionalLanguage(language) || prefix.isEmpty()) {
+        if (!LanguagePackActivationPolicy.isOptionalLanguage(language)) {
             reset()
+            return candidates.take(maxSuggestions.coerceAtLeast(0))
+        }
+
+        if (prefix.isEmpty()) {
+            previousLanguage = language
+            previousContext = context
+            previousPrefix = ""
+            previousCandidates = candidates
             return candidates.take(maxSuggestions.coerceAtLeast(0))
         }
 
         val normalizedPrefix = normalizeSuggestionText(prefix, language)
         val continuesPreviousInput = previousLanguage == language &&
-            previousContext == context && previousPrefix.isNotEmpty() &&
+            previousContext == context &&
             normalizedPrefix.startsWith(previousPrefix)
         val retained = if (continuesPreviousInput) {
             previousCandidates.filter { matchesPrefix(it, prefix) }

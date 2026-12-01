@@ -16,16 +16,16 @@ class SuggestionEngine private constructor(
     private val arabicDialectSuggestions: ArabicDialectSuggestions = ArabicDialectSuggestions.empty(),
     arabicCorpusWords: List<String> = emptyList(),
     private val arabicNovelWords: NovelArabicWordShardRepository? = null,
-    private val turkishWords: List<String> = emptyList(),
-    private val indonesianWords: List<String> = emptyList(),
-    private val chinesePinyinRecords: List<ChinesePinyinRecord> = emptyList(),
-    private val koreanWords: List<String> = emptyList(),
-    private val japaneseReadingRecords: List<JapaneseReadingRecord> = emptyList(),
-    private val frenchWords: List<String> = emptyList(),
-    private val spanishWords: List<String> = emptyList(),
-    private val frenchDictionary: RomanceSuggestionDictionary? = null,
-    private val spanishDictionary: RomanceSuggestionDictionary? = null,
-    private val chinesePinyinPackDataAvailable: Boolean = chinesePinyinRecords.isNotEmpty(),
+    @Volatile private var turkishWords: List<String> = emptyList(),
+    @Volatile private var indonesianWords: List<String> = emptyList(),
+    @Volatile private var chinesePinyinRecords: List<ChinesePinyinRecord> = emptyList(),
+    @Volatile private var koreanWords: List<String> = emptyList(),
+    @Volatile private var japaneseReadingRecords: List<JapaneseReadingRecord> = emptyList(),
+    @Volatile private var frenchWords: List<String> = emptyList(),
+    @Volatile private var spanishWords: List<String> = emptyList(),
+    @Volatile private var frenchDictionary: RomanceSuggestionDictionary? = null,
+    @Volatile private var spanishDictionary: RomanceSuggestionDictionary? = null,
+    @Volatile private var chinesePinyinPackDataAvailable: Boolean = chinesePinyinRecords.isNotEmpty(),
 ) {
     // Build static corpus indexes once, while the IME loads this engine on its background executor.
     private val englishNextWordsByContext = indexDirectContextCandidates(englishNextWords, Lang.EN)
@@ -34,13 +34,13 @@ class SuggestionEngine private constructor(
     private val englishWordsByPrefix = indexWordsByPrefix(englishWords, Lang.EN)
     private val arabicWordsByPrefix = indexWordsByPrefix(arabicWords, Lang.AR)
     private val arabicCorpusWordsByPrefix = indexWordsByPrefix(arabicCorpusWords, Lang.AR)
-    private val turkishWordsByPrefix = indexWordsByPrefix(turkishWords, Lang.TR)
-    private val indonesianWordsByPrefix = indexWordsByPrefix(indonesianWords, Lang.ID)
-    private val koreanWordsByPrefix = indexWordsByPrefix(koreanWords, Lang.KO)
-    private val frenchWordsByPrefix = indexWordsByPrefix(frenchWords, Lang.FR)
-    private val spanishWordsByPrefix = indexWordsByPrefix(spanishWords, Lang.ES)
-    private val chinesePinyinIndex = chinesePinyinRecords.takeIf { it.isNotEmpty() }?.let(::ChinesePinyinIndex)
-    private val japaneseSuggestionIndex = japaneseReadingRecords.takeIf { it.isNotEmpty() }?.let(::JapaneseSuggestionIndex)
+    @Volatile private var turkishWordsByPrefix = indexWordsByPrefix(turkishWords, Lang.TR)
+    @Volatile private var indonesianWordsByPrefix = indexWordsByPrefix(indonesianWords, Lang.ID)
+    @Volatile private var koreanWordsByPrefix = indexWordsByPrefix(koreanWords, Lang.KO)
+    @Volatile private var frenchWordsByPrefix = indexWordsByPrefix(frenchWords, Lang.FR)
+    @Volatile private var spanishWordsByPrefix = indexWordsByPrefix(spanishWords, Lang.ES)
+    @Volatile private var chinesePinyinIndex = chinesePinyinRecords.takeIf { it.isNotEmpty() }?.let(::ChinesePinyinIndex)
+    @Volatile private var japaneseSuggestionIndex = japaneseReadingRecords.takeIf { it.isNotEmpty() }?.let(::JapaneseSuggestionIndex)
 
     fun suggest(
         prefix: String,
@@ -138,6 +138,28 @@ class SuggestionEngine private constructor(
         Lang.FR -> frenchDictionary != null || frenchWords.isNotEmpty()
         Lang.ES -> spanishDictionary != null || spanishWords.isNotEmpty()
         else -> false
+    }
+
+    /** Installs already-built optional indexes while retaining this engine's full Arabic corpus. */
+    @Synchronized
+    internal fun installOptionalLanguageSuggestionsFrom(source: SuggestionEngine) {
+        turkishWords = source.turkishWords
+        indonesianWords = source.indonesianWords
+        chinesePinyinRecords = source.chinesePinyinRecords
+        koreanWords = source.koreanWords
+        japaneseReadingRecords = source.japaneseReadingRecords
+        frenchWords = source.frenchWords
+        spanishWords = source.spanishWords
+        frenchDictionary = source.frenchDictionary
+        spanishDictionary = source.spanishDictionary
+        chinesePinyinPackDataAvailable = source.chinesePinyinPackDataAvailable
+        turkishWordsByPrefix = source.turkishWordsByPrefix
+        indonesianWordsByPrefix = source.indonesianWordsByPrefix
+        koreanWordsByPrefix = source.koreanWordsByPrefix
+        frenchWordsByPrefix = source.frenchWordsByPrefix
+        spanishWordsByPrefix = source.spanishWordsByPrefix
+        chinesePinyinIndex = source.chinesePinyinIndex
+        japaneseSuggestionIndex = source.japaneseSuggestionIndex
     }
 
     private fun suggestLanguage(
@@ -345,13 +367,12 @@ class SuggestionEngine private constructor(
         // Direct continuations and prefix-matched personal words keep their ranks; the
         // dictionary only fills any remaining slots, including after a completed word.
         if (ordered.size < limit) {
-            val indexedDictionary = when {
-                language == Lang.FR && frenchDictionary != null -> frenchDictionary.candidatesForPrefix(
-                    prefixKey, maxOf(64, (limit - ordered.size) * 16),
-                )
-                language == Lang.ES && spanishDictionary != null -> spanishDictionary.candidatesForPrefix(
-                    prefixKey, maxOf(64, (limit - ordered.size) * 16),
-                )
+            val dictionaryLimit = maxOf(64, (limit - ordered.size) * 16)
+            val indexedDictionary = when (language) {
+                Lang.FR -> frenchDictionary?.candidatesForPrefix(prefixKey, dictionaryLimit)
+                    ?: wordsForPrefix(dictionaryWords, dictionaryIndex, prefixKey, language)
+                Lang.ES -> spanishDictionary?.candidatesForPrefix(prefixKey, dictionaryLimit)
+                    ?: wordsForPrefix(dictionaryWords, dictionaryIndex, prefixKey, language)
                 else -> wordsForPrefix(dictionaryWords, dictionaryIndex, prefixKey, language)
             }
             addAll(indexedDictionary)
@@ -388,34 +409,93 @@ class SuggestionEngine private constructor(
             ChinesePinyinRecord("你们", "ni3 men5"), ChinesePinyinRecord("我们", "wo3 men5"),
         )
 
+        private val initialJapaneseReadings = listOf(
+            JapaneseReadingRecord("こんにちは", "こんにちは"), JapaneseReadingRecord("わたし", "私"),
+            JapaneseReadingRecord("あなた", "あなた"), JapaneseReadingRecord("はい", "はい"),
+            JapaneseReadingRecord("ありがとう", "ありがとう"), JapaneseReadingRecord("きょう", "今日"),
+            JapaneseReadingRecord("これ", "これ"), JapaneseReadingRecord("にほん", "日本"),
+            JapaneseReadingRecord("ここ", "ここ"), JapaneseReadingRecord("こんや", "今夜"),
+            JapaneseReadingRecord("こんしゅう", "今週"), JapaneseReadingRecord("こんげつ", "今月"),
+            JapaneseReadingRecord("ことし", "今年"), JapaneseReadingRecord("こうえん", "公園"),
+        )
+
         private fun initialOptionalWords(language: Lang): List<String> = when (language) {
             Lang.TR -> listOf(
                 "merhaba", "ben", "sen", "evet", "hayır", "nasılsın", "lütfen", "tamam",
                 "merak", "merkez", "mavi", "mutlu", "mümkün", "müzik", "mahalle", "makine", "millet", "mutluluk",
+                "ama", "adam", "ad", "almak", "açık", "aile", "zaman", "zor",
             )
             Lang.ID -> listOf(
                 "saya", "kamu", "yang", "dan", "tidak", "ini", "apa", "bisa",
                 "makan", "makanan", "malam", "main", "mata", "mereka", "mau", "mudah",
+                "ada", "akan", "aku", "anak", "air", "atau", "orang", "rumah",
             )
-            Lang.ZH -> listOf("你", "我", "他", "是", "好", "的", "有", "不")
+            Lang.ZH -> listOf("你", "我", "他", "是", "好", "的", "有", "不", "啊", "爱", "安")
             Lang.KO -> listOf(
                 "안녕하세요", "저", "우리", "네", "감사합니다", "좋아요", "오늘", "사랑",
-                "안녕", "안내", "안전", "안심", "안경",
+                "안녕", "안내", "안전", "안심", "안경", "가다", "고맙습니다", "학교",
             )
-            Lang.JA -> listOf("こんにちは", "私", "あなた", "はい", "ありがとう", "今日", "これ", "日本")
+            Lang.JA -> listOf("こんにちは", "私", "あなた", "はい", "ありがとう", "今日", "これ", "日本", "あ", "あい", "青")
             Lang.FR -> listOf(
                 "bonjour", "je", "vous", "oui", "merci", "comment", "bien", "aujourd'hui",
-                "bon", "bonsoir", "beaucoup", "bienvenue",
+                "bon", "bonsoir", "beaucoup", "bienvenue", "aimer", "avec", "avoir", "aller",
+                "beau", "bonheur",
             )
             Lang.ES -> listOf(
                 "hola", "yo", "usted", "sí", "gracias", "cómo", "bien", "hoy",
-                "hacer", "hasta", "hablar", "hombre",
+                "hacer", "hasta", "hablar", "hombre", "año", "agua", "amigo", "ahora",
+                "hermano", "hora",
             )
             else -> emptyList()
         }
 
+        private val initialOptionalSuggestionEngine: SuggestionEngine by lazy {
+            SuggestionEngine(
+                englishWords = emptyList(),
+                englishNextWords = emptyMap(),
+                arabicWords = emptyList(),
+                arabicNextWords = emptyMap(),
+                turkishWords = initialOptionalWords(Lang.TR),
+                indonesianWords = initialOptionalWords(Lang.ID),
+                chinesePinyinRecords = commonChinesePinyinRecords + listOf(
+                    ChinesePinyinRecord("啊", "a1"), ChinesePinyinRecord("爱", "ai4"),
+                    ChinesePinyinRecord("安", "an1"),
+                    ChinesePinyinRecord("泥", "ni2"), ChinesePinyinRecord("拟", "ni3"),
+                    ChinesePinyinRecord("尼", "ni2"), ChinesePinyinRecord("妮", "ni1"),
+                    ChinesePinyinRecord("逆", "ni4"), ChinesePinyinRecord("倪", "ni2"),
+                ),
+                koreanWords = initialOptionalWords(Lang.KO),
+                japaneseReadingRecords = initialJapaneseReadings,
+                frenchWords = initialOptionalWords(Lang.FR),
+                spanishWords = initialOptionalWords(Lang.ES),
+            )
+        }
+
         internal fun initialOptionalSuggestions(language: Lang, maxSuggestions: Int = 4): List<String> =
             initialOptionalWords(language).take(maxSuggestions.coerceIn(0, 7))
+
+        internal fun initialOptionalCandidatePool(language: Lang): List<String> = initialOptionalWords(language)
+
+        internal fun initialOptionalSuggestionsForPrefix(
+            language: Lang,
+            prefix: String,
+            maxSuggestions: Int,
+        ): List<String> = initialOptionalSuggestionEngine.suggest(
+            prefix = prefix,
+            beforeWord = "",
+            enabled = false,
+            language = language,
+            maxSuggestions = maxSuggestions,
+        )
+
+        internal fun initialOptionalCandidateMatches(language: Lang, candidate: String, prefix: String): Boolean = when (language) {
+            Lang.ZH -> initialOptionalSuggestionEngine.chinesePinyinMatchesSuggestion(candidate, prefix)
+            Lang.JA -> initialOptionalSuggestionEngine.japaneseReadingMatches(candidate, prefix)
+            else -> normalizeSuggestionText(candidate, language).startsWith(normalizeSuggestionText(prefix, language))
+        }
+
+        internal fun isExactInitialChineseSyllable(candidate: String, prefix: String): Boolean =
+            initialOptionalSuggestionEngine.isExactChinesePinyinSyllable(candidate, prefix)
 
         internal fun forLanguage(
             language: Lang,

@@ -185,9 +185,11 @@ class ChinesePinyinIndexTest {
         assertFalse(isChinesePinyinTonePickerKey("zh", KeyAction.Text("a")))
         assertEquals(emptyList<String>(), pinyinToneVariantsAtCursor(""))
         assertEquals(emptyList<String>(), pinyinToneVariantsAtCursor("你好 "))
+        assertEquals(listOf("ˉ", "ˊ", "ˇ", "ˋ"), pinyinTonePickerOptions(emptyList()))
 
         val options = pinyinToneVariantsAtCursor("ma")
         assertEquals(listOf("ā", "á", "ǎ", "à"), options)
+        assertEquals(options, pinyinTonePickerOptions(options))
         val replacement = replacePinyinToneAtCursor("ma", 2, 2, options[2])!!
         assertEquals("mǎ", replacement.text)
         assertEquals(listOf("马", "马上"), index.suggest(replacement.text, maxSuggestions = 7))

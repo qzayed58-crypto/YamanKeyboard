@@ -26,12 +26,23 @@ internal class ChineseLanguagePackManager(
     }
 
     @Volatile
-    var status: ChineseLanguagePackStatus = if (isInstalled(appContext)) {
+    private var localStatus: ChineseLanguagePackStatus = if (isInstalled(appContext)) {
         ChineseLanguagePackStatus.INSTALLED
+    } else if (LanguagePackDownloadStore.isActive(appContext, PACK_ID)) {
+        ChineseLanguagePackStatus.DOWNLOADING
+    } else if (LanguagePackDownloadStore.isFailed(appContext, PACK_ID)) {
+        ChineseLanguagePackStatus.FAILED
     } else {
         ChineseLanguagePackStatus.NOT_DOWNLOADED
     }
-        private set
+
+    var status: ChineseLanguagePackStatus
+        get() = when {
+            localStatus == ChineseLanguagePackStatus.DOWNLOADING && LanguagePackDownloadStore.read(appContext, PACK_ID)?.stage == LanguagePackDownloadStage.COMPLETE -> ChineseLanguagePackStatus.INSTALLED
+            localStatus == ChineseLanguagePackStatus.DOWNLOADING && LanguagePackDownloadStore.isFailed(appContext, PACK_ID) -> ChineseLanguagePackStatus.FAILED
+            else -> localStatus
+        }
+        private set(value) { localStatus = value }
 
     @Synchronized
     fun download() {
@@ -41,13 +52,15 @@ internal class ChineseLanguagePackManager(
             return
         }
         publish(ChineseLanguagePackStatus.DOWNLOADING)
-        executor.execute {
-            val result = runCatching { downloadAndInstall(LanguagePackUpdateIndex.fetch(PACK_ID)) }
-            publish(if (result.isSuccess) ChineseLanguagePackStatus.INSTALLED else ChineseLanguagePackStatus.FAILED)
-        }
+        if (!LanguagePackDownloadWorker.enqueue(appContext, PACK_ID)) publish(ChineseLanguagePackStatus.FAILED)
     }
 
     /** Called by the connected-network update worker; does not activate the language. */
+    internal fun downloadForWorker(reporter: LanguagePackDownloadReporter) {
+        downloadAndInstall(LanguagePackUpdateIndex.fetch(PACK_ID), reporter)
+        publish(ChineseLanguagePackStatus.INSTALLED)
+    }
+
     fun updateInstalledPackIfNeeded(): Boolean = synchronized(installLock) {
         if (status == ChineseLanguagePackStatus.DELETING || !isInstalled(appContext)) return@synchronized false
         val release = runCatching { LanguagePackUpdateIndex.fetch(PACK_ID) }.getOrNull() ?: return@synchronized false
@@ -79,6 +92,7 @@ internal class ChineseLanguagePackManager(
                 invalidateValidationCache()
                 deleted
             }
+            if (removed) LanguagePackDownloadStore.clear(appContext, PACK_ID)
             val nextStatus = when {
                 removed -> ChineseLanguagePackStatus.NOT_DOWNLOADED
                 isInstalled(appContext) -> ChineseLanguagePackStatus.INSTALLED
@@ -100,7 +114,7 @@ internal class ChineseLanguagePackManager(
         onStatusChanged(next)
     }
 
-    private fun downloadAndInstall(release: LanguagePackRelease) = synchronized(installLock) {
+    private fun downloadAndInstall(release: LanguagePackRelease, reporter: LanguagePackDownloadReporter = LanguagePackDownloadReporter.NONE) = synchronized(installLock) {
         val parent = installDirectory(appContext).parentFile ?: throw IOException("No private storage directory")
         if (!parent.exists() && !parent.mkdirs()) throw IOException("Could not create private storage directory")
         val archiveFile = File(parent, "chinese-pack-download.tmp")
@@ -117,27 +131,38 @@ internal class ChineseLanguagePackManager(
             try {
                 connection.connect()
                 if (connection.responseCode !in 200..299) throw IOException("Chinese pack download failed")
-                if (connection.contentLengthLong > ChineseLanguagePackPolicy.MAX_ARCHIVE_BYTES) throw IOException("Chinese pack is too large")
+                reporter.onStage(LanguagePackDownloadStage.DOWNLOADING)
+                val expectedArchiveBytes = release.archiveBytes
+                val contentLength = connection.contentLengthLong
+                LanguagePackArchiveSizePolicy.validateDeclaration(
+                    expectedArchiveBytes, contentLength, ChineseLanguagePackPolicy.MAX_ARCHIVE_BYTES, "Chinese",
+                )
+                var total = 0L
                 connection.inputStream.use { input ->
                     FileOutputStream(archiveFile).use { output ->
                         val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-                        var total = 0L
                         while (true) {
                             val count = input.read(buffer)
                             if (count < 0) break
                             total += count
+                            LanguagePackArchiveSizePolicy.validateNotTooLong(total, expectedArchiveBytes, "Chinese")
+                            reporter.onTransfer(total, expectedArchiveBytes)
                             if (total > ChineseLanguagePackPolicy.MAX_ARCHIVE_BYTES) throw IOException("Chinese pack is too large")
                             output.write(buffer, 0, count)
                         }
                     }
                 }
+                LanguagePackArchiveSizePolicy.validateDownloaded(total, expectedArchiveBytes, "Chinese")
             } finally {
                 connection.disconnect()
             }
+            reporter.onStage(LanguagePackDownloadStage.VERIFYING)
             if (ChineseLanguagePackPolicy.sha256(archiveFile.readBytes()) != release.archiveSha256) {
                 throw IOException("Chinese pack archive checksum mismatch")
             }
+            reporter.onStage(LanguagePackDownloadStage.EXTRACTING)
             extractAndVerify(archiveFile, staging, release)
+            reporter.onStage(LanguagePackDownloadStage.INSTALLING)
             val destination = installDirectory(appContext)
             val backup = File(parent, "chinese-pack-backup-${System.nanoTime()}")
             var originalBackedUp = false

@@ -592,6 +592,11 @@ internal fun pinyinToneVariants(base: String): List<String> = when (base.lowerca
     else -> emptyList()
 }
 
+internal val PINYIN_TONE_MARKS = listOf("ˉ", "ˊ", "ˇ", "ˋ")
+
+internal fun pinyinTonePickerOptions(currentVariants: List<String>): List<String> =
+    currentVariants.takeIf { it.size == 4 } ?: PINYIN_TONE_MARKS
+
 internal fun pinyinBaseForToneVariant(variant: String): String? = when (variant.lowercase(Locale.ROOT)) {
     "ā", "á", "ǎ", "à" -> "a"
     "ē", "é", "ě", "è" -> "e"

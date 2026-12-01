@@ -25,12 +25,23 @@ internal class KoreanLanguagePackManager(
     }
 
     @Volatile
-    var status: KoreanLanguagePackStatus = if (isInstalled(appContext)) {
+    private var localStatus: KoreanLanguagePackStatus = if (isInstalled(appContext)) {
         KoreanLanguagePackStatus.INSTALLED
+    } else if (LanguagePackDownloadStore.isActive(appContext, KoreanLanguagePackPolicy.PACK_ID)) {
+        KoreanLanguagePackStatus.DOWNLOADING
+    } else if (LanguagePackDownloadStore.isFailed(appContext, KoreanLanguagePackPolicy.PACK_ID)) {
+        KoreanLanguagePackStatus.FAILED
     } else {
         KoreanLanguagePackStatus.NOT_DOWNLOADED
     }
-        private set
+
+    var status: KoreanLanguagePackStatus
+        get() = when {
+            localStatus == KoreanLanguagePackStatus.DOWNLOADING && LanguagePackDownloadStore.read(appContext, KoreanLanguagePackPolicy.PACK_ID)?.stage == LanguagePackDownloadStage.COMPLETE -> KoreanLanguagePackStatus.INSTALLED
+            localStatus == KoreanLanguagePackStatus.DOWNLOADING && LanguagePackDownloadStore.isFailed(appContext, KoreanLanguagePackPolicy.PACK_ID) -> KoreanLanguagePackStatus.FAILED
+            else -> localStatus
+        }
+        private set(value) { localStatus = value }
 
     @Synchronized
     fun download() {
@@ -40,13 +51,15 @@ internal class KoreanLanguagePackManager(
             return
         }
         publish(KoreanLanguagePackStatus.DOWNLOADING)
-        executor.execute {
-            val result = runCatching { downloadAndInstall(LanguagePackUpdateIndex.fetch(KoreanLanguagePackPolicy.PACK_ID)) }
-            publish(if (result.isSuccess) KoreanLanguagePackStatus.INSTALLED else KoreanLanguagePackStatus.FAILED)
-        }
+        if (!LanguagePackDownloadWorker.enqueue(appContext, KoreanLanguagePackPolicy.PACK_ID)) publish(KoreanLanguagePackStatus.FAILED)
     }
 
     /** Updates only an installed pack; downloading never activates Korean. */
+    internal fun downloadForWorker(reporter: LanguagePackDownloadReporter) {
+        downloadAndInstall(LanguagePackUpdateIndex.fetch(KoreanLanguagePackPolicy.PACK_ID), reporter)
+        publish(KoreanLanguagePackStatus.INSTALLED)
+    }
+
     fun updateInstalledPackIfNeeded(): Boolean = synchronized(installLock) {
         if (status == KoreanLanguagePackStatus.DELETING || !isInstalled(appContext)) return@synchronized false
         val release = runCatching { LanguagePackUpdateIndex.fetch(KoreanLanguagePackPolicy.PACK_ID) }.getOrNull()
@@ -76,6 +89,7 @@ internal class KoreanLanguagePackManager(
                 invalidateValidationCache()
                 deleted
             }
+            if (removed) LanguagePackDownloadStore.clear(appContext, KoreanLanguagePackPolicy.PACK_ID)
             val nextStatus = when {
                 removed -> KoreanLanguagePackStatus.NOT_DOWNLOADED
                 isInstalled(appContext) -> KoreanLanguagePackStatus.INSTALLED
@@ -97,7 +111,7 @@ internal class KoreanLanguagePackManager(
         onStatusChanged(next)
     }
 
-    private fun downloadAndInstall(release: LanguagePackRelease) = synchronized(installLock) {
+    private fun downloadAndInstall(release: LanguagePackRelease, reporter: LanguagePackDownloadReporter = LanguagePackDownloadReporter.NONE) = synchronized(installLock) {
         val parent = installDirectory(appContext).parentFile ?: throw IOException("No private storage directory")
         if (!parent.exists() && !parent.mkdirs()) throw IOException("Could not create private storage directory")
         val archiveFile = File(parent, "korean-pack-download.tmp")
@@ -114,28 +128,39 @@ internal class KoreanLanguagePackManager(
             try {
                 connection.connect()
                 if (connection.responseCode !in 200..299) throw IOException("Korean pack download failed")
-                if (connection.contentLengthLong > KoreanLanguagePackPolicy.MAX_ARCHIVE_BYTES) throw IOException("Korean pack is too large")
+                reporter.onStage(LanguagePackDownloadStage.DOWNLOADING)
+                val expectedArchiveBytes = release.archiveBytes
+                val contentLength = connection.contentLengthLong
+                LanguagePackArchiveSizePolicy.validateDeclaration(
+                    expectedArchiveBytes, contentLength, KoreanLanguagePackPolicy.MAX_ARCHIVE_BYTES, "Korean",
+                )
+                var total = 0L
                 connection.inputStream.use { input ->
                     FileOutputStream(archiveFile).use { output ->
                         val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-                        var total = 0L
                         while (true) {
                             val count = input.read(buffer)
                             if (count < 0) break
                             total += count
+                            LanguagePackArchiveSizePolicy.validateNotTooLong(total, expectedArchiveBytes, "Korean")
+                            reporter.onTransfer(total, expectedArchiveBytes)
                             if (total > KoreanLanguagePackPolicy.MAX_ARCHIVE_BYTES) throw IOException("Korean pack is too large")
                             output.write(buffer, 0, count)
                         }
                     }
                 }
+                LanguagePackArchiveSizePolicy.validateDownloaded(total, expectedArchiveBytes, "Korean")
             } finally {
                 connection.disconnect()
             }
+            reporter.onStage(LanguagePackDownloadStage.VERIFYING)
             if (LanguagePackManifestPolicy.sha256(archiveFile.readBytes()) != release.archiveSha256) {
                 throw IOException("Korean pack archive checksum mismatch")
             }
+            reporter.onStage(LanguagePackDownloadStage.EXTRACTING)
             extractAndVerify(archiveFile, staging, release)
 
+            reporter.onStage(LanguagePackDownloadStage.INSTALLING)
             val destination = installDirectory(appContext)
             val backup = File(parent, "korean-pack-backup-${System.nanoTime()}")
             var originalBackedUp = false
