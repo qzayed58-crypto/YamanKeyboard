@@ -114,4 +114,11 @@ internal class JapaneseSuggestionIndex(records: List<JapaneseReadingRecord>) {
             .map(Entry::word)
             .toList()
     }
+
+    fun matchesInput(word: String, input: String): Boolean {
+        val query = JapaneseScriptPolicy.normalizeReading(input)
+        if (!JapaneseScriptPolicy.isHiraganaReading(query)) return false
+        val first = query.substring(0, Character.charCount(query.codePointAt(0)))
+        return byInitial[first].orEmpty().any { it.word == word && it.reading.startsWith(query) }
+    }
 }

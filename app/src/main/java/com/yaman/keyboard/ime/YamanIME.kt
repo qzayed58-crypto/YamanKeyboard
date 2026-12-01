@@ -300,6 +300,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private val learnedRecentNextWords: LinkedHashMap<String, MutableList<String>> get() = learnedRecentNextWordsByLanguage.getValue(lang)
     @Volatile private var arabicDialectSuggestions = ArabicDialectSuggestions.empty()
     @Volatile private var suggestionEngine: SuggestionEngine? = null
+    private val progressiveOptionalSuggestionCandidates = ProgressiveSuggestionCandidates()
     @Volatile private var dialectCorpusReady = false
     private val suggestionEngineLoadExecutor = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "yaman-suggestion-engine-load").apply {
@@ -1801,8 +1802,16 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 ) {
                     requestSpaceDictationPermission()
                 } else {
+                    val enabledLanguagesBefore = if (key == "enabled_keyboard_languages" || key == "default_language") {
+                        prefs.enabledKeyboardLanguages
+                    } else emptyList()
                     KeyboardPreferences.set(this, key, v)
                     if (ImeSyncPolicy.isSyncablePreference(key)) notifySyncDataChanged(key)
+                    if ((key == "enabled_keyboard_languages" || key == "default_language") &&
+                        LanguagePackActivationPolicy.requiresSuggestionEngineReload(
+                            enabledLanguagesBefore, prefs.enabledKeyboardLanguages,
+                        )
+                    ) loadSuggestionEngineInBackground()
                     if (key == "seven_suggestions" && v == "true") suggestionToolbarDismissed = false
                     if (key == "default_language") {
                         suggestionAttemptSuppression.resetAttempt()
@@ -2517,7 +2526,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             return exclusionPolicy.filterSuggestions(page.candidates)
         }
         if (lang == Lang.ZH) chineseSuggestionHasMore = false
-        return exclusionPolicy.filterSuggestions(engine.suggest(
+        val suggestions = exclusionPolicy.filterSuggestions(engine.suggest(
             prefix = prefix,
             beforeWord = context,
             learned = learnedWords,
@@ -2533,6 +2542,23 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             suppressedCandidates = suppressed,
             personalChinesePinyinWords = personalChineseWords,
         ))
+        val suppressedIdentities = suppressed.mapTo(hashSetOf()) { suggestionIdentityKey(it, lang) }
+        return progressiveOptionalSuggestionCandidates.apply(
+            language = lang,
+            context = context,
+            prefix = prefix,
+            candidates = suggestions,
+            maxSuggestions = limit,
+        ) { candidate, typedPrefix ->
+            if (SharedSuggestionPolicy.containsBlockedWord(candidate) ||
+                suggestionIdentityKey(candidate, lang) in suppressedIdentities
+            ) return@apply false
+            when (lang) {
+                Lang.ZH -> engine.chinesePinyinReadingForPrefix(candidate, typedPrefix) != null
+                Lang.JA -> engine.japaneseReadingMatches(candidate, typedPrefix)
+                else -> normalizeSuggestionText(candidate, lang).startsWith(normalizeSuggestionText(typedPrefix, lang))
+            }
+        }
     }
 
     private fun acceptSuggestion(word: String) {

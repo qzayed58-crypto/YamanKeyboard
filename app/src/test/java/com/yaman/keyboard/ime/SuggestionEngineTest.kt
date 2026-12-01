@@ -72,6 +72,59 @@ class SuggestionEngineTest {
         assertFalse(isLearnableSuggestionWord("hello", Lang.KO))
     }
 
+    @Test fun optionalLanguageWarmupKeepsMultipleCandidatesWhileFullIndexesLoad() {
+        val fallback = SuggestionEngine.immediateOptionalFallback
+        val prefixes = listOf(
+            Lang.TR to "m",
+            Lang.ID to "m",
+            Lang.ZH to "ni",
+            Lang.KO to "안",
+            Lang.JA to "こ",
+            Lang.FR to "b",
+            Lang.ES to "h",
+        )
+
+        prefixes.forEach { (language, prefix) ->
+            val candidates = fallback.suggest(prefix, "", enabled = false, language = language, maxSuggestions = 7)
+            assertTrue("${language.id} should keep multiple matches for '$prefix': $candidates", candidates.size >= 2)
+            assertTrue("${language.id} fallback must match the typed prefix", candidates.all {
+                if (language == Lang.ZH) fallback.chinesePinyinReadingForPrefix(it, prefix) != null
+                else if (language == Lang.JA) isLearnableSuggestionWord(it, Lang.JA)
+                else normalizeSuggestionText(it, language).startsWith(normalizeSuggestionText(prefix, language))
+            })
+        }
+    }
+
+    @Test fun everyOptionalLanguageFullIndexReturnsMultipleLanguageMatchedCandidates() {
+        val optional = SuggestionEngine.defaultForTests(
+            turkishWords = listOf("merhaba", "merkez", "merak"),
+            indonesianWords = listOf("makan", "makanan", "malam"),
+            chinesePinyinRecords = listOf(
+                ChinesePinyinRecord("你", "ni3"), ChinesePinyinRecord("泥", "ni2"),
+                ChinesePinyinRecord("你好", "ni3 hao3"),
+            ),
+            koreanWords = listOf("안녕하세요", "안녕", "안내"),
+            japaneseReadingRecords = listOf(
+                JapaneseReadingRecord("こんや", "今夜"), JapaneseReadingRecord("ここ", "ここ"),
+                JapaneseReadingRecord("こんにちは", "こんにちは"),
+            ),
+            frenchWords = listOf("bonjour", "bonsoir", "bon"),
+            spanishWords = listOf("hasta", "hacer", "hablar"),
+        )
+        val prefixes = listOf(
+            Lang.TR to "mer", Lang.ID to "ma", Lang.ZH to "ni", Lang.KO to "안",
+            Lang.JA to "こ", Lang.FR to "bon", Lang.ES to "ha",
+        )
+
+        prefixes.forEach { (language, prefix) ->
+            val candidates = optional.suggest(prefix, "", enabled = false, language = language, maxSuggestions = 7)
+            assertTrue("${language.id} full index should return multiple candidates: $candidates", candidates.size >= 2)
+            assertTrue("${language.id} must not leak candidates from another language", candidates.all {
+                isSuggestionLanguageText(it, language)
+            })
+        }
+    }
+
     @Test fun englishContextSuggestsFollowingWord() {
         assertEquals("am", engine.suggest("", "I", enabled = false).first())
     }

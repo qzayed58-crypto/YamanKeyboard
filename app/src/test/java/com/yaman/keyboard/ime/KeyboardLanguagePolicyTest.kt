@@ -49,6 +49,19 @@ class KeyboardLanguagePolicyTest {
         assertEquals(listOf("tr", "id", "zh", "ko", "ja", "fr", "es"), LanguagePackActivationPolicy.otherLanguageIds(turkishTurnedOff))
     }
 
+    @Test fun changingAnyOptionalLanguageActivationRequiresSuggestionEngineReload() {
+        val baseline = listOf(Lang.EN.id, Lang.AR.id)
+        listOf(Lang.TR, Lang.ID, Lang.ZH, Lang.KO, Lang.JA, Lang.FR, Lang.ES).forEach { language ->
+            val enabled = baseline + language.id
+            assertTrue("Adding ${language.id} must reload its dictionary", LanguagePackActivationPolicy.requiresSuggestionEngineReload(baseline, enabled))
+            assertTrue("Removing ${language.id} must unload its dictionary", LanguagePackActivationPolicy.requiresSuggestionEngineReload(enabled, baseline))
+        }
+        assertFalse(
+            "Reordering only the core languages does not change the optional indexes",
+            LanguagePackActivationPolicy.requiresSuggestionEngineReload(baseline, baseline.reversed()),
+        )
+    }
+
     @Test fun languageKeyCyclesInSavedOrderAndWraps() {
         val enabled = listOf("ar", "en", "fr")
         assertEquals("en", KeyboardLanguagePolicy.nextLanguage("ar", enabled, available))

@@ -94,6 +94,9 @@ class SuggestionEngine private constructor(
     internal fun chinesePinyinReadingForPrefix(word: String, input: String): List<ChinesePinyinSyllable>? =
         chinesePinyinIndex?.readingForPrefix(word, input)
 
+    internal fun japaneseReadingMatches(word: String, input: String): Boolean =
+        japaneseSuggestionIndex?.matchesInput(word, input) == true
+
     internal fun suggestChineseFollowing(
         firstCharacter: String,
         firstSyllable: ChinesePinyinSyllable,
@@ -348,13 +351,28 @@ class SuggestionEngine private constructor(
         )
 
         private fun initialOptionalWords(language: Lang): List<String> = when (language) {
-            Lang.TR -> listOf("merhaba", "ben", "sen", "evet", "hayır", "nasılsın", "lütfen", "tamam")
-            Lang.ID -> listOf("saya", "kamu", "yang", "dan", "tidak", "ini", "apa", "bisa")
+            Lang.TR -> listOf(
+                "merhaba", "ben", "sen", "evet", "hayır", "nasılsın", "lütfen", "tamam",
+                "merak", "merkez", "mavi", "mutlu", "mümkün", "müzik", "mahalle", "makine", "millet", "mutluluk",
+            )
+            Lang.ID -> listOf(
+                "saya", "kamu", "yang", "dan", "tidak", "ini", "apa", "bisa",
+                "makan", "makanan", "malam", "main", "mata", "mereka", "mau", "mudah",
+            )
             Lang.ZH -> listOf("你", "我", "他", "是", "好", "的", "有", "不")
-            Lang.KO -> listOf("안녕하세요", "저", "우리", "네", "감사합니다", "좋아요", "오늘", "사랑")
+            Lang.KO -> listOf(
+                "안녕하세요", "저", "우리", "네", "감사합니다", "좋아요", "오늘", "사랑",
+                "안녕", "안내", "안전", "안심", "안경",
+            )
             Lang.JA -> listOf("こんにちは", "私", "あなた", "はい", "ありがとう", "今日", "これ", "日本")
-            Lang.FR -> listOf("bonjour", "je", "vous", "oui", "merci", "comment", "bien", "aujourd'hui")
-            Lang.ES -> listOf("hola", "yo", "usted", "sí", "gracias", "cómo", "bien", "hoy")
+            Lang.FR -> listOf(
+                "bonjour", "je", "vous", "oui", "merci", "comment", "bien", "aujourd'hui",
+                "bon", "bonsoir", "beaucoup", "bienvenue",
+            )
+            Lang.ES -> listOf(
+                "hola", "yo", "usted", "sí", "gracias", "cómo", "bien", "hoy",
+                "hacer", "hasta", "hablar", "hombre",
+            )
             else -> emptyList()
         }
 
@@ -376,6 +394,8 @@ class SuggestionEngine private constructor(
                     JapaneseReadingRecord("あなた", "あなた"), JapaneseReadingRecord("はい", "はい"),
                     JapaneseReadingRecord("ありがとう", "ありがとう"), JapaneseReadingRecord("きょう", "今日"),
                     JapaneseReadingRecord("これ", "これ"), JapaneseReadingRecord("にほん", "日本"),
+                    JapaneseReadingRecord("ここ", "ここ"), JapaneseReadingRecord("こんや", "今夜"),
+                    JapaneseReadingRecord("こんしゅう", "今週"),
                 ),
             )
         }

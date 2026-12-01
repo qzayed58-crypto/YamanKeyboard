@@ -11,6 +11,9 @@ internal object LanguagePackActivationPolicy {
     fun activeOptionalIds(enabledIds: List<String>): List<String> =
         optionalLanguageIds.filter { it in enabledIds }
 
+    fun requiresSuggestionEngineReload(previousEnabledIds: List<String>, nextEnabledIds: List<String>): Boolean =
+        activeOptionalIds(previousEnabledIds) != activeOptionalIds(nextEnabledIds)
+
     fun otherLanguageIds(enabledIds: List<String>): List<String> =
         optionalLanguageIds.filterNot { it in enabledIds }
 }
