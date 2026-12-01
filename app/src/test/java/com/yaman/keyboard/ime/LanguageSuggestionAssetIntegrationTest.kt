@@ -7,6 +7,40 @@ import org.junit.Test
 
 class LanguageSuggestionAssetIntegrationTest {
     @Test
+    fun turkishBundledAssetFeedsFourAndSevenImmediateSuggestions() {
+        val root = findRepositoryRoot()
+        val words = File(root, "app/src/main/assets/suggestion_words_tr.txt").readLines(Charsets.UTF_8)
+        assertEquals(420_314, words.size)
+        assertTrue(words.none(SharedSuggestionPolicy::containsBlockedWord))
+
+        val engine = SuggestionEngine.defaultForTests(turkishWords = words)
+        assertTrue(engine.hasOptionalLanguageSuggestions(Lang.TR))
+        listOf(4, 7).forEach { limit ->
+            val candidates = engine.suggest("m", "", enabled = false, language = Lang.TR, maxSuggestions = limit)
+            assertEquals("Turkish must return $limit bundled candidates before any download", limit, candidates.size)
+            assertTrue(candidates.all { normalizeSuggestionText(it, Lang.TR).startsWith("m") })
+            assertTrue(candidates.all { isSuggestionLanguageText(it, Lang.TR) })
+        }
+    }
+
+    @Test
+    fun indonesianBundledAssetFeedsFourAndSevenImmediateSuggestions() {
+        val root = findRepositoryRoot()
+        val words = File(root, "app/src/main/assets/suggestion_words_id.txt").readLines(Charsets.UTF_8)
+        assertEquals(81_024, words.size)
+        assertTrue(words.none(SharedSuggestionPolicy::containsBlockedWord))
+
+        val engine = SuggestionEngine.defaultForTests(indonesianWords = words)
+        assertTrue(engine.hasOptionalLanguageSuggestions(Lang.ID))
+        listOf(4, 7).forEach { limit ->
+            val candidates = engine.suggest("m", "", enabled = false, language = Lang.ID, maxSuggestions = limit)
+            assertEquals("Indonesian must return $limit bundled candidates before any download", limit, candidates.size)
+            assertTrue(candidates.all { normalizeSuggestionText(it, Lang.ID).startsWith("m") })
+            assertTrue(candidates.all { isSuggestionLanguageText(it, Lang.ID) })
+        }
+    }
+
+    @Test
     fun expandedTurkishAndIndonesianListsAreBundledInSourceOrderWithoutDuplicates() {
         val root = findRepositoryRoot()
         assertAssetMatchesSource(

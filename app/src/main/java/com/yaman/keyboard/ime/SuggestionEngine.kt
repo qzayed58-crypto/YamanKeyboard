@@ -517,29 +517,29 @@ class SuggestionEngine private constructor(
             val turkishWords = if (Lang.TR.id in enabledLanguageIds) mergeLanguageSuggestionWords(
                 language = Lang.TR,
                 bundledWords = readWords(context, "suggestion_words_tr.txt", emptyList()),
-                installedWords = TurkishLanguagePackManager.readInstalledSuggestions(context),
+                installedWords = emptyList(),
             ) else emptyList()
             val indonesianWords = if (Lang.ID.id in enabledLanguageIds) mergeLanguageSuggestionWords(
                 language = Lang.ID,
                 bundledWords = readWords(context, "suggestion_words_id.txt", emptyList()),
-                installedWords = IndonesianLanguagePackManager.readInstalledSuggestions(context),
+                installedWords = emptyList(),
             ) else emptyList()
-            val installedChinesePinyinRecords = if (Lang.ZH.id in enabledLanguageIds) {
-                ChineseLanguagePackManager.readInstalledPinyin(context)
+            val bundledChinesePinyinRecords = if (Lang.ZH.id in enabledLanguageIds) {
+                ChineseLanguagePackManager.readBundledPinyin(context)
             } else emptyList()
-            val chinesePinyinRecords = (installedChinesePinyinRecords + commonChinesePinyinRecords)
+            val chinesePinyinRecords = (bundledChinesePinyinRecords + commonChinesePinyinRecords)
                 .distinctBy { it.word to it.pinyin }
             val koreanWords = if (Lang.KO.id in enabledLanguageIds) {
-                KoreanLanguagePackManager.readInstalledSuggestions(context)
+                KoreanLanguagePackManager.readBundledSuggestions(context)
             } else emptyList()
             val japaneseReadings = if (Lang.JA.id in enabledLanguageIds) {
-                JapaneseLanguagePackManager.readInstalledReadings(context)
+                JapaneseLanguagePackManager.readBundledReadings(context)
             } else emptyList()
             val frenchDictionary = if (Lang.FR.id in enabledLanguageIds) {
-                RomanceLanguagePackManager.readInstalledSuggestionDictionary(context, Lang.FR)
+                RomanceLanguagePackManager.readBundledSuggestionDictionary(context, Lang.FR)
             } else null
             val spanishDictionary = if (Lang.ES.id in enabledLanguageIds) {
-                RomanceLanguagePackManager.readInstalledSuggestionDictionary(context, Lang.ES)
+                RomanceLanguagePackManager.readBundledSuggestionDictionary(context, Lang.ES)
             } else null
             return SuggestionEngine(
                 englishWords = readWords(context, "suggestion_words.txt", listOf("the", "to", "and", "of", "a", "in", "i", "is", "for", "that", "you", "it")),
@@ -557,7 +557,7 @@ class SuggestionEngine private constructor(
                 japaneseReadingRecords = japaneseReadings,
                 frenchDictionary = frenchDictionary,
                 spanishDictionary = spanishDictionary,
-                chinesePinyinPackDataAvailable = installedChinesePinyinRecords.isNotEmpty(),
+                chinesePinyinPackDataAvailable = bundledChinesePinyinRecords.isNotEmpty(),
             )
         }
 
@@ -578,31 +578,31 @@ class SuggestionEngine private constructor(
             val turkishWords = if (Lang.TR.id in enabledLanguageIds) mergeLanguageSuggestionWords(
                 language = Lang.TR,
                 bundledWords = readWords(context, "suggestion_words_tr.txt", emptyList()),
-                installedWords = TurkishLanguagePackManager.readInstalledSuggestions(context),
+                installedWords = emptyList(),
             ) else emptyList()
             val indonesianWords = if (Lang.ID.id in enabledLanguageIds) mergeLanguageSuggestionWords(
                 language = Lang.ID,
                 bundledWords = readWords(context, "suggestion_words_id.txt", emptyList()),
-                installedWords = IndonesianLanguagePackManager.readInstalledSuggestions(context),
+                installedWords = emptyList(),
             ) else emptyList()
-            val installedChinesePinyinRecords = if (Lang.ZH.id in enabledLanguageIds) {
-                ChineseLanguagePackManager.readInstalledPinyin(context)
+            val bundledChinesePinyinRecords = if (Lang.ZH.id in enabledLanguageIds) {
+                ChineseLanguagePackManager.readBundledPinyin(context)
             } else emptyList()
-            val chinesePinyinRecords = (installedChinesePinyinRecords + commonChinesePinyinRecords)
+            val chinesePinyinRecords = (bundledChinesePinyinRecords + commonChinesePinyinRecords)
                 .distinctBy { it.word to it.pinyin }
             val koreanWords = if (Lang.KO.id in enabledLanguageIds) mergeLanguageSuggestionWords(
                 language = Lang.KO,
-                bundledWords = emptyList(),
-                installedWords = KoreanLanguagePackManager.readInstalledSuggestions(context),
+                bundledWords = KoreanLanguagePackManager.readBundledSuggestions(context),
+                installedWords = emptyList(),
             ) else emptyList()
             val japaneseReadings = if (Lang.JA.id in enabledLanguageIds) {
-                JapaneseLanguagePackManager.readInstalledReadings(context)
+                JapaneseLanguagePackManager.readBundledReadings(context)
             } else emptyList()
             val frenchDictionary = if (Lang.FR.id in enabledLanguageIds) {
-                RomanceLanguagePackManager.readInstalledSuggestionDictionary(context, Lang.FR)
+                RomanceLanguagePackManager.readBundledSuggestionDictionary(context, Lang.FR)
             } else null
             val spanishDictionary = if (Lang.ES.id in enabledLanguageIds) {
-                RomanceLanguagePackManager.readInstalledSuggestionDictionary(context, Lang.ES)
+                RomanceLanguagePackManager.readBundledSuggestionDictionary(context, Lang.ES)
             } else null
             return SuggestionEngine(
                 englishWords,
@@ -620,7 +620,7 @@ class SuggestionEngine private constructor(
                 japaneseReadings,
                 frenchDictionary = frenchDictionary,
                 spanishDictionary = spanishDictionary,
-                chinesePinyinPackDataAvailable = installedChinesePinyinRecords.isNotEmpty(),
+                chinesePinyinPackDataAvailable = bundledChinesePinyinRecords.isNotEmpty(),
             )
         }
 
@@ -668,6 +668,8 @@ class SuggestionEngine private constructor(
             japaneseReadingRecords: List<JapaneseReadingRecord> = emptyList(),
             frenchWords: List<String> = emptyList(),
             spanishWords: List<String> = emptyList(),
+            frenchDictionary: RomanceSuggestionDictionary? = null,
+            spanishDictionary: RomanceSuggestionDictionary? = null,
         ) = SuggestionEngine(
             englishWords,
             englishNextWords,
@@ -684,6 +686,8 @@ class SuggestionEngine private constructor(
             japaneseReadingRecords,
             frenchWords = frenchWords,
             spanishWords = spanishWords,
+            frenchDictionary = frenchDictionary,
+            spanishDictionary = spanishDictionary,
         )
 
         private fun indexDirectContextCandidates(

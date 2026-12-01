@@ -51,7 +51,7 @@ class KoreanLanguagePackArtifactTest {
         assertEquals("하다", suggestions.first())
         assertTrue(suggestions.contains("한국"))
 
-        val engine = SuggestionEngine.load(context, ArabicDialectSuggestions.empty(), setOf(Lang.KO.id))
+        val engine = SuggestionEngine.defaultForTests(koreanWords = suggestions)
         assertTrue(engine.hasOptionalLanguageSuggestions(Lang.KO))
         assertTrue(engine.suggest("한", "", enabled = false, language = Lang.KO).contains("한국"))
     }

@@ -1,0 +1,2 @@
+French/Spanish Hunspell forms expanded from LibreOffice dictionaries.
+Word ordering uses Wordfreq data. See manifest and included licenses.

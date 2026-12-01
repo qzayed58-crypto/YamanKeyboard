@@ -98,7 +98,7 @@ enum class Lang(val id: String, val displayName: String, val latin: Boolean, val
 
     companion object {
         private val rtlLanguageIds = setOf("ar", "fa", "he", "ur", "ps", "sd", "ug", "yi")
-        val builtInLanguageIds: List<String> = listOf(EN.id, AR.id)
+        val builtInLanguageIds: List<String> = values().map { it.id }
         fun fromId(id: String?) = values().firstOrNull { it.id == id } ?: EN
     }
 }

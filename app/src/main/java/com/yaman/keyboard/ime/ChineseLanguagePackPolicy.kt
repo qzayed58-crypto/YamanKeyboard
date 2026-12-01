@@ -13,6 +13,7 @@ internal enum class ChineseLanguagePackStatus {
 /** Stable identifiers and limits for the separately downloaded Chinese Pinyin pack. */
 internal object ChineseLanguagePackPolicy {
     const val ARCHIVE_URL = "https://raw.githubusercontent.com/qzayed58-crypto/YamanKeyboard-Releases/main/chinese-language-pack.zip"
+    const val ASSET_DIRECTORY = "language_packs/chinese"
     const val LANGUAGE_NAME = "Chinese (Simplified and Traditional)"
     const val WORDS_FILE = "chinese_words.txt"
     const val PINYIN_FILE = "chinese_pinyin.tsv"

@@ -1,0 +1,43 @@
+{
+  "files": {
+    "korean_suggestions.txt": {
+      "bytes": 838583,
+      "entries": 79358,
+      "sha256": "dc90687fb1b1a9cbaf7ae50a286dbd10ecb2a94caa9451c71c93d5f6710c21b0"
+    }
+  },
+  "generator": "tools/build_korean_language_pack.py",
+  "language": "Korean (한국어, Hangul)",
+  "licenses": {
+    "LICENSE-CC-BY-4.0.txt": {
+      "bytes": 18657,
+      "sha256": "9ba9550ad48438d0836ddab3da480b3b69ffa0aac7b7878b5a0039e7ab429411"
+    },
+    "NOTICE.txt": {
+      "bytes": 1041,
+      "sha256": "cf060e28fe8e497aaa9745374243d15125fded7145b3a10118b4a400bd23986f"
+    },
+    "SOURCE-README.txt": {
+      "bytes": 4096,
+      "sha256": "a2dfc9482d75b745d074bb4acbe23e533b1ca2b5c5adeca6ec331b117d86a30c"
+    }
+  },
+  "notes": [
+    "Only Hangul dictionary-form lemmas are retained; entries are ranked by the source frequency rank.",
+    "No source sentences, glosses, or definitions are redistributed.",
+    "Local complete-word and in-word sequence exclusions are applied before serialization.",
+    "The pack is an offline suggestion vocabulary, not a Korean morphological analyzer."
+  ],
+  "sources": [
+    {
+      "attribution": "Shiberu Korean Word Frequency List 2026 by Shiberu (https://shiberu.app/korean-frequency-list), licensed under CC BY 4.0.",
+      "file": "ko-frequency-2026.tsv.gz",
+      "license": "CC BY 4.0",
+      "license_url": "https://creativecommons.org/licenses/by/4.0/",
+      "name": "Shiberu Korean Word Frequency List 2026",
+      "sha256": "6d219d79a027b8a4ca066b3e11fba84c49f9f93dfe7cad0e27d88fd9a8af4a3e",
+      "source_rows": 80000,
+      "url": "https://shiberu.app/korean-frequency-list"
+    }
+  ]
+}

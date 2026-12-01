@@ -270,7 +270,7 @@ internal class ChineseLanguagePackManager(
         private val validationLock = Any()
         @Volatile private var validatedDirectorySignature: String? = null
 
-        private fun verifyPinyinFile(bytes: ByteArray, spec: LanguagePackManifestFile): List<ChinesePinyinRecord> {
+        internal fun verifyPinyinFile(bytes: ByteArray, spec: LanguagePackManifestFile): List<ChinesePinyinRecord> {
             if (bytes.isEmpty() || bytes.size > MAX_PINYIN_FILE_BYTES) throw IOException("Invalid Chinese Pinyin-file size")
             if (spec.bytes != null && bytes.size.toLong() != spec.bytes) throw IOException("Chinese Pinyin-file size mismatch")
             if (ChineseLanguagePackPolicy.sha256(bytes) != spec.sha256) throw IOException("Chinese Pinyin-file checksum mismatch")
@@ -288,6 +288,41 @@ internal class ChineseLanguagePackManager(
                 ChinesePinyinRecord(fields[0], fields[1])
             }
         }
+
+        fun readBundledPinyin(context: Context): List<ChinesePinyinRecord> = runCatching {
+            val assetPrefix = "${ChineseLanguagePackPolicy.ASSET_DIRECTORY}/"
+            fun readAsset(name: String) = context.assets.open(assetPrefix + name).use { it.readBytes() }
+            val manifestBytes = readAsset(ChineseLanguagePackPolicy.MANIFEST_FILE)
+            val manifest = LanguagePackManifestPolicy.parse(
+                manifestBytes,
+                ChineseLanguagePackPolicy.LANGUAGE_NAME,
+                listOf(WORD_FILE_NAMES),
+            )
+            val words = LanguagePackManifestPolicy.verifyWordFile(
+                readAsset(ChineseLanguagePackPolicy.WORDS_FILE),
+                manifest.files.getValue(ChineseLanguagePackPolicy.WORDS_FILE),
+                Lang.ZH,
+            )
+            require(words.isNotEmpty())
+            val records = verifyPinyinFile(
+                readAsset(ChineseLanguagePackPolicy.PINYIN_FILE),
+                manifest.files.getValue(ChineseLanguagePackPolicy.PINYIN_FILE),
+            )
+            val licenses = org.json.JSONObject(manifestBytes.toString(Charsets.UTF_8)).getJSONObject("licenses")
+            val supportNames = setOf(ChineseLanguagePackPolicy.NOTICE_FILE, ChineseLanguagePackPolicy.LICENSE_FILE)
+            require(licenses.length() == supportNames.size && supportNames.all(licenses::has))
+            supportNames.forEach { name ->
+                val bytes = readAsset(name)
+                val spec = licenses.getJSONObject(name)
+                require(bytes.size in 1..ChineseLanguagePackPolicy.MAX_SUPPORT_FILE_BYTES.toInt())
+                require(bytes.size.toLong() == spec.getLong("bytes"))
+                require(LanguagePackManifestPolicy.sha256(bytes) == spec.getString("sha256"))
+            }
+            val localExclusions = ArabicWordExclusionPolicyProvider.current()
+            records.filterNot { record ->
+                SharedSuggestionPolicy.containsBlockedWord(record.word) || localExclusions.containsBlockedWord(record.word)
+            }
+        }.getOrDefault(emptyList())
 
         fun installDirectory(context: Context): File = File(context.filesDir, "language-packs/chinese")
 

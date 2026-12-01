@@ -299,6 +299,38 @@ internal class KoreanLanguagePackManager(
             }.getOrDefault(emptyList())
         }
 
+        fun readBundledSuggestions(context: Context): List<String> = runCatching {
+            val assetPrefix = "${KoreanLanguagePackPolicy.ASSET_DIRECTORY}/"
+            fun readAsset(name: String) = context.assets.open(assetPrefix + name).use { it.readBytes() }
+            val manifestBytes = readAsset(KoreanLanguagePackPolicy.MANIFEST_FILE)
+            val manifest = LanguagePackManifestPolicy.parse(
+                manifestBytes,
+                KoreanLanguagePackPolicy.LANGUAGE_NAME,
+                listOf(setOf(KoreanLanguagePackPolicy.WORD_FILE)),
+            )
+            val words = LanguagePackManifestPolicy.verifyWordFile(
+                readAsset(KoreanLanguagePackPolicy.WORD_FILE),
+                manifest.files.getValue(KoreanLanguagePackPolicy.WORD_FILE),
+                Lang.KO,
+            )
+            val licenses = org.json.JSONObject(manifestBytes.toString(Charsets.UTF_8)).getJSONObject("licenses")
+            val supportNames = setOf(
+                KoreanLanguagePackPolicy.NOTICE_FILE,
+                KoreanLanguagePackPolicy.SOURCE_README_FILE,
+                KoreanLanguagePackPolicy.LICENSE_FILE,
+            )
+            require(licenses.length() == supportNames.size && supportNames.all(licenses::has))
+            supportNames.forEach { name ->
+                val bytes = readAsset(name)
+                val spec = licenses.getJSONObject(name)
+                require(bytes.size in 1..KoreanLanguagePackPolicy.MAX_SUPPORT_FILE_BYTES.toInt())
+                require(bytes.size.toLong() == spec.getLong("bytes"))
+                require(LanguagePackManifestPolicy.sha256(bytes) == spec.getString("sha256"))
+            }
+            val localExclusions = ArabicWordExclusionPolicyProvider.current()
+            words.filterNot { SharedSuggestionPolicy.containsBlockedWord(it) || localExclusions.containsBlockedWord(it) }
+        }.getOrDefault(emptyList())
+
         fun availableLanguageIds(context: Context): List<String> = IndonesianLanguagePackPolicy.availableLanguageIds(
             turkishInstalled = TurkishLanguagePackManager.isInstalled(context),
             indonesianInstalled = IndonesianLanguagePackManager.isInstalled(context),

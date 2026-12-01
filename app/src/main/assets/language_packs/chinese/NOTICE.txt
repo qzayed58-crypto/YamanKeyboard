@@ -1,0 +1,7 @@
+Chinese optional language-pack data attribution
+This optional pack contains attested Simplified and Traditional Han lexical forms and numeric-Pinyin candidate keys. It contains no English glosses, definitions, quotations, or source passages.
+
+CC-CEDICT formatted release snapshot 2026-10-31: https://github.com/scillidan/share_cc-cedict/releases/download/20261031/_CC-CEDICT-20261031-formatted.txt
+The CC-CEDICT data is licensed under Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0). Wordfreq large_zh frequency data is from revision 912caf64b657478d1dff1138efdc078947d54bb1 and is CC BY-SA 4.0 data. See LICENSE-CC-BY-SA-4.0.txt and manifest.json for pinned checksums.
+
+Pinyin is normalized by removing tone marks and tone numbers, joining syllables, and mapping ü/u:/v consistently. Candidates are ranked common-first using Wordfreq buckets, then deterministic CEDICT order. Both Simplified and Traditional forms are retained where attested. Local whole-word and fragment exclusions are applied. No mechanical morphology is generated and no runtime morphology engine is shipped.

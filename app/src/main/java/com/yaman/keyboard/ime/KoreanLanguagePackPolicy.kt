@@ -12,6 +12,7 @@ internal enum class KoreanLanguagePackStatus {
 internal object KoreanLanguagePackPolicy {
     const val PACK_ID = "korean"
     const val ARCHIVE_URL = "https://raw.githubusercontent.com/qzayed58-crypto/YamanKeyboard-Releases/main/korean-language-pack.zip"
+    const val ASSET_DIRECTORY = "language_packs/korean"
     const val ARCHIVE_SHA256 = "7d86507c650f5035cfa2f65f7621353b72d6599eac0925f9f6c76345d4bcbfa7"
     const val ARCHIVE_BYTES = 403_408L
     const val LANGUAGE_NAME = "Korean (한국어, Hangul)"

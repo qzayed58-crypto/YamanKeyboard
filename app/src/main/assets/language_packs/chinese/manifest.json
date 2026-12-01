@@ -1,0 +1,48 @@
+{
+  "files": {
+    "chinese_pinyin.tsv": {
+      "bytes": 3641735,
+      "entries": 154091,
+      "sha256": "82f88efc5a449f1f5df531512771982cc4a8afbfa6ebcf13447f262c0d6865e0"
+    },
+    "chinese_words.txt": {
+      "bytes": 1435627,
+      "entries": 152237,
+      "sha256": "27d672640d7784b7bc54f8accd74f80e1e52f8f2970e3e1451dd704858928025"
+    }
+  },
+  "generator": "tools/build_chinese_language_pack.py",
+  "language": "Chinese (Simplified and Traditional)",
+  "licenses": {
+    "LICENSE-CC-BY-SA-4.0.txt": {
+      "bytes": 20137,
+      "sha256": "23ee78c8bae49cf08ea2f0c84945c66b987ebe4520881fb51b3dad4fb43d07c2"
+    },
+    "NOTICE.txt": {
+      "bytes": 1107,
+      "sha256": "462015a1a3acb494ec510b81dc9ba9f4a4032a30506166811a83dfe1716d1449"
+    }
+  },
+  "notes": [
+    "Only attested Han lexical forms are included; glosses and definitions are never redistributed.",
+    "The TSV preserves tone-numbered source Pinyin for tone filtering; runtime lookup strips tones, joins syllables, and maps ü/u:/v consistently.",
+    "Candidates are ordered by Wordfreq rank, then deterministic CEDICT order; local blocklist filters apply."
+  ],
+  "sources": [
+    {
+      "bytes": 17756698,
+      "license": "CC BY-SA 4.0",
+      "name": "CC-CEDICT formatted release",
+      "sha256": "50b5babd14bc0ba2a01eee60a06e5bc2fdd28c71da1a2aff8e8c3367e0b4cac4",
+      "snapshot": "2026-10-31",
+      "url": "https://github.com/scillidan/share_cc-cedict/releases/download/20261031/_CC-CEDICT-20261031-formatted.txt"
+    },
+    {
+      "commit": "912caf64b657478d1dff1138efdc078947d54bb1",
+      "license": "CC BY-SA 4.0 (data)",
+      "name": "Wordfreq large_zh",
+      "sha256": "e079d7aaff1cfb92874850cb3ffbc7b611af939d9d671c1cbda932d968467cdd",
+      "url": "https://raw.githubusercontent.com/rspeer/wordfreq/912caf64b657478d1dff1138efdc078947d54bb1/wordfreq/data/large_zh.msgpack.gz"
+    }
+  ]
+}
