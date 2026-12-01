@@ -267,6 +267,7 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
     private var suggestionsNow: List<String> = emptyList()
     private var clipboardSuggestionNow: String? = null
     private var chineseSuggestionsHasMore = false
+    private var hasActiveInputText = false
     private val toolbarRenderCache = KeyboardToolbarRenderCache()
     private var expandedSuggestionViews: List<TextView> = emptyList()
     private var expandedSuggestionMoreArrow: TextView? = null
@@ -505,6 +506,7 @@ private val specialColor get() = colors.special
         frenchLanguagePackStatus: RomanceLanguagePackStatus = RomanceLanguagePackStatus.NOT_DOWNLOADED,
         spanishLanguagePackStatus: RomanceLanguagePackStatus = RomanceLanguagePackStatus.NOT_DOWNLOADED,
         chineseSuggestionsHasMore: Boolean = false,
+        hasActiveInputText: Boolean = false,
     ) {
         lastPrefs = prefs
         this.turkishLanguagePackStatus = turkishLanguagePackStatus
@@ -530,6 +532,7 @@ private val specialColor get() = colors.special
         translationSelectionEnd = selectionEnd.coerceIn(0, draft.length)
         translationStatus = translateStatus
         this.chineseSuggestionsHasMore = chineseSuggestionsHasMore
+        this.hasActiveInputText = hasActiveInputText
         translationApiKeys = apiKeys
         this.translationGeminiApiKeys = translationGeminiApiKeys.ifEmpty {
             if (translationApiProvider == TranslationApiProvider.GEMINI) apiKeys else emptyList()
@@ -1204,7 +1207,7 @@ private val specialColor get() = colors.special
         val suggestionCount = when {
             googleSearchMode -> minOf(GoogleSearchSuggestionsPolicy.TOP_ROW_COUNT, suggestionsNow.count { it.isNotBlank() })
             aiMode -> 4
-            translationSuggestionsActive || lastPrefs.sevenSuggestions -> 4
+            translationSuggestionsActive || lastPrefs.sevenSuggestions || !hasActiveInputText -> 4
             else -> defaultSuggestionCount(Lang.fromId(keyboardLayout.id))
         }
         suggestions.layoutDirection = if (arabicSuggestions || lastPrefs.sevenSuggestions) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_INHERIT

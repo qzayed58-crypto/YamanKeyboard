@@ -4,13 +4,11 @@ package com.yaman.keyboard.ime
 data class SuggestionRows(val compact: List<String>, val expanded: List<String>)
 
 internal val SUGGESTION_LAYOUT_IDS = setOf(
-    Lang.EN.id, Lang.AR.id, Lang.TR.id, Lang.ID.id, Lang.ZH.id, Lang.FR.id, Lang.ES.id,
+    Lang.EN.id, Lang.AR.id, Lang.TR.id, Lang.ID.id, Lang.ZH.id, Lang.KO.id, Lang.JA.id, Lang.FR.id, Lang.ES.id,
 )
 
-internal fun defaultSuggestionCount(language: Lang): Int =
-    if (language == Lang.AR || language == Lang.TR || language == Lang.ID || language == Lang.ZH ||
-        language == Lang.FR || language == Lang.ES
-    ) 4 else 3
+@Suppress("UNUSED_PARAMETER")
+internal fun defaultSuggestionCount(language: Lang): Int = 4
 
 fun splitSuggestionRows(candidates: List<String>): SuggestionRows {
     val newestFirst = candidates.asSequence().filter { it.isNotBlank() }.distinct().take(7).toList()
