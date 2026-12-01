@@ -72,6 +72,70 @@ class SuggestionEngineTest {
         assertFalse(isLearnableSuggestionWord("hello", Lang.KO))
     }
 
+    @Test fun koreanSuggestionsMatchAnIsolatedCompatibilityJamoBeforeSyllableCompletion() {
+        val korean = SuggestionEngine.defaultForTests(koreanWords = listOf("안녕하세요", "안녕", "안내", "오늘"))
+
+        val initialJamo = korean.suggest("ㅇ", "", enabled = false, language = Lang.KO, maxSuggestions = 7)
+        val openSyllable = korean.suggest("아", "", enabled = false, language = Lang.KO, maxSuggestions = 7)
+
+        assertEquals(listOf("안녕하세요", "안녕", "안내", "오늘"), initialJamo)
+        assertEquals(listOf("안녕하세요", "안녕", "안내"), openSyllable)
+        assertTrue(normalizeSuggestionText("안녕하세요", Lang.KO).startsWith(normalizeSuggestionText("ㅇ", Lang.KO)))
+    }
+
+    @Test fun optionalLanguageWarmupKeepsMultipleCandidatesWhileFullIndexesLoad() {
+        val fallback = SuggestionEngine.immediateOptionalFallback
+        val prefixes = listOf(
+            Lang.TR to "m",
+            Lang.ID to "m",
+            Lang.ZH to "ni",
+            Lang.KO to "안",
+            Lang.JA to "こ",
+            Lang.FR to "b",
+            Lang.ES to "h",
+        )
+
+        prefixes.forEach { (language, prefix) ->
+            val candidates = fallback.suggest(prefix, "", enabled = false, language = language, maxSuggestions = 7)
+            assertTrue("${language.id} should keep multiple matches for '$prefix': $candidates", candidates.size >= 2)
+            assertTrue("${language.id} fallback must match the typed prefix", candidates.all {
+                if (language == Lang.ZH) fallback.chinesePinyinReadingForPrefix(it, prefix) != null
+                else if (language == Lang.JA) isLearnableSuggestionWord(it, Lang.JA)
+                else normalizeSuggestionText(it, language).startsWith(normalizeSuggestionText(prefix, language))
+            })
+        }
+    }
+
+    @Test fun everyOptionalLanguageFullIndexReturnsMultipleLanguageMatchedCandidates() {
+        val optional = SuggestionEngine.defaultForTests(
+            turkishWords = listOf("merhaba", "merkez", "merak"),
+            indonesianWords = listOf("makan", "makanan", "malam"),
+            chinesePinyinRecords = listOf(
+                ChinesePinyinRecord("你", "ni3"), ChinesePinyinRecord("泥", "ni2"),
+                ChinesePinyinRecord("你好", "ni3 hao3"),
+            ),
+            koreanWords = listOf("안녕하세요", "안녕", "안내"),
+            japaneseReadingRecords = listOf(
+                JapaneseReadingRecord("こんや", "今夜"), JapaneseReadingRecord("ここ", "ここ"),
+                JapaneseReadingRecord("こんにちは", "こんにちは"),
+            ),
+            frenchWords = listOf("bonjour", "bonsoir", "bon"),
+            spanishWords = listOf("hasta", "hacer", "hablar"),
+        )
+        val prefixes = listOf(
+            Lang.TR to "mer", Lang.ID to "ma", Lang.ZH to "ni", Lang.KO to "안",
+            Lang.JA to "こ", Lang.FR to "bon", Lang.ES to "ha",
+        )
+
+        prefixes.forEach { (language, prefix) ->
+            val candidates = optional.suggest(prefix, "", enabled = false, language = language, maxSuggestions = 7)
+            assertTrue("${language.id} full index should return multiple candidates: $candidates", candidates.size >= 2)
+            assertTrue("${language.id} must not leak candidates from another language", candidates.all {
+                isSuggestionLanguageText(it, language)
+            })
+        }
+    }
+
     @Test fun englishContextSuggestsFollowingWord() {
         assertEquals("am", engine.suggest("", "I", enabled = false).first())
     }
@@ -524,6 +588,20 @@ class SuggestionEngineTest {
         assertTrue(result.all { ' ' !in it })
     }
 
+    @Test fun spanishEnyeIsDistinctFromNWhileAccentedVowelsRemainSearchable() {
+        val spanish = SuggestionEngine.defaultForTests(
+            spanishWords = listOf("nada", "niño", "ñandú", "ñora"),
+        )
+        val nPrefix = spanish.suggest("n", "", enabled = false, language = Lang.ES, maxSuggestions = 7)
+        val enyePrefix = spanish.suggest("ñ", "", enabled = false, language = Lang.ES, maxSuggestions = 7)
+
+        assertTrue(nPrefix.containsAll(listOf("nada", "niño")))
+        assertFalse(nPrefix.contains("ñandú"))
+        assertTrue(enyePrefix.containsAll(listOf("ñandú", "ñora")))
+        assertEquals("hablas", normalizeSuggestionText("hablás", Lang.ES))
+        assertTrue(normalizeSuggestionText("n", Lang.ES) != normalizeSuggestionText("ñ", Lang.ES))
+    }
+
     @Test fun englishSentenceContextAndPersonalRecencyUseTheSameSingleWordRanking() {
         val recent = linkedMapOf("hello" to listOf("friend", "there"))
         val sentenceStart = linkedMapOf("hello" to listOf("friend", "there"))
@@ -592,6 +670,36 @@ class SuggestionEngineTest {
         )
 
         assertEquals(listOf("personal", "private"), result.take(2))
+    }
+
+    @Test fun highCountLearnedContinuationsAreSelectedWithoutChangingTheirRanking() {
+        val followers = linkedMapOf<String, Int>()
+        repeat(10_000) { index ->
+            val word = if (index < 10) "prefix${alphabeticSuffix(index)}" else "other${alphabeticSuffix(index)}"
+            followers[word] = index
+        }
+        val indexed = SuggestionEngine.defaultForTests(englishWords = emptyList(), englishNextWords = emptyMap())
+
+        val result = indexed.suggest(
+            prefix = "pre",
+            beforeWord = "start",
+            enabled = true,
+            learnedNextWords = mapOf("start" to followers),
+            language = Lang.EN,
+            maxSuggestions = 7,
+        )
+
+        assertEquals((9 downTo 3).map { "prefix${alphabeticSuffix(it)}" }, result)
+    }
+
+    private fun alphabeticSuffix(value: Int): String {
+        var number = value
+        return buildString {
+            do {
+                append(('a'.code + number % 26).toChar())
+                number = number / 26 - 1
+            } while (number >= 0)
+        }.reversed()
     }
 
     @Test fun disablingPersonalLearningDoesNotSuppressMatchingDictionaryWords() {

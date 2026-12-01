@@ -85,6 +85,7 @@ internal class JapaneseSuggestionIndex(records: List<JapaneseReadingRecord>) {
         ) return@mapIndexedNotNull null
         Entry(reading, record.word, index)
     }
+    private val byWord = entries.groupBy(Entry::word)
     private val byInitial = entries.groupBy { it.reading.substring(0, Character.charCount(it.reading.codePointAt(0))) }
 
     val isEmpty: Boolean get() = entries.isEmpty()
@@ -113,5 +114,11 @@ internal class JapaneseSuggestionIndex(records: List<JapaneseReadingRecord>) {
             .take(limit)
             .map(Entry::word)
             .toList()
+    }
+
+    fun matchesInput(word: String, input: String): Boolean {
+        val query = JapaneseScriptPolicy.normalizeReading(input)
+        if (!JapaneseScriptPolicy.isHiraganaReading(query)) return false
+        return byWord[word].orEmpty().any { it.reading.startsWith(query) }
     }
 }

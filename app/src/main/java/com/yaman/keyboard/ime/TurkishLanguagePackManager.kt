@@ -97,6 +97,7 @@ internal class TurkishLanguagePackManager(
     }
 
     private fun publish(next: TurkishLanguagePackStatus) {
+        KeyboardLanguageAvailability.invalidate()
         status = next
         onStatusChanged(next)
     }

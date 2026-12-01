@@ -95,6 +95,7 @@ internal class ChineseLanguagePackManager(
     }
 
     private fun publish(next: ChineseLanguagePackStatus) {
+        KeyboardLanguageAvailability.invalidate()
         status = next
         onStatusChanged(next)
     }

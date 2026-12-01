@@ -123,6 +123,23 @@ class SuggestionReplacementTest {
         assertEquals("buku-buku ", plan.textToCommit)
     }
 
+    @Test fun frenchAndSpanishPrefixesKeepHyphensInsideTheCurrentWord() {
+        assertEquals("après-m", suggestionPrefix("un après-m", Lang.FR))
+        assertEquals("guarda-r", suggestionPrefix("un guarda-r", Lang.ES))
+        assertTrue(suggestionContextMayContinueWord("-midi", Lang.FR))
+        assertTrue(suggestionContextMayContinueWord("‑midi", Lang.FR))
+        assertTrue(suggestionContextMayContinueWord("-ropa", Lang.ES))
+
+        val plan = suggestionReplacementPlan("après-m", "", "après-midi", Lang.FR)
+        assertEquals("après-m", plan.prefix)
+        assertEquals("", plan.contextBefore)
+        assertEquals("après-midi ", plan.textToCommit)
+
+        val text = "après-m demain"
+        val cursor = "après-m".length
+        assertEquals("après-midi demain", replaceSuggestionWordInText(text, cursor, cursor, "après-midi").text)
+    }
+
     @Test fun keepsContextWhenSuggestingAtAWordBoundaryAndSeparatesTheSuggestion() {
         val plan = suggestionReplacementPlan("مرحبا ", "", "بك")
         assertEquals("", plan.prefix)

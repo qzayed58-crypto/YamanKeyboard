@@ -97,6 +97,7 @@ internal class IndonesianLanguagePackManager(
     }
 
     private fun publish(next: IndonesianLanguagePackStatus) {
+        KeyboardLanguageAvailability.invalidate()
         status = next
         onStatusChanged(next)
     }

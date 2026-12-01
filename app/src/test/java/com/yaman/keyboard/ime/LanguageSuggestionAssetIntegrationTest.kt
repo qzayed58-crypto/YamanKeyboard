@@ -72,6 +72,17 @@ class LanguageSuggestionAssetIntegrationTest {
             actual = engine.suggest("y", "", enabled = false, language = Lang.ID, maxSuggestions = 7),
             language = Lang.ID,
         )
+
+        listOf("m", "me", "mer").forEach { prefix ->
+            val candidates = engine.suggest(prefix, "", enabled = false, language = Lang.TR, maxSuggestions = 7)
+            assertTrue("Turkish '$prefix' should return several candidates: $candidates", candidates.size >= 4)
+            assertTrue(candidates.all { normalizeSuggestionText(it, Lang.TR).startsWith(normalizeSuggestionText(prefix, Lang.TR)) })
+        }
+        listOf("m", "ma").forEach { prefix ->
+            val candidates = engine.suggest(prefix, "", enabled = false, language = Lang.ID, maxSuggestions = 7)
+            assertTrue("Indonesian '$prefix' should return several candidates: $candidates", candidates.size >= 4)
+            assertTrue(candidates.all { normalizeSuggestionText(it, Lang.ID).startsWith(normalizeSuggestionText(prefix, Lang.ID)) })
+        }
     }
 
     private fun assertAssetMatchesSource(

@@ -1,6 +1,7 @@
 package com.yaman.keyboard.ime
 
 private val SUGGESTION_PREFIX_REGEX = Regex("[\\p{L}][\\p{L}\\p{M}'’]*$")
+private val HYPHENATED_SUGGESTION_PREFIX_REGEX = Regex("[\\p{L}][\\p{L}\\p{M}'’‐‑-]*$")
 
 internal data class SuggestionReplacementPlan(
     val prefix: String,
@@ -10,11 +11,13 @@ internal data class SuggestionReplacementPlan(
     val prefixLength: Int get() = prefix.length
 }
 
-internal fun suggestionPrefix(beforeCursor: String, language: Lang = Lang.EN): String =
-    if (language == Lang.ZH) chinesePinyinComposition(beforeCursor)
-    else if (language != Lang.ID) SUGGESTION_PREFIX_REGEX.find(beforeCursor)?.value.orEmpty()
-    else languageWordRegex(language).findAll(beforeCursor).lastOrNull()
+internal fun suggestionPrefix(beforeCursor: String, language: Lang = Lang.EN): String = when (language) {
+    Lang.ZH -> chinesePinyinComposition(beforeCursor)
+    Lang.ID -> languageWordRegex(language).findAll(beforeCursor).lastOrNull()
         ?.takeIf { it.range.last == beforeCursor.lastIndex }?.value.orEmpty()
+    Lang.FR, Lang.ES -> HYPHENATED_SUGGESTION_PREFIX_REGEX.find(beforeCursor)?.value.orEmpty()
+    else -> SUGGESTION_PREFIX_REGEX.find(beforeCursor)?.value.orEmpty()
+}
 
 internal fun suggestionContextMayContinueWord(text: String, language: Lang = Lang.EN): Boolean {
     val first = text.firstOrNull() ?: return false
@@ -23,7 +26,8 @@ internal fun suggestionContextMayContinueWord(text: String, language: Lang = Lan
         category == Character.NON_SPACING_MARK.toInt() ||
         category == Character.COMBINING_SPACING_MARK.toInt() ||
         category == Character.ENCLOSING_MARK.toInt() ||
-        first == '\'' || first == '’' || (first == '-' && language == Lang.ID)
+        first == '\'' || first == '’' ||
+        (first in "‐‑-" && (language == Lang.ID || language == Lang.FR || language == Lang.ES))
 }
 
 internal data class SuggestionTextReplacement(
@@ -122,7 +126,7 @@ private fun isSuggestionWordCharacter(char: Char): Boolean {
         category == Character.NON_SPACING_MARK.toInt() ||
         category == Character.COMBINING_SPACING_MARK.toInt() ||
         category == Character.ENCLOSING_MARK.toInt() ||
-        char == '\'' || char == '’'
+        char == '\'' || char == '’' || char in "‐‑-"
 }
 
 internal fun suggestionReplacementPlan(
