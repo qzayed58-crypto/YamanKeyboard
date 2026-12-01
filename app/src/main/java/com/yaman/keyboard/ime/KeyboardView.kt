@@ -603,7 +603,6 @@ class KeyboardView(context: android.content.Context) : View(context) {
                     if (isChinesePinyinTonePickerKey(layout.id, p.key.action)) {
                         val variants = listener?.pinyinToneVariantsForCurrentInput().orEmpty()
                         if (variants.size == 4) showPinyinTonePopup(variants, p.rect)
-                        else listener?.onKey(p.key.action)
                     } else listener?.onKey(p.key.action)
                 }
                 finishActiveLongPress(cancelled = switchLanguage)
@@ -639,4 +638,4 @@ class KeyboardView(context: android.content.Context) : View(context) {
 }
 
 internal fun isChinesePinyinTonePickerKey(layoutId: String, action: KeyAction): Boolean =
-    layoutId == "zh" && action == KeyAction.Text(".")
+    layoutId == "zh" && action == KeyAction.Text("ǎ")
