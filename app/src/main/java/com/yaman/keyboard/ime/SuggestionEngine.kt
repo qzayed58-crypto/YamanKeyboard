@@ -26,6 +26,7 @@ class SuggestionEngine private constructor(
     @Volatile private var frenchDictionary: RomanceSuggestionDictionary? = null,
     @Volatile private var spanishDictionary: RomanceSuggestionDictionary? = null,
     @Volatile private var chinesePinyinPackDataAvailable: Boolean = chinesePinyinRecords.isNotEmpty(),
+    prevalidatedOptionalWordLanguages: Set<Lang> = emptySet(),
 ) {
     // Build static corpus indexes once, while the IME loads this engine on its background executor.
     private val englishNextWordsByContext = indexDirectContextCandidates(englishNextWords, Lang.EN)
@@ -34,7 +35,11 @@ class SuggestionEngine private constructor(
     private val englishWordsByPrefix = indexWordsByPrefix(englishWords, Lang.EN)
     private val arabicWordsByPrefix = indexWordsByPrefix(arabicWords, Lang.AR)
     private val arabicCorpusWordsByPrefix = indexWordsByPrefix(arabicCorpusWords, Lang.AR)
-    @Volatile private var turkishWordsByPrefix = indexWordsByPrefix(turkishWords, Lang.TR)
+    @Volatile private var turkishWordsByPrefix = indexWordsByPrefix(
+        turkishWords,
+        Lang.TR,
+        alreadyValidated = Lang.TR in prevalidatedOptionalWordLanguages,
+    )
     @Volatile private var indonesianWordsByPrefix = indexWordsByPrefix(indonesianWords, Lang.ID)
     @Volatile private var koreanWordsByPrefix = indexWordsByPrefix(koreanWords, Lang.KO)
     @Volatile private var frenchWordsByPrefix = indexWordsByPrefix(frenchWords, Lang.FR)
@@ -541,11 +546,11 @@ class SuggestionEngine private constructor(
             context: Context,
             enabledLanguageIds: Set<String> = emptySet(),
         ): SuggestionEngine {
-            val turkishWords = if (Lang.TR.id in enabledLanguageIds) mergeLanguageSuggestionWords(
-                language = Lang.TR,
-                bundledWords = readWords(context, "suggestion_words_tr.txt", emptyList()),
-                installedWords = emptyList(),
-            ) else emptyList()
+            // This generated, checked-in list is validated by its pack builder; readWords still
+            // applies the blocked-word filter before the index trusts its lowercase entries.
+            val turkishWords = if (Lang.TR.id in enabledLanguageIds) {
+                readWords(context, "suggestion_words_tr.txt", emptyList())
+            } else emptyList()
             val indonesianWords = if (Lang.ID.id in enabledLanguageIds) mergeLanguageSuggestionWords(
                 language = Lang.ID,
                 bundledWords = readWords(context, "suggestion_words_id.txt", emptyList()),
@@ -584,6 +589,7 @@ class SuggestionEngine private constructor(
                 frenchDictionary = frenchDictionary,
                 spanishDictionary = spanishDictionary,
                 chinesePinyinPackDataAvailable = bundledChinesePinyinRecords.isNotEmpty(),
+                prevalidatedOptionalWordLanguages = if (Lang.TR.id in enabledLanguageIds) setOf(Lang.TR) else emptySet(),
             )
         }
 
@@ -608,11 +614,9 @@ class SuggestionEngine private constructor(
                 optionalSuggestionSource?.hasOptionalLanguageSuggestions(Lang.fromId(id)) == true
             }
             val missingOptionalIds = requiredOptionalIds - reusableOptionalIds
-            val turkishWords = if (Lang.TR.id in missingOptionalIds) mergeLanguageSuggestionWords(
-                language = Lang.TR,
-                bundledWords = readWords(context, "suggestion_words_tr.txt", emptyList()),
-                installedWords = emptyList(),
-            ) else emptyList()
+            val turkishWords = if (Lang.TR.id in missingOptionalIds) {
+                readWords(context, "suggestion_words_tr.txt", emptyList())
+            } else emptyList()
             val indonesianWords = if (Lang.ID.id in missingOptionalIds) mergeLanguageSuggestionWords(
                 language = Lang.ID,
                 bundledWords = readWords(context, "suggestion_words_id.txt", emptyList()),
@@ -653,6 +657,7 @@ class SuggestionEngine private constructor(
                 frenchDictionary = frenchDictionary,
                 spanishDictionary = spanishDictionary,
                 chinesePinyinPackDataAvailable = bundledChinesePinyinRecords.isNotEmpty(),
+                prevalidatedOptionalWordLanguages = if (Lang.TR.id in missingOptionalIds) setOf(Lang.TR) else emptySet(),
             )
             if (optionalSuggestionSource != null && reusableOptionalIds.isNotEmpty()) {
                 engine.installOptionalLanguageSuggestionsFrom(optionalSuggestionSource, reusableOptionalIds)
@@ -745,11 +750,15 @@ class SuggestionEngine private constructor(
             return indexed.mapValues { (_, candidates) -> candidates.toList() }
         }
 
-        private fun indexWordsByPrefix(words: List<String>, language: Lang): Map<String, List<String>> {
-            val indexed = linkedMapOf<String, MutableList<String>>()
+        private fun indexWordsByPrefix(
+            words: List<String>,
+            language: Lang,
+            alreadyValidated: Boolean = false,
+        ): Map<String, List<String>> {
+            val indexed = HashMap<String, MutableList<String>>(minOf(32_768, words.size * 2).coerceAtLeast(16))
             words.forEach { word ->
-                if (!isLearnableSuggestionWord(word, language)) return@forEach
-                val identity = suggestionIdentityKey(word, language)
+                if (!alreadyValidated && !isLearnableSuggestionWord(word, language)) return@forEach
+                val identity = if (alreadyValidated) word else suggestionIdentityKey(word, language)
                 for (length in 1..minOf(MAX_PREFIX_INDEX_LENGTH, identity.length)) {
                     indexed.getOrPut(identity.take(length)) { mutableListOf() }.add(word)
                 }
