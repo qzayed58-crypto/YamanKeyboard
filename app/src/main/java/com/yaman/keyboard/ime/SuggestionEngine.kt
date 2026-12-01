@@ -18,7 +18,7 @@ class SuggestionEngine private constructor(
     private val arabicNovelWords: NovelArabicWordShardRepository? = null,
     @Volatile private var turkishWords: List<String> = emptyList(),
     @Volatile private var indonesianWords: List<String> = emptyList(),
-    @Volatile private var chinesePinyinRecords: List<ChinesePinyinRecord> = emptyList(),
+    chinesePinyinRecords: List<ChinesePinyinRecord> = emptyList(),
     @Volatile private var koreanWords: List<String> = emptyList(),
     @Volatile private var japaneseReadingRecords: List<JapaneseReadingRecord> = emptyList(),
     @Volatile private var frenchWords: List<String> = emptyList(),
@@ -155,7 +155,6 @@ class SuggestionEngine private constructor(
             indonesianWordsByPrefix = source.indonesianWordsByPrefix
         }
         if (Lang.ZH.id in languageIds) {
-            chinesePinyinRecords = source.chinesePinyinRecords
             chinesePinyinIndex = source.chinesePinyinIndex
             chinesePinyinPackDataAvailable = source.chinesePinyinPackDataAvailable
         }
