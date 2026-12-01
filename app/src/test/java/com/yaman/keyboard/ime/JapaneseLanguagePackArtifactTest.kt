@@ -51,7 +51,7 @@ class JapaneseLanguagePackArtifactTest {
         assertTrue(readings.any { it.reading == "にほん" && it.word == "日本" })
         assertTrue(readings.any { it.reading == "にっぽん" && it.word == "日本" })
 
-        val engine = SuggestionEngine.load(context, ArabicDialectSuggestions.empty())
+        val engine = SuggestionEngine.load(context, ArabicDialectSuggestions.empty(), setOf(Lang.JA.id))
         assertTrue(engine.hasOptionalLanguageSuggestions(Lang.JA))
         assertTrue(engine.suggest("にほ", "", enabled = false, language = Lang.JA).contains("日本"))
     }

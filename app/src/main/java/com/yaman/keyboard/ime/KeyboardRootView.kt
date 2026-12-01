@@ -176,6 +176,11 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
                     this@KeyboardRootView.listener.onUiAction("key_long_press", it.id)
                 }
             }
+            override fun onKeyLongPressEnded(action: KeyAction, behavior: KeyLongPressAction, cancelled: Boolean) {
+                LongPressKeyTarget.fromKeyAction(action)?.let {
+                    this@KeyboardRootView.listener.onUiAction("key_long_press_end", "${it.id}|$cancelled")
+                }
+            }
             override fun onHarakatDismissed() {
                 this@KeyboardRootView.listener.onUiAction("dismiss_harakat")
             }
@@ -261,8 +266,10 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
     private var translationApiKeyInputFocused = false
     private var suggestionsNow: List<String> = emptyList()
     private var clipboardSuggestionNow: String? = null
+    private var chineseSuggestionsHasMore = false
     private val toolbarRenderCache = KeyboardToolbarRenderCache()
     private var expandedSuggestionViews: List<TextView> = emptyList()
+    private var expandedSuggestionMoreArrow: TextView? = null
     private var expandedSuggestionMode = false
     private var keyboardLayout: KeyboardLayout = KeyboardLayouts.english
     private var shiftState = ShiftState.OFF
@@ -497,6 +504,7 @@ private val specialColor get() = colors.special
         japaneseLanguagePackStatus: JapaneseLanguagePackStatus = JapaneseLanguagePackStatus.NOT_DOWNLOADED,
         frenchLanguagePackStatus: RomanceLanguagePackStatus = RomanceLanguagePackStatus.NOT_DOWNLOADED,
         spanishLanguagePackStatus: RomanceLanguagePackStatus = RomanceLanguagePackStatus.NOT_DOWNLOADED,
+        chineseSuggestionsHasMore: Boolean = false,
     ) {
         lastPrefs = prefs
         this.turkishLanguagePackStatus = turkishLanguagePackStatus
@@ -521,6 +529,7 @@ private val specialColor get() = colors.special
         translationSelectionStart = selectionStart.coerceIn(0, draft.length)
         translationSelectionEnd = selectionEnd.coerceIn(0, draft.length)
         translationStatus = translateStatus
+        this.chineseSuggestionsHasMore = chineseSuggestionsHasMore
         translationApiKeys = apiKeys
         this.translationGeminiApiKeys = translationGeminiApiKeys.ifEmpty {
             if (translationApiProvider == TranslationApiProvider.GEMINI) apiKeys else emptyList()
@@ -948,12 +957,14 @@ private val specialColor get() = colors.special
             micListening = micListening,
             keyboardLayoutId = keyboardLayout.id,
             expandedSuggestionsVisible = expandedSuggestionsVisible,
+            chineseSuggestionsHasMore = chineseSuggestionsHasMore,
         )
         if (!toolbarRenderCache.shouldRender(signature)) {
             if (expandedSuggestionsVisible) updateExpandedSuggestionViews()
             return
         }
         expandedSuggestionViews = emptyList()
+        expandedSuggestionMoreArrow = null
         toolbar.removeAllViews()
         toolbar.visibility = if (selectedPanel == "ai") View.GONE else View.VISIBLE
         if (selectedPanel == "ai") return
@@ -1095,6 +1106,8 @@ private val specialColor get() = colors.special
         expandedSuggestionViews.forEachIndexed { index, view ->
             bindExpandedSuggestionView(view, middleSuggestions.getOrNull(index).orEmpty())
         }
+        expandedSuggestionMoreArrow?.visibility =
+            if (keyboardLayout.id == Lang.ZH.id && chineseSuggestionsHasMore) View.VISIBLE else View.GONE
     }
 
     private fun renderExpandedSuggestionToolbar() {
@@ -1128,7 +1141,28 @@ private val specialColor get() = colors.special
             val suggestion = TextView(context)
             bindExpandedSuggestionView(suggestion, middleSuggestions.getOrNull(index).orEmpty())
             textViews += suggestion
-            middle.addView(suggestion, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
+            if (index == 2) {
+                val slot = FrameLayout(context)
+                slot.addView(suggestion, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+                val more = TextView(context).apply {
+                    text = "→"
+                    textSize = 10f
+                    gravity = Gravity.CENTER
+                    setTextColor(accent)
+                    includeFontPadding = false
+                    contentDescription = label("اقتراحات صينية إضافية", "More Chinese suggestions")
+                    isClickable = true
+                    isFocusable = true
+                    background = ColorDrawable(Color.TRANSPARENT)
+                    visibility = if (keyboardLayout.id == Lang.ZH.id && chineseSuggestionsHasMore) View.VISIBLE else View.GONE
+                    setOnClickListener { listener.onUiAction("expand_chinese_suggestions") }
+                }
+                expandedSuggestionMoreArrow = more
+                slot.addView(more, FrameLayout.LayoutParams(dp(15), LayoutParams.MATCH_PARENT, Gravity.RIGHT or Gravity.CENTER_VERTICAL))
+                middle.addView(slot, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
+            } else {
+                middle.addView(suggestion, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
+            }
         }
         expandedSuggestionViews = textViews
         toolbar.addView(middle, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f).apply { setMargins(dp(2), 0, dp(2), 0) })
@@ -2094,12 +2128,13 @@ private val specialColor get() = colors.special
             setPadding(0, dp(3), 0, dp(5))
         }, LayoutParams(LayoutParams.MATCH_PARENT, dp(30)))
 
-        KeyLongPressAction.values().forEach { action ->
+        KeyLongPressAction.values().filter { target == LongPressKeyTarget.SPACE || it != KeyLongPressAction.SPEECH_TO_TEXT }.forEach { action ->
             val selected = action == currentAction
             val caption = when (action) {
                 KeyLongPressAction.NONE -> label("لا شيء", "None")
                 KeyLongPressAction.DELETE_BEFORE_CURSOR -> label("حذف ما قبل المؤشر", "Delete before cursor")
                 KeyLongPressAction.CLEAR_INPUT -> label("تنظيف الكل", "Clear all")
+                KeyLongPressAction.SPEECH_TO_TEXT -> label("إملاء الصوت إلى نص (النظام)", "System speech-to-text")
                 KeyLongPressAction.PROGRESSIVE_DELETE -> label("حذف تدريجي", "Progressive delete")
             }
             card.addView(TextView(context).apply {

@@ -6,6 +6,7 @@ import java.util.Locale
 internal data class ChinesePinyinRecord(val word: String, val pinyin: String)
 internal data class ChinesePinyinSyllable(val letters: String, val tone: Int)
 internal data class ChinesePinyinNextChoice(val pinyinKey: String, val character: String)
+internal data class ChinesePinyinSuggestionPage(val candidates: List<String>, val hasMore: Boolean)
 
 private data class PinyinSyllable(val start: Int, val endExclusive: Int, val tone: Int)
 private data class ParsedPinyin(
@@ -26,9 +27,12 @@ internal class ChinesePinyinIndex(records: List<ChinesePinyinRecord>) {
         if (reading.letters.isEmpty()) return@mapIndexedNotNull null
         Entry(record.word, reading, index)
     }
-    private val byInitial = entries.groupBy { it.reading.letters.take(1) }
-    private val byTwoLetters = entries.filter { it.reading.letters.length >= 2 }
-        .groupBy { it.reading.letters.take(2) }
+    private val byAnyLetter = entries.flatMap { entry ->
+        entry.reading.letters.toSet().map { letter -> letter.toString() to entry }
+    }.groupBy({ it.first }, { it.second })
+    private val byTwoLetters = entries.flatMap { entry ->
+        entry.reading.letters.windowed(2).distinct().map { letters -> letters to entry }
+    }.groupBy({ it.first }, { it.second })
 
     fun suggest(
         input: String,
@@ -36,38 +40,87 @@ internal class ChinesePinyinIndex(records: List<ChinesePinyinRecord>) {
         learned: Map<String, Int> = emptyMap(),
         suppressedCandidates: Set<String> = emptySet(),
         personalWords: List<String> = emptyList(),
-    ): List<String> {
-        val query = parsePinyin(input) ?: return emptyList()
-        if (query.letters.isEmpty()) return emptyList()
-        val limit = maxSuggestions.coerceIn(1, 7)
-        val pool = if (query.letters.length == 1) byInitial[query.letters] else byTwoLetters[query.letters.take(2)]
-        if (pool.isNullOrEmpty()) return emptyList()
+    ): List<String> = suggestPage(
+        input = input,
+        pageSize = maxSuggestions.coerceIn(1, 7),
+        firstPageSize = maxSuggestions.coerceIn(1, 7),
+        learned = learned,
+        suppressedCandidates = suppressedCandidates,
+        personalWords = personalWords,
+    ).candidates
+
+    fun suggestPage(
+        input: String,
+        offset: Int = 0,
+        pageSize: Int = 7,
+        firstPageSize: Int = 7,
+        learned: Map<String, Int> = emptyMap(),
+        suppressedCandidates: Set<String> = emptySet(),
+        personalWords: List<String> = emptyList(),
+    ): ChinesePinyinSuggestionPage {
+        val query = parsePinyin(input) ?: return ChinesePinyinSuggestionPage(emptyList(), false)
+        if (query.letters.isEmpty()) return ChinesePinyinSuggestionPage(emptyList(), false)
+        val limit = pageSize.coerceIn(1, 7)
+        val safeOffset = offset.coerceAtLeast(0)
+        val firstPageLimit = firstPageSize.coerceIn(1, 7)
+        val pool = if (query.letters.length == 1) byAnyLetter[query.letters] else byTwoLetters[query.letters.take(2)]
+        if (pool.isNullOrEmpty()) return ChinesePinyinSuggestionPage(emptyList(), false)
         val suppressed = suppressedCandidates.mapTo(hashSetOf()) { suggestionIdentityKey(it, Lang.ZH) }
-        val seenWords = hashSetOf<String>()
         val matches = pool.asSequence()
-            .filter { it.reading.letters.startsWith(query.letters) }
-            .filter { toneConstraintsMatch(query, it.reading) }
+            .filter { hasMatchingOccurrence(query, it.reading) }
+            .filter { isLearnableSuggestionWord(it.word, Lang.ZH) }
             .filterNot { suggestionIdentityKey(it.word, Lang.ZH) in suppressed }
             .filterNot { SharedSuggestionPolicy.containsBlockedWord(it.word) }
-            .filter { seenWords.add(suggestionIdentityKey(it.word, Lang.ZH)) }
+            .distinctBy { suggestionIdentityKey(it.word, Lang.ZH) }
             .sortedWith(
                 compareByDescending<Entry> { learned[suggestionIdentityKey(it.word, Lang.ZH)] ?: 0 }
                     .thenBy { it.sourceOrder },
             )
             .toList()
-        if (matches.isEmpty()) return emptyList()
+        if (matches.isEmpty()) return ChinesePinyinSuggestionPage(emptyList(), false)
 
         val exact = matches.filter { it.reading.letters == query.letters }
         val longer = matches.filter { it.reading.letters.length > query.letters.length }
-        val exactSlots = limit
-        val exactTop = if (query.hasExplicitTone) exact.take(exactSlots)
-        else exactMatchesWithToneVariety(exact, exactSlots)
-        val longerTop = interleaveToneSignatures(longer, (limit - exactTop.size).coerceAtLeast(0))
-        val suggestions = (exactTop + longerTop).take(limit).map(Entry::word)
         val personal = personalWords.firstOrNull { word ->
             matches.any { suggestionIdentityKey(it.word, Lang.ZH) == suggestionIdentityKey(word, Lang.ZH) }
         }
-        return placeChinesePersonalization(suggestions, personal, preferredFirst = null, limit = limit)
+        val preferredExact = exact.firstOrNull { query.letters == "ni" && it.word == "你" }
+        val exactTail = exact.filterNot { it == preferredExact }
+        val allExactTop = listOfNotNull(preferredExact) + if (query.hasExplicitTone) {
+            exactTail
+        } else {
+            exactMatchesWithToneVariety(exactTail, exactTail.size)
+        }
+        val firstExactTop = listOfNotNull(preferredExact) + if (query.hasExplicitTone) {
+            exactTail.take((firstPageLimit - (if (preferredExact == null) 0 else 1)).coerceAtLeast(0))
+        } else {
+            exactMatchesWithToneVariety(
+                exactTail,
+                (firstPageLimit - (if (preferredExact == null) 0 else 1)).coerceAtLeast(0),
+            )
+        }
+        val remainingSlots = (firstPageLimit - firstExactTop.size).coerceAtLeast(0)
+        val firstLongerTop = interleaveToneSignatures(longer, remainingSlots)
+        val firstPageBase = (firstExactTop.map(Entry::word) + firstLongerTop.map(Entry::word)).take(firstPageLimit)
+        val pagePersonal = personal?.takeUnless { it == preferredExact?.word }
+        val firstPage = placeChinesePersonalization(
+            firstPageBase,
+            pagePersonal,
+            preferredFirst = preferredExact?.word,
+            limit = firstPageLimit,
+        )
+        val allLongerTop = interleaveToneSignatures(longer, longer.size)
+        val seen = firstPage.mapTo(hashSetOf()) { suggestionIdentityKey(it, Lang.ZH) }
+        val tail = (allExactTop.map(Entry::word) + allLongerTop.map(Entry::word)).filter { word ->
+            isLearnableSuggestionWord(word, Lang.ZH) && !SharedSuggestionPolicy.containsBlockedWord(word) &&
+                seen.add(suggestionIdentityKey(word, Lang.ZH))
+        }
+        val allCandidates = firstPage + tail
+        val candidates = allCandidates.drop(safeOffset).take(limit)
+        return ChinesePinyinSuggestionPage(
+            candidates = candidates,
+            hasMore = allCandidates.size > safeOffset + candidates.size,
+        )
     }
 
     fun selectedSyllableFor(word: String, input: String): ChinesePinyinSyllable? {
@@ -188,10 +241,20 @@ internal class ChinesePinyinIndex(records: List<ChinesePinyinRecord>) {
             return result
         }
 
-        private fun toneConstraintsMatch(query: ParsedPinyin, reading: ParsedPinyin): Boolean {
+        private fun hasMatchingOccurrence(query: ParsedPinyin, reading: ParsedPinyin): Boolean {
+            var offset = reading.letters.indexOf(query.letters)
+            while (offset >= 0) {
+                if (toneConstraintsMatch(query, reading, offset)) return true
+                offset = reading.letters.indexOf(query.letters, offset + 1)
+            }
+            return false
+        }
+
+        private fun toneConstraintsMatch(query: ParsedPinyin, reading: ParsedPinyin, matchOffset: Int = 0): Boolean {
             if (!query.hasExplicitTone) return true
             return query.tonesAtLetters.all { (letterIndex, tone) ->
-                reading.syllables.firstOrNull { letterIndex in it.start until it.endExclusive }?.tone == tone
+                val readingIndex = matchOffset + letterIndex
+                reading.syllables.firstOrNull { readingIndex in it.start until it.endExclusive }?.tone == tone
             }
         }
 
@@ -277,6 +340,7 @@ private fun placeChinesePersonalization(
     preferredFirst: String?,
     limit: Int,
 ): List<String> {
+    if (limit <= 0) return emptyList()
     val result = mutableListOf<String>()
     val seen = hashSetOf<String>()
     fun add(candidate: String) {
@@ -300,7 +364,7 @@ private fun placeChinesePersonalization(
         result.add(center, personal)
         seen.add(key)
     }
-    return result.take(limit.coerceIn(1, 7))
+    return result.take(limit)
 }
 
 private val CHINESE_PINYIN_SEQUENCE = Regex(

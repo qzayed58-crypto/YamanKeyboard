@@ -22,6 +22,8 @@ class ChinesePinyinIndexTest {
             ChinesePinyinRecord("你好", "ni3 hao3"),
             ChinesePinyinRecord("尼好", "ni2 hao3"),
             ChinesePinyinRecord("你号", "ni3 hao4"),
+            ChinesePinyinRecord("你", "ni3"),
+            ChinesePinyinRecord("迷你", "mi2 ni3"),
             ChinesePinyinRecord("混合A", "ma1"),
         ),
     )
@@ -54,6 +56,37 @@ class ChinesePinyinIndexTest {
         assertEquals(listOf("马", "马上"), index.suggest("ma3", maxSuggestions = 7))
         assertEquals(listOf("马", "马上"), index.suggest("mǎ", maxSuggestions = 7))
         assertFalse(index.suggest("mà", maxSuggestions = 7).contains("马"))
+    }
+
+    @Test fun pinyinMatchesInternalOccurrencesAndAppliesToneAtThatOccurrence() {
+        val unmarked = index.suggest("ni", maxSuggestions = 7)
+        assertEquals("你", unmarked.first())
+        assertTrue(unmarked.contains("迷你"))
+
+        val thirdTone = index.suggest("nǐ", maxSuggestions = 7)
+        assertTrue(thirdTone.containsAll(listOf("你", "你好", "你号", "迷你")))
+        assertFalse(thirdTone.contains("尼好"))
+
+        val secondTone = index.suggest("ní", maxSuggestions = 7)
+        assertTrue(secondTone.contains("尼好"))
+        assertFalse(secondTone.contains("你"))
+    }
+
+    @Test fun laterPagesContinueWithUniqueHanziAndHideNonHanziEntries() {
+        val paging = ChinesePinyinIndex(
+            listOf("甲", "乙", "丙", "丁", "戊", "己", "庚", "辛", "壬", "癸", "甲乙", "乙丙", "MixA")
+                .map { ChinesePinyinRecord(it, "ni3") },
+        )
+
+        val first = paging.suggestPage("ni", offset = 0, pageSize = 7)
+        val second = paging.suggestPage("ni", offset = 7, pageSize = 7)
+
+        assertEquals(7, first.candidates.size)
+        assertTrue(first.hasMore)
+        assertEquals(5, second.candidates.size)
+        assertFalse(second.hasMore)
+        assertTrue(first.candidates.intersect(second.candidates).isEmpty())
+        assertFalse((first.candidates + second.candidates).contains("MixA"))
     }
 
     @Test fun selectedCharacterResolvesItsSyllableFromAnIncompletePinyinPrefix() {
@@ -89,10 +122,10 @@ class ChinesePinyinIndexTest {
         assertEquals(listOf("行人"), continuationIndex.suggestFollowing("行", ChinesePinyinSyllable("xing", 2)))
     }
 
-    @Test fun aNewPinyinPrefixDisablesTheContinuationStateAndRestoresNormalPrefixMatching() {
+    @Test fun aNewPinyinPrefixDisablesTheContinuationStateAndRestoresNormalPinyinMatching() {
         assertEquals("", suggestionPrefix("马", Lang.ZH))
         assertEquals("sh", suggestionPrefix("马sh", Lang.ZH))
-        assertEquals(listOf("上"), continuationIndex.suggest("shang4", maxSuggestions = 7))
+        assertEquals(listOf("上", "马上"), continuationIndex.suggest("shang4", maxSuggestions = 7))
     }
 
     @Test fun multiSyllableToneConstraintsWorkWithOrWithoutSpaces() {

@@ -18,7 +18,7 @@ internal class SuggestionAttemptSuppressionState {
         }
     }
 
-    /** A manually entered letter skips every suggestion the user could see at that moment. */
+    /** A typed prefix narrows suggestions; it must not hide candidates that still match it. */
     fun noteManualInput(text: String, language: Lang) {
         text.forEach { char ->
             if (isBoundary(char)) {
@@ -30,15 +30,27 @@ internal class SuggestionAttemptSuppressionState {
         }
     }
 
-    fun suppressedCandidates(language: Lang): Set<String> =
-        ignored.filterKeys { it.language == language }.values.toSet()
+    fun suppressedCandidates(language: Lang, currentPrefix: String = ""): Set<String> =
+        ignored.asSequence()
+            .filter { (key, value) -> key.language == language && !stillMatches(value, language, currentPrefix) }
+            .map { it.value }
+            .toSet()
 
-    fun isSuppressed(candidate: String, language: Lang): Boolean =
-        CandidateKey(language, suggestionIdentityKey(candidate, language)) in ignored
+    fun isSuppressed(candidate: String, language: Lang, currentPrefix: String = ""): Boolean {
+        val key = CandidateKey(language, suggestionIdentityKey(candidate, language))
+        return key in ignored && !stillMatches(candidate, language, currentPrefix)
+    }
 
     fun resetAttempt() {
         ignored.clear()
         visible.clear()
+    }
+
+    private fun stillMatches(candidate: String, language: Lang, currentPrefix: String): Boolean {
+        val prefixKey = suggestionIdentityKey(currentPrefix, language)
+        if (prefixKey.isEmpty()) return false
+        if (language == Lang.ZH) return true
+        return suggestionIdentityKey(candidate, language).startsWith(prefixKey)
     }
 
     private fun isBoundary(char: Char): Boolean =

@@ -62,17 +62,14 @@ data class KeyboardPreferences(
                 communityNoticeShown = p.getBoolean("community_notice_shown", false),
                 sevenSuggestions = p.getBoolean("seven_suggestions", true),
                 toolbarOrder = normalizeToolbarOrder(order),
-                spaceLongPressAction = KeyLongPressAction.fromStored(
-                    p.getString(LongPressKeyTarget.SPACE.actionPreferenceKey, KeyLongPressSettings.defaultAction(LongPressKeyTarget.SPACE).storedValue),
-                    KeyLongPressSettings.defaultAction(LongPressKeyTarget.SPACE),
+                spaceLongPressAction = KeyLongPressSettings.normalizeAction(
+                    LongPressKeyTarget.SPACE, p.getString(LongPressKeyTarget.SPACE.actionPreferenceKey, null),
                 ),
-                enterLongPressAction = KeyLongPressAction.fromStored(
-                    p.getString(LongPressKeyTarget.ENTER.actionPreferenceKey, KeyLongPressSettings.defaultAction(LongPressKeyTarget.ENTER).storedValue),
-                    KeyLongPressSettings.defaultAction(LongPressKeyTarget.ENTER),
+                enterLongPressAction = KeyLongPressSettings.normalizeAction(
+                    LongPressKeyTarget.ENTER, p.getString(LongPressKeyTarget.ENTER.actionPreferenceKey, null),
                 ),
-                backspaceLongPressAction = KeyLongPressAction.fromStored(
-                    p.getString(LongPressKeyTarget.BACKSPACE.actionPreferenceKey, KeyLongPressSettings.defaultAction(LongPressKeyTarget.BACKSPACE).storedValue),
-                    KeyLongPressSettings.defaultAction(LongPressKeyTarget.BACKSPACE),
+                backspaceLongPressAction = KeyLongPressSettings.normalizeAction(
+                    LongPressKeyTarget.BACKSPACE, p.getString(LongPressKeyTarget.BACKSPACE.actionPreferenceKey, null),
                 ),
                 spaceLongPressSpeed = KeyLongPressSettings.normalizeSpeed(p.getInt(LongPressKeyTarget.SPACE.speedPreferenceKey, 10)),
                 enterLongPressSpeed = KeyLongPressSettings.normalizeSpeed(p.getInt(LongPressKeyTarget.ENTER.speedPreferenceKey, 10)),
@@ -117,15 +114,15 @@ data class KeyboardPreferences(
                 "seven_suggestions" -> e.putBoolean(key, value == "true")
                 LongPressKeyTarget.SPACE.actionPreferenceKey -> e.putString(
                     key,
-                    KeyLongPressAction.fromStored(value, KeyLongPressSettings.defaultAction(LongPressKeyTarget.SPACE)).storedValue,
+                    KeyLongPressSettings.normalizeAction(LongPressKeyTarget.SPACE, value).storedValue,
                 )
                 LongPressKeyTarget.ENTER.actionPreferenceKey -> e.putString(
                     key,
-                    KeyLongPressAction.fromStored(value, KeyLongPressSettings.defaultAction(LongPressKeyTarget.ENTER)).storedValue,
+                    KeyLongPressSettings.normalizeAction(LongPressKeyTarget.ENTER, value).storedValue,
                 )
                 LongPressKeyTarget.BACKSPACE.actionPreferenceKey -> e.putString(
                     key,
-                    KeyLongPressAction.fromStored(value, KeyLongPressSettings.defaultAction(LongPressKeyTarget.BACKSPACE)).storedValue,
+                    KeyLongPressSettings.normalizeAction(LongPressKeyTarget.BACKSPACE, value).storedValue,
                 )
                 LongPressKeyTarget.SPACE.speedPreferenceKey,
                 LongPressKeyTarget.ENTER.speedPreferenceKey,

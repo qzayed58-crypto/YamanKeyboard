@@ -27,6 +27,22 @@ class KeyLongPressSettingsTest {
         assertEquals(KeyLongPressAction.CLEAR_INPUT, KeyLongPressAction.fromStored("clear_input"))
     }
 
+    @Test fun systemSpeechToTextIsOffByDefaultAndOnlyAllowedOnSpace() {
+        assertEquals(KeyLongPressAction.NONE, KeyLongPressSettings.defaultAction(LongPressKeyTarget.SPACE))
+        assertEquals(
+            KeyLongPressAction.SPEECH_TO_TEXT,
+            KeyLongPressSettings.normalizeAction(LongPressKeyTarget.SPACE, "speech_to_text"),
+        )
+        assertEquals(
+            KeyLongPressAction.NONE,
+            KeyLongPressSettings.normalizeAction(LongPressKeyTarget.ENTER, "speech_to_text"),
+        )
+        assertEquals(
+            KeyLongPressAction.PROGRESSIVE_DELETE,
+            KeyLongPressSettings.normalizeAction(LongPressKeyTarget.BACKSPACE, "speech_to_text"),
+        )
+    }
+
     @Test fun allLongPressPreferencesAreSyncablePersonalizationNotSecrets() {
         val keys = LongPressKeyTarget.values().flatMap { listOf(it.actionPreferenceKey, it.speedPreferenceKey) }
         keys.forEach {

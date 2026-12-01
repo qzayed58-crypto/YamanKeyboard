@@ -63,7 +63,7 @@ class SuggestionSequenceTest {
         assertFalse(withOneRealContinuation.contains("غلطي"))
     }
 
-    @Test fun skippedVisibleArabicCandidateStaysHiddenForTheCurrentWordAttempt() {
+    @Test fun skippedVisibleArabicCandidateRemainsWhileItsPrefixStillMatches() {
         val learning = LocalSuggestionLearningData(Lang.AR)
         learning.remember("كيف", "")
         learning.remember("فعلت", "كيف")
@@ -84,9 +84,9 @@ class SuggestionSequenceTest {
             prefix = "ذ",
             beforeWord = "كيف ",
             language = Lang.AR,
-            suppressed = state.suppressedCandidates(Lang.AR),
+            suppressed = state.suppressedCandidates(Lang.AR, currentPrefix = "ذ"),
         )
-        assertFalse(afterTypingAnotherLetter.contains("ذلك"))
+        assertTrue(afterTypingAnotherLetter.contains("ذلك"))
     }
 
     @Test fun englishTypedSequenceUsesDirectTransitionsThenPrefixMatchedPersonalWords() {

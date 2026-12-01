@@ -11,6 +11,7 @@ internal data class KeyboardToolbarRenderSignature(
     val micListening: Boolean,
     val keyboardLayoutId: String,
     val expandedSuggestionsVisible: Boolean,
+    val chineseSuggestionsHasMore: Boolean = false,
 )
 
 /** Keeps the toolbar's existing Views when a refresh changes only host text or suggestions. */

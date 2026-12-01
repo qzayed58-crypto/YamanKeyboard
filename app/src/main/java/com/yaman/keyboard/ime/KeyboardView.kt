@@ -30,6 +30,7 @@ class KeyboardView(context: android.content.Context) : View(context) {
         fun onKey(action: KeyAction)
         fun pinyinToneVariantsFor(base: String): List<String> = pinyinToneVariants(base)
         fun onKeyLongPress(action: KeyAction, behavior: KeyLongPressAction)
+        fun onKeyLongPressEnded(action: KeyAction, behavior: KeyLongPressAction, cancelled: Boolean) {}
         fun onLetterLongPress(letter: String, variants: List<String>, centerXInWindow: Int, topInWindow: Int)
         fun onHarakatDismissed() { onKey(KeyAction.SwitchHarakat) }
     }
@@ -78,6 +79,8 @@ class KeyboardView(context: android.content.Context) : View(context) {
     private var popupIndex = 0
     private var popupLeft = 0f
     private var popupTop = 0f
+    private var activeLongPressAction: KeyAction? = null
+    private var activeLongPressBehavior: KeyLongPressAction? = null
     private var pinyinTonePopupItems: List<String> = emptyList()
     private var pinyinTonePressedIndex: Int? = null
     private var pinyinToneTouchActive = false
@@ -125,12 +128,26 @@ class KeyboardView(context: android.content.Context) : View(context) {
             invalidate()
             return@Runnable
         }
+        val pinyinVowel = (p.key.action as? KeyAction.Text)?.text
+        if (layout.id == "zh" && pinyinVowel != null && pinyinToneVariants(pinyinVowel).isNotEmpty()) {
+            longPressHandled = true
+            performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            listener?.onKey(p.key.action)
+            val toneVariants = listener?.pinyinToneVariantsFor(pinyinVowel).orEmpty()
+            if (toneVariants.isNotEmpty()) showPinyinTonePopup(toneVariants, p.rect)
+            invalidate()
+            return@Runnable
+        }
         val target = LongPressKeyTarget.fromKeyAction(p.key.action)
         if (target != null) {
             longPressHandled = true
             performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
             val behavior = KeyboardPreferences.longPressAction(target, preferences)
-            if (behavior != KeyLongPressAction.NONE) listener?.onKeyLongPress(p.key.action, behavior)
+            if (behavior != KeyLongPressAction.NONE) {
+                activeLongPressAction = p.key.action
+                activeLongPressBehavior = behavior
+                listener?.onKeyLongPress(p.key.action, behavior)
+            }
             if (behavior == KeyLongPressAction.PROGRESSIVE_DELETE) {
                 val speed = KeyboardPreferences.longPressSpeed(target, preferences)
                 repeatIntervalMs = (1000L / speed).coerceAtLeast(1L)
@@ -455,9 +472,19 @@ class KeyboardView(context: android.content.Context) : View(context) {
         }
     }
 
-    private fun cancelPress() {
+    private fun finishActiveLongPress(cancelled: Boolean) {
+        val action = activeLongPressAction ?: return
+        val behavior = activeLongPressBehavior ?: return
+        activeLongPressAction = null
+        activeLongPressBehavior = null
+        listener?.onKeyLongPressEnded(action, behavior, cancelled)
+    }
+
+    private fun cancelPress(notifyLongPressEnd: Boolean = true) {
+        if (notifyLongPressEnd) finishActiveLongPress(cancelled = true)
         h.removeCallbacks(longPress); h.removeCallbacks(repeat)
         pressed = null; repeating = false; popupItems = emptyList(); longPressHandled = false
+        activeLongPressAction = null; activeLongPressBehavior = null
         harakatTouchActive = false; dismissingHarakatTouch = false; pressedHarakatIndex = null
         spaceStartX = null; spaceSwitched = false
         invalidate()
@@ -530,7 +557,14 @@ class KeyboardView(context: android.content.Context) : View(context) {
                     invalidate()
                 } else if (spaceStartX != null) {
                     val changed = KeyboardLanguagePolicy.shouldSwitchOnSpaceSwipe(e.x - spaceStartX!!, dp(40f), languageSwitchEnabled)
-                    if (changed != spaceSwitched) { spaceSwitched = changed; invalidate() }
+                    if (changed != spaceSwitched) {
+                        spaceSwitched = changed
+                        if (changed) {
+                            h.removeCallbacks(longPress)
+                            finishActiveLongPress(cancelled = true)
+                        }
+                        invalidate()
+                    }
                 } else if (pressed?.key?.action != KeyAction.Backspace && pressed != null && hit(e.x, e.y) !== pressed) {
                     cancelPress()
                 }
@@ -576,13 +610,9 @@ class KeyboardView(context: android.content.Context) : View(context) {
                 ) listener?.onKey(KeyAction.Backspace)
                 else if (p != null && p.key.action != KeyAction.Backspace && !repeating && !longPressHandled) {
                     listener?.onKey(p.key.action)
-                    val letter = (p.key.action as? KeyAction.Text)?.text
-                    if (layout.id == "zh" && letter != null) {
-                        val toneVariants = listener?.pinyinToneVariantsFor(letter).orEmpty()
-                        if (toneVariants.isNotEmpty()) showPinyinTonePopup(toneVariants, p.rect)
-                    }
                 }
-                cancelPress()
+                finishActiveLongPress(cancelled = switchLanguage)
+                cancelPress(notifyLongPressEnd = false)
             }
             MotionEvent.ACTION_CANCEL -> {
                 pinyinToneTouchActive = false

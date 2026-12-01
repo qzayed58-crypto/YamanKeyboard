@@ -5,6 +5,7 @@ enum class KeyLongPressAction(val storedValue: String) {
     NONE("none"),
     DELETE_BEFORE_CURSOR("delete_before_cursor"),
     CLEAR_INPUT("clear_input"),
+    SPEECH_TO_TEXT("speech_to_text"),
     PROGRESSIVE_DELETE("progressive_delete");
 
     companion object {
@@ -43,5 +44,14 @@ object KeyLongPressSettings {
     fun defaultAction(target: LongPressKeyTarget): KeyLongPressAction = when (target) {
         LongPressKeyTarget.BACKSPACE -> KeyLongPressAction.PROGRESSIVE_DELETE
         LongPressKeyTarget.SPACE, LongPressKeyTarget.ENTER -> KeyLongPressAction.NONE
+    }
+
+    fun normalizeAction(target: LongPressKeyTarget, value: String?): KeyLongPressAction {
+        val action = KeyLongPressAction.fromStored(value, defaultAction(target))
+        return if (target == LongPressKeyTarget.SPACE || action != KeyLongPressAction.SPEECH_TO_TEXT) {
+            action
+        } else {
+            defaultAction(target)
+        }
     }
 }
