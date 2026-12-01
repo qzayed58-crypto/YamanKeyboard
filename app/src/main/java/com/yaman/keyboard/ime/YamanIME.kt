@@ -2324,8 +2324,9 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         }
         val layout = if (symbols) KeyboardLayouts.symbolsFor(lang, symbolPage, symbolShifted) else lang.layout
         val exclusionPolicy = ArabicWordExclusionPolicyProvider.current()
+        val hasInputText = hasNonEmptyActiveInput()
         val candidates = exclusionPolicy.filterSuggestions(
-            if (googleSearchUiActive) googleSearchSuggestions else currentSuggestions(current),
+            if (googleSearchUiActive) googleSearchSuggestions else currentSuggestions(current, hasInputText),
         )
         v.render(current, layout, shift, enterLabel(), lang, candidates, visibleClips().map { it.text to it.pinned },
             recentEmojis.toList(), quranHistory.toList(), translationDraft, translationSelectionStart, translationSelectionEnd,
@@ -2359,13 +2360,14 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             koreanLanguagePackStatus = koreanPackManager.status,
             japaneseLanguagePackStatus = japanesePackManager.status,
             frenchLanguagePackStatus = frenchPackManager.status,
-            spanishLanguagePackStatus = spanishPackManager.status)
+            spanishLanguagePackStatus = spanishPackManager.status,
+            hasActiveInputText = hasInputText)
         v.setGoogleSearchMode(googleSearchUiActive)
         v.setPanel(activePanel)
         v.setExpandedSuggestionMode(
             active = shouldShowExpandedSuggestionToolbar(
                 sevenSuggestions = current.sevenSuggestions,
-                hasInputText = hasNonEmptyActiveInput(),
+                hasInputText = hasInputText,
                 candidateCount = candidates.size,
             ) && !googleSearchUiActive && !suggestionToolbarDismissed &&
                 (activePanel == null || activePanel == "translate"),
@@ -2399,7 +2401,17 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         chineseSuggestionHasMore = false
     }
 
-    private fun currentSuggestions(prefs: KeyboardPreferences): List<String> {
+    private fun suggestionEngineFor(language: Lang, preferences: KeyboardPreferences): SuggestionEngine? {
+        val engine = suggestionEngine
+        if (language == Lang.EN || language == Lang.AR || language.id !in preferences.enabledKeyboardLanguages) return engine
+        return if (engine?.hasOptionalLanguageSuggestions(language) == true) engine
+        else SuggestionEngine.immediateOptionalFallback
+    }
+
+    private fun currentSuggestions(
+        prefs: KeyboardPreferences,
+        hasInputText: Boolean = hasNonEmptyActiveInput(),
+    ): List<String> {
         if (symbols || prefs.fontSize < 1 || activePanel == "quran") return emptyList()
         val aiPromptActive = activePanel == "ai"
         val translationInputActive = activePanel == "translate" &&
@@ -2423,6 +2435,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         }
         val before = ArabicWordExclusionPolicyProvider.current().removeBlockedWords(rawBefore)
         val activePrefix = suggestionPrefix(before, lang)
+        val initialSuggestionRow = !hasInputText
         val activeChineseQuery = if (lang == Lang.ZH) ChinesePinyinIndex.canonicalInputKey(activePrefix) else null
         if (activeChineseQuery != chineseSuggestionQuery) {
             chineseSuggestionPage = 0
@@ -2433,6 +2446,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             before,
             prefs,
             maxSuggestions = if (translationInputActive || aiPromptActive) 4 else null,
+            hasInputText = hasInputText,
         )
         if (translationInputActive) return wordSuggestions
         val emojiContext = EmojiContextSuggestions.context(before, lang)
@@ -2441,12 +2455,15 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             language = lang,
             learned = if (prefs.learnWords) learnedEmojiContextsByLanguage.getValue(lang) else emptyMap(),
         )
-        val chinesePinyinInput = lang == Lang.ZH && activePrefix.isNotEmpty() && activePanel == null
         val candidates = (wordSuggestions + emojiSuggestions).distinct()
             .filterNot(suggestionSuppression::isSuppressed)
-            .filterNot { suggestionAttemptSuppression.isSuppressed(it, lang, activePrefix) }.take(
-            if (chinesePinyinInput) 7 else if (aiPromptActive) 4 else if (prefs.sevenSuggestions) 7 else defaultSuggestionCount(lang),
-        )
+            .filterNot { suggestionAttemptSuppression.isSuppressed(it, lang, activePrefix) }
+            .take(when {
+                aiPromptActive -> 4
+                initialSuggestionRow -> 4
+                prefs.sevenSuggestions -> 7
+                else -> defaultSuggestionCount(lang)
+            })
         return ArabicWordExclusionPolicyProvider.current().filterSuggestions(candidates)
     }
 
@@ -2454,6 +2471,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         before: String,
         prefs: KeyboardPreferences,
         maxSuggestions: Int? = null,
+        hasInputText: Boolean? = null,
     ): List<String> {
         val exclusionPolicy = ArabicWordExclusionPolicyProvider.current()
         val safeBefore = exclusionPolicy.removeBlockedWords(before)
@@ -2462,12 +2480,15 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         val contextWords = suggestionContextWords(context, lang)
         val activePrefixes = activeDialectPrefixes(contextWords, acceptedArabicSuggestionTrail, acceptedArabicPhrasePrefixes)
         if (acceptedArabicPhrasePrefixes.isNotEmpty() && activePrefixes.isEmpty()) clearAcceptedDialectSuggestions()
-        val engine = suggestionEngine ?: return emptyList()
-        val limit = maxSuggestions ?: if (prefs.sevenSuggestions) 7 else defaultSuggestionCount(lang)
+        val engine = suggestionEngineFor(lang, prefs) ?: return emptyList()
         val suppressed = suggestionSuppression.hiddenCandidates() + suggestionAttemptSuppression.suppressedCandidates(lang, prefix)
         val chineseContinuation = if (lang == Lang.ZH && activePanel == null && prefix.isEmpty()) {
             pendingChinesePinyinSelection?.takeIf { safeBefore.endsWith(it.character) }
         } else null
+        val initialSuggestionsRow = hasInputText?.not() ?: (
+            prefix.isEmpty() && contextWords.isEmpty() && chineseContinuation == null
+        )
+        val limit = maxSuggestions ?: if (initialSuggestionsRow) 4 else if (prefs.sevenSuggestions) 7 else defaultSuggestionCount(lang)
         if (chineseContinuation != null) {
             return exclusionPolicy.filterSuggestions(engine.suggestChineseFollowing(
                 firstCharacter = chineseContinuation.character,
@@ -2483,10 +2504,11 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             chinesePinyinLearning.wordsFor(prefix)
         } else emptyList()
         if (lang == Lang.ZH && prefix.isNotEmpty() && activePanel == null) {
+            val pageSize = if (prefs.sevenSuggestions) 7 else 4
             val page = engine.suggestChinesePage(
                 input = prefix,
-                offset = chineseSuggestionPage * 7,
-                pageSize = 7,
+                offset = if (prefs.sevenSuggestions) chineseSuggestionPage * pageSize else 0,
+                pageSize = pageSize,
                 learned = if (prefs.learnWords) learnedWords else emptyMap(),
                 suppressedCandidates = suppressed,
                 personalWords = personalChineseWords,
@@ -2579,7 +2601,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         preferredNext: ChinesePinyinNextChoice?,
         isContinuationWord: Boolean,
     ) {
-        val engine = suggestionEngine
+        val engine = suggestionEngineFor(Lang.ZH, prefs)
         val canLearn = prefs.learnWords && !isSensitiveInput()
         var changed = false
         if (canLearn) {

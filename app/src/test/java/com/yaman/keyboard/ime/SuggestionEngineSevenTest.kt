@@ -62,9 +62,9 @@ class SuggestionEngineSevenTest {
         assertEquals(listOf("the", "did", "today", "there", "thanks", "thing", "think"), withoutDirect)
     }
 
-    @Test fun normalEnglishModeRemainsThreeCandidates() {
+    @Test fun normalEnglishModeReturnsFourCandidates() {
         val result = engine.suggest(prefix = "t", beforeWord = "", language = Lang.EN)
-        assertEquals(3, result.size)
+        assertEquals(4, result.size)
     }
 
     @Test fun sevenSuggestionArabicModeCanReturnSevenCandidates() {
