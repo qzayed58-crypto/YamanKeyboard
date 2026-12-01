@@ -126,7 +126,7 @@ class KeyboardView(context: android.content.Context) : View(context) {
                 location[1] + p.rect.top.toInt(),
             )
             invalidate()
-            return
+            return@Runnable
         }
         val pinyinVowel = (p.key.action as? KeyAction.Text)?.text
         if (layout.id == "zh" && pinyinVowel != null && pinyinToneVariants(pinyinVowel).isNotEmpty()) {
@@ -136,7 +136,7 @@ class KeyboardView(context: android.content.Context) : View(context) {
             val toneVariants = listener?.pinyinToneVariantsFor(pinyinVowel).orEmpty()
             if (toneVariants.isNotEmpty()) showPinyinTonePopup(toneVariants, p.rect)
             invalidate()
-            return
+            return@Runnable
         }
         val target = LongPressKeyTarget.fromKeyAction(p.key.action)
         if (target != null) {
