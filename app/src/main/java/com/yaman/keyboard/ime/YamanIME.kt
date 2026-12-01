@@ -154,104 +154,6 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private var pendingSpaceDictationSetting = false
     private var speechRestartRunnable: Runnable? = null
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val turkishPackManagerDelegate = lazy {
-        TurkishLanguagePackManager(this) { status ->
-            mainHandler.post {
-                if (imeDestroyed) return@post
-                if (status == TurkishLanguagePackStatus.INSTALLED) {
-                    refresh()
-                    loadSuggestionEngineInBackground()
-                } else {
-                    refresh()
-                }
-            }
-        }
-    }
-    private val turkishPackManager by turkishPackManagerDelegate
-    private val indonesianPackManagerDelegate = lazy {
-        IndonesianLanguagePackManager(this) { status ->
-            mainHandler.post {
-                if (imeDestroyed) return@post
-                if (status == IndonesianLanguagePackStatus.INSTALLED) {
-                    refresh()
-                    loadSuggestionEngineInBackground()
-                } else {
-                    refresh()
-                }
-            }
-        }
-    }
-    private val indonesianPackManager by indonesianPackManagerDelegate
-    private val chinesePackManagerDelegate = lazy {
-        ChineseLanguagePackManager(this) { status ->
-            mainHandler.post {
-                if (imeDestroyed) return@post
-                if (status == ChineseLanguagePackStatus.INSTALLED) {
-                    refresh()
-                    loadSuggestionEngineInBackground()
-                } else {
-                    refresh()
-                }
-            }
-        }
-    }
-    private val chinesePackManager by chinesePackManagerDelegate
-    private val koreanPackManagerDelegate = lazy {
-        KoreanLanguagePackManager(this) { status ->
-            mainHandler.post {
-                if (imeDestroyed) return@post
-                if (status == KoreanLanguagePackStatus.INSTALLED) {
-                    refresh()
-                    loadSuggestionEngineInBackground()
-                } else {
-                    refresh()
-                }
-            }
-        }
-    }
-    private val koreanPackManager by koreanPackManagerDelegate
-    private val japanesePackManagerDelegate = lazy {
-        JapaneseLanguagePackManager(this) { status ->
-            mainHandler.post {
-                if (imeDestroyed) return@post
-                if (status == JapaneseLanguagePackStatus.INSTALLED) {
-                    refresh()
-                    loadSuggestionEngineInBackground()
-                } else {
-                    refresh()
-                }
-            }
-        }
-    }
-    private val japanesePackManager by japanesePackManagerDelegate
-    private val frenchPackManagerDelegate = lazy {
-        RomanceLanguagePackManager(this, Lang.FR) { status ->
-            mainHandler.post {
-                if (imeDestroyed) return@post
-                if (status == RomanceLanguagePackStatus.INSTALLED) {
-                    refresh()
-                    loadSuggestionEngineInBackground()
-                } else {
-                    refresh()
-                }
-            }
-        }
-    }
-    private val frenchPackManager by frenchPackManagerDelegate
-    private val spanishPackManagerDelegate = lazy {
-        RomanceLanguagePackManager(this, Lang.ES) { status ->
-            mainHandler.post {
-                if (imeDestroyed) return@post
-                if (status == RomanceLanguagePackStatus.INSTALLED) {
-                    refresh()
-                    loadSuggestionEngineInBackground()
-                } else {
-                    refresh()
-                }
-            }
-        }
-    }
-    private val spanishPackManager by spanishPackManagerDelegate
     private lateinit var clipboard: ClipboardManager
     private val clipboardSuggestionState = ClipboardSuggestionState()
     private var clipboardSuggestionExpiry: Runnable? = null
@@ -317,20 +219,12 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             priority = (Thread.NORM_PRIORITY - 1).coerceAtLeast(Thread.MIN_PRIORITY)
         }
     }
-    private var languagePackProgressRefreshScheduled = false
-    private val languagePackProgressRefreshRunnable = Runnable {
-        languagePackProgressRefreshScheduled = false
-        if (!imeDestroyed) refresh()
-    }
     private val suggestionEngineLoadLock = Any()
     private var suggestionEngineLoadInProgress = false
     private var suggestionEngineReloadRequested = false
     private var suggestionEngineLoadFailures = 0
     private var optionalLanguageActivationGeneration = 0L
     private var pendingEnabledKeyboardLanguages: List<String>? = null
-    private val autoActivationAttemptedPackIds = linkedSetOf<String>()
-    private val autoActivationPendingLanguageIds = linkedSetOf<String>()
-    private val autoActivationFailedPackIds = linkedSetOf<String>()
     private var skipNextCompletedWordAfterShortcut = false
     private val prefs get() = KeyboardPreferences.read(this)
     private val localPrefs by lazy { getSharedPreferences(KeyboardPreferences.FILE, Context.MODE_PRIVATE) }
@@ -432,6 +326,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 suggestionEngineReloadRequested = false
                 suggestionEngineGeneration to prefs.enabledKeyboardLanguages.toSet()
             }
+            var optionalSuggestionSource = suggestionEngine
             if (suggestionEngine == null) {
                 val warmup = try {
                     SuggestionEngine.loadInitialWarmup(this, enabledLanguageIds)
@@ -440,6 +335,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                     null
                 }
                 if (warmup != null) {
+                    optionalSuggestionSource = warmup
                     mainHandler.post {
                         if (imeDestroyed || !isSuggestionEngineLoadCurrent(loadGeneration, enabledLanguageIds)) return@post
                         if (suggestionEngine == null) {
@@ -453,7 +349,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
 
             try {
                 val corpus = ArabicDialectSuggestions.load(this).also { it.prepareForKeyboard() }
-                val engine = SuggestionEngine.load(this, corpus, enabledLanguageIds)
+                val engine = SuggestionEngine.load(this, corpus, enabledLanguageIds, optionalSuggestionSource)
                 mainHandler.post {
                     if (imeDestroyed || !isSuggestionEngineLoadCurrent(loadGeneration, enabledLanguageIds)) return@post
                     synchronized(YamanSync.identityLock) {
@@ -668,15 +564,6 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         translationKeyManagerGeneration++
         cancelTranslation()
         translationKeyLookupExecutor.shutdownNow()
-        if (turkishPackManagerDelegate.isInitialized()) turkishPackManager.close()
-        if (indonesianPackManagerDelegate.isInitialized()) indonesianPackManager.close()
-        if (chinesePackManagerDelegate.isInitialized()) chinesePackManager.close()
-        if (koreanPackManagerDelegate.isInitialized()) koreanPackManager.close()
-        if (japanesePackManagerDelegate.isInitialized()) japanesePackManager.close()
-        if (frenchPackManagerDelegate.isInitialized()) frenchPackManager.close()
-        if (spanishPackManagerDelegate.isInitialized()) spanishPackManager.close()
-        mainHandler.removeCallbacks(languagePackProgressRefreshRunnable)
-        languagePackProgressRefreshScheduled = false
         suggestionEngineLoadExecutor.shutdownNow()
         optionalLanguageActivationExecutor.shutdownNow()
         clearOfflineTranslationNotice()
@@ -1799,34 +1686,6 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                     if (prefs.appLanguage == "ar") "تعذّر حذف المفتاح." else "Could not delete that key."
                 }
             }
-            "turkish_pack_download" -> turkishPackManager.download()
-            "turkish_language_add" -> setTurkishLanguageEnabled(enabled = true)
-            "turkish_language_remove" -> setTurkishLanguageEnabled(enabled = false)
-            "turkish_pack_delete" -> deleteTurkishLanguagePack()
-            "indonesian_pack_download" -> indonesianPackManager.download()
-            "indonesian_language_add" -> setIndonesianLanguageEnabled(enabled = true)
-            "indonesian_language_remove" -> setIndonesianLanguageEnabled(enabled = false)
-            "indonesian_pack_delete" -> deleteIndonesianLanguagePack()
-            "chinese_pack_download" -> chinesePackManager.download()
-            "chinese_language_add" -> setChineseLanguageEnabled(enabled = true)
-            "chinese_language_remove" -> setChineseLanguageEnabled(enabled = false)
-            "chinese_pack_delete" -> deleteChineseLanguagePack()
-            "korean_pack_download" -> koreanPackManager.download()
-            "korean_language_add" -> setKoreanLanguageEnabled(enabled = true)
-            "korean_language_remove" -> setKoreanLanguageEnabled(enabled = false)
-            "korean_pack_delete" -> deleteKoreanLanguagePack()
-            "japanese_pack_download" -> japanesePackManager.download()
-            "japanese_language_add" -> setJapaneseLanguageEnabled(enabled = true)
-            "japanese_language_remove" -> setJapaneseLanguageEnabled(enabled = false)
-            "japanese_pack_delete" -> deleteJapaneseLanguagePack()
-            "french_pack_download" -> frenchPackManager.download()
-            "french_language_add" -> setRomanceLanguageEnabled(Lang.FR, frenchPackManager, enabled = true)
-            "french_language_remove" -> setRomanceLanguageEnabled(Lang.FR, frenchPackManager, enabled = false)
-            "french_pack_delete" -> deleteRomanceLanguagePack(Lang.FR, frenchPackManager)
-            "spanish_pack_download" -> spanishPackManager.download()
-            "spanish_language_add" -> setRomanceLanguageEnabled(Lang.ES, spanishPackManager, enabled = true)
-            "spanish_language_remove" -> setRomanceLanguageEnabled(Lang.ES, spanishPackManager, enabled = false)
-            "spanish_pack_delete" -> deleteRomanceLanguagePack(Lang.ES, spanishPackManager)
             "key_long_press" -> performConfiguredLongPress(value)
             "key_long_press_end" -> {
                 val parts = value.split('|', limit = 2)
@@ -2045,7 +1904,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         }
     }
 
-    private fun applyEnabledKeyboardLanguages(requested: List<String>, autoActivationPackId: String? = null) {
+    private fun applyEnabledKeyboardLanguages(requested: List<String>) {
         val current = prefs
         val desired = KeyboardLanguagePolicy.normalizeEnabled(
             requested,
@@ -2060,7 +1919,6 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             optionalLanguageActivationGeneration++
             pendingEnabledKeyboardLanguages = null
             commitEnabledKeyboardLanguages(desired)
-            finishAutoActivation(autoActivationPackId, succeeded = true)
             return
         }
 
@@ -2076,23 +1934,15 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         synchronized(suggestionEngineLoadLock) { suggestionEngineGeneration++ }
         optionalLanguageActivationExecutor.execute {
             val prepared = runCatching {
-                SuggestionEngine.loadInitialWarmup(this, desired.toSet())
+                SuggestionEngine.loadInitialWarmup(this, missingOptional.map { it.id }.toSet())
             }
                 .onFailure { android.util.Log.e("YamanIME", "Could not prepare optional language suggestions", it) }
                 .getOrNull()
             mainHandler.post {
                 if (imeDestroyed) return@post
-                if (generation != optionalLanguageActivationGeneration) {
-                    finishAutoActivation(autoActivationPackId, succeeded = false)
-                    return@post
-                }
+                if (generation != optionalLanguageActivationGeneration) return@post
                 pendingEnabledKeyboardLanguages = null
                 if (prefs.enabledKeyboardLanguages != baseline) {
-                    val autoLanguageId = autoActivationPackId?.let(::languageIdForPack)
-                    finishAutoActivation(
-                        autoActivationPackId,
-                        succeeded = autoLanguageId != null && autoLanguageId in prefs.enabledKeyboardLanguages,
-                    )
                     loadSuggestionEngineInBackground()
                     refresh()
                     return@post
@@ -2104,7 +1954,6 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                         "Could not prepare this language's suggestion dictionary. It was not activated; try again."
                     }
                     Toast.makeText(this, message, Toast.LENGTH_LONG).show()
-                    finishAutoActivation(autoActivationPackId, succeeded = false)
                     loadSuggestionEngineInBackground()
                     refresh()
                     return@post
@@ -2114,96 +1963,24 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                     if (engine === prepared) {
                         suggestionEngine = prepared
                     } else {
-                        engine.installOptionalLanguageSuggestionsFrom(prepared)
+                        engine.installOptionalLanguageSuggestionsFrom(prepared, missingOptional.map { it.id }.toSet())
                     }
                 }
                 suggestionEngineLoadFailures = 0
                 resetOptionalSuggestionState()
                 commitEnabledKeyboardLanguages(desired)
-                finishAutoActivation(autoActivationPackId, succeeded = true)
             }
         }
-    }
-
-    private fun autoActivateCompletedLanguagePacks(progress: Map<String, LanguagePackDownloadProgress>) {
-        if (autoActivationPendingLanguageIds.isNotEmpty()) return
-        val current = prefs
-        val completedPacks = mapOf(
-            "turkish" to Lang.TR,
-            "indonesian" to Lang.ID,
-            "chinese" to Lang.ZH,
-            "korean" to Lang.KO,
-            "japanese" to Lang.JA,
-            "french" to Lang.FR,
-            "spanish" to Lang.ES,
-        )
-        completedPacks.forEach { (packId, language) ->
-            if (progress[packId]?.stage != LanguagePackDownloadStage.COMPLETE ||
-                LanguagePackDownloadStore.wasAutoActivationHandled(this, packId) ||
-                language.id in current.enabledKeyboardLanguages ||
-                language.id in (pendingEnabledKeyboardLanguages ?: emptyList()) ||
-                packId in autoActivationAttemptedPackIds
-            ) return@forEach
-
-            val updated = KeyboardLanguagePolicy.toggleEnabled(
-                enabled = current.enabledKeyboardLanguages,
-                languageId = language.id,
-                defaultLanguage = current.defaultLanguage,
-                availableIds = current.installedKeyboardLanguages,
-            )
-            if (language.id !in updated) {
-                autoActivationAttemptedPackIds += packId
-                autoActivationFailedPackIds += packId
-                Toast.makeText(
-                    this,
-                    if (current.appLanguage == "ar") "لا يمكن إضافة اللغة تلقائيًا؛ الحد الأقصى ٧ لغات. أزل لغة أخرى ثم أعد المحاولة."
-                    else "This language cannot be added automatically because the 7-language limit is reached. Remove another language and retry.",
-                    Toast.LENGTH_LONG,
-                ).show()
-                return@forEach
-            }
-            autoActivationAttemptedPackIds += packId
-            autoActivationPendingLanguageIds += language.id
-            autoActivationFailedPackIds -= packId
-            applyEnabledKeyboardLanguages(updated, autoActivationPackId = packId)
-            return
-        }
-    }
-
-    private fun finishAutoActivation(packId: String?, succeeded: Boolean) {
-        if (packId == null) return
-        val languageId = languageIdForPack(packId)
-        autoActivationPendingLanguageIds -= languageId
-        if (succeeded) {
-            LanguagePackDownloadStore.markAutoActivationHandled(this, packId)
-            autoActivationFailedPackIds -= packId
-        } else {
-            autoActivationFailedPackIds += packId
-        }
-        refresh()
-    }
-
-    private fun languageIdForPack(packId: String): String = when (packId) {
-        "turkish" -> Lang.TR.id
-        "indonesian" -> Lang.ID.id
-        "chinese" -> Lang.ZH.id
-        "korean" -> Lang.KO.id
-        "japanese" -> Lang.JA.id
-        "french" -> Lang.FR.id
-        "spanish" -> Lang.ES.id
-        else -> Lang.EN.id
     }
 
     private fun commitEnabledKeyboardLanguages(enabled: List<String>, reloadSuggestionEngine: Boolean = true) {
         val previous = prefs.enabledKeyboardLanguages
         if (enabled == previous) {
-            markCompletedPacksAlreadyEnabled(enabled)
             refresh()
             return
         }
         KeyboardPreferences.set(this, "enabled_keyboard_languages", enabled.joinToString(","))
         notifySyncDataChanged("enabled_keyboard_languages")
-        markCompletedPacksAlreadyEnabled(enabled)
         if (lang.id !in prefs.enabledKeyboardLanguages) {
             finishJapaneseHostComposition(currentInputConnection)
             finishJapaneseTranslationComposition()
@@ -2222,23 +1999,6 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         refresh()
     }
 
-    private fun markCompletedPacksAlreadyEnabled(enabled: List<String>) {
-        val languagesByPack = mapOf(
-            "turkish" to Lang.TR.id,
-            "indonesian" to Lang.ID.id,
-            "chinese" to Lang.ZH.id,
-            "korean" to Lang.KO.id,
-            "japanese" to Lang.JA.id,
-            "french" to Lang.FR.id,
-            "spanish" to Lang.ES.id,
-        )
-        languagesByPack.forEach { (packId, languageId) ->
-            if (languageId in enabled && LanguagePackDownloadStore.read(this, packId)?.stage == LanguagePackDownloadStage.COMPLETE) {
-                LanguagePackDownloadStore.markAutoActivationHandled(this, packId)
-            }
-        }
-    }
-
     private fun enterLabel(): String = if (googleSearchUiActive) {
         if (prefs.appLanguage == "ar") "بحث" else "Search"
     } else EnterButtonPolicy.label(
@@ -2247,252 +2007,8 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         editorAction = currentInputEditorInfo?.imeOptions?.and(EditorInfo.IME_MASK_ACTION) ?: EditorInfo.IME_ACTION_UNSPECIFIED,
     )
 
-    private fun setTurkishLanguageEnabled(enabled: Boolean) {
-        val current = prefs
-        if (enabled && (turkishPackManager.status == TurkishLanguagePackStatus.DELETING ||
-                Lang.TR.id !in current.installedKeyboardLanguages)) return
-        if (!enabled && current.defaultLanguage == Lang.TR.id) return
-        val enabledBefore = pendingEnabledKeyboardLanguages ?: current.enabledKeyboardLanguages
-        val updated = KeyboardLanguagePolicy.toggleEnabled(
-            enabled = enabledBefore,
-            languageId = Lang.TR.id,
-            defaultLanguage = current.defaultLanguage,
-            availableIds = current.installedKeyboardLanguages,
-        )
-        if (updated == enabledBefore) return
-        applyEnabledKeyboardLanguages(updated)
-    }
-
-    private fun deleteTurkishLanguagePack() {
-        if (Lang.TR.id in prefs.enabledKeyboardLanguages || turkishPackManager.status in setOf(
-                TurkishLanguagePackStatus.DOWNLOADING, TurkishLanguagePackStatus.DELETING,
-            )) return
-        val scheduled = turkishPackManager.deleteDownloadedPack { removed ->
-            mainHandler.post {
-                if (removed) clearLanguageLearningData(Lang.TR)
-                if (imeDestroyed) return@post
-                if (!removed) {
-                    Toast.makeText(this, if (prefs.appLanguage == "ar") "تعذّر حذف تنزيل التركية." else "Could not delete the Turkish download.", Toast.LENGTH_SHORT).show()
-                }
-                refresh()
-                if (removed) loadSuggestionEngineInBackground()
-            }
-        }
-        if (!scheduled) {
-            Toast.makeText(this, if (prefs.appLanguage == "ar") "تعذّر حذف تنزيل التركية." else "Could not delete the Turkish download.", Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    private fun setIndonesianLanguageEnabled(enabled: Boolean) {
-        val current = prefs
-        if (enabled && (indonesianPackManager.status == IndonesianLanguagePackStatus.DELETING ||
-                Lang.ID.id !in current.installedKeyboardLanguages)) return
-        if (!enabled && current.defaultLanguage == Lang.ID.id) return
-        val enabledBefore = pendingEnabledKeyboardLanguages ?: current.enabledKeyboardLanguages
-        val updated = KeyboardLanguagePolicy.toggleEnabled(
-            enabled = enabledBefore,
-            languageId = Lang.ID.id,
-            defaultLanguage = current.defaultLanguage,
-            availableIds = current.installedKeyboardLanguages,
-        )
-        if (updated == enabledBefore) return
-        applyEnabledKeyboardLanguages(updated)
-    }
-
-    private fun deleteIndonesianLanguagePack() {
-        if (Lang.ID.id in prefs.enabledKeyboardLanguages || indonesianPackManager.status in setOf(
-                IndonesianLanguagePackStatus.DOWNLOADING, IndonesianLanguagePackStatus.DELETING,
-            )) return
-        val scheduled = indonesianPackManager.deleteDownloadedPack { removed ->
-            mainHandler.post {
-                if (removed) clearLanguageLearningData(Lang.ID)
-                if (imeDestroyed) return@post
-                if (!removed) {
-                    Toast.makeText(this, if (prefs.appLanguage == "ar") "تعذّر حذف تنزيل الإندونيسية." else "Could not delete the Indonesian download.", Toast.LENGTH_SHORT).show()
-                }
-                refresh()
-                if (removed) loadSuggestionEngineInBackground()
-            }
-        }
-        if (!scheduled) {
-            Toast.makeText(this, if (prefs.appLanguage == "ar") "تعذّر حذف تنزيل الإندونيسية." else "Could not delete the Indonesian download.", Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    private fun setChineseLanguageEnabled(enabled: Boolean) {
-        val current = prefs
-        if (enabled && (chinesePackManager.status == ChineseLanguagePackStatus.DELETING ||
-                Lang.ZH.id !in current.installedKeyboardLanguages)) return
-        if (!enabled && current.defaultLanguage == Lang.ZH.id) return
-        val enabledBefore = pendingEnabledKeyboardLanguages ?: current.enabledKeyboardLanguages
-        val updated = KeyboardLanguagePolicy.toggleEnabled(
-            enabled = enabledBefore,
-            languageId = Lang.ZH.id,
-            defaultLanguage = current.defaultLanguage,
-            availableIds = current.installedKeyboardLanguages,
-        )
-        if (updated == enabledBefore) return
-        applyEnabledKeyboardLanguages(updated)
-    }
-
-    private fun deleteChineseLanguagePack() {
-        if (Lang.ZH.id in prefs.enabledKeyboardLanguages || chinesePackManager.status in setOf(
-                ChineseLanguagePackStatus.DOWNLOADING, ChineseLanguagePackStatus.DELETING,
-            )) return
-        val scheduled = chinesePackManager.deleteDownloadedPack { removed ->
-            mainHandler.post {
-                if (removed) clearLanguageLearningData(Lang.ZH)
-                if (imeDestroyed) return@post
-                if (!removed) {
-                    Toast.makeText(this, if (prefs.appLanguage == "ar") "تعذّر حذف تنزيل الصينية." else "Could not delete the Chinese download.", Toast.LENGTH_SHORT).show()
-                }
-                refresh()
-                if (removed) loadSuggestionEngineInBackground()
-            }
-        }
-        if (!scheduled) {
-            Toast.makeText(this, if (prefs.appLanguage == "ar") "تعذّر حذف تنزيل الصينية." else "Could not delete the Chinese download.", Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    private fun setKoreanLanguageEnabled(enabled: Boolean) {
-        val current = prefs
-        if (enabled && (koreanPackManager.status == KoreanLanguagePackStatus.DELETING ||
-                Lang.KO.id !in current.installedKeyboardLanguages)) return
-        if (!enabled && current.defaultLanguage == Lang.KO.id) return
-        val enabledBefore = pendingEnabledKeyboardLanguages ?: current.enabledKeyboardLanguages
-        val updated = KeyboardLanguagePolicy.toggleEnabled(
-            enabled = enabledBefore,
-            languageId = Lang.KO.id,
-            defaultLanguage = current.defaultLanguage,
-            availableIds = current.installedKeyboardLanguages,
-        )
-        if (updated == enabledBefore) return
-        applyEnabledKeyboardLanguages(updated)
-    }
-
-    private fun deleteKoreanLanguagePack() {
-        if (Lang.KO.id in prefs.enabledKeyboardLanguages || koreanPackManager.status in setOf(
-                KoreanLanguagePackStatus.DOWNLOADING, KoreanLanguagePackStatus.DELETING,
-            )) return
-        val scheduled = koreanPackManager.deleteDownloadedPack { removed ->
-            mainHandler.post {
-                if (removed) clearLanguageLearningData(Lang.KO)
-                if (imeDestroyed) return@post
-                if (!removed) {
-                    Toast.makeText(this, if (prefs.appLanguage == "ar") "تعذّر حذف تنزيل الكورية." else "Could not delete the Korean download.", Toast.LENGTH_SHORT).show()
-                }
-                refresh()
-                if (removed) loadSuggestionEngineInBackground()
-            }
-        }
-        if (!scheduled) {
-            Toast.makeText(this, if (prefs.appLanguage == "ar") "تعذّر حذف تنزيل الكورية." else "Could not delete the Korean download.", Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    private fun setJapaneseLanguageEnabled(enabled: Boolean) {
-        val current = prefs
-        if (enabled && (japanesePackManager.status == JapaneseLanguagePackStatus.DELETING ||
-                Lang.JA.id !in current.installedKeyboardLanguages)) return
-        if (!enabled && current.defaultLanguage == Lang.JA.id) return
-        val enabledBefore = pendingEnabledKeyboardLanguages ?: current.enabledKeyboardLanguages
-        val updated = KeyboardLanguagePolicy.toggleEnabled(
-            enabled = enabledBefore,
-            languageId = Lang.JA.id,
-            defaultLanguage = current.defaultLanguage,
-            availableIds = current.installedKeyboardLanguages,
-        )
-        if (updated == enabledBefore) return
-        applyEnabledKeyboardLanguages(updated)
-    }
-
-    private fun deleteJapaneseLanguagePack() {
-        if (Lang.JA.id in prefs.enabledKeyboardLanguages || japanesePackManager.status in setOf(
-                JapaneseLanguagePackStatus.DOWNLOADING, JapaneseLanguagePackStatus.DELETING,
-            )) return
-        val scheduled = japanesePackManager.deleteDownloadedPack { removed ->
-            mainHandler.post {
-                if (removed) clearLanguageLearningData(Lang.JA)
-                if (imeDestroyed) return@post
-                if (!removed) {
-                    Toast.makeText(this, if (prefs.appLanguage == "ar") "تعذّر حذف تنزيل اليابانية." else "Could not delete the Japanese download.", Toast.LENGTH_SHORT).show()
-                }
-                refresh()
-                if (removed) loadSuggestionEngineInBackground()
-            }
-        }
-        if (!scheduled) {
-            Toast.makeText(this, if (prefs.appLanguage == "ar") "تعذّر حذف تنزيل اليابانية." else "Could not delete the Japanese download.", Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    private fun setRomanceLanguageEnabled(
-        language: Lang,
-        manager: RomanceLanguagePackManager,
-        enabled: Boolean,
-    ) {
-        val current = prefs
-        if (enabled && (manager.status == RomanceLanguagePackStatus.DELETING ||
-                language.id !in current.installedKeyboardLanguages)) return
-        if (!enabled && current.defaultLanguage == language.id) return
-        val enabledBefore = pendingEnabledKeyboardLanguages ?: current.enabledKeyboardLanguages
-        val updated = KeyboardLanguagePolicy.toggleEnabled(
-            enabled = enabledBefore,
-            languageId = language.id,
-            defaultLanguage = current.defaultLanguage,
-            availableIds = current.installedKeyboardLanguages,
-        )
-        if (updated == enabledBefore) return
-        applyEnabledKeyboardLanguages(updated)
-    }
-
-    private fun deleteRomanceLanguagePack(language: Lang, manager: RomanceLanguagePackManager) {
-        if (language.id in prefs.enabledKeyboardLanguages || manager.status in setOf(
-                RomanceLanguagePackStatus.DOWNLOADING, RomanceLanguagePackStatus.DELETING,
-            )) return
-        val languageName = when (language) {
-            Lang.FR -> if (prefs.appLanguage == "ar") "الفرنسية" else "French"
-            Lang.ES -> if (prefs.appLanguage == "ar") "الإسبانية" else "Spanish"
-            else -> return
-        }
-        val scheduled = manager.deleteDownloadedPack { removed ->
-            mainHandler.post {
-                if (removed) clearLanguageLearningData(language)
-                if (imeDestroyed) return@post
-                if (!removed) {
-                    Toast.makeText(this, if (prefs.appLanguage == "ar") "تعذّر حذف تنزيل $languageName." else "Could not delete the $languageName download.", Toast.LENGTH_SHORT).show()
-                }
-                refresh()
-                if (removed) loadSuggestionEngineInBackground()
-            }
-        }
-        if (!scheduled) {
-            Toast.makeText(this, if (prefs.appLanguage == "ar") "تعذّر حذف تنزيل $languageName." else "Could not delete the $languageName download.", Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    private fun clearLanguageLearningData(language: Lang) = synchronized(YamanSync.identityLock) {
-        suggestionLearningByLanguage.getValue(language).clear()
-        learnedEmojiContextsByLanguage.getValue(language).clear()
-        val editor = localPrefs.edit()
-            .remove("learned_words_${language.id}")
-            .remove("learned_next_words_${language.id}")
-            .remove("learned_recent_next_words_${language.id}")
-            .remove("learned_emoji_contexts_${language.id}")
-        if (language == Lang.ZH) {
-            chinesePinyinLearning.clear()
-            pendingChinesePinyinSelection = null
-            editor.putString("learned_chinese_pinyin", chinesePinyinLearning.serialize())
-        }
-        editor.apply()
-        if (language == Lang.ZH) notifySyncDataChanged("learned_chinese_pinyin")
-    }
-
     private fun refresh() {
         val v = root ?: return
-        val languagePackProgress = LanguagePackDownloadStore.readAll(this)
-        autoActivateCompletedLanguagePacks(languagePackProgress)
         val current = prefs
         if (lang.id !in current.installedKeyboardLanguages) {
             lang = Lang.fromId(current.defaultLanguage)
@@ -2532,16 +2048,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             voiceGroqApiKeys = cachedGroqVoiceApiKeys,
             voiceTranscriptionStatus = voiceSettingsStatus,
             clipboardSuggestion = clipboardSuggestionState.visibleText?.takeUnless(exclusionPolicy::containsBlockedWord),
-            turkishLanguagePackStatus = turkishPackManager.status,
-            indonesianLanguagePackStatus = indonesianPackManager.status,
-            chineseLanguagePackStatus = chinesePackManager.status,
-            koreanLanguagePackStatus = koreanPackManager.status,
-            japaneseLanguagePackStatus = japanesePackManager.status,
-            frenchLanguagePackStatus = frenchPackManager.status,
-            spanishLanguagePackStatus = spanishPackManager.status,
-            languagePackProgress = languagePackProgress,
-            pendingLanguageIds = (pendingEnabledKeyboardLanguages.orEmpty().toSet() + autoActivationPendingLanguageIds),
-            failedAutoActivationLanguageIds = autoActivationFailedPackIds.mapTo(linkedSetOf(), ::languageIdForPack),
+            pendingLanguageIds = pendingEnabledKeyboardLanguages.orEmpty().toSet(),
             hasActiveInputText = hasInputText)
         v.setGoogleSearchMode(googleSearchUiActive)
         v.setPanel(activePanel)
@@ -2553,15 +2060,6 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             ) && !googleSearchUiActive && !suggestionToolbarDismissed &&
                 (activePanel == null || activePanel == "translate"),
         )
-        if (languagePackProgress.values.any { it.isActive }) {
-            if (!languagePackProgressRefreshScheduled) {
-                languagePackProgressRefreshScheduled = true
-                mainHandler.postDelayed(languagePackProgressRefreshRunnable, 750L)
-            }
-        } else if (languagePackProgressRefreshScheduled) {
-            mainHandler.removeCallbacks(languagePackProgressRefreshRunnable)
-            languagePackProgressRefreshScheduled = false
-        }
     }
 
     private fun hasNonEmptyActiveInput(): Boolean {

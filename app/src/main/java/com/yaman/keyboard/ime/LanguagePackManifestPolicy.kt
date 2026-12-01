@@ -1,6 +1,7 @@
 package com.yaman.keyboard.ime
 
 import org.json.JSONObject
+import java.io.ByteArrayInputStream
 import java.security.MessageDigest
 
 internal data class LanguagePackManifestFile(
@@ -63,6 +64,31 @@ internal object LanguagePackManifestPolicy {
             "Language-pack word file contains an invalid entry"
         }
         return words
+    }
+
+    fun verifyWordFileContents(
+        bytes: ByteArray,
+        spec: LanguagePackManifestFile,
+        language: Lang,
+        requireUniqueEntries: Boolean = true,
+    ) {
+        require(bytes.isNotEmpty() && bytes.size <= MAX_WORD_FILE_BYTES) { "Invalid language-pack word-file size" }
+        require(spec.bytes == null || bytes.size.toLong() == spec.bytes) { "Language-pack word-file size mismatch" }
+        require(sha256(bytes) == spec.sha256) { "Language-pack word-file checksum mismatch" }
+        require(bytes.last() == '\n'.code.toByte()) { "Language-pack word file is missing its final line ending" }
+        val lineCount = ByteArrayInputStream(bytes).bufferedReader(Charsets.UTF_8).useLines { lines ->
+            val seen = if (requireUniqueEntries) hashSetOf<String>() else null
+            var count = 0
+            lines.forEach { word ->
+                require(word.isNotBlank() && word == word.trim() && isLearnableSuggestionWord(word, language)) {
+                    "Language-pack word file contains an invalid entry"
+                }
+                require(seen == null || seen.add(word)) { "Language-pack word file contains duplicates" }
+                count++
+            }
+            count
+        }
+        require(lineCount == spec.entries) { "Language-pack word count mismatch" }
     }
 
     fun sha256(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256")

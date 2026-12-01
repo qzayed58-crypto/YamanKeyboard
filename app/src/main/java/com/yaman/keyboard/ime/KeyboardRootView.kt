@@ -233,16 +233,7 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
     private var expandedClipIndex: Int? = null
     private var currentTarget = "en"
     private var lastPrefs = KeyboardPreferences()
-    private var turkishLanguagePackStatus = TurkishLanguagePackStatus.NOT_DOWNLOADED
-    private var indonesianLanguagePackStatus = IndonesianLanguagePackStatus.NOT_DOWNLOADED
-    private var chineseLanguagePackStatus = ChineseLanguagePackStatus.NOT_DOWNLOADED
-    private var koreanLanguagePackStatus = KoreanLanguagePackStatus.NOT_DOWNLOADED
-    private var japaneseLanguagePackStatus = JapaneseLanguagePackStatus.NOT_DOWNLOADED
-    private var frenchLanguagePackStatus = RomanceLanguagePackStatus.NOT_DOWNLOADED
-    private var spanishLanguagePackStatus = RomanceLanguagePackStatus.NOT_DOWNLOADED
-    private var languagePackProgress: Map<String, LanguagePackDownloadProgress> = emptyMap()
     private var pendingLanguageIds: Set<String> = emptySet()
-    private var failedAutoActivationLanguageIds: Set<String> = emptySet()
     private var isArabic = true
     private var lastClipRows: List<Pair<String, Boolean>> = emptyList()
     private var lastRecents: List<String> = emptyList()
@@ -318,7 +309,6 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
     private var shortcutEditorError = ""
     private var shortcutEditorInputFocused = false
     private var pendingShortcutDelete: ShortcutEntry? = null
-    private var languagePackDeletionPopup: PopupWindow? = null
     private var japaneseSourcePopup: PopupWindow? = null
     private var activeShortcutLanguage = "en"
     private var activeShortcutLetter = ""
@@ -509,30 +499,12 @@ private val specialColor get() = colors.special
         voiceGroqApiKeys: List<VoiceTranscriptionApiKeySummary> = emptyList(),
         voiceTranscriptionStatus: String = "",
         clipboardSuggestion: String? = null,
-        turkishLanguagePackStatus: TurkishLanguagePackStatus = TurkishLanguagePackStatus.NOT_DOWNLOADED,
-        indonesianLanguagePackStatus: IndonesianLanguagePackStatus = IndonesianLanguagePackStatus.NOT_DOWNLOADED,
-        chineseLanguagePackStatus: ChineseLanguagePackStatus = ChineseLanguagePackStatus.NOT_DOWNLOADED,
-        koreanLanguagePackStatus: KoreanLanguagePackStatus = KoreanLanguagePackStatus.NOT_DOWNLOADED,
-        japaneseLanguagePackStatus: JapaneseLanguagePackStatus = JapaneseLanguagePackStatus.NOT_DOWNLOADED,
-        frenchLanguagePackStatus: RomanceLanguagePackStatus = RomanceLanguagePackStatus.NOT_DOWNLOADED,
-        spanishLanguagePackStatus: RomanceLanguagePackStatus = RomanceLanguagePackStatus.NOT_DOWNLOADED,
-        languagePackProgress: Map<String, LanguagePackDownloadProgress> = emptyMap(),
         pendingLanguageIds: Set<String> = emptySet(),
-        failedAutoActivationLanguageIds: Set<String> = emptySet(),
         chineseSuggestionsHasMore: Boolean = false,
         hasActiveInputText: Boolean = false,
     ) {
         lastPrefs = prefs
-        this.turkishLanguagePackStatus = turkishLanguagePackStatus
-        this.indonesianLanguagePackStatus = indonesianLanguagePackStatus
-        this.chineseLanguagePackStatus = chineseLanguagePackStatus
-        this.koreanLanguagePackStatus = koreanLanguagePackStatus
-        this.japaneseLanguagePackStatus = japaneseLanguagePackStatus
-        this.frenchLanguagePackStatus = frenchLanguagePackStatus
-        this.spanishLanguagePackStatus = spanishLanguagePackStatus
-        this.languagePackProgress = languagePackProgress
         this.pendingLanguageIds = pendingLanguageIds
-        this.failedAutoActivationLanguageIds = failedAutoActivationLanguageIds
         if (!prefs.sevenSuggestions) expandedSuggestionMode = false
         keyboardLayout = layout
         calculatorTextDirection = CalculatorTextDirection.fromKeyboardLanguage(lang)
@@ -2372,10 +2344,6 @@ private val specialColor get() = colors.special
         panel.addView(keyboardLanguageListCard(), LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
             setMargins(dp(4), dp(3), dp(4), dp(4))
         })
-        panel.addView(settingsSectionHeading(label("لغات أخرى", "Other languages")), LayoutParams(LayoutParams.MATCH_PARENT, dp(34)))
-        panel.addView(otherLanguagesCard(), LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-            setMargins(dp(4), dp(3), dp(4), dp(4))
-        })
     }
 
     private fun settingsSubpanelHeader(panel: LinearLayout, heading: String, onBack: () -> Unit) {
@@ -2412,13 +2380,14 @@ private val specialColor get() = colors.special
         }, LayoutParams(dp(44), dp(34)))
         card.addView(heading, LayoutParams(LayoutParams.MATCH_PARENT, dp(36)))
 
-        val activeOptionalIds = LanguagePackActivationPolicy.activeOptionalIds(lastPrefs.enabledKeyboardLanguages)
-        Lang.values().filter { language ->
-            if (LanguagePackActivationPolicy.isOptionalLanguage(language)) language.id in activeOptionalIds
-            else language.id in lastPrefs.installedKeyboardLanguages
-        }.forEach { language ->
-            val selected = language.id in lastPrefs.enabledKeyboardLanguages
+        val availableIds = lastPrefs.installedKeyboardLanguages
+        val enabledIds = lastPrefs.enabledKeyboardLanguages
+        val orderedLanguages = KeyboardLanguagePolicy.enabledFirst(enabledIds, availableIds)
+            .mapNotNull { id -> Lang.values().firstOrNull { it.id == id } }
+        orderedLanguages.forEach { language ->
+            val selected = language.id in enabledIds
             val isDefault = language.id == lastPrefs.defaultLanguage
+            val preparing = language.id in pendingLanguageIds
             val row = LinearLayout(context).apply {
                 orientation = HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
@@ -2432,211 +2401,41 @@ private val specialColor get() = colors.special
                 contentDescriptionText = label("لغة ${language.displayName}", "${language.displayName} language"),
                 onCheckedChange = { _ ->
                     val updated = KeyboardLanguagePolicy.toggleEnabled(
-                        lastPrefs.enabledKeyboardLanguages, language.id, lastPrefs.defaultLanguage,
+                        enabledIds, language.id, lastPrefs.defaultLanguage, availableIds,
                     )
-                    if (updated != lastPrefs.enabledKeyboardLanguages) {
+                    if (updated != enabledIds) {
                         listener.onUiAction("setting", "enabled_keyboard_languages|${updated.joinToString(",")}")
                     } else {
                         toggle.setCheckedSilently(selected)
                     }
                 },
             ).apply {
-                val packDeleting = (language == Lang.TR && turkishLanguagePackStatus == TurkishLanguagePackStatus.DELETING) ||
-                    (language == Lang.ID && indonesianLanguagePackStatus == IndonesianLanguagePackStatus.DELETING) ||
-                    (language == Lang.ZH && chineseLanguagePackStatus == ChineseLanguagePackStatus.DELETING) ||
-                    (language == Lang.KO && koreanLanguagePackStatus == KoreanLanguagePackStatus.DELETING) ||
-                    (language == Lang.JA && japaneseLanguagePackStatus == JapaneseLanguagePackStatus.DELETING) ||
-                    (language == Lang.FR && frenchLanguagePackStatus == RomanceLanguagePackStatus.DELETING) ||
-                    (language == Lang.ES && spanishLanguagePackStatus == RomanceLanguagePackStatus.DELETING)
-                isEnabled = !packDeleting && !isDefault &&
-                    (selected || lastPrefs.enabledKeyboardLanguages.size < KeyboardLanguagePolicy.MAX_ENABLED_LANGUAGES)
+                isEnabled = !preparing && (selected || enabledIds.size < KeyboardLanguagePolicy.MAX_ENABLED_LANGUAGES)
                 if (!isEnabled) alpha = 0.55f
             }
             row.addView(toggle, 0, LayoutParams(dp(72), dp(48)))
-            row.addView(title(language.displayName + if (isDefault) label(" · افتراضية", " · default") else "").apply {
+            val suffix = buildString {
+                if (isDefault) append(label(" · افتراضية", " · default"))
+                if (preparing) append(label(" · جارٍ تجهيز الاقتراحات", " · preparing suggestions"))
+            }
+            row.addView(title(language.displayName + suffix).apply {
                 textSize = 14f
                 gravity = Gravity.RIGHT or Gravity.CENTER_VERTICAL
                 textAlignment = View.TEXT_ALIGNMENT_GRAVITY
             }, LayoutParams(0, dp(42), 1f))
             row.setOnClickListener { if (toggle.isEnabled) toggle.performClick() }
-            card.addView(row, LayoutParams(LayoutParams.MATCH_PARENT, dp(56)).apply { setMargins(0, dp(2), 0, dp(2)) })
+            card.addView(row, LayoutParams(LayoutParams.MATCH_PARENT, dp(56)).apply {
+                setMargins(0, dp(2), 0, dp(2))
+            })
         }
-        card.addView(title(label("الحد الأقصى ٧ لغات؛ لا يمكن حذف اللغة الافتراضية.", "Up to 7 languages; the default cannot be removed.")).apply {
+        card.addView(title(label(
+            "يمكن إيقاف أي لغة، حتى الافتراضية أو لغة النظام. تبقى بياناتها وسياق التعلم محفوظين؛ وإذا أوقفت آخر لغة فستُفعّل لغة أخرى تلقائيًا.",
+            "Any language can be turned off, including the default or system language. Its bundled data and learning context stay saved; turning off the last active language automatically enables another one.",
+        )).apply {
             textSize = 11f
             setTextColor(mutedColor)
-            setPadding(dp(2), dp(4), dp(2), 0)
+            setPadding(dp(2), dp(6), dp(2), 0)
         }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-        return card
-    }
-
-    private fun otherLanguagesCard(): View {
-        val card = LinearLayout(context).apply {
-            orientation = VERTICAL
-            layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
-            setPadding(dp(8), dp(7), dp(8), dp(8))
-            background = roundedStroke(keyColor, 14, withAlpha(textColor, 20), dp(1))
-        }
-        val otherIds = LanguagePackActivationPolicy.otherLanguageIds(lastPrefs.enabledKeyboardLanguages)
-        if (Lang.TR.id in otherIds) card.addView(
-            otherLanguageRow(
-                language = Lang.TR,
-                enabled = false,
-                defaultLanguage = lastPrefs.defaultLanguage == Lang.TR.id,
-                installed = turkishLanguagePackStatus == TurkishLanguagePackStatus.INSTALLED,
-                downloading = turkishLanguagePackStatus == TurkishLanguagePackStatus.DOWNLOADING,
-                deleting = turkishLanguagePackStatus == TurkishLanguagePackStatus.DELETING,
-                failed = turkishLanguagePackStatus == TurkishLanguagePackStatus.FAILED,
-            ),
-            LayoutParams(LayoutParams.MATCH_PARENT, dp(if (turkishLanguagePackStatus == TurkishLanguagePackStatus.DOWNLOADING || Lang.TR.id in pendingLanguageIds) 66 else 48)),
-        )
-        // Keep the optional Indonesian choice immediately below Turkish in the languages list.
-        if (Lang.ID.id in otherIds) card.addView(
-            otherLanguageRow(
-                language = Lang.ID,
-                enabled = false,
-                defaultLanguage = lastPrefs.defaultLanguage == Lang.ID.id,
-                installed = indonesianLanguagePackStatus == IndonesianLanguagePackStatus.INSTALLED,
-                downloading = indonesianLanguagePackStatus == IndonesianLanguagePackStatus.DOWNLOADING,
-                deleting = indonesianLanguagePackStatus == IndonesianLanguagePackStatus.DELETING,
-                failed = indonesianLanguagePackStatus == IndonesianLanguagePackStatus.FAILED,
-            ),
-            LayoutParams(LayoutParams.MATCH_PARENT, dp(if (indonesianLanguagePackStatus == IndonesianLanguagePackStatus.DOWNLOADING || Lang.ID.id in pendingLanguageIds) 66 else 48)),
-        )
-        if (Lang.ZH.id in otherIds) card.addView(
-            otherLanguageRow(
-                language = Lang.ZH,
-                enabled = false,
-                defaultLanguage = lastPrefs.defaultLanguage == Lang.ZH.id,
-                installed = chineseLanguagePackStatus == ChineseLanguagePackStatus.INSTALLED,
-                downloading = chineseLanguagePackStatus == ChineseLanguagePackStatus.DOWNLOADING,
-                deleting = chineseLanguagePackStatus == ChineseLanguagePackStatus.DELETING,
-                failed = chineseLanguagePackStatus == ChineseLanguagePackStatus.FAILED,
-            ),
-            LayoutParams(LayoutParams.MATCH_PARENT, dp(if (chineseLanguagePackStatus == ChineseLanguagePackStatus.DOWNLOADING || Lang.ZH.id in pendingLanguageIds) 66 else 48)),
-        )
-        if (Lang.KO.id in otherIds) card.addView(
-            otherLanguageRow(
-                language = Lang.KO,
-                enabled = false,
-                defaultLanguage = lastPrefs.defaultLanguage == Lang.KO.id,
-                installed = koreanLanguagePackStatus == KoreanLanguagePackStatus.INSTALLED,
-                downloading = koreanLanguagePackStatus == KoreanLanguagePackStatus.DOWNLOADING,
-                deleting = koreanLanguagePackStatus == KoreanLanguagePackStatus.DELETING,
-                failed = koreanLanguagePackStatus == KoreanLanguagePackStatus.FAILED,
-            ),
-            LayoutParams(LayoutParams.MATCH_PARENT, dp(if (koreanLanguagePackStatus == KoreanLanguagePackStatus.DOWNLOADING || Lang.KO.id in pendingLanguageIds) 66 else 48)),
-        )
-        if (Lang.JA.id in otherIds) card.addView(
-            otherLanguageRow(
-                language = Lang.JA,
-                enabled = false,
-                defaultLanguage = lastPrefs.defaultLanguage == Lang.JA.id,
-                installed = japaneseLanguagePackStatus == JapaneseLanguagePackStatus.INSTALLED,
-                downloading = japaneseLanguagePackStatus == JapaneseLanguagePackStatus.DOWNLOADING,
-                deleting = japaneseLanguagePackStatus == JapaneseLanguagePackStatus.DELETING,
-                failed = japaneseLanguagePackStatus == JapaneseLanguagePackStatus.FAILED,
-            ),
-            LayoutParams(LayoutParams.MATCH_PARENT, dp(if (japaneseLanguagePackStatus == JapaneseLanguagePackStatus.DOWNLOADING || Lang.JA.id in pendingLanguageIds) 66 else 48)),
-        )
-        if (Lang.FR.id in otherIds) card.addView(
-            otherLanguageRow(
-                language = Lang.FR,
-                enabled = false,
-                defaultLanguage = lastPrefs.defaultLanguage == Lang.FR.id,
-                installed = frenchLanguagePackStatus == RomanceLanguagePackStatus.INSTALLED,
-                downloading = frenchLanguagePackStatus == RomanceLanguagePackStatus.DOWNLOADING,
-                deleting = frenchLanguagePackStatus == RomanceLanguagePackStatus.DELETING,
-                failed = frenchLanguagePackStatus == RomanceLanguagePackStatus.FAILED,
-            ),
-            LayoutParams(LayoutParams.MATCH_PARENT, dp(if (frenchLanguagePackStatus == RomanceLanguagePackStatus.DOWNLOADING || Lang.FR.id in pendingLanguageIds) 66 else 48)),
-        )
-        if (Lang.ES.id in otherIds) card.addView(
-            otherLanguageRow(
-                language = Lang.ES,
-                enabled = false,
-                defaultLanguage = lastPrefs.defaultLanguage == Lang.ES.id,
-                installed = spanishLanguagePackStatus == RomanceLanguagePackStatus.INSTALLED,
-                downloading = spanishLanguagePackStatus == RomanceLanguagePackStatus.DOWNLOADING,
-                deleting = spanishLanguagePackStatus == RomanceLanguagePackStatus.DELETING,
-                failed = spanishLanguagePackStatus == RomanceLanguagePackStatus.FAILED,
-            ),
-            LayoutParams(LayoutParams.MATCH_PARENT, dp(if (spanishLanguagePackStatus == RomanceLanguagePackStatus.DOWNLOADING || Lang.ES.id in pendingLanguageIds) 66 else 48)),
-        )
-        listOf(Lang.TR, Lang.ID, Lang.ZH, Lang.KO, Lang.JA, Lang.FR, Lang.ES).forEach { language ->
-            val enabled = language.id in lastPrefs.enabledKeyboardLanguages
-            if (enabled) return@forEach
-            val isDefault = lastPrefs.defaultLanguage == language.id
-            val installed = when (language) {
-                Lang.TR -> turkishLanguagePackStatus == TurkishLanguagePackStatus.INSTALLED
-                Lang.ID -> indonesianLanguagePackStatus == IndonesianLanguagePackStatus.INSTALLED
-                Lang.ZH -> chineseLanguagePackStatus == ChineseLanguagePackStatus.INSTALLED
-                Lang.KO -> koreanLanguagePackStatus == KoreanLanguagePackStatus.INSTALLED
-                Lang.JA -> japaneseLanguagePackStatus == JapaneseLanguagePackStatus.INSTALLED
-                Lang.FR -> frenchLanguagePackStatus == RomanceLanguagePackStatus.INSTALLED
-                Lang.ES -> spanishLanguagePackStatus == RomanceLanguagePackStatus.INSTALLED
-                else -> false
-            }
-            val note = when {
-                enabled && isDefault -> when (language) {
-                    Lang.TR -> label("اختر لغة افتراضية أخرى أولًا لإزالة التركية. سيبقى التنزيل محفوظًا عند الإزالة.", "Choose another default first to remove Turkish. Its download stays on this device when removed.")
-                    Lang.ID -> label("اختر لغة افتراضية أخرى أولًا لإزالة الإندونيسية. سيبقى التنزيل محفوظًا عند الإزالة.", "Choose another default first to remove Indonesian. Its download stays on this device when removed.")
-                    Lang.JA -> label("اختر لغة افتراضية أخرى أولًا لإزالة اليابانية. سيبقى التنزيل محفوظًا عند الإزالة.", "Choose another default first to remove Japanese. Its download stays on this device when removed.")
-                    Lang.FR -> label("اختر لغة افتراضية أخرى أولًا لإزالة الفرنسية. سيبقى التنزيل محفوظًا عند الإزالة.", "Choose another default first to remove French. Its download stays on this device when removed.")
-                    Lang.ES -> label("اختر لغة افتراضية أخرى أولًا لإزالة الإسبانية. سيبقى التنزيل محفوظًا عند الإزالة.", "Choose another default first to remove Spanish. Its download stays on this device when removed.")
-                    else -> label("اختر لغة افتراضية أخرى أولًا لإزالة الكورية. سيبقى التنزيل محفوظًا عند الإزالة.", "Choose another default first to remove Korean. Its download stays on this device when removed.")
-                }
-                enabled -> when (language) {
-                    Lang.TR -> label("الإزالة تُبقي بيانات التركية على الجهاز لإضافتها مجددًا دون تنزيل.", "Removing Turkish keeps its data on this device so it can be added again without downloading.")
-                    Lang.ID -> label("الإزالة تُبقي بيانات الإندونيسية على الجهاز لإضافتها مجددًا دون تنزيل.", "Removing Indonesian keeps its data on this device so it can be added again without downloading.")
-                    Lang.JA -> label("الإزالة تُبقي بيانات اليابانية على الجهاز لإضافتها مجددًا دون تنزيل.", "Removing Japanese keeps its data on this device so it can be added again without downloading.")
-                    Lang.FR -> label("الإزالة تُبقي بيانات الفرنسية على الجهاز لإضافتها مجددًا دون تنزيل.", "Removing French keeps its data on this device so it can be added again without downloading.")
-                    Lang.ES -> label("الإزالة تُبقي بيانات الإسبانية على الجهاز لإضافتها مجددًا دون تنزيل.", "Removing Spanish keeps its data on this device so it can be added again without downloading.")
-                    else -> label("الإزالة تُبقي بيانات الكورية على الجهاز لإضافتها مجددًا دون تنزيل.", "Removing Korean keeps its data on this device so it can be added again without downloading.")
-                }
-                installed -> when (language) {
-                    Lang.TR -> label("يمكن حذف التنزيل منفصلًا؛ سيبقى خيار التركية ظاهرًا كغير منزّلة.", "Delete the download separately; Turkish will remain listed as not downloaded.")
-                    Lang.ID -> label("يمكن حذف التنزيل منفصلًا؛ سيبقى خيار الإندونيسية ظاهرًا كغير منزّلة.", "Delete the download separately; Indonesian will remain listed as not downloaded.")
-                    Lang.KO -> label("يمكن حذف التنزيل منفصلًا؛ سيبقى خيار الكورية ظاهرًا كغير منزّلة.", "Delete the download separately; Korean will remain listed as not downloaded.")
-                    Lang.JA -> label("يمكن حذف التنزيل منفصلًا؛ سيبقى خيار اليابانية ظاهرًا كغير منزّلة.", "Delete the download separately; Japanese will remain listed as not downloaded.")
-                    Lang.FR -> label("يمكن حذف التنزيل منفصلًا؛ سيبقى خيار الفرنسية ظاهرًا كغير منزّلة.", "Delete the download separately; French will remain listed as not downloaded.")
-                    Lang.ES -> label("يمكن حذف التنزيل منفصلًا؛ سيبقى خيار الإسبانية ظاهرًا كغير منزّلة.", "Delete the download separately; Spanish will remain listed as not downloaded.")
-                    else -> label("يمكن حذف التنزيل منفصلًا؛ سيبقى خيار الصينية ظاهرًا كغير منزّلة.", "Delete the download separately; Chinese will remain listed as not downloaded.")
-                }
-                language == Lang.TR -> label(
-                    "البيانات اختيارية ولا تُنزّل تلقائيًا. تشمل مفردات تركية قياسية وصيغها؛ وبعد اكتمال التنزيل تُضاف التركية تلقائيًا.",
-                    "Optional standard Turkish vocabulary and forms; downloads only when requested, then Turkish is added automatically.",
-                )
-                language == Lang.ID -> label(
-                    "حزمة اختيارية تضم 70,383 مدخلًا أساسيًا و81,031 صيغة للاقتراح؛ وبعد اكتمال التنزيل تُضاف الإندونيسية تلقائيًا.",
-                    "Optional pack with 70,383 base entries and 81,031 suggestion forms; downloading starts only when requested and then adds Indonesian automatically.",
-                )
-                language == Lang.KO -> label(
-                    "حزمة اختيارية تضم 79,358 مفردة كورية بصيغة القاموس مع لوحة 2-beolsik؛ وبعد اكتمال التنزيل تُضاف الكورية تلقائيًا.",
-                    "Optional pack with 79,358 Korean dictionary forms and a 2-beolsik keyboard; downloading starts only when requested and then adds Korean automatically.",
-                )
-                language == Lang.JA -> label(
-                    "حزمة اختيارية تضم 20,335 صيغة يابانية و20,339 زوج قراءة/صيغة مع إدخال Romaji؛ وبعد اكتمال التنزيل تُضاف اليابانية تلقائيًا.",
-                    "Optional pack with 20,335 Japanese forms and 20,339 reading-to-form pairs for Romaji input; downloading starts only when requested and then adds Japanese automatically.",
-                )
-                language == Lang.FR -> label(
-                    "حزمة اختيارية واسعة للفرنسية تشمل تصريفات الأفعال وأشكال الكلمات؛ وبعد اكتمال التنزيل تُضاف الفرنسية تلقائيًا.",
-                    "Optional broad French pack with verb conjugations and inflected forms; downloading starts only when requested and then adds French automatically.",
-                )
-                language == Lang.ES -> label(
-                    "حزمة اختيارية واسعة للإسبانية تشمل تصريفات الأفعال وأشكال الكلمات؛ وبعد اكتمال التنزيل تُضاف الإسبانية تلقائيًا.",
-                    "Optional broad Spanish pack with verb conjugations and inflected forms; downloading starts only when requested and then adds Spanish automatically.",
-                )
-                else -> label(
-                    "حزمة اختيارية للصينية المبسطة والتقليدية مع اقتراحات Pinyin؛ وبعد اكتمال التنزيل تُضاف الصينية تلقائيًا.",
-                    "Optional Simplified and Traditional Chinese pack with Pinyin suggestions; downloading starts only when requested and then adds Chinese automatically.",
-                )
-            }
-            card.addView(title(note).apply {
-                textSize = 11f
-                setTextColor(mutedColor)
-                setPadding(dp(4), dp(4), dp(4), 0)
-            }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-        }
         card.addView(title(label("مصادر البيانات والتراخيص اليابانية", "Japanese data sources and licenses")).apply {
             textSize = 12f
             setTextColor(accent)
@@ -2647,127 +2446,6 @@ private val specialColor get() = colors.special
             setOnClickListener { showJapaneseSourceInfo() }
         }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         return card
-    }
-
-    private fun otherLanguageRow(
-        language: Lang,
-        enabled: Boolean,
-        defaultLanguage: Boolean,
-        installed: Boolean,
-        downloading: Boolean,
-        deleting: Boolean,
-        failed: Boolean,
-    ): View {
-        val actionPrefix = when (language) {
-            Lang.TR -> "turkish"
-            Lang.ID -> "indonesian"
-            Lang.ZH -> "chinese"
-            Lang.KO -> "korean"
-            Lang.JA -> "japanese"
-            Lang.FR -> "french"
-            Lang.ES -> "spanish"
-            else -> error("Not an optional language")
-        }
-        val languageName = when (language) {
-            Lang.TR -> label("التركية", "Turkish")
-            Lang.ID -> label("الإندونيسية", "Indonesian")
-            Lang.ZH -> label("الصينية", "Chinese")
-            Lang.KO -> label("الكورية", "Korean")
-            Lang.JA -> label("اليابانية", "Japanese")
-            Lang.FR -> label("الفرنسية", "French")
-            Lang.ES -> label("الإسبانية", "Spanish")
-            else -> language.displayName
-        }
-        val activationPending = language.id in pendingLanguageIds
-        val activationFailed = language.id in failedAutoActivationLanguageIds
-        val packProgress = languagePackProgress[actionPrefix]?.takeIf { it.isActive }
-            ?: if (activationPending) LanguagePackDownloadProgress(LanguagePackDownloadStage.PREPARING, 99) else null
-        val row = LinearLayout(context).apply {
-            orientation = HORIZONTAL
-            layoutDirection = View.LAYOUT_DIRECTION_LTR
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        if (enabled) {
-            val remove = languageOutlineButton(label("إزالة", "Remove")) {
-                listener.onUiAction("${actionPrefix}_language_remove")
-            }.apply {
-                isEnabled = !defaultLanguage
-                if (!isEnabled) alpha = 0.55f
-                contentDescription = if (defaultLanguage) {
-                    label("اختر لغة افتراضية أخرى قبل إزالة $languageName", "Choose another default language before removing $languageName")
-                } else label("إزالة $languageName من اللغات النشطة", "Remove $languageName from active languages")
-            }
-            row.addView(languageQuarterCell(remove), LayoutParams(0, dp(48), 2f))
-            row.addView(languageQuarterCell(null), LayoutParams(0, dp(48), 1f))
-            row.addView(languageLabelCell(language, null), LayoutParams(0, dp(48), 1f))
-        } else if (activationPending) {
-            val statusText = packProgress?.label(isArabic) ?: label("جارٍ تجهيز الاقتراحات…", "Preparing suggestions…")
-            row.addView(languageQuarterCell(null), LayoutParams(0, dp(48), 1f))
-            row.addView(languageProgressButtonCell(packProgress), LayoutParams(0, dp(48), 1f))
-            row.addView(languageQuarterCell(null), LayoutParams(0, dp(48), 1f))
-            row.addView(languageLabelCell(language, statusText), LayoutParams(0, dp(48), 1f))
-        } else if (installed) {
-            val delete = languageOutlineButton(label("حذف", "Delete")) {
-                confirmLanguagePackDeletion(language, actionPrefix)
-            }.apply { contentDescription = label("حذف تنزيل بيانات $languageName من هذا الجهاز", "Delete the downloaded $languageName data from this device") }
-            val add = languageAddButton(if (activationFailed) label("إعادة", "Retry") else label("إضافة", "Add")) {
-                listener.onUiAction("${actionPrefix}_language_add")
-            }.apply {
-                isEnabled = lastPrefs.enabledKeyboardLanguages.size < KeyboardLanguagePolicy.MAX_ENABLED_LANGUAGES
-                if (!isEnabled) alpha = 0.55f
-                contentDescription = if (activationFailed) {
-                    label("إعادة تجهيز اقتراحات $languageName وتفعيلها", "Retry preparing and enabling $languageName suggestions")
-                } else label("إضافة $languageName إلى اللغات النشطة", "Add $languageName to active languages")
-            }
-            row.addView(languageQuarterCell(delete), LayoutParams(0, dp(48), 1f))
-            row.addView(languageQuarterCell(add), LayoutParams(0, dp(48), 1f))
-            row.addView(languageQuarterCell(null), LayoutParams(0, dp(48), 1f))
-            row.addView(languageLabelCell(language, null), LayoutParams(0, dp(48), 1f))
-        } else {
-            val statusText = when {
-                downloading -> packProgress?.label(isArabic) ?: label("جارٍ التنزيل…", "Downloading…")
-                deleting -> label("جارٍ الحذف…", "Deleting…")
-                failed -> label("تعذّر التنزيل", "Download failed")
-                else -> label("غير منزّلة", "Not downloaded")
-            }
-            val actionText = when {
-                deleting -> "…"
-                failed -> label("إعادة", "Retry")
-                else -> label("تنزيل", "Download")
-            }
-            row.addView(languageQuarterCell(null), LayoutParams(0, dp(48), 1f))
-            val actionCell = when {
-                downloading -> languageProgressButtonCell(packProgress)
-                deleting -> languageQuarterCell(actionButton(actionText, specialColor, mutedColor) {}.apply {
-                    isEnabled = false
-                    alpha = 0.7f
-                })
-                else -> languageQuarterCell(languageAddButton(actionText) {
-                    listener.onUiAction("${actionPrefix}_pack_download")
-                })
-            }
-            row.addView(actionCell, LayoutParams(0, dp(48), 1f))
-            row.addView(languageQuarterCell(null), LayoutParams(0, dp(48), 1f))
-            row.addView(languageLabelCell(language, statusText), LayoutParams(0, dp(48), 1f))
-        }
-        if (!downloading && !activationPending) return row
-        return LinearLayout(context).apply {
-            orientation = VERTICAL
-            layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
-            addView(row, LayoutParams(LayoutParams.MATCH_PARENT, dp(48)))
-            addView(title(label(
-                "سيتم إضافتها لمجرد الانتهاء من التحميل",
-                "It will be added as soon as the download finishes",
-            )).apply {
-                textSize = 10f
-                setTextColor(mutedColor)
-                maxLines = 1
-                ellipsize = android.text.TextUtils.TruncateAt.END
-                gravity = if (isArabic) Gravity.RIGHT or Gravity.CENTER_VERTICAL else Gravity.LEFT or Gravity.CENTER_VERTICAL
-                textAlignment = View.TEXT_ALIGNMENT_GRAVITY
-                setPadding(dp(4), 0, dp(4), 0)
-            }, LayoutParams(LayoutParams.MATCH_PARENT, dp(18)))
-        }
     }
 
     private fun showJapaneseSourceInfo() {
@@ -2831,165 +2509,6 @@ private val specialColor get() = colors.special
             setOnDismissListener { if (japaneseSourcePopup === this) japaneseSourcePopup = null }
         }
         japaneseSourcePopup = popup
-        popup.showAtLocation(this, Gravity.CENTER, 0, 0)
-    }
-
-    private fun languageProgressButtonCell(progress: LanguagePackDownloadProgress?): View = LinearLayout(context).apply {
-        orientation = VERTICAL
-        gravity = Gravity.CENTER
-        layoutDirection = View.LAYOUT_DIRECTION_LTR
-        val buttonText = when {
-            progress?.stage == LanguagePackDownloadStage.DOWNLOADING ->
-                if (isArabic) "${progress.percent}٪" else "${progress.percent}%"
-            progress?.stage == LanguagePackDownloadStage.PREPARING -> label("تجهيز", "Preparing")
-            else -> "…"
-        }
-        addView(languageAddButton(buttonText) {}.apply {
-            isEnabled = false
-            alpha = 0.9f
-            textSize = 11f
-            contentDescription = progress?.label(isArabic) ?: label("جارٍ تنزيل حزمة اللغة", "Downloading language pack")
-        }, LayoutParams(LayoutParams.MATCH_PARENT, dp(26)).apply {
-            leftMargin = dp(3)
-            rightMargin = dp(3)
-        })
-        addView(ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal).apply {
-            max = 100
-            progressTintList = ColorStateList.valueOf(accent)
-            progressBackgroundTintList = ColorStateList.valueOf(withAlpha(textColor, 40))
-            isIndeterminate = progress == null || progress.stage != LanguagePackDownloadStage.DOWNLOADING || progress.totalBytes <= 0L
-            this.progress = progress?.percent?.coerceIn(0, 100) ?: 0
-            contentDescription = progress?.label(isArabic) ?: label("جارٍ إعداد اللغة", "Preparing language")
-        }, LayoutParams(LayoutParams.MATCH_PARENT, dp(4)).apply {
-            leftMargin = dp(5)
-            rightMargin = dp(5)
-            topMargin = dp(2)
-        })
-    }
-
-    private fun languageLabelCell(language: Lang, status: String?): View = LinearLayout(context).apply {
-        orientation = VERTICAL
-        gravity = Gravity.CENTER_VERTICAL
-        layoutDirection = View.LAYOUT_DIRECTION_RTL
-        val name = when (language) {
-            Lang.TR -> label("اللغة التركية", "Turkish language")
-            Lang.ID -> label("اللغة الإندونيسية", "Indonesian language")
-            Lang.ZH -> label("اللغة الصينية", "Chinese language")
-            Lang.KO -> label("اللغة الكورية", "Korean language")
-            Lang.JA -> label("اللغة اليابانية", "Japanese language")
-            else -> language.displayName
-        }
-        addView(title(name).apply {
-            textSize = 13f
-            maxLines = 1
-            ellipsize = android.text.TextUtils.TruncateAt.END
-            gravity = Gravity.RIGHT or Gravity.CENTER_VERTICAL
-            textAlignment = View.TEXT_ALIGNMENT_GRAVITY
-            setPadding(dp(2), 0, dp(2), 0)
-        }, LayoutParams(LayoutParams.MATCH_PARENT, if (status == null) LayoutParams.MATCH_PARENT else 0, if (status == null) 0f else 1f))
-        if (status != null) addView(title(status).apply {
-            textSize = 10f
-            setTextColor(mutedColor)
-            maxLines = 1
-            ellipsize = android.text.TextUtils.TruncateAt.END
-            gravity = Gravity.RIGHT or Gravity.CENTER_VERTICAL
-            textAlignment = View.TEXT_ALIGNMENT_GRAVITY
-            setPadding(dp(2), 0, dp(2), 0)
-        }, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
-    }
-
-    private fun languageQuarterCell(content: View?): FrameLayout = FrameLayout(context).apply {
-        if (content != null) addView(content, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(36), Gravity.CENTER).apply {
-            leftMargin = dp(3)
-            rightMargin = dp(3)
-        })
-    }
-
-    private fun languageAddButton(text: String, click: () -> Unit): TextView = actionButton(
-        text = text,
-        color = Color.rgb(30, 111, 217),
-        foreground = Color.WHITE,
-        click = click,
-    ).apply {
-        textSize = 13f
-        maxLines = 1
-        setPadding(dp(2), 0, dp(2), 0)
-    }
-
-    private fun languageOutlineButton(text: String, click: () -> Unit): TextView = actionButton(
-        text = text,
-        color = keyColor,
-        foreground = Color.rgb(179, 38, 30),
-        click = click,
-    ).apply {
-        textSize = 13f
-        maxLines = 1
-        setPadding(dp(2), 0, dp(2), 0)
-        background = roundedStroke(keyColor, 8, Color.rgb(179, 38, 30), dp(1))
-    }
-
-    private fun confirmLanguagePackDeletion(language: Lang, actionPrefix: String) {
-        languagePackDeletionPopup?.dismiss()
-        val name = when (language) {
-            Lang.TR -> label("التركية", "Turkish")
-            Lang.ID -> label("الإندونيسية", "Indonesian")
-            Lang.ZH -> label("الصينية", "Chinese")
-            Lang.KO -> label("الكورية", "Korean")
-            Lang.JA -> label("اليابانية", "Japanese")
-            else -> language.displayName
-        }
-        val content = LinearLayout(context).apply {
-            orientation = VERTICAL
-            layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
-            setPadding(dp(18), dp(16), dp(18), dp(14))
-            background = roundedStroke(panelColor, 16, withAlpha(textColor, 48), dp(1))
-            elevation = dp(16).toFloat()
-            isClickable = true
-        }
-        content.addView(title(label("حذف تنزيل $name؟", "Delete $name download?")).apply {
-            textSize = 16f
-            typeface = Typeface.create("sans-serif", Typeface.BOLD)
-            gravity = if (isArabic) Gravity.RIGHT or Gravity.CENTER_VERTICAL else Gravity.LEFT or Gravity.CENTER_VERTICAL
-            setPadding(0, 0, 0, dp(8))
-        }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-        content.addView(title(label(
-            "سيُحذف ملف اللغة وسياقاتها المحفوظة على هذا الجهاز فقط. سيبقى خيار $name ظاهرًا ويمكن تنزيلها لاحقًا.",
-            "This removes the language files and its saved learning contexts from this device only. $name will remain listed and can be downloaded again later.",
-        )).apply {
-            textSize = 13f
-            gravity = if (isArabic) Gravity.RIGHT or Gravity.CENTER_VERTICAL else Gravity.LEFT or Gravity.CENTER_VERTICAL
-            setPadding(0, 0, 0, dp(12))
-        }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-
-        val actions = LinearLayout(context).apply {
-            orientation = HORIZONTAL
-            layoutDirection = View.LAYOUT_DIRECTION_LTR
-            gravity = Gravity.LEFT or Gravity.CENTER_VERTICAL
-        }
-        val popup = PopupWindow(
-            content,
-            minOf(dp(340), (width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels) - dp(32)).coerceAtLeast(dp(240)),
-            LayoutParams.WRAP_CONTENT,
-            false,
-        ).apply {
-            isTouchable = true
-            isFocusable = false
-            isOutsideTouchable = true
-            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-            elevation = dp(16).toFloat()
-            setOnDismissListener { if (languagePackDeletionPopup === this) languagePackDeletionPopup = null }
-        }
-        val cancel = actionButton(label("إلغاء", "Cancel"), keyColor, textColor) {
-            popup.dismiss()
-        }
-        val confirm = actionButton(label("حذف التنزيل", "Delete download"), Color.rgb(179, 38, 30), Color.WHITE) {
-            popup.dismiss()
-            listener.onUiAction("${actionPrefix}_pack_delete")
-        }
-        actions.addView(cancel, LayoutParams(dp(104), dp(40)).apply { rightMargin = dp(8) })
-        actions.addView(confirm, LayoutParams(dp(128), dp(40)))
-        content.addView(actions, LayoutParams(LayoutParams.MATCH_PARENT, dp(42)))
-        languagePackDeletionPopup = popup
         popup.showAtLocation(this, Gravity.CENTER, 0, 0)
     }
 
@@ -4972,8 +4491,6 @@ private val specialColor get() = colors.special
 
     override fun onDetachedFromWindow() {
         dismissLetterShortcutPopup()
-        languagePackDeletionPopup?.dismiss()
-        languagePackDeletionPopup = null
         japaneseSourcePopup?.dismiss()
         japaneseSourcePopup = null
         googleSearchPanel?.destroy()

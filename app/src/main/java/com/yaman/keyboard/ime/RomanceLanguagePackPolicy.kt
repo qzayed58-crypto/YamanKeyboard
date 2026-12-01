@@ -30,6 +30,8 @@ internal object RomanceLanguagePackPolicy {
     const val CC_LICENSE_FILE = "CC-BY-SA-4.0.txt"
     const val FRENCH_README_FILE = "README_dict_fr.txt"
     const val SPANISH_README_FILE = "README_hunspell_es.txt"
+    const val FRENCH_ASSET_DIRECTORY = "language_packs/french"
+    const val SPANISH_ASSET_DIRECTORY = "language_packs/spanish"
 
     const val MAX_ARCHIVE_BYTES = 12_000_000L
     const val MAX_UNCOMPRESSED_BYTES = 40_000_000L
@@ -60,6 +62,12 @@ internal object RomanceLanguagePackPolicy {
     fun readmeFile(language: Lang): String = when (language) {
         Lang.FR -> FRENCH_README_FILE
         Lang.ES -> SPANISH_README_FILE
+        else -> throw IllegalArgumentException("Not a Romance language pack")
+    }
+
+    fun assetDirectory(language: Lang): String = when (language) {
+        Lang.FR -> FRENCH_ASSET_DIRECTORY
+        Lang.ES -> SPANISH_ASSET_DIRECTORY
         else -> throw IllegalArgumentException("Not a Romance language pack")
     }
 

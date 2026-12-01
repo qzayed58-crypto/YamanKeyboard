@@ -246,6 +246,11 @@ internal class RomanceLanguagePackManager(
             RomanceLanguagePackPolicy.manifestLanguage(language),
             listOf(RomanceLanguagePackPolicy.manifestDataNames(language)),
         )
+        val licenseArray = JSONObject(manifestBytes.toString(Charsets.UTF_8)).getJSONArray("licenses")
+        val declaredLicenses = (0 until licenseArray.length()).map { licenseArray.getString(it) }.toSet()
+        require(declaredLicenses.isNotEmpty() && declaredLicenses.size == licenseArray.length() &&
+            declaredLicenses.all { it in manifest.files }
+        ) { "$language pack has invalid license declarations" }
         if (directory.listFiles()?.map { it.name }?.toSet() != RomanceLanguagePackPolicy.entryNames(language) ||
             manifest.files.keys != RomanceLanguagePackPolicy.manifestDataNames(language)
         ) throw IOException("$id pack has missing or unexpected files")
@@ -272,6 +277,7 @@ internal class RomanceLanguagePackManager(
         private val installLock = Any()
         private val validationLock = Any()
         private val validatedDirectorySignatures = mutableMapOf<Lang, String>()
+        private val bundledDirectorySignatures = mutableMapOf<Lang, String>()
 
         fun installDirectory(context: Context, language: Lang): File = File(
             context.filesDir,
@@ -388,6 +394,54 @@ internal class RomanceLanguagePackManager(
                     ArabicWordExclusionPolicyProvider.current(),
                 )
             }.getOrNull()
+        }
+
+        /** Opens the bundled offline dictionary, copying verified APK assets to cache only for mmap access. */
+        fun readBundledSuggestionDictionary(context: Context, language: Lang): RomanceSuggestionDictionary? {
+            if (language !in RomanceLanguagePackPolicy.languages) return null
+            return runCatching {
+                val directory = File(context.cacheDir, "bundled-language-packs/${RomanceLanguagePackPolicy.packId(language)}")
+                synchronized(installLock) {
+                    val currentSignature = bundledDirectorySignature(directory, language)
+                    val wasValidated = currentSignature != null && synchronized(validationLock) {
+                        bundledDirectorySignatures[language] == currentSignature
+                    }
+                    if (!wasValidated) {
+                        if (currentSignature == null) {
+                            directory.deleteRecursively()
+                            require(directory.mkdirs()) { "Could not prepare bundled $language dictionary" }
+                            val assetPrefix = "${RomanceLanguagePackPolicy.assetDirectory(language)}/"
+                            RomanceLanguagePackPolicy.entryNames(language).forEach { name ->
+                                context.assets.open(assetPrefix + name).use { input ->
+                                    FileOutputStream(File(directory, name)).use { output -> input.copyTo(output) }
+                                }
+                            }
+                        }
+                        validateDirectoryContents(directory, language)
+                        val verifiedSignature = requireNotNull(bundledDirectorySignature(directory, language))
+                        synchronized(validationLock) { bundledDirectorySignatures[language] = verifiedSignature }
+                    }
+                }
+                val manifest = LanguagePackManifestPolicy.parse(
+                    File(directory, RomanceLanguagePackPolicy.MANIFEST_FILE).readBytes(),
+                    RomanceLanguagePackPolicy.manifestLanguage(language),
+                    listOf(RomanceLanguagePackPolicy.manifestDataNames(language)),
+                )
+                RomanceSuggestionDictionary.open(
+                    directory,
+                    language,
+                    manifest.files.getValue(RomanceLanguagePackPolicy.WORD_FILE).entries,
+                    ArabicWordExclusionPolicyProvider.current(),
+                )
+            }.getOrNull()
+        }
+
+        private fun bundledDirectorySignature(directory: File, language: Lang): String? {
+            val files = directory.listFiles()?.filter { it.isFile }.orEmpty()
+            if (files.map { it.name }.toSet() != RomanceLanguagePackPolicy.entryNames(language)) return null
+            val manifest = File(directory, RomanceLanguagePackPolicy.MANIFEST_FILE)
+            val manifestHash = runCatching { sha256File(manifest) }.getOrNull() ?: return null
+            return "${directory.absolutePath}:$manifestHash:${files.sortedBy { it.name }.joinToString(":") { "${it.name}:${it.length()}:${it.lastModified()}" }}"
         }
 
         fun updateInstalledPackIfNeeded(context: Context, language: Lang): Boolean {

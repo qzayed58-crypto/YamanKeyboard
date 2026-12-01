@@ -4,7 +4,7 @@ import kotlin.math.abs
 
 /** Shared rules for the keyboard's enabled languages and both language-switch gestures. */
 object KeyboardLanguagePolicy {
-    const val MAX_ENABLED_LANGUAGES = 7
+    const val MAX_ENABLED_LANGUAGES = 9
     private val upgradeDefaults = listOf(Lang.EN.id, Lang.AR.id)
 
     fun normalizeEnabled(
@@ -15,13 +15,9 @@ object KeyboardLanguagePolicy {
         val available = availableIds.distinct()
         if (available.isEmpty()) return emptyList()
         val safeDefault = defaultLanguage.takeIf { it in available } ?: available.first()
-        val source = requested ?: upgradeDefaults
+        val source = requested ?: (upgradeDefaults + safeDefault)
         val selected = source.filter { it in available }.distinct().take(MAX_ENABLED_LANGUAGES).toMutableList()
         if (selected.isEmpty()) selected += safeDefault
-        if (safeDefault !in selected) {
-            if (selected.size < MAX_ENABLED_LANGUAGES) selected += safeDefault
-            else selected[selected.lastIndex] = safeDefault
-        }
         return selected
     }
 
@@ -34,21 +30,31 @@ object KeyboardLanguagePolicy {
         ?: availableIds.firstOrNull()
         ?: Lang.EN.id
 
-    /** The default language must remain enabled; adding a language stops at seven. */
+    /** Keeps the user's enabled order at the top and the remaining bundled languages below it. */
+    fun enabledFirst(enabled: List<String>, availableIds: List<String> = Lang.builtInLanguageIds): List<String> {
+        val normalized = normalizeEnabled(enabled, enabled.firstOrNull() ?: Lang.EN.id, availableIds)
+        return normalized + availableIds.distinct().filterNot { it in normalized }
+    }
+
+    /** Toggling never removes the last active language; instead it selects another bundled language. */
     fun toggleEnabled(
         enabled: List<String>,
         languageId: String,
         defaultLanguage: String,
         availableIds: List<String> = Lang.builtInLanguageIds,
     ): List<String> {
-        val selected = normalizeEnabled(enabled, defaultLanguage, availableIds).toMutableList()
-        if (languageId !in availableIds) return selected
+        val available = availableIds.distinct()
+        val selected = normalizeEnabled(enabled, defaultLanguage, available).toMutableList()
+        if (languageId !in available) return selected
         if (languageId in selected) {
-            if (languageId != defaultLanguage && selected.size > 1) selected.remove(languageId)
+            selected.remove(languageId)
+            if (selected.isEmpty()) {
+                selected += available.firstOrNull { it != languageId } ?: languageId
+            }
         } else if (selected.size < MAX_ENABLED_LANGUAGES) {
             selected += languageId
         }
-        return normalizeEnabled(selected, defaultLanguage, availableIds)
+        return normalizeEnabled(selected, defaultLanguage, available)
     }
 
     /** Cycle in the user's enabled order; a single selected language remains unchanged. */

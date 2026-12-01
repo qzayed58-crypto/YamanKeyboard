@@ -1,0 +1,7 @@
+YamanKeyboard Japanese optional suggestion vocabulary
+
+The Japanese pack contains common, source-attested Japanese surface forms paired with their readings, normalized to Hiragana for Romaji input. Vocabulary is derived from the Japanese Language Data project's common JMdict-derived entries and ordered using Wordfreq frequency buckets. Definitions, glosses, examples, and source sentences are not included.
+
+Attribution: JMdict is compiled and maintained by James William Breen and the Electronic Dictionary Research and Development Group (EDRDG). This pack is derived from the Japanese Language Data project (https://github.com/jkindrix/japanese-language-data), which provides the JMdict-derived dataset and attribution requirements. Wordfreq Japanese frequency data is provided by the Wordfreq project (https://github.com/rspeer/wordfreq). See SOURCE-ATTRIBUTION.md and LICENSE-JMDICT.txt for required upstream notices and credits. The data is distributed under CC BY-SA 4.0; the complete license text is included as LICENSE-CC-BY-SA-4.0.txt. Keep these documents with redistributed copies of the vocabulary.
+
+The optional pack supports offline Romaji-to-Hiragana candidate lookup; it is not a runtime Japanese morphological analyzer. Local complete-word and in-word sequence exclusions are applied before packaging. Excluded terms are not included in pack data, notices, manifests, or build output.

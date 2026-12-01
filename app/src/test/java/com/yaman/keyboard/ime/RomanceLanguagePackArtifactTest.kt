@@ -33,7 +33,7 @@ class RomanceLanguagePackArtifactTest {
     }
 
     @Test
-    fun frenchThenSpanishArchivesInstallSeparatelyAndRemainInactiveUntilAdded() {
+    fun frenchAndSpanishRemainAvailableWhileLegacyArchivesStaySeparate() {
         val frenchArchive = repositoryArchive("french-language-pack.zip")
         val spanishArchive = repositoryArchive("spanish-language-pack.zip")
         assertArtifact(frenchArchive, RomanceLanguagePackPolicy.FRENCH_ARCHIVE_BYTES, RomanceLanguagePackPolicy.FRENCH_ARCHIVE_SHA256)
@@ -43,11 +43,11 @@ class RomanceLanguagePackArtifactTest {
 
         val context = FileBackedMockContext(temporaryFolder.newFolder("files"))
         val enabledBeforeDownload = listOf(Lang.EN.id, Lang.AR.id)
-        val unavailable = IndonesianLanguagePackManager.availableLanguageIds(context)
-        assertFalse(Lang.FR.id in unavailable)
-        assertFalse(Lang.ES.id in unavailable)
+        val available = KeyboardLanguageAvailability.availableLanguageIds()
+        assertTrue(Lang.FR.id in available)
+        assertTrue(Lang.ES.id in available)
         assertEquals(enabledBeforeDownload, KeyboardLanguagePolicy.normalizeEnabled(
-            enabledBeforeDownload, Lang.EN.id, unavailable,
+            enabledBeforeDownload, Lang.EN.id, available,
         ))
 
         assertTrue(RomanceLanguagePackManager.installArchiveForTesting(context, Lang.FR, frenchArchive))
@@ -56,31 +56,17 @@ class RomanceLanguagePackArtifactTest {
         assertTrue(RomanceLanguagePackManager.installArchiveForTesting(context, Lang.ES, spanishArchive))
         assertTrue(RomanceLanguagePackManager.isInstalled(context, Lang.ES))
 
-        val available = IndonesianLanguagePackManager.availableLanguageIds(context)
-        assertTrue(Lang.FR.id in available)
-        assertTrue(Lang.ES.id in available)
-        assertEquals(enabledBeforeDownload, KeyboardLanguagePolicy.normalizeEnabled(
-            enabledBeforeDownload, Lang.EN.id, available,
-        ))
-
-        val inactiveEngine = SuggestionEngine.load(context, ArabicDialectSuggestions.empty(), enabledBeforeDownload.toSet())
-        assertFalse(inactiveEngine.hasOptionalLanguageSuggestions(Lang.FR))
-        assertFalse(inactiveEngine.hasOptionalLanguageSuggestions(Lang.ES))
-        val frenchOnlyEngine = SuggestionEngine.load(
-            context, ArabicDialectSuggestions.empty(), (enabledBeforeDownload + Lang.FR.id).toSet(),
-        )
-        assertTrue(frenchOnlyEngine.hasOptionalLanguageSuggestions(Lang.FR))
-        assertFalse(frenchOnlyEngine.hasOptionalLanguageSuggestions(Lang.ES))
-        val bothActiveEngine = SuggestionEngine.load(
-            context, ArabicDialectSuggestions.empty(), (enabledBeforeDownload + listOf(Lang.FR.id, Lang.ES.id)).toSet(),
-        )
-        assertTrue(bothActiveEngine.hasOptionalLanguageSuggestions(Lang.FR))
-        assertTrue(bothActiveEngine.hasOptionalLanguageSuggestions(Lang.ES))
-
         val french = RomanceLanguagePackManager.readInstalledSuggestionDictionary(context, Lang.FR)
         val spanish = RomanceLanguagePackManager.readInstalledSuggestionDictionary(context, Lang.ES)
         assertNotNull(french)
         assertNotNull(spanish)
+        val archiveBackedEngine = SuggestionEngine.defaultForTests(
+            frenchDictionary = french,
+            spanishDictionary = spanish,
+        )
+        assertTrue(archiveBackedEngine.hasOptionalLanguageSuggestions(Lang.FR))
+        assertTrue(archiveBackedEngine.hasOptionalLanguageSuggestions(Lang.ES))
+
         assertTrue(french!!.candidatesForPrefix("suis", 256).contains("suis"))
         assertTrue(french.candidatesForPrefix("mangeaient", 256).contains("mangeaient"))
         assertTrue(spanish!!.candidatesForPrefix("hablais", 256).contains("habláis"))
@@ -93,8 +79,8 @@ class RomanceLanguagePackArtifactTest {
         val frenchTurnedOff = KeyboardLanguagePolicy.toggleEnabled(spanishAdded, Lang.FR.id, Lang.EN.id, available)
         val bothTurnedOff = KeyboardLanguagePolicy.toggleEnabled(frenchTurnedOff, Lang.ES.id, Lang.EN.id, available)
         assertEquals(enabledBeforeDownload, bothTurnedOff)
-        assertTrue(Lang.FR.id in IndonesianLanguagePackManager.availableLanguageIds(context))
-        assertTrue(Lang.ES.id in IndonesianLanguagePackManager.availableLanguageIds(context))
+        assertTrue(Lang.FR.id in KeyboardLanguageAvailability.availableLanguageIds())
+        assertTrue(Lang.ES.id in KeyboardLanguageAvailability.availableLanguageIds())
     }
 
     @Test

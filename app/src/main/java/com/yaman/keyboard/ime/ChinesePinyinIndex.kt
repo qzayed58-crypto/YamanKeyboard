@@ -49,12 +49,45 @@ internal class ChinesePinyinIndex(records: List<ChinesePinyinRecord>) {
         FollowingKey(firstCharacter, letters, firstSyllable.tone) to entry
     }.groupBy({ it.first }, { it.second })
     private val entriesByWord = entries.groupBy(Entry::word)
-    private val byAnyLetter = entries.flatMap { entry ->
-        entry.reading.letters.toSet().map { letter -> letter.toString() to entry }
-    }.groupBy({ it.first }, { it.second })
-    private val byTwoLetters = entries.flatMap { entry ->
-        entry.reading.letters.windowed(2).distinct().map { letters -> letters to entry }
-    }.groupBy({ it.first }, { it.second })
+    private val byAnyLetter = buildLetterIndex(entries)
+    private val byTwoLetters = buildBigramIndex(entries)
+
+    private fun buildLetterIndex(source: List<Entry>): Array<MutableList<Entry>?> {
+        val buckets = arrayOfNulls<MutableList<Entry>>(26)
+        source.forEach { entry ->
+            var seenLetters = 0L
+            for (letter in entry.reading.letters) {
+                val index = letter - 'a'
+                if (index !in 0..25) continue
+                val bit = 1L shl index
+                if (seenLetters and bit != 0L) continue
+                seenLetters = seenLetters or bit
+                val bucket = buckets[index] ?: ArrayList<Entry>().also { buckets[index] = it }
+                bucket.add(entry)
+            }
+        }
+        return buckets
+    }
+
+    private fun buildBigramIndex(source: List<Entry>): Array<MutableList<Entry>?> {
+        val buckets = arrayOfNulls<MutableList<Entry>>(26 * 26)
+        val seenAtEntry = IntArray(26 * 26)
+        source.forEachIndexed { entryIndex, entry ->
+            val letters = entry.reading.letters
+            val stamp = entryIndex + 1
+            for (index in 0 until letters.lastIndex) {
+                val first = letters[index] - 'a'
+                val second = letters[index + 1] - 'a'
+                if (first !in 0..25 || second !in 0..25) continue
+                val key = first * 26 + second
+                if (seenAtEntry[key] == stamp) continue
+                seenAtEntry[key] = stamp
+                val bucket = buckets[key] ?: ArrayList<Entry>().also { buckets[key] = it }
+                bucket.add(entry)
+            }
+        }
+        return buckets
+    }
 
     fun suggest(
         input: String,
@@ -85,7 +118,13 @@ internal class ChinesePinyinIndex(records: List<ChinesePinyinRecord>) {
         val limit = pageSize.coerceIn(1, 7)
         val safeOffset = offset.coerceAtLeast(0)
         val firstPageLimit = firstPageSize.coerceIn(1, 7)
-        val pool = if (query.letters.length == 1) byAnyLetter[query.letters] else byTwoLetters[query.letters.take(2)]
+        val pool = if (query.letters.length == 1) {
+            byAnyLetter[query.letters[0] - 'a']
+        } else {
+            val first = query.letters[0] - 'a'
+            val second = query.letters[1] - 'a'
+            if (first in 0..25 && second in 0..25) byTwoLetters[first * 26 + second] else null
+        }
         if (pool.isNullOrEmpty()) return ChinesePinyinSuggestionPage(emptyList(), false)
         val suppressed = suppressedCandidates.mapTo(hashSetOf()) { suggestionIdentityKey(it, Lang.ZH) }
         if (safeOffset == 0 && limit <= firstPageLimit) {

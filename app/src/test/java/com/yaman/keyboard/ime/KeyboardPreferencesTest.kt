@@ -13,6 +13,9 @@ class KeyboardPreferencesTest {
         assertEquals(17, defaults.fontSize)
         assertEquals(300, defaults.fontWeight)
         assertTrue(defaults.sevenSuggestions)
+        assertEquals(listOf(Lang.EN.id, Lang.AR.id), defaults.enabledKeyboardLanguages)
+        assertEquals(Lang.builtInLanguageIds, defaults.installedKeyboardLanguages)
+        assertEquals(9, defaults.installedKeyboardLanguages.size)
     }
 
     @Test fun addingQuranAndNewToolsPreservesAnExistingToolbarOrder() {

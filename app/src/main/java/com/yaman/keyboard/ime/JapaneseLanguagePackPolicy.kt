@@ -11,6 +11,7 @@ internal enum class JapaneseLanguagePackStatus {
 /** Checksums, source files, and size limits for the optional Japanese Romaji pack. */
 internal object JapaneseLanguagePackPolicy {
     const val PACK_ID = "japanese"
+    const val ASSET_DIRECTORY = "language_packs/japanese"
     const val ARCHIVE_URL = "https://raw.githubusercontent.com/qzayed58-crypto/YamanKeyboard-Releases/main/japanese-language-pack.zip"
     const val ARCHIVE_SHA256 = "1452c12fe4833b2032652fd0ae53f6ba587699396c40a9e942e0a9790ea68823"
     const val ARCHIVE_BYTES = 341_751L

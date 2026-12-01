@@ -58,19 +58,14 @@ class TurkishLanguagePackPolicyTest {
         assertEquals("ar", Lang.fromId("ar").id)
     }
 
-    @Test fun TurkishCanBeAddedOnlyAfterDownloadAndRemovedWithoutLosingAvailability() {
+    @Test fun TurkishCanBeAddedAndRemovedWithoutChangingItsBundledAvailability() {
         val enabled = listOf(Lang.EN.id, Lang.AR.id)
-        val unavailable = TurkishLanguagePackPolicy.availableLanguageIds(turkishInstalled = false)
-        assertEquals(enabled, KeyboardLanguagePolicy.toggleEnabled(enabled, Lang.TR.id, Lang.EN.id, unavailable))
-        assertEquals(enabled, KeyboardLanguagePolicy.normalizeEnabled(enabled + Lang.TR.id, Lang.EN.id, unavailable))
-
-        val installed = TurkishLanguagePackPolicy.availableLanguageIds(turkishInstalled = true)
-        val added = KeyboardLanguagePolicy.toggleEnabled(enabled, Lang.TR.id, Lang.EN.id, installed)
+        val available = KeyboardLanguageAvailability.availableLanguageIds()
+        val added = KeyboardLanguagePolicy.toggleEnabled(enabled, Lang.TR.id, Lang.EN.id, available)
         assertEquals(listOf(Lang.EN.id, Lang.AR.id, Lang.TR.id), added)
-        assertEquals(added, KeyboardLanguagePolicy.toggleEnabled(added, Lang.TR.id, Lang.TR.id, installed))
-        val removed = KeyboardLanguagePolicy.toggleEnabled(added, Lang.TR.id, Lang.EN.id, installed)
+        val removed = KeyboardLanguagePolicy.toggleEnabled(added, Lang.TR.id, Lang.EN.id, available)
         assertEquals(enabled, removed)
-        assertTrue(Lang.TR.id in installed)
+        assertTrue(Lang.TR.id in available)
     }
 
     @Test fun TurkishQLayoutAndLocaleSpecificIFormsArePreserved() {

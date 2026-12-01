@@ -307,7 +307,7 @@ internal class JapaneseLanguagePackManager(
             }
         }
 
-        private fun verifyReadingFile(bytes: ByteArray, spec: LanguagePackManifestFile): List<JapaneseReadingRecord> {
+        internal fun verifyReadingFile(bytes: ByteArray, spec: LanguagePackManifestFile): List<JapaneseReadingRecord> {
             if (bytes.isEmpty() || bytes.size > JapaneseLanguagePackPolicy.MAX_READINGS_FILE_BYTES) {
                 throw IOException("Invalid Japanese reading-file size")
             }
@@ -345,6 +345,41 @@ internal class JapaneseLanguagePackManager(
                 }
             }.getOrDefault(emptyList())
         }
+
+        fun readBundledReadings(context: Context): List<JapaneseReadingRecord> = runCatching {
+            val assetPrefix = "${JapaneseLanguagePackPolicy.ASSET_DIRECTORY}/"
+            fun readAsset(name: String) = context.assets.open(assetPrefix + name).use { it.readBytes() }
+            val manifestBytes = readAsset(JapaneseLanguagePackPolicy.MANIFEST_FILE)
+            val manifest = LanguagePackManifestPolicy.parse(
+                manifestBytes,
+                JapaneseLanguagePackPolicy.LANGUAGE_NAME,
+                listOf(setOf(JapaneseLanguagePackPolicy.WORD_FILE, JapaneseLanguagePackPolicy.READINGS_FILE)),
+            )
+            val words = LanguagePackManifestPolicy.verifyWordFile(
+                readAsset(JapaneseLanguagePackPolicy.WORD_FILE),
+                manifest.files.getValue(JapaneseLanguagePackPolicy.WORD_FILE),
+                Lang.JA,
+            )
+            require(words.isNotEmpty())
+            val readings = verifyReadingFile(
+                readAsset(JapaneseLanguagePackPolicy.READINGS_FILE),
+                manifest.files.getValue(JapaneseLanguagePackPolicy.READINGS_FILE),
+            )
+            val licenses = JSONObject(manifestBytes.toString(Charsets.UTF_8)).getJSONObject("licenses")
+            require(licenses.length() == JapaneseLanguagePackPolicy.supportFiles.size)
+            JapaneseLanguagePackPolicy.supportFiles.forEach { name ->
+                val bytes = readAsset(name)
+                val spec = licenses.getJSONObject(name)
+                require(bytes.size in 1..JapaneseLanguagePackPolicy.MAX_SUPPORT_FILE_BYTES.toInt())
+                require(bytes.size.toLong() == spec.getLong("bytes"))
+                require(LanguagePackManifestPolicy.sha256(bytes) == spec.getString("sha256"))
+            }
+            val localExclusions = ArabicWordExclusionPolicyProvider.current()
+            readings.filterNot { record ->
+                SharedSuggestionPolicy.containsBlockedWord(record.word) || localExclusions.containsBlockedWord(record.word) ||
+                    localExclusions.containsBlockedWord(record.reading)
+            }
+        }.getOrDefault(emptyList())
 
         private fun invalidateValidationCache() {
             synchronized(validationLock) { validatedDirectorySignature = null }

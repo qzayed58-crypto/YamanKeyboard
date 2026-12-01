@@ -1,0 +1,62 @@
+{
+  "excluded_pair_count": 0,
+  "files": {
+    "japanese_readings.tsv": {
+      "bytes": 537646,
+      "entries": 23285,
+      "sha256": "e944783b139082426f828ae0dd0dfe168ee8dd9a61bd8523c7f52eaafda6fdcd"
+    },
+    "japanese_words.txt": {
+      "bytes": 221432,
+      "entries": 23036,
+      "sha256": "3923b65c14450ecfad385a920b712d4f0f8ce4d0c07ef48136b3932c9b1b1b71"
+    }
+  },
+  "generator": "tools/build_japanese_language_pack.py",
+  "language": "Japanese (日本語, Romaji/Hiragana input)",
+  "licenses": {
+    "LICENSE-CC-BY-SA-4.0.txt": {
+      "bytes": 20137,
+      "sha256": "23ee78c8bae49cf08ea2f0c84945c66b987ebe4520881fb51b3dad4fb43d07c2"
+    },
+    "LICENSE-JMDICT.txt": {
+      "bytes": 10198,
+      "sha256": "486964fd7c4cb3f87ee6b1b7bf5b95cc89124bf7c449fa4c672171c610309895"
+    },
+    "NOTICE.txt": {
+      "bytes": 1404,
+      "sha256": "27852ef8158e96ef0de83137cf10a1c112f4e8fb0ea12b4508a55c5bcd0a5d3c"
+    },
+    "SOURCE-ATTRIBUTION.md": {
+      "bytes": 14634,
+      "sha256": "fb3f78488fa08fb1753e1a47fc6e765bee3d0c15472f28e76e6cab4a685781cb"
+    }
+  },
+  "notes": [
+    "Only common attested Japanese surface forms and readings are retained; glosses, definitions, examples, and sentences are not redistributed.",
+    "Readings are normalized to Hiragana and paired only with source-attested common surface forms.",
+    "Candidates are ordered by Wordfreq frequency bucket, then deterministic source order.",
+    "Local complete-word and in-word sequence exclusions are applied before serialization; excluded terms are not copied into the pack or manifest.",
+    "The pack supports offline Romaji-to-Hiragana candidate lookup and does not provide a runtime morphological analyzer."
+  ],
+  "sources": [
+    {
+      "bytes": 47914839,
+      "file": "data/core/words.json",
+      "license": "CC BY-SA 4.0; see SOURCE-ATTRIBUTION.md and LICENSE-JMDICT.txt",
+      "license_url": "https://www.edrdg.org/edrdg/licence.html",
+      "name": "Japanese Language Data common JMdict-derived words",
+      "revision": "04014e06019fc9d4af76e6dbb64ec709fe863c4d",
+      "sha256": "b051f32e42d2c2702378354d2defcfe52ad0cdeb00fa2c5d608df69ad942c09e",
+      "url": "https://github.com/jkindrix/japanese-language-data"
+    },
+    {
+      "bytes": 1217884,
+      "commit": "912caf64b657478d1dff1138efdc078947d54bb1",
+      "license": "CC BY-SA 4.0 (data)",
+      "name": "Wordfreq large_ja",
+      "sha256": "e6ab743b939c1802fc03791f1d58dee2861e822ceecdcdee3f0e05b863ef26d8",
+      "url": "https://raw.githubusercontent.com/rspeer/wordfreq/912caf64b657478d1dff1138efdc078947d54bb1/wordfreq/data/large_ja.msgpack.gz"
+    }
+  ]
+}

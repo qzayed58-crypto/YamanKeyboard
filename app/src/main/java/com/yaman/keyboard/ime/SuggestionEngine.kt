@@ -18,7 +18,7 @@ class SuggestionEngine private constructor(
     private val arabicNovelWords: NovelArabicWordShardRepository? = null,
     @Volatile private var turkishWords: List<String> = emptyList(),
     @Volatile private var indonesianWords: List<String> = emptyList(),
-    @Volatile private var chinesePinyinRecords: List<ChinesePinyinRecord> = emptyList(),
+    chinesePinyinRecords: List<ChinesePinyinRecord> = emptyList(),
     @Volatile private var koreanWords: List<String> = emptyList(),
     @Volatile private var japaneseReadingRecords: List<JapaneseReadingRecord> = emptyList(),
     @Volatile private var frenchWords: List<String> = emptyList(),
@@ -26,6 +26,7 @@ class SuggestionEngine private constructor(
     @Volatile private var frenchDictionary: RomanceSuggestionDictionary? = null,
     @Volatile private var spanishDictionary: RomanceSuggestionDictionary? = null,
     @Volatile private var chinesePinyinPackDataAvailable: Boolean = chinesePinyinRecords.isNotEmpty(),
+    prevalidatedOptionalWordLanguages: Set<Lang> = emptySet(),
 ) {
     // Build static corpus indexes once, while the IME loads this engine on its background executor.
     private val englishNextWordsByContext = indexDirectContextCandidates(englishNextWords, Lang.EN)
@@ -34,7 +35,11 @@ class SuggestionEngine private constructor(
     private val englishWordsByPrefix = indexWordsByPrefix(englishWords, Lang.EN)
     private val arabicWordsByPrefix = indexWordsByPrefix(arabicWords, Lang.AR)
     private val arabicCorpusWordsByPrefix = indexWordsByPrefix(arabicCorpusWords, Lang.AR)
-    @Volatile private var turkishWordsByPrefix = indexWordsByPrefix(turkishWords, Lang.TR)
+    @Volatile private var turkishWordsByPrefix = indexWordsByPrefix(
+        turkishWords,
+        Lang.TR,
+        alreadyValidated = Lang.TR in prevalidatedOptionalWordLanguages,
+    )
     @Volatile private var indonesianWordsByPrefix = indexWordsByPrefix(indonesianWords, Lang.ID)
     @Volatile private var koreanWordsByPrefix = indexWordsByPrefix(koreanWords, Lang.KO)
     @Volatile private var frenchWordsByPrefix = indexWordsByPrefix(frenchWords, Lang.FR)
@@ -142,24 +147,40 @@ class SuggestionEngine private constructor(
 
     /** Installs already-built optional indexes while retaining this engine's full Arabic corpus. */
     @Synchronized
-    internal fun installOptionalLanguageSuggestionsFrom(source: SuggestionEngine) {
-        turkishWords = source.turkishWords
-        indonesianWords = source.indonesianWords
-        chinesePinyinRecords = source.chinesePinyinRecords
-        koreanWords = source.koreanWords
-        japaneseReadingRecords = source.japaneseReadingRecords
-        frenchWords = source.frenchWords
-        spanishWords = source.spanishWords
-        frenchDictionary = source.frenchDictionary
-        spanishDictionary = source.spanishDictionary
-        chinesePinyinPackDataAvailable = source.chinesePinyinPackDataAvailable
-        turkishWordsByPrefix = source.turkishWordsByPrefix
-        indonesianWordsByPrefix = source.indonesianWordsByPrefix
-        koreanWordsByPrefix = source.koreanWordsByPrefix
-        frenchWordsByPrefix = source.frenchWordsByPrefix
-        spanishWordsByPrefix = source.spanishWordsByPrefix
-        chinesePinyinIndex = source.chinesePinyinIndex
-        japaneseSuggestionIndex = source.japaneseSuggestionIndex
+    internal fun installOptionalLanguageSuggestionsFrom(
+        source: SuggestionEngine,
+        languageIds: Set<String> = setOf(Lang.TR.id, Lang.ID.id, Lang.ZH.id, Lang.KO.id, Lang.JA.id, Lang.FR.id, Lang.ES.id),
+    ) {
+        if (Lang.TR.id in languageIds) {
+            turkishWords = source.turkishWords
+            turkishWordsByPrefix = source.turkishWordsByPrefix
+        }
+        if (Lang.ID.id in languageIds) {
+            indonesianWords = source.indonesianWords
+            indonesianWordsByPrefix = source.indonesianWordsByPrefix
+        }
+        if (Lang.ZH.id in languageIds) {
+            chinesePinyinIndex = source.chinesePinyinIndex
+            chinesePinyinPackDataAvailable = source.chinesePinyinPackDataAvailable
+        }
+        if (Lang.KO.id in languageIds) {
+            koreanWords = source.koreanWords
+            koreanWordsByPrefix = source.koreanWordsByPrefix
+        }
+        if (Lang.JA.id in languageIds) {
+            japaneseReadingRecords = source.japaneseReadingRecords
+            japaneseSuggestionIndex = source.japaneseSuggestionIndex
+        }
+        if (Lang.FR.id in languageIds) {
+            frenchWords = source.frenchWords
+            frenchWordsByPrefix = source.frenchWordsByPrefix
+            frenchDictionary = source.frenchDictionary
+        }
+        if (Lang.ES.id in languageIds) {
+            spanishWords = source.spanishWords
+            spanishWordsByPrefix = source.spanishWordsByPrefix
+            spanishDictionary = source.spanishDictionary
+        }
     }
 
     private fun suggestLanguage(
@@ -399,6 +420,7 @@ class SuggestionEngine private constructor(
 
     companion object {
         private val WORD_REGEX = Regex("[\\p{L}][\\p{L}\\p{M}'’]*")
+        // Three-character buckets keep longer-prefix searches selective without copying buckets.
         private const val MAX_PREFIX_INDEX_LENGTH = 3
 
         private val commonChinesePinyinRecords = listOf(
@@ -476,6 +498,16 @@ class SuggestionEngine private constructor(
 
         internal fun initialOptionalCandidatePool(language: Lang): List<String> = initialOptionalWords(language)
 
+        private fun includeCommonChinesePinyinRecords(
+            bundled: List<ChinesePinyinRecord>,
+        ): List<ChinesePinyinRecord> {
+            if (bundled.isEmpty()) return commonChinesePinyinRecords
+            val missingCommon = commonChinesePinyinRecords.filterNot { common ->
+                bundled.any { it.word == common.word && it.pinyin == common.pinyin }
+            }
+            return if (missingCommon.isEmpty()) bundled else bundled + missingCommon
+        }
+
         internal fun initialOptionalSuggestionsForPrefix(
             language: Lang,
             prefix: String,
@@ -514,32 +546,31 @@ class SuggestionEngine private constructor(
             context: Context,
             enabledLanguageIds: Set<String> = emptySet(),
         ): SuggestionEngine {
-            val turkishWords = if (Lang.TR.id in enabledLanguageIds) mergeLanguageSuggestionWords(
-                language = Lang.TR,
-                bundledWords = readWords(context, "suggestion_words_tr.txt", emptyList()),
-                installedWords = TurkishLanguagePackManager.readInstalledSuggestions(context),
-            ) else emptyList()
+            // This generated, checked-in list is validated by its pack builder; readWords still
+            // applies the blocked-word filter before the index trusts its lowercase entries.
+            val turkishWords = if (Lang.TR.id in enabledLanguageIds) {
+                readWords(context, "suggestion_words_tr.txt", emptyList())
+            } else emptyList()
             val indonesianWords = if (Lang.ID.id in enabledLanguageIds) mergeLanguageSuggestionWords(
                 language = Lang.ID,
                 bundledWords = readWords(context, "suggestion_words_id.txt", emptyList()),
-                installedWords = IndonesianLanguagePackManager.readInstalledSuggestions(context),
+                installedWords = emptyList(),
             ) else emptyList()
-            val installedChinesePinyinRecords = if (Lang.ZH.id in enabledLanguageIds) {
-                ChineseLanguagePackManager.readInstalledPinyin(context)
+            val bundledChinesePinyinRecords = if (Lang.ZH.id in enabledLanguageIds) {
+                ChineseLanguagePackManager.readBundledPinyin(context)
             } else emptyList()
-            val chinesePinyinRecords = (installedChinesePinyinRecords + commonChinesePinyinRecords)
-                .distinctBy { it.word to it.pinyin }
+            val chinesePinyinRecords = includeCommonChinesePinyinRecords(bundledChinesePinyinRecords)
             val koreanWords = if (Lang.KO.id in enabledLanguageIds) {
-                KoreanLanguagePackManager.readInstalledSuggestions(context)
+                KoreanLanguagePackManager.readBundledSuggestions(context)
             } else emptyList()
             val japaneseReadings = if (Lang.JA.id in enabledLanguageIds) {
-                JapaneseLanguagePackManager.readInstalledReadings(context)
+                JapaneseLanguagePackManager.readBundledReadings(context)
             } else emptyList()
             val frenchDictionary = if (Lang.FR.id in enabledLanguageIds) {
-                RomanceLanguagePackManager.readInstalledSuggestionDictionary(context, Lang.FR)
+                RomanceLanguagePackManager.readBundledSuggestionDictionary(context, Lang.FR)
             } else null
             val spanishDictionary = if (Lang.ES.id in enabledLanguageIds) {
-                RomanceLanguagePackManager.readInstalledSuggestionDictionary(context, Lang.ES)
+                RomanceLanguagePackManager.readBundledSuggestionDictionary(context, Lang.ES)
             } else null
             return SuggestionEngine(
                 englishWords = readWords(context, "suggestion_words.txt", listOf("the", "to", "and", "of", "a", "in", "i", "is", "for", "that", "you", "it")),
@@ -557,7 +588,8 @@ class SuggestionEngine private constructor(
                 japaneseReadingRecords = japaneseReadings,
                 frenchDictionary = frenchDictionary,
                 spanishDictionary = spanishDictionary,
-                chinesePinyinPackDataAvailable = installedChinesePinyinRecords.isNotEmpty(),
+                chinesePinyinPackDataAvailable = bundledChinesePinyinRecords.isNotEmpty(),
+                prevalidatedOptionalWordLanguages = if (Lang.TR.id in enabledLanguageIds) setOf(Lang.TR) else emptySet(),
             )
         }
 
@@ -565,6 +597,7 @@ class SuggestionEngine private constructor(
             context: Context,
             arabicDialectSuggestions: ArabicDialectSuggestions,
             enabledLanguageIds: Set<String> = emptySet(),
+            optionalSuggestionSource: SuggestionEngine? = null,
         ): SuggestionEngine {
             val englishWords = readWords(context, "suggestion_words.txt", listOf("the", "to", "and", "of", "a", "in", "i", "is", "for", "that", "you", "it"))
             val englishNext = readNextWords(context, "next_words.json")
@@ -575,36 +608,39 @@ class SuggestionEngine private constructor(
                 .filter { isLearnableSuggestionWord(it, Lang.AR) }.distinct()
             val arabicNext = readNextWords(context, "next_words_ar.json")
             val corpusNext = readNextWords(context, "next_words_ar_corpus.json")
-            val turkishWords = if (Lang.TR.id in enabledLanguageIds) mergeLanguageSuggestionWords(
-                language = Lang.TR,
-                bundledWords = readWords(context, "suggestion_words_tr.txt", emptyList()),
-                installedWords = TurkishLanguagePackManager.readInstalledSuggestions(context),
-            ) else emptyList()
-            val indonesianWords = if (Lang.ID.id in enabledLanguageIds) mergeLanguageSuggestionWords(
+            val optionalLanguageIds = setOf(Lang.TR.id, Lang.ID.id, Lang.ZH.id, Lang.KO.id, Lang.JA.id, Lang.FR.id, Lang.ES.id)
+            val requiredOptionalIds = enabledLanguageIds.intersect(optionalLanguageIds)
+            val reusableOptionalIds = optionalLanguageIds.filterTo(linkedSetOf()) { id ->
+                optionalSuggestionSource?.hasOptionalLanguageSuggestions(Lang.fromId(id)) == true
+            }
+            val missingOptionalIds = requiredOptionalIds - reusableOptionalIds
+            val turkishWords = if (Lang.TR.id in missingOptionalIds) {
+                readWords(context, "suggestion_words_tr.txt", emptyList())
+            } else emptyList()
+            val indonesianWords = if (Lang.ID.id in missingOptionalIds) mergeLanguageSuggestionWords(
                 language = Lang.ID,
                 bundledWords = readWords(context, "suggestion_words_id.txt", emptyList()),
-                installedWords = IndonesianLanguagePackManager.readInstalledSuggestions(context),
+                installedWords = emptyList(),
             ) else emptyList()
-            val installedChinesePinyinRecords = if (Lang.ZH.id in enabledLanguageIds) {
-                ChineseLanguagePackManager.readInstalledPinyin(context)
+            val bundledChinesePinyinRecords = if (Lang.ZH.id in missingOptionalIds) {
+                ChineseLanguagePackManager.readBundledPinyin(context)
             } else emptyList()
-            val chinesePinyinRecords = (installedChinesePinyinRecords + commonChinesePinyinRecords)
-                .distinctBy { it.word to it.pinyin }
-            val koreanWords = if (Lang.KO.id in enabledLanguageIds) mergeLanguageSuggestionWords(
+            val chinesePinyinRecords = includeCommonChinesePinyinRecords(bundledChinesePinyinRecords)
+            val koreanWords = if (Lang.KO.id in missingOptionalIds) mergeLanguageSuggestionWords(
                 language = Lang.KO,
-                bundledWords = emptyList(),
-                installedWords = KoreanLanguagePackManager.readInstalledSuggestions(context),
+                bundledWords = KoreanLanguagePackManager.readBundledSuggestions(context),
+                installedWords = emptyList(),
             ) else emptyList()
-            val japaneseReadings = if (Lang.JA.id in enabledLanguageIds) {
-                JapaneseLanguagePackManager.readInstalledReadings(context)
+            val japaneseReadings = if (Lang.JA.id in missingOptionalIds) {
+                JapaneseLanguagePackManager.readBundledReadings(context)
             } else emptyList()
-            val frenchDictionary = if (Lang.FR.id in enabledLanguageIds) {
-                RomanceLanguagePackManager.readInstalledSuggestionDictionary(context, Lang.FR)
+            val frenchDictionary = if (Lang.FR.id in missingOptionalIds) {
+                RomanceLanguagePackManager.readBundledSuggestionDictionary(context, Lang.FR)
             } else null
-            val spanishDictionary = if (Lang.ES.id in enabledLanguageIds) {
-                RomanceLanguagePackManager.readInstalledSuggestionDictionary(context, Lang.ES)
+            val spanishDictionary = if (Lang.ES.id in missingOptionalIds) {
+                RomanceLanguagePackManager.readBundledSuggestionDictionary(context, Lang.ES)
             } else null
-            return SuggestionEngine(
+            val engine = SuggestionEngine(
                 englishWords,
                 englishNext,
                 arabicWords,
@@ -620,8 +656,13 @@ class SuggestionEngine private constructor(
                 japaneseReadings,
                 frenchDictionary = frenchDictionary,
                 spanishDictionary = spanishDictionary,
-                chinesePinyinPackDataAvailable = installedChinesePinyinRecords.isNotEmpty(),
+                chinesePinyinPackDataAvailable = bundledChinesePinyinRecords.isNotEmpty(),
+                prevalidatedOptionalWordLanguages = if (Lang.TR.id in missingOptionalIds) setOf(Lang.TR) else emptySet(),
             )
+            if (optionalSuggestionSource != null && reusableOptionalIds.isNotEmpty()) {
+                engine.installOptionalLanguageSuggestionsFrom(optionalSuggestionSource, reusableOptionalIds)
+            }
+            return engine
         }
 
         private fun readWords(context: Context, asset: String, fallback: List<String>): List<String> = runCatching {
@@ -668,6 +709,8 @@ class SuggestionEngine private constructor(
             japaneseReadingRecords: List<JapaneseReadingRecord> = emptyList(),
             frenchWords: List<String> = emptyList(),
             spanishWords: List<String> = emptyList(),
+            frenchDictionary: RomanceSuggestionDictionary? = null,
+            spanishDictionary: RomanceSuggestionDictionary? = null,
         ) = SuggestionEngine(
             englishWords,
             englishNextWords,
@@ -684,6 +727,8 @@ class SuggestionEngine private constructor(
             japaneseReadingRecords,
             frenchWords = frenchWords,
             spanishWords = spanishWords,
+            frenchDictionary = frenchDictionary,
+            spanishDictionary = spanishDictionary,
         )
 
         private fun indexDirectContextCandidates(
@@ -705,16 +750,22 @@ class SuggestionEngine private constructor(
             return indexed.mapValues { (_, candidates) -> candidates.toList() }
         }
 
-        private fun indexWordsByPrefix(words: List<String>, language: Lang): Map<String, List<String>> {
-            val indexed = linkedMapOf<String, MutableList<String>>()
+        private fun indexWordsByPrefix(
+            words: List<String>,
+            language: Lang,
+            alreadyValidated: Boolean = false,
+        ): Map<String, List<String>> {
+            val indexed = HashMap<String, MutableList<String>>(minOf(32_768, words.size * 2).coerceAtLeast(16))
             words.forEach { word ->
-                if (!isLearnableSuggestionWord(word, language)) return@forEach
-                val identity = suggestionIdentityKey(word, language)
+                if (!alreadyValidated && !isLearnableSuggestionWord(word, language)) return@forEach
+                val identity = if (alreadyValidated) word else suggestionIdentityKey(word, language)
                 for (length in 1..minOf(MAX_PREFIX_INDEX_LENGTH, identity.length)) {
                     indexed.getOrPut(identity.take(length)) { mutableListOf() }.add(word)
                 }
             }
-            return indexed.mapValues { (_, candidates) -> candidates.toList() }
+            // The buckets are now private read-only views. Avoid copying every reference into
+            // another list while the large bundled dictionaries and their indexes coexist.
+            return indexed
         }
 
         private fun wordsForPrefix(
@@ -722,10 +773,12 @@ class SuggestionEngine private constructor(
             index: Map<String, List<String>>,
             prefix: String,
             language: Lang,
-        ): List<String> {
+        ): Iterable<String> {
             if (prefix.isEmpty()) return words
             val indexedPrefix = prefix.take(minOf(MAX_PREFIX_INDEX_LENGTH, prefix.length))
-            return index[indexedPrefix].orEmpty().filter { suggestionIdentityKey(it, language).startsWith(prefix) }
+            return index[indexedPrefix].orEmpty().asSequence()
+                .filter { suggestionIdentityKey(it, language).startsWith(prefix) }
+                .asIterable()
         }
     }
 }
@@ -860,7 +913,7 @@ internal fun mergeLanguageSuggestionWords(
     installedWords: List<String>,
 ): List<String> {
     val seen = hashSetOf<String>()
-    return (installedWords + bundledWords).asSequence()
+    return sequenceOf(installedWords.asSequence(), bundledWords.asSequence()).flatten()
         .map { it.trim() }
         .filter { it.isNotEmpty() && isLearnableSuggestionWord(it, language) }
         .filterNot(SharedSuggestionPolicy::containsBlockedWord)

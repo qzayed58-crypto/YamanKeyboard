@@ -40,7 +40,7 @@ data class KeyboardPreferences(
             if (p.contains("google_search_url")) p.edit().remove("google_search_url").apply()
             val order = p.getString("toolbar_order", null)?.split(',')
             val storedDefaultLanguage = p.getString("default_language", "en") ?: "en"
-            val installedKeyboardLanguages = KeyboardLanguageAvailability.installedLanguageIds(context)
+            val installedKeyboardLanguages = KeyboardLanguageAvailability.availableLanguageIds()
             val enabledKeyboardLanguages = KeyboardLanguagePolicy.normalizeEnabled(
                 p.getString("enabled_keyboard_languages", null)?.split(','), storedDefaultLanguage,
                 installedKeyboardLanguages,
@@ -129,7 +129,7 @@ data class KeyboardPreferences(
                 LongPressKeyTarget.BACKSPACE.speedPreferenceKey -> e.putInt(key,
                     KeyLongPressSettings.normalizeSpeed(value.toIntOrNull() ?: 10))
                 "default_language" -> {
-                    val available = KeyboardLanguageAvailability.installedLanguageIds(context)
+                    val available = KeyboardLanguageAvailability.availableLanguageIds()
                     val enabled = KeyboardLanguagePolicy.normalizeEnabled(
                         preferences.getString("enabled_keyboard_languages", null)?.split(','), value, available,
                     )
@@ -137,11 +137,12 @@ data class KeyboardPreferences(
                     e.putString("enabled_keyboard_languages", enabled.joinToString(","))
                 }
                 "enabled_keyboard_languages" -> {
-                    val defaultLanguage = preferences.getString("default_language", "en") ?: "en"
-                    val enabled = KeyboardLanguagePolicy.normalizeEnabled(
-                        value.split(','), defaultLanguage, KeyboardLanguageAvailability.installedLanguageIds(context),
-                    )
+                    val available = KeyboardLanguageAvailability.availableLanguageIds()
+                    val requestedDefault = preferences.getString("default_language", "en") ?: "en"
+                    val enabled = KeyboardLanguagePolicy.normalizeEnabled(value.split(','), requestedDefault, available)
+                    val normalizedDefault = KeyboardLanguagePolicy.normalizeDefault(requestedDefault, enabled, available)
                     e.putString(key, enabled.joinToString(","))
+                    e.putString("default_language", normalizedDefault)
                 }
                 "theme", "app_language" -> e.putString(key, value)
                 "toolbar_order" -> {

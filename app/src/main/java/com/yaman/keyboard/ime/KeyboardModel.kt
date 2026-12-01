@@ -84,21 +84,23 @@ enum class Lang(val id: String, val displayName: String, val latin: Boolean, val
         FR -> KeyboardLayouts.french
         ES -> KeyboardLayouts.spanish
     }
-    val locale: Locale get() = when (this) {
-        TR -> Locale.forLanguageTag("tr-TR")
-        ID -> Locale.forLanguageTag("id-ID")
-        ZH -> Locale.forLanguageTag("zh-CN")
-        KO -> Locale.forLanguageTag("ko-KR")
-        JA -> Locale.forLanguageTag("ja-JP")
-        FR -> Locale.forLanguageTag("fr-FR")
-        ES -> Locale.forLanguageTag("es-ES")
-        else -> Locale.ROOT
+    val locale: Locale by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        when (this) {
+            TR -> Locale.forLanguageTag("tr-TR")
+            ID -> Locale.forLanguageTag("id-ID")
+            ZH -> Locale.forLanguageTag("zh-CN")
+            KO -> Locale.forLanguageTag("ko-KR")
+            JA -> Locale.forLanguageTag("ja-JP")
+            FR -> Locale.forLanguageTag("fr-FR")
+            ES -> Locale.forLanguageTag("es-ES")
+            else -> Locale.ROOT
+        }
     }
     val isRtl: Boolean get() = id in rtlLanguageIds
 
     companion object {
         private val rtlLanguageIds = setOf("ar", "fa", "he", "ur", "ps", "sd", "ug", "yi")
-        val builtInLanguageIds: List<String> = listOf(EN.id, AR.id)
+        val builtInLanguageIds: List<String> = values().map { it.id }
         fun fromId(id: String?) = values().firstOrNull { it.id == id } ?: EN
     }
 }

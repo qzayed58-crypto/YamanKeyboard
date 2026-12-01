@@ -2,6 +2,7 @@ package com.yaman.keyboard.ime
 
 import android.content.Context
 import java.io.BufferedInputStream
+import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileInputStream
@@ -270,24 +271,77 @@ internal class ChineseLanguagePackManager(
         private val validationLock = Any()
         @Volatile private var validatedDirectorySignature: String? = null
 
-        private fun verifyPinyinFile(bytes: ByteArray, spec: LanguagePackManifestFile): List<ChinesePinyinRecord> {
+        internal fun verifyPinyinFile(
+            bytes: ByteArray,
+            spec: LanguagePackManifestFile,
+            requireUniqueEntries: Boolean = true,
+            includeWord: (String) -> Boolean = { true },
+        ): List<ChinesePinyinRecord> {
             if (bytes.isEmpty() || bytes.size > MAX_PINYIN_FILE_BYTES) throw IOException("Invalid Chinese Pinyin-file size")
             if (spec.bytes != null && bytes.size.toLong() != spec.bytes) throw IOException("Chinese Pinyin-file size mismatch")
             if (ChineseLanguagePackPolicy.sha256(bytes) != spec.sha256) throw IOException("Chinese Pinyin-file checksum mismatch")
-            val text = bytes.toString(Charsets.UTF_8)
-            if (!text.endsWith("\n")) throw IOException("Chinese Pinyin file is missing its final line ending")
-            val lines = text.dropLast(1).split('\n')
-            if (lines.size != spec.entries) throw IOException("Chinese Pinyin entry count mismatch")
-            if (lines.toSet().size != lines.size) throw IOException("Chinese Pinyin file contains duplicate entries")
+            if (bytes.last() != '\n'.code.toByte()) throw IOException("Chinese Pinyin file is missing its final line ending")
             val pinyinPattern = Regex("[A-Za-züÜvV:1-5'’ -]+")
-            return lines.map { line ->
-                val fields = line.split('\t', limit = 2)
-                if (fields.size != 2 || !isLearnableSuggestionWord(fields[0], Lang.ZH) ||
-                    fields[1].isBlank() || !pinyinPattern.matches(fields[1])
-                ) throw IOException("Chinese Pinyin file contains an invalid entry")
-                ChinesePinyinRecord(fields[0], fields[1])
+            val seen = if (requireUniqueEntries) hashSetOf<String>() else null
+            val records = ArrayList<ChinesePinyinRecord>(spec.entries)
+            val lineCount = ByteArrayInputStream(bytes).bufferedReader(Charsets.UTF_8).useLines { lines ->
+                var count = 0
+                lines.forEach { line ->
+                    if (seen != null && !seen.add(line)) throw IOException("Chinese Pinyin file contains duplicate entries")
+                    val separator = line.indexOf('\t')
+                    if (separator <= 0 || line.indexOf('\t', separator + 1) >= 0) {
+                        throw IOException("Chinese Pinyin file contains an invalid entry")
+                    }
+                    val word = line.substring(0, separator)
+                    val pinyin = line.substring(separator + 1)
+                    if (!isLearnableSuggestionWord(word, Lang.ZH) || pinyin.isBlank() || !pinyinPattern.matches(pinyin)) {
+                        throw IOException("Chinese Pinyin file contains an invalid entry")
+                    }
+                    if (includeWord(word)) records += ChinesePinyinRecord(word, pinyin)
+                    count++
+                }
+                count
             }
+            if (lineCount != spec.entries) throw IOException("Chinese Pinyin entry count mismatch")
+            return records
         }
+
+        fun readBundledPinyin(context: Context): List<ChinesePinyinRecord> = runCatching {
+            val assetPrefix = "${ChineseLanguagePackPolicy.ASSET_DIRECTORY}/"
+            fun readAsset(name: String) = context.assets.open(assetPrefix + name).use { it.readBytes() }
+            val manifestBytes = readAsset(ChineseLanguagePackPolicy.MANIFEST_FILE)
+            val manifest = LanguagePackManifestPolicy.parse(
+                manifestBytes,
+                ChineseLanguagePackPolicy.LANGUAGE_NAME,
+                listOf(WORD_FILE_NAMES),
+            )
+            LanguagePackManifestPolicy.verifyWordFileContents(
+                readAsset(ChineseLanguagePackPolicy.WORDS_FILE),
+                manifest.files.getValue(ChineseLanguagePackPolicy.WORDS_FILE),
+                Lang.ZH,
+                requireUniqueEntries = false,
+            )
+            val localExclusions = ArabicWordExclusionPolicyProvider.current()
+            val records = verifyPinyinFile(
+                readAsset(ChineseLanguagePackPolicy.PINYIN_FILE),
+                manifest.files.getValue(ChineseLanguagePackPolicy.PINYIN_FILE),
+                requireUniqueEntries = false,
+                includeWord = { word ->
+                    !SharedSuggestionPolicy.containsBlockedWord(word) && !localExclusions.containsBlockedWord(word)
+                },
+            )
+            val licenses = org.json.JSONObject(manifestBytes.toString(Charsets.UTF_8)).getJSONObject("licenses")
+            val supportNames = setOf(ChineseLanguagePackPolicy.NOTICE_FILE, ChineseLanguagePackPolicy.LICENSE_FILE)
+            require(licenses.length() == supportNames.size && supportNames.all(licenses::has))
+            supportNames.forEach { name ->
+                val bytes = readAsset(name)
+                val spec = licenses.getJSONObject(name)
+                require(bytes.size in 1..ChineseLanguagePackPolicy.MAX_SUPPORT_FILE_BYTES.toInt())
+                require(bytes.size.toLong() == spec.getLong("bytes"))
+                require(LanguagePackManifestPolicy.sha256(bytes) == spec.getString("sha256"))
+            }
+            records
+        }.getOrDefault(emptyList())
 
         fun installDirectory(context: Context): File = File(context.filesDir, "language-packs/chinese")
 
