@@ -54,6 +54,12 @@ class KoreanLanguagePackArtifactTest {
         val engine = SuggestionEngine.load(context, ArabicDialectSuggestions.empty(), setOf(Lang.KO.id))
         assertTrue(engine.hasOptionalLanguageSuggestions(Lang.KO))
         assertTrue(engine.suggest("한", "", enabled = false, language = Lang.KO).contains("한국"))
+
+        val warmup = SuggestionEngine.loadInitialWarmup(context, setOf(Lang.KO.id))
+        assertTrue(warmup.hasOptionalLanguageSuggestions(Lang.KO))
+        assertEquals(4, warmup.suggest("", "", enabled = false, language = Lang.KO, maxSuggestions = 4).size)
+        assertEquals(4, warmup.suggest("한", "", enabled = false, language = Lang.KO, maxSuggestions = 4).size)
+        assertEquals(7, warmup.suggest("한", "", enabled = false, language = Lang.KO, maxSuggestions = 7).size)
     }
 
     private class FileBackedMockContext(private val root: File) : ContextWrapper(null) {

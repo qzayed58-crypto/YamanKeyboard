@@ -25,21 +25,33 @@ class SuggestionEngine private constructor(
     private val spanishWords: List<String> = emptyList(),
     private val frenchDictionary: RomanceSuggestionDictionary? = null,
     private val spanishDictionary: RomanceSuggestionDictionary? = null,
+    private val reuseIndexesFrom: SuggestionEngine? = null,
 ) {
     // Build static corpus indexes once, while the IME loads this engine on its background executor.
-    private val englishNextWordsByContext = indexDirectContextCandidates(englishNextWords, Lang.EN)
-    private val arabicNextWordsByContext = indexDirectContextCandidates(arabicNextWords, Lang.AR)
-    private val arabicCorpusNextWordsByContext = indexDirectContextCandidates(arabicCorpusNextWords, Lang.AR)
-    private val englishWordsByPrefix = indexWordsByPrefix(englishWords, Lang.EN)
-    private val arabicWordsByPrefix = indexWordsByPrefix(arabicWords, Lang.AR)
-    private val arabicCorpusWordsByPrefix = indexWordsByPrefix(arabicCorpusWords, Lang.AR)
-    private val turkishWordsByPrefix = indexWordsByPrefix(turkishWords, Lang.TR)
-    private val indonesianWordsByPrefix = indexWordsByPrefix(indonesianWords, Lang.ID)
-    private val koreanWordsByPrefix = indexWordsByPrefix(koreanWords, Lang.KO)
-    private val frenchWordsByPrefix = indexWordsByPrefix(frenchWords, Lang.FR)
-    private val spanishWordsByPrefix = indexWordsByPrefix(spanishWords, Lang.ES)
-    private val chinesePinyinIndex = chinesePinyinRecords.takeIf { it.isNotEmpty() }?.let(::ChinesePinyinIndex)
-    private val japaneseSuggestionIndex = japaneseReadingRecords.takeIf { it.isNotEmpty() }?.let(::JapaneseSuggestionIndex)
+    private val englishNextWordsByContext: Map<String, List<String>> = reuseIndexesFrom?.englishNextWordsByContext
+        ?: indexDirectContextCandidates(englishNextWords, Lang.EN)
+    private val arabicNextWordsByContext: Map<String, List<String>> = reuseIndexesFrom?.arabicNextWordsByContext
+        ?: indexDirectContextCandidates(arabicNextWords, Lang.AR)
+    private val arabicCorpusNextWordsByContext: Map<String, List<String>> = indexDirectContextCandidates(arabicCorpusNextWords, Lang.AR)
+    private val englishWordsByPrefix: Map<String, List<String>> = reuseIndexesFrom?.englishWordsByPrefix
+        ?: indexWordsByPrefix(englishWords, Lang.EN)
+    private val arabicWordsByPrefix: Map<String, List<String>> = reuseIndexesFrom?.arabicWordsByPrefix
+        ?: indexWordsByPrefix(arabicWords, Lang.AR)
+    private val arabicCorpusWordsByPrefix: Map<String, List<String>> = indexWordsByPrefix(arabicCorpusWords, Lang.AR)
+    private val turkishWordsByPrefix: Map<String, List<String>> = reuseIndexesFrom?.turkishWordsByPrefix
+        ?: indexWordsByPrefix(turkishWords, Lang.TR)
+    private val indonesianWordsByPrefix: Map<String, List<String>> = reuseIndexesFrom?.indonesianWordsByPrefix
+        ?: indexWordsByPrefix(indonesianWords, Lang.ID)
+    private val koreanWordsByPrefix: Map<String, List<String>> = reuseIndexesFrom?.koreanWordsByPrefix
+        ?: indexWordsByPrefix(koreanWords, Lang.KO)
+    private val frenchWordsByPrefix: Map<String, List<String>> = reuseIndexesFrom?.frenchWordsByPrefix
+        ?: indexWordsByPrefix(frenchWords, Lang.FR)
+    private val spanishWordsByPrefix: Map<String, List<String>> = reuseIndexesFrom?.spanishWordsByPrefix
+        ?: indexWordsByPrefix(spanishWords, Lang.ES)
+    private val chinesePinyinIndex: ChinesePinyinIndex? = reuseIndexesFrom?.chinesePinyinIndex
+        ?: chinesePinyinRecords.takeIf { it.isNotEmpty() }?.let(::ChinesePinyinIndex)
+    private val japaneseSuggestionIndex: JapaneseSuggestionIndex? = reuseIndexesFrom?.japaneseSuggestionIndex
+        ?: japaneseReadingRecords.takeIf { it.isNotEmpty() }?.let(::JapaneseSuggestionIndex)
 
     fun suggest(
         prefix: String,
@@ -363,6 +375,32 @@ class SuggestionEngine private constructor(
         return ordered.values.take(limit).map { format(SharedSuggestionPolicy.maskText(it), prefix, sentenceStart, language) }
     }
 
+    private fun withArabicEnhancements(
+        corpus: ArabicDialectSuggestions,
+        corpusWords: List<String>,
+        corpusNextWords: Map<String, List<String>>,
+        novelWords: NovelArabicWordShardRepository?,
+    ): SuggestionEngine = SuggestionEngine(
+        englishWords = englishWords,
+        englishNextWords = emptyMap(),
+        arabicWords = arabicWords,
+        arabicNextWords = emptyMap(),
+        arabicCorpusNextWords = corpusNextWords,
+        arabicDialectSuggestions = corpus,
+        arabicCorpusWords = corpusWords,
+        arabicNovelWords = novelWords,
+        turkishWords = turkishWords,
+        indonesianWords = indonesianWords,
+        chinesePinyinRecords = emptyList(),
+        koreanWords = koreanWords,
+        japaneseReadingRecords = emptyList(),
+        frenchWords = frenchWords,
+        spanishWords = spanishWords,
+        frenchDictionary = frenchDictionary,
+        spanishDictionary = spanishDictionary,
+        reuseIndexesFrom = this,
+    )
+
     private fun format(word: String, prefix: String, sentenceStart: Boolean, language: Lang): String {
         val locale = language.locale
         if (language == Lang.EN && (word == "i" || word.startsWith("i'"))) {
@@ -456,32 +494,42 @@ class SuggestionEngine private constructor(
 
         fun load(context: Context): SuggestionEngine = load(context, ArabicDialectSuggestions.load(context))
 
-        /** Load the standard English and Arabic vocabularies first while heavier indexes initialize. */
-        internal fun loadInitialWarmup(context: Context): SuggestionEngine = SuggestionEngine(
-            englishWords = readWords(context, "suggestion_words.txt", listOf("the", "to", "and", "of", "a", "in", "i", "is", "for", "that", "you", "it")),
-            englishNextWords = readNextWords(context, "next_words.json"),
-            arabicWords = readWords(
-                context,
-                "suggestion_words_ar.txt",
-                listOf("أنا", "هو", "هي", "نحن", "هذا", "هذه", "كيف", "ماذا", "هل", "من", "نعم", "لا"),
-            ).filter { isSuggestionLanguageText(it, Lang.AR) },
-            arabicNextWords = readNextWords(context, "next_words_ar.json"),
+        /** Load the core dictionaries and every enabled optional-language source before exposing warm-up results. */
+        internal fun loadInitialWarmup(
+            context: Context,
+            enabledLanguageIds: Set<String> = emptySet(),
+        ): SuggestionEngine = loadBase(context, enabledLanguageIds)
+
+        /** Add the slower Arabic corpus tiers without rebuilding any core or optional-language index. */
+        internal fun loadFullFromWarmup(
+            context: Context,
+            arabicDialectSuggestions: ArabicDialectSuggestions,
+            warmup: SuggestionEngine,
+        ): SuggestionEngine = warmup.withArabicEnhancements(
+            corpus = arabicDialectSuggestions,
+            corpusWords = readWords(context, "suggestion_words_ar_corpus.txt", emptyList())
+                .filter { isLearnableSuggestionWord(it, Lang.AR) }.distinct(),
+            corpusNextWords = readNextWords(context, "next_words_ar_corpus.json"),
+            novelWords = NovelArabicWordShardRepository { asset -> context.assets.open(asset) },
         )
 
         internal fun load(
             context: Context,
             arabicDialectSuggestions: ArabicDialectSuggestions,
             enabledLanguageIds: Set<String> = emptySet(),
-        ): SuggestionEngine {
+        ): SuggestionEngine = loadFullFromWarmup(
+            context = context,
+            arabicDialectSuggestions = arabicDialectSuggestions,
+            warmup = loadBase(context, enabledLanguageIds),
+        )
+
+        private fun loadBase(context: Context, enabledLanguageIds: Set<String>): SuggestionEngine {
             val englishWords = readWords(context, "suggestion_words.txt", listOf("the", "to", "and", "of", "a", "in", "i", "is", "for", "that", "you", "it"))
             val englishNext = readNextWords(context, "next_words.json")
             val arabicFallback = listOf("أنا", "هو", "هي", "نحن", "هذا", "هذه", "كيف", "ماذا", "هل", "من", "نعم", "لا")
             val arabicWords = readWords(context, "suggestion_words_ar.txt", arabicFallback)
                 .filter { isSuggestionLanguageText(it, Lang.AR) }
-            val arabicCorpusWords = readWords(context, "suggestion_words_ar_corpus.txt", emptyList())
-                .filter { isLearnableSuggestionWord(it, Lang.AR) }.distinct()
             val arabicNext = readNextWords(context, "next_words_ar.json")
-            val corpusNext = readNextWords(context, "next_words_ar_corpus.json")
             val turkishWords = if (Lang.TR.id in enabledLanguageIds) mergeLanguageSuggestionWords(
                 language = Lang.TR,
                 bundledWords = readWords(context, "suggestion_words_tr.txt", emptyList()),
@@ -512,19 +560,15 @@ class SuggestionEngine private constructor(
                 RomanceLanguagePackManager.readInstalledSuggestionDictionary(context, Lang.ES)
             } else null
             return SuggestionEngine(
-                englishWords,
-                englishNext,
-                arabicWords,
-                arabicNext,
-                corpusNext,
-                arabicDialectSuggestions,
-                arabicCorpusWords,
-                NovelArabicWordShardRepository { asset -> context.assets.open(asset) },
-                turkishWords,
-                indonesianWords,
-                chinesePinyinRecords,
-                koreanWords,
-                japaneseReadings,
+                englishWords = englishWords,
+                englishNextWords = englishNext,
+                arabicWords = arabicWords,
+                arabicNextWords = arabicNext,
+                turkishWords = turkishWords,
+                indonesianWords = indonesianWords,
+                chinesePinyinRecords = chinesePinyinRecords,
+                koreanWords = koreanWords,
+                japaneseReadingRecords = japaneseReadings,
                 frenchDictionary = frenchDictionary,
                 spanishDictionary = spanishDictionary,
             )

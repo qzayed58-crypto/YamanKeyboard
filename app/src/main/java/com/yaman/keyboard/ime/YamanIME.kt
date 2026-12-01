@@ -312,6 +312,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private val suggestionEngineLoadLock = Any()
     private var suggestionEngineLoadInProgress = false
     private var suggestionEngineReloadRequested = false
+    private var suggestionEngineLoadGeneration = 0L
     private var suggestionEngineLoadFailures = 0
     private var skipNextCompletedWordAfterShortcut = false
     private val prefs get() = KeyboardPreferences.read(this)
@@ -394,6 +395,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
 
     private fun loadSuggestionEngineInBackground() {
         val shouldStart = synchronized(suggestionEngineLoadLock) {
+            suggestionEngineLoadGeneration += 1L
             if (suggestionEngineLoadInProgress) {
                 suggestionEngineReloadRequested = true
                 false
@@ -409,10 +411,14 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private fun runSuggestionEngineLoadPasses() {
         var loadAgain: Boolean
         do {
-            synchronized(suggestionEngineLoadLock) { suggestionEngineReloadRequested = false }
-            if (suggestionEngine == null) {
+            val loadGeneration = synchronized(suggestionEngineLoadLock) {
+                suggestionEngineReloadRequested = false
+                suggestionEngineLoadGeneration
+            }
+            val enabledLanguageIds = prefs.enabledKeyboardLanguages.toSet()
+            val warmup = if (suggestionEngine == null) {
                 val warmup = try {
-                    SuggestionEngine.loadInitialWarmup(this)
+                    SuggestionEngine.loadInitialWarmup(this, enabledLanguageIds)
                 } catch (failure: Exception) {
                     android.util.Log.w("YamanIME", "Could not prepare the initial suggestion warm-up", failure)
                     null
@@ -420,27 +426,45 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 if (warmup != null) {
                     mainHandler.post {
                         if (imeDestroyed) return@post
-                        if (suggestionEngine == null) {
-                            suggestionEngine = warmup
-                            refresh()
+                        val installed = synchronized(suggestionEngineLoadLock) {
+                            if (suggestionEngineLoadGeneration != loadGeneration || suggestionEngine != null) {
+                                false
+                            } else {
+                                suggestionEngine = warmup
+                                true
+                            }
                         }
+                        if (installed) refresh()
                     }
                 }
-            }
+                warmup
+            } else null
 
             try {
                 val corpus = ArabicDialectSuggestions.load(this).also { it.prepareForKeyboard() }
-                val engine = SuggestionEngine.load(this, corpus, prefs.enabledKeyboardLanguages.toSet())
+                val engine = if (warmup != null) {
+                    SuggestionEngine.loadFullFromWarmup(this, corpus, warmup)
+                } else {
+                    SuggestionEngine.load(this, corpus, enabledLanguageIds)
+                }
                 mainHandler.post {
                     if (imeDestroyed) return@post
-                    synchronized(YamanSync.identityLock) {
-                        arabicDialectSuggestions = corpus
-                        suggestionEngine = engine
-                        dialectCorpusReady = true
-                        arabicDialectProfile.clear()
-                        favoriteArabicPhrases.clear()
-                        loadArabicDialectLearning()
+                    val installed = synchronized(suggestionEngineLoadLock) {
+                        if (suggestionEngineLoadGeneration != loadGeneration) {
+                            false
+                        } else {
+                            synchronized(YamanSync.identityLock) {
+                                arabicDialectSuggestions = corpus
+                                suggestionEngine = engine
+                                dialectCorpusReady = true
+                                arabicDialectProfile.clear()
+                                favoriteArabicPhrases.clear()
+                                loadArabicDialectLearning()
+                            }
+                            true
+                        }
                     }
+                    if (!installed) return@post
                     suggestionEngineLoadFailures = 0
                     refresh()
                 }
@@ -459,7 +483,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             }
 
             loadAgain = synchronized(suggestionEngineLoadLock) {
-                if (suggestionEngineReloadRequested && !imeDestroyed) {
+                if ((suggestionEngineReloadRequested || suggestionEngineLoadGeneration != loadGeneration) && !imeDestroyed) {
                     suggestionEngineReloadRequested = false
                     true
                 } else {
@@ -2481,7 +2505,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             learned = if (prefs.learnWords) learnedEmojiContextsByLanguage.getValue(lang) else emptyMap(),
         )
         val japaneseReadingMatcher: ((String, String) -> Boolean)? = if (lang == Lang.JA) {
-            suggestionEngineFor(lang, prefs, allowImmediateFallback = true)?.let { engine ->
+            suggestionEngineFor(lang, prefs, allowImmediateFallback = !hasInputText)?.let { engine ->
                 { candidate, typedPrefix -> engine.japaneseReadingMatches(candidate, typedPrefix) }
             }
         } else null
@@ -2512,7 +2536,13 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         val contextWords = suggestionContextWords(context, lang)
         val activePrefixes = activeDialectPrefixes(contextWords, acceptedArabicSuggestionTrail, acceptedArabicPhrasePrefixes)
         if (acceptedArabicPhrasePrefixes.isNotEmpty() && activePrefixes.isEmpty()) clearAcceptedDialectSuggestions()
-        val engine = suggestionEngineFor(lang, prefs, allowImmediateFallback = true) ?: return emptyList()
+        val chineseContinuation = if (lang == Lang.ZH && activePanel == null && prefix.isEmpty()) {
+            pendingChinesePinyinSelection?.takeIf { safeBefore.endsWith(it.character) }
+        } else null
+        val initialSuggestionsRow = hasInputText?.not() ?: (
+            prefix.isEmpty() && contextWords.isEmpty() && chineseContinuation == null
+        )
+        val engine = suggestionEngineFor(lang, prefs, allowImmediateFallback = initialSuggestionsRow) ?: return emptyList()
         val japaneseReadingMatcher: ((String, String) -> Boolean)? = if (lang == Lang.JA) {
             { candidate, typedPrefix -> engine.japaneseReadingMatches(candidate, typedPrefix) }
         } else null
@@ -2520,12 +2550,6 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             lang, prefix, japaneseReadingMatcher,
         )
         val suppressedIdentities = suppressed.mapTo(hashSetOf()) { suggestionIdentityKey(it, lang) }
-        val chineseContinuation = if (lang == Lang.ZH && activePanel == null && prefix.isEmpty()) {
-            pendingChinesePinyinSelection?.takeIf { safeBefore.endsWith(it.character) }
-        } else null
-        val initialSuggestionsRow = hasInputText?.not() ?: (
-            prefix.isEmpty() && contextWords.isEmpty() && chineseContinuation == null
-        )
         val limit = maxSuggestions ?: if (initialSuggestionsRow) 4 else if (prefs.sevenSuggestions) 7 else defaultSuggestionCount(lang)
         if (chineseContinuation != null) {
             val candidates = exclusionPolicy.filterSuggestions(engine.suggestChineseFollowing(
