@@ -84,6 +84,11 @@ class RomanceLanguagePackBuildTest(unittest.TestCase):
         self.assertEqual("\ue000andu", builder.normalize_suggestion("Ñandú"))
         self.assertNotEqual(builder.normalize_suggestion("n"), builder.normalize_suggestion("ñ"))
 
+    def test_spanish_index_metadata_is_language_specific(self) -> None:
+        base = "YKSPX1; offsets then 3-character normalized buckets of uint32 IDs"
+        self.assertEqual(base, builder.index_format_for("french"))
+        self.assertEqual(f"{base}; Spanish ñ uses a distinct sentinel", builder.index_format_for("spanish"))
+
     def test_binary_indexes_keep_frequency_order_and_exact_utf8_offsets(self) -> None:
         words = ["être", "école", "l'amour", "ñandú", "hablás", "a", "an", "nada"]
         text = ("\n".join(words) + "\n").encode("utf-8")
