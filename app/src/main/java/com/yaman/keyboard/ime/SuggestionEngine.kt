@@ -98,6 +98,12 @@ class SuggestionEngine private constructor(
     internal fun chinesePinyinReadingForPrefix(word: String, input: String): List<ChinesePinyinSyllable>? =
         chinesePinyinIndex?.readingForPrefix(word, input)
 
+    internal fun chinesePinyinFollowingSyllable(
+        firstCharacter: String,
+        firstSyllable: ChinesePinyinSyllable,
+        nextCharacter: String,
+    ): ChinesePinyinSyllable? = chinesePinyinIndex?.followingSyllable(firstCharacter, firstSyllable, nextCharacter)
+
     internal fun chinesePinyinMatchesSuggestion(word: String, input: String): Boolean =
         chinesePinyinIndex?.matchesSuggestionInput(word, input) == true
 
@@ -430,6 +436,23 @@ class SuggestionEngine private constructor(
                 ),
             )
         }
+
+        internal fun forLanguage(
+            language: Lang,
+            enabledLanguageIds: Set<String>,
+            currentEngine: SuggestionEngine?,
+            allowImmediateFallback: Boolean,
+        ): SuggestionEngine? {
+            if (language == Lang.EN || language == Lang.AR || language.id !in enabledLanguageIds) return currentEngine
+            if (currentEngine?.hasOptionalLanguageSuggestions(language) == true) return currentEngine
+            return if (allowImmediateFallback) immediateOptionalFallback else null
+        }
+
+        internal fun hasEnoughOptionalFallbackSuggestions(
+            candidateCount: Int,
+            requiredCount: Int,
+            initialSuggestionsRow: Boolean,
+        ): Boolean = initialSuggestionsRow || candidateCount >= requiredCount.coerceAtLeast(1)
 
         fun load(context: Context): SuggestionEngine = load(context, ArabicDialectSuggestions.load(context))
 

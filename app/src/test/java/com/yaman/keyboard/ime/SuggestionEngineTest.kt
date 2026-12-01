@@ -85,6 +85,13 @@ class SuggestionEngineTest {
 
     @Test fun optionalLanguageWarmupKeepsMultipleCandidatesWhileFullIndexesLoad() {
         val fallback = SuggestionEngine.immediateOptionalFallback
+        listOf(Lang.TR, Lang.ID, Lang.ZH, Lang.KO, Lang.JA, Lang.FR, Lang.ES).forEach { language ->
+            assertEquals(
+                "${language.id} should show four initial candidates",
+                4,
+                fallback.suggest("", "", language = language, maxSuggestions = 4).size,
+            )
+        }
         val prefixes = listOf(
             Lang.TR to "m",
             Lang.ID to "m",
@@ -106,31 +113,54 @@ class SuggestionEngineTest {
         }
     }
 
+    @Test fun optionalFallbackIsOnlyUsedForTheInitialRowUntilTheFullIndexIsReady() {
+        val warmup = SuggestionEngine.defaultForTests()
+        val enabled = setOf(Lang.FR.id)
+
+        assertNull(SuggestionEngine.forLanguage(Lang.FR, enabled, warmup, allowImmediateFallback = false))
+        val initial = SuggestionEngine.forLanguage(Lang.FR, enabled, warmup, allowImmediateFallback = true)
+        assertTrue(initial === SuggestionEngine.immediateOptionalFallback)
+        assertEquals(4, initial!!.suggest("", "", language = Lang.FR, maxSuggestions = 4).size)
+
+        val ready = SuggestionEngine.defaultForTests(frenchWords = listOf("bonjour", "bonsoir", "bonne", "bonheur"))
+        assertTrue(SuggestionEngine.forLanguage(Lang.FR, enabled, ready, allowImmediateFallback = false) === ready)
+        assertFalse(SuggestionEngine.hasEnoughOptionalFallbackSuggestions(1, 4, initialSuggestionsRow = false))
+        assertTrue(SuggestionEngine.hasEnoughOptionalFallbackSuggestions(4, 4, initialSuggestionsRow = false))
+        assertFalse(SuggestionEngine.hasEnoughOptionalFallbackSuggestions(6, 7, initialSuggestionsRow = false))
+        assertTrue(SuggestionEngine.hasEnoughOptionalFallbackSuggestions(4, 4, initialSuggestionsRow = true))
+    }
+
     @Test fun everyOptionalLanguageFullIndexReturnsMultipleLanguageMatchedCandidates() {
         val optional = SuggestionEngine.defaultForTests(
-            turkishWords = listOf("merhaba", "merkez", "merak"),
-            indonesianWords = listOf("makan", "makanan", "malam"),
+            turkishWords = listOf("masa", "makarna", "mavi", "merhaba", "merak", "merkez", "mektup"),
+            indonesianWords = listOf("makan", "makanan", "malam", "manis", "mata", "mau", "mereka"),
             chinesePinyinRecords = listOf(
                 ChinesePinyinRecord("你", "ni3"), ChinesePinyinRecord("泥", "ni2"),
-                ChinesePinyinRecord("你好", "ni3 hao3"),
+                ChinesePinyinRecord("拟", "ni3"), ChinesePinyinRecord("尼", "ni2"),
+                ChinesePinyinRecord("妮", "ni1"), ChinesePinyinRecord("逆", "ni4"),
+                ChinesePinyinRecord("倪", "ni2"),
             ),
-            koreanWords = listOf("안녕하세요", "안녕", "안내"),
+            koreanWords = listOf("안녕하세요", "안녕", "안내", "안전", "안심", "안경", "안정"),
             japaneseReadingRecords = listOf(
-                JapaneseReadingRecord("こんや", "今夜"), JapaneseReadingRecord("ここ", "ここ"),
-                JapaneseReadingRecord("こんにちは", "こんにちは"),
+                JapaneseReadingRecord("ここ", "ここ"), JapaneseReadingRecord("こんや", "今夜"),
+                JapaneseReadingRecord("こんにちは", "こんにちは"), JapaneseReadingRecord("こんしゅう", "今週"),
+                JapaneseReadingRecord("これ", "これ"), JapaneseReadingRecord("こんげつ", "今月"),
+                JapaneseReadingRecord("こうえん", "公園"),
             ),
-            frenchWords = listOf("bonjour", "bonsoir", "bon"),
-            spanishWords = listOf("hasta", "hacer", "hablar"),
+            frenchWords = listOf("bonjour", "bonsoir", "bonne", "bonheur", "bon", "bond", "bonbon"),
+            spanishWords = listOf("hola", "hacer", "hablar", "hasta", "hombre", "hacia", "hoy"),
         )
         val prefixes = listOf(
-            Lang.TR to "mer", Lang.ID to "ma", Lang.ZH to "ni", Lang.KO to "안",
-            Lang.JA to "こ", Lang.FR to "bon", Lang.ES to "ha",
+            Lang.TR to "m", Lang.ID to "m", Lang.ZH to "ni", Lang.KO to "안",
+            Lang.JA to "こ", Lang.FR to "b", Lang.ES to "h",
         )
 
         prefixes.forEach { (language, prefix) ->
-            val candidates = optional.suggest(prefix, "", enabled = false, language = language, maxSuggestions = 7)
-            assertTrue("${language.id} full index should return multiple candidates: $candidates", candidates.size >= 2)
-            assertTrue("${language.id} must not leak candidates from another language", candidates.all {
+            val four = optional.suggest(prefix, "", enabled = false, language = language, maxSuggestions = 4)
+            val seven = optional.suggest(prefix, "", enabled = false, language = language, maxSuggestions = 7)
+            assertEquals("${language.id} must fill four suggestions", 4, four.size)
+            assertEquals("${language.id} must fill seven suggestions", 7, seven.size)
+            assertTrue("${language.id} must not leak candidates from another language", seven.all {
                 isSuggestionLanguageText(it, language)
             })
         }

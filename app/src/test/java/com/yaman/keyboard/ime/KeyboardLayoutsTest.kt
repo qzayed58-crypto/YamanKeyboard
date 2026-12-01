@@ -140,6 +140,12 @@ class KeyboardLayoutsTest {
         assertTrue("." in KeyboardLayouts.symbols.texts())
     }
 
+    @Test fun chineseDotKeyKeepsChinesePunctuationOnLongPress() {
+        val dot = KeyboardLayouts.chinese.keys().single { (it.action as? KeyAction.Text)?.text == "." }
+        assertEquals(listOf("。", "、", "，", "！", "？"), dot.popup)
+        assertTrue(isChinesePinyinTonePickerKey(KeyboardLayouts.chinese.id, dot.action))
+    }
+
     @Test fun symbolsQuestionMarkFollowsLanguageDirectionAndInsertsTheShownMark() {
         val arabicQuestion = KeyboardLayouts.symbolsFor(Lang.AR).keys().first { (it.action as? KeyAction.Text)?.text == "؟" }
         assertEquals("؟", (arabicQuestion.action as KeyAction.Text).text)

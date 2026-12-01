@@ -48,6 +48,19 @@ class ChinesePinyinLearningDataTest {
         assertEquals(null, learning.preferredNextSyllable("ma"))
     }
 
+    @Test fun excludedChineseChoicesNeverEnterPersistentPinyinContext() {
+        val exclusion = ArabicWordExclusionPolicy.fromEntries(listOf("测试专用词", "好"))
+        val learning = ChinesePinyinLearningData(wordExclusionPolicy = { exclusion })
+
+        assertFalse(learning.rememberChoice("ni", "测试专用词"))
+        assertFalse(learning.rememberNextSyllable("ni", "hao3", "好"))
+        val serialized = learning.serialize()
+
+        assertFalse(serialized.contains("测试专用词"))
+        assertFalse(serialized.contains("好"))
+        assertTrue(learning.wordsFor("ni").isEmpty())
+    }
+
     @Test fun clearingLearningCreatesASyncTombstoneThatSurvivesSerialization() {
         val learning = ChinesePinyinLearningData()
         learning.rememberChoice("ma", "马上")
