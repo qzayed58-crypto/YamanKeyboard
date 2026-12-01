@@ -26,12 +26,23 @@ internal class JapaneseLanguagePackManager(
     }
 
     @Volatile
-    var status: JapaneseLanguagePackStatus = if (isInstalled(appContext)) {
+    private var localStatus: JapaneseLanguagePackStatus = if (isInstalled(appContext)) {
         JapaneseLanguagePackStatus.INSTALLED
+    } else if (LanguagePackDownloadStore.isActive(appContext, JapaneseLanguagePackPolicy.PACK_ID)) {
+        JapaneseLanguagePackStatus.DOWNLOADING
+    } else if (LanguagePackDownloadStore.isFailed(appContext, JapaneseLanguagePackPolicy.PACK_ID)) {
+        JapaneseLanguagePackStatus.FAILED
     } else {
         JapaneseLanguagePackStatus.NOT_DOWNLOADED
     }
-        private set
+
+    var status: JapaneseLanguagePackStatus
+        get() = when {
+            localStatus == JapaneseLanguagePackStatus.DOWNLOADING && LanguagePackDownloadStore.read(appContext, JapaneseLanguagePackPolicy.PACK_ID)?.stage == LanguagePackDownloadStage.COMPLETE -> JapaneseLanguagePackStatus.INSTALLED
+            localStatus == JapaneseLanguagePackStatus.DOWNLOADING && LanguagePackDownloadStore.isFailed(appContext, JapaneseLanguagePackPolicy.PACK_ID) -> JapaneseLanguagePackStatus.FAILED
+            else -> localStatus
+        }
+        private set(value) { localStatus = value }
 
     @Synchronized
     fun download() {
@@ -41,13 +52,15 @@ internal class JapaneseLanguagePackManager(
             return
         }
         publish(JapaneseLanguagePackStatus.DOWNLOADING)
-        executor.execute {
-            val result = runCatching { downloadAndInstall(LanguagePackUpdateIndex.fetch(JapaneseLanguagePackPolicy.PACK_ID)) }
-            publish(if (result.isSuccess) JapaneseLanguagePackStatus.INSTALLED else JapaneseLanguagePackStatus.FAILED)
-        }
+        if (!LanguagePackDownloadWorker.enqueue(appContext, JapaneseLanguagePackPolicy.PACK_ID)) publish(JapaneseLanguagePackStatus.FAILED)
     }
 
     /** Updates only an installed pack; downloading never activates Japanese. */
+    internal fun downloadForWorker(reporter: LanguagePackDownloadReporter) {
+        downloadAndInstall(LanguagePackUpdateIndex.fetch(JapaneseLanguagePackPolicy.PACK_ID), reporter)
+        publish(JapaneseLanguagePackStatus.INSTALLED)
+    }
+
     fun updateInstalledPackIfNeeded(): Boolean = synchronized(installLock) {
         if (status == JapaneseLanguagePackStatus.DELETING || !isInstalled(appContext)) return@synchronized false
         val release = runCatching { LanguagePackUpdateIndex.fetch(JapaneseLanguagePackPolicy.PACK_ID) }.getOrNull()
@@ -77,6 +90,7 @@ internal class JapaneseLanguagePackManager(
                 invalidateValidationCache()
                 deleted
             }
+            if (removed) LanguagePackDownloadStore.clear(appContext, JapaneseLanguagePackPolicy.PACK_ID)
             val nextStatus = when {
                 removed -> JapaneseLanguagePackStatus.NOT_DOWNLOADED
                 isInstalled(appContext) -> JapaneseLanguagePackStatus.INSTALLED
@@ -98,7 +112,7 @@ internal class JapaneseLanguagePackManager(
         onStatusChanged(next)
     }
 
-    private fun downloadAndInstall(release: LanguagePackRelease) = synchronized(installLock) {
+    private fun downloadAndInstall(release: LanguagePackRelease, reporter: LanguagePackDownloadReporter = LanguagePackDownloadReporter.NONE) = synchronized(installLock) {
         val parent = installDirectory(appContext).parentFile ?: throw IOException("No private storage directory")
         if (!parent.exists() && !parent.mkdirs()) throw IOException("Could not create private storage directory")
         val archiveFile = File(parent, "japanese-pack-download.tmp")
@@ -115,28 +129,39 @@ internal class JapaneseLanguagePackManager(
             try {
                 connection.connect()
                 if (connection.responseCode !in 200..299) throw IOException("Japanese pack download failed")
-                if (connection.contentLengthLong > JapaneseLanguagePackPolicy.MAX_ARCHIVE_BYTES) throw IOException("Japanese pack is too large")
+                reporter.onStage(LanguagePackDownloadStage.DOWNLOADING)
+                val expectedArchiveBytes = release.archiveBytes
+                val contentLength = connection.contentLengthLong
+                LanguagePackArchiveSizePolicy.validateDeclaration(
+                    expectedArchiveBytes, contentLength, JapaneseLanguagePackPolicy.MAX_ARCHIVE_BYTES, "Japanese",
+                )
+                var total = 0L
                 connection.inputStream.use { input ->
                     FileOutputStream(archiveFile).use { output ->
                         val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-                        var total = 0L
                         while (true) {
                             val count = input.read(buffer)
                             if (count < 0) break
                             total += count
+                            LanguagePackArchiveSizePolicy.validateNotTooLong(total, expectedArchiveBytes, "Japanese")
+                            reporter.onTransfer(total, expectedArchiveBytes)
                             if (total > JapaneseLanguagePackPolicy.MAX_ARCHIVE_BYTES) throw IOException("Japanese pack is too large")
                             output.write(buffer, 0, count)
                         }
                     }
                 }
+                LanguagePackArchiveSizePolicy.validateDownloaded(total, expectedArchiveBytes, "Japanese")
             } finally {
                 connection.disconnect()
             }
+            reporter.onStage(LanguagePackDownloadStage.VERIFYING)
             if (LanguagePackManifestPolicy.sha256(archiveFile.readBytes()) != release.archiveSha256) {
                 throw IOException("Japanese pack archive checksum mismatch")
             }
+            reporter.onStage(LanguagePackDownloadStage.EXTRACTING)
             extractAndVerify(archiveFile, staging, release)
 
+            reporter.onStage(LanguagePackDownloadStage.INSTALLING)
             val destination = installDirectory(appContext)
             val backup = File(parent, "japanese-pack-backup-${System.nanoTime()}")
             var originalBackedUp = false

@@ -155,6 +155,110 @@ class SuggestionEngineTest {
         }
     }
 
+    @Test fun mergedOptionalIndexesAreReadyFromFirstCharacterAndKeepArabicSuggestions() {
+        val arabicEngine = SuggestionEngine.defaultForTests(
+            arabicWords = listOf("اليوم", "اليومية", "اليومين", "اليوميات", "الأيام", "الأسبوع", "الأخبار"),
+        )
+        val optionalIndexes = SuggestionEngine.defaultForTests(
+            turkishWords = listOf("masa", "makarna", "mavi", "merhaba", "merak", "merkez", "mektup"),
+            indonesianWords = listOf("makan", "makanan", "malam", "manis", "mata", "mau", "mereka"),
+            chinesePinyinRecords = listOf(
+                ChinesePinyinRecord("你", "ni3"), ChinesePinyinRecord("泥", "ni2"),
+                ChinesePinyinRecord("拟", "ni3"), ChinesePinyinRecord("尼", "ni2"),
+                ChinesePinyinRecord("妮", "ni1"), ChinesePinyinRecord("逆", "ni4"),
+                ChinesePinyinRecord("倪", "ni2"),
+            ),
+            koreanWords = listOf("안녕하세요", "안녕", "안내", "안전", "안심", "안경", "안정"),
+            japaneseReadingRecords = listOf(
+                JapaneseReadingRecord("ここ", "ここ"), JapaneseReadingRecord("こんや", "今夜"),
+                JapaneseReadingRecord("こんにちは", "こんにちは"), JapaneseReadingRecord("こんしゅう", "今週"),
+                JapaneseReadingRecord("これ", "これ"), JapaneseReadingRecord("こんげつ", "今月"),
+                JapaneseReadingRecord("こうえん", "公園"),
+            ),
+            frenchWords = listOf("bonjour", "bonsoir", "bonne", "bonheur", "bon", "bond", "bonbon"),
+            spanishWords = listOf("hola", "hacer", "hablar", "hasta", "hombre", "hacia", "hoy"),
+        )
+        arabicEngine.installOptionalLanguageSuggestionsFrom(optionalIndexes)
+
+        val firstLetters = listOf(
+            Lang.TR to "m", Lang.ID to "m", Lang.ZH to "n", Lang.KO to "ㅇ",
+            Lang.JA to "こ", Lang.FR to "b", Lang.ES to "h",
+        )
+        firstLetters.forEach { (language, prefix) ->
+            assertTrue("${language.id} index should be installed", arabicEngine.hasOptionalLanguageSuggestions(language))
+            val four = arabicEngine.suggest(prefix, "", enabled = false, language = language, maxSuggestions = 4)
+            val seven = arabicEngine.suggest(prefix, "", enabled = false, language = language, maxSuggestions = 7)
+            assertEquals("${language.id} shows four when configured for four", 4, four.size)
+            assertEquals("${language.id} shows seven when configured for seven", 7, seven.size)
+            assertTrue("${language.id} must have real candidates immediately", four.isNotEmpty())
+        }
+        assertTrue(
+            "Merging optional indexes must preserve the existing Arabic dictionary",
+            arabicEngine.suggest("ال", "", enabled = false, language = Lang.AR, maxSuggestions = 7).isNotEmpty(),
+        )
+    }
+
+    @Test fun optionalSuggestionsStayAvailableFromTheFirstTypedCharacterDuringEngineWarmup() {
+        val firstInputs = listOf(
+            Lang.TR to "m", Lang.ID to "m", Lang.ZH to "ni", Lang.KO to "ㅇ",
+            Lang.JA to "こ", Lang.FR to "b", Lang.ES to "h",
+        )
+        firstInputs.forEach { (language, prefix) ->
+            val progressive = ProgressiveSuggestionCandidates()
+            val pool = SuggestionEngine.initialOptionalCandidatePool(language)
+            val initial = progressive.apply(
+                language = language,
+                context = "",
+                prefix = "",
+                candidates = pool,
+                maxSuggestions = 4,
+                matchesPrefix = { candidate, typed ->
+                    SuggestionEngine.initialOptionalCandidateMatches(language, candidate, typed)
+                },
+            )
+            assertEquals("${language.id} must keep four suggestions before typing", 4, initial.size)
+
+            val suggestions = progressive.apply(
+                language = language,
+                context = "",
+                prefix = prefix,
+                candidates = emptyList(), // Simulate the real pack index not being published yet.
+                maxSuggestions = 7,
+                matchesPrefix = { candidate, typed ->
+                    SuggestionEngine.initialOptionalCandidateMatches(language, candidate, typed)
+                },
+                rank = { candidate, typed ->
+                    if (language == Lang.ZH && SuggestionEngine.isExactInitialChineseSyllable(candidate, typed)) 0 else 1
+                },
+            )
+            assertTrue("${language.id} must not blank the strip at first input", suggestions.isNotEmpty())
+            assertTrue("${language.id} must stay within the 7-candidate limit", suggestions.size <= 7)
+            assertTrue("${language.id} fallback candidates must match the typed prefix", suggestions.all {
+                SuggestionEngine.initialOptionalCandidateMatches(language, it, prefix)
+            })
+        }
+    }
+
+    @Test fun optionalWarmupPrefixSeedsCanFillFourOrSevenCandidatesImmediately() {
+        val firstInputs = listOf(
+            Lang.TR to "m", Lang.ID to "m", Lang.ZH to "n", Lang.KO to "ㅇ",
+            Lang.JA to "こ", Lang.FR to "b", Lang.ES to "h",
+        )
+        firstInputs.forEach { (language, prefix) ->
+            val seven = SuggestionEngine.initialOptionalSuggestionsForPrefix(language, prefix, 7)
+            assertEquals("${language.id} fallback should fill the seven-option row", 7, seven.size)
+            assertTrue("${language.id} fallback candidates must match the first character", seven.all {
+                SuggestionEngine.initialOptionalCandidateMatches(language, it, prefix)
+            })
+            assertEquals("${language.id} fallback should also support the four-option row", 4,
+                SuggestionEngine.initialOptionalSuggestionsForPrefix(language, prefix, 4).size)
+        }
+
+        val chineseNi = SuggestionEngine.initialOptionalSuggestionsForPrefix(Lang.ZH, "ni", 7)
+        assertEquals("Pinyin ni should offer seven candidates during warmup", 7, chineseNi.size)
+        assertTrue(chineseNi.all { SuggestionEngine.initialOptionalCandidateMatches(Lang.ZH, it, "ni") })
+    }
+
     @Test fun englishContextSuggestsFollowingWord() {
         assertEquals("am", engine.suggest("", "I", enabled = false).first())
     }

@@ -9,6 +9,7 @@ import java.net.URL
 internal data class LanguagePackRelease(
     val archiveSha256: String,
     val manifestSha256: String,
+    val archiveBytes: Long,
 )
 
 /** Fetches the public index used both for first downloads and automatic updates. */
@@ -55,10 +56,40 @@ internal object LanguagePackUpdateIndex {
         val pack = root.getJSONObject("packs").getJSONObject(packId)
         val archive = pack.getString("archive_sha256")
         val manifest = pack.getString("manifest_sha256")
+        val archiveBytes = pack.getLong("archive_bytes")
         require(sha256Pattern.matches(archive) && sha256Pattern.matches(manifest)) { "Invalid language-pack update checksum" }
-        return LanguagePackRelease(archive, manifest)
+        require(archiveBytes > 0L) { "Invalid language-pack archive size" }
+        return LanguagePackRelease(archive, manifest, archiveBytes)
     }
 
     fun needsUpdate(installedManifestSha256: String?, release: LanguagePackRelease): Boolean =
         installedManifestSha256 != release.manifestSha256
+}
+
+internal object LanguagePackArchiveSizePolicy {
+    fun validateDeclaration(
+        expectedArchiveBytes: Long,
+        contentLength: Long,
+        maxArchiveBytes: Long,
+        packName: String,
+    ) {
+        if (expectedArchiveBytes <= 0L || expectedArchiveBytes > maxArchiveBytes ||
+            contentLength > maxArchiveBytes ||
+            (contentLength > 0L && contentLength != expectedArchiveBytes)
+        ) {
+            throw IOException("$packName pack archive size is invalid")
+        }
+    }
+
+    fun validateNotTooLong(receivedBytes: Long, expectedArchiveBytes: Long, packName: String) {
+        if (receivedBytes > expectedArchiveBytes) {
+            throw IOException("$packName pack archive exceeds its indexed size")
+        }
+    }
+
+    fun validateDownloaded(receivedBytes: Long, expectedArchiveBytes: Long, packName: String) {
+        if (receivedBytes != expectedArchiveBytes) {
+            throw IOException("$packName pack archive size mismatch")
+        }
+    }
 }
