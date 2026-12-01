@@ -326,6 +326,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 suggestionEngineReloadRequested = false
                 suggestionEngineGeneration to prefs.enabledKeyboardLanguages.toSet()
             }
+            var optionalSuggestionSource = suggestionEngine
             if (suggestionEngine == null) {
                 val warmup = try {
                     SuggestionEngine.loadInitialWarmup(this, enabledLanguageIds)
@@ -334,6 +335,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                     null
                 }
                 if (warmup != null) {
+                    optionalSuggestionSource = warmup
                     mainHandler.post {
                         if (imeDestroyed || !isSuggestionEngineLoadCurrent(loadGeneration, enabledLanguageIds)) return@post
                         if (suggestionEngine == null) {
@@ -347,7 +349,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
 
             try {
                 val corpus = ArabicDialectSuggestions.load(this).also { it.prepareForKeyboard() }
-                val engine = SuggestionEngine.load(this, corpus, enabledLanguageIds)
+                val engine = SuggestionEngine.load(this, corpus, enabledLanguageIds, optionalSuggestionSource)
                 mainHandler.post {
                     if (imeDestroyed || !isSuggestionEngineLoadCurrent(loadGeneration, enabledLanguageIds)) return@post
                     synchronized(YamanSync.identityLock) {
@@ -1932,7 +1934,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         synchronized(suggestionEngineLoadLock) { suggestionEngineGeneration++ }
         optionalLanguageActivationExecutor.execute {
             val prepared = runCatching {
-                SuggestionEngine.loadInitialWarmup(this, desired.toSet())
+                SuggestionEngine.loadInitialWarmup(this, missingOptional.map { it.id }.toSet())
             }
                 .onFailure { android.util.Log.e("YamanIME", "Could not prepare optional language suggestions", it) }
                 .getOrNull()
@@ -1961,7 +1963,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                     if (engine === prepared) {
                         suggestionEngine = prepared
                     } else {
-                        engine.installOptionalLanguageSuggestionsFrom(prepared)
+                        engine.installOptionalLanguageSuggestionsFrom(prepared, missingOptional.map { it.id }.toSet())
                     }
                 }
                 suggestionEngineLoadFailures = 0

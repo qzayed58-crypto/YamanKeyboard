@@ -2,6 +2,7 @@ package com.yaman.keyboard.ime
 
 import android.content.Context
 import android.content.SharedPreferences
+import org.junit.FixMethodOrder
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
@@ -9,20 +10,22 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.junit.runners.MethodSorters
 
 @RunWith(AndroidJUnit4::class)
+@FixMethodOrder(MethodSorters.NAME_ASCENDING)
 class BundledOptionalLanguageIntegrationInstrumentedTest {
     private val context: Context
         get() = InstrumentationRegistry.getInstrumentation().targetContext
 
     @Test(timeout = 120_000L)
-    fun turkishLoadsFromApkAssetsAndSuggestsWithoutPackInstallation() = assertBundledLanguage(Lang.TR, "m")
+    fun test01_turkishLoadsFromApkAssetsAndSuggestsWithoutPackInstallation() = assertBundledLanguage(Lang.TR, "m")
 
     @Test(timeout = 120_000L)
-    fun indonesianLoadsFromApkAssetsAndSuggestsWithoutPackInstallation() = assertBundledLanguage(Lang.ID, "m")
+    fun test02_indonesianLoadsFromApkAssetsAndSuggestsWithoutPackInstallation() = assertBundledLanguage(Lang.ID, "m")
 
     @Test(timeout = 120_000L)
-    fun chineseLoadsItsPinyinIndexFromApkAssets() {
+    fun test03_chineseLoadsItsPinyinIndexFromApkAssets() {
         val engine = load(Lang.ZH)
         assertTrue(engine.hasOptionalLanguageSuggestions(Lang.ZH))
         assertEquals("你", engine.suggest("ni", "", enabled = false, language = Lang.ZH, maxSuggestions = 7).first())
@@ -30,19 +33,29 @@ class BundledOptionalLanguageIntegrationInstrumentedTest {
     }
 
     @Test(timeout = 120_000L)
-    fun koreanLoadsFromApkAssetsAndSuggestsWithoutPackInstallation() = assertBundledLanguage(Lang.KO, "안")
+    fun test04_koreanLoadsFromApkAssetsAndSuggestsWithoutPackInstallation() = assertBundledLanguage(Lang.KO, "안")
 
     @Test(timeout = 120_000L)
-    fun japaneseLoadsReadingIndexFromApkAssetsAndSuggestsWithoutPackInstallation() = assertBundledLanguage(Lang.JA, "に")
+    fun test05_japaneseLoadsReadingIndexFromApkAssetsAndSuggestsWithoutPackInstallation() = assertBundledLanguage(Lang.JA, "に")
 
     @Test(timeout = 120_000L)
-    fun frenchOpensItsBundledDictionaryFromApkAssets() = assertBundledLanguage(Lang.FR, "bon")
+    fun test06_frenchOpensItsBundledDictionaryFromApkAssets() = assertBundledLanguage(Lang.FR, "bon")
 
     @Test(timeout = 120_000L)
-    fun spanishOpensItsBundledDictionaryFromApkAssets() = assertBundledLanguage(Lang.ES, "a")
+    fun test07_spanishOpensItsBundledDictionaryFromApkAssets() = assertBundledLanguage(Lang.ES, "a")
 
     @Test(timeout = 180_000L)
-    fun allSevenOptionalLanguagesLoadTogetherFromBundledAssets() {
+    fun test08_turkishWarmupIsRetainedByFullEngineLoad() {
+        val enabled = setOf(Lang.TR.id)
+        val warmup = SuggestionEngine.loadInitialWarmup(context, enabled)
+        val engine = SuggestionEngine.load(context, ArabicDialectSuggestions.empty(), enabled, warmup)
+
+        assertTrue(engine.hasOptionalLanguageSuggestions(Lang.TR))
+        assertEquals(7, engine.suggest("m", "", enabled = false, language = Lang.TR, maxSuggestions = 7).size)
+    }
+
+    @Test(timeout = 180_000L)
+    fun test09_allSevenOptionalLanguagesLoadTogetherFromBundledAssets() {
         val optional = listOf(Lang.TR, Lang.ID, Lang.ZH, Lang.KO, Lang.JA, Lang.FR, Lang.ES)
         val engine = SuggestionEngine.load(
             context,
@@ -59,7 +72,7 @@ class BundledOptionalLanguageIntegrationInstrumentedTest {
     }
 
     @Test
-    fun upgradingPreferencesWithoutAnEnabledListPreservesTheExistingDefaultLanguage() {
+    fun test10_upgradingPreferencesWithoutAnEnabledListPreservesTheExistingDefaultLanguage() {
         val store = context.getSharedPreferences(KeyboardPreferences.FILE, Context.MODE_PRIVATE)
         val original = store.all
         try {
@@ -76,7 +89,7 @@ class BundledOptionalLanguageIntegrationInstrumentedTest {
     }
 
     @Test
-    fun disablingDefaultAndArabicKeepsTheirLearningContextAndSelectsAValidDefault() {
+    fun test11_disablingDefaultAndArabicKeepsTheirLearningContextAndSelectsAValidDefault() {
         val store = context.getSharedPreferences(KeyboardPreferences.FILE, Context.MODE_PRIVATE)
         val original = store.all
         try {
