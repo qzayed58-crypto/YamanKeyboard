@@ -90,6 +90,30 @@ class SuggestionReplacementTest {
         assertEquals("على", plan.textToCommit)
     }
 
+    @Test fun chinesePinyinStaysVisibleUntilAChineseSuggestionIsChosen() {
+        val typed = "你好ma"
+        assertEquals("ma", suggestionPrefix(typed, Lang.ZH))
+
+        val chosen = suggestionReplacementPlan(typed, "", "马", Lang.ZH)
+        assertEquals("你好", chosen.contextBefore)
+        assertEquals("ma", chosen.prefix)
+        assertEquals("马", chosen.textToCommit)
+    }
+
+    @Test fun chinesePinyinReplacementIncludesATypedTrailingSyllableSeparator() {
+        val plan = suggestionReplacementPlan("你好ma ", "", "马", Lang.ZH)
+
+        assertEquals("ma ", plan.prefix)
+        assertEquals("你好", plan.contextBefore)
+        assertEquals("马", plan.textToCommit)
+    }
+
+    @Test fun chineseContinuationReplacesItsFirstCharacterInsteadOfRepeatingIt() {
+        val plan = chineseContinuationReplacementPlan("你好马", "马", "马上")
+        assertEquals(SuggestionReplacementPlan("马", "你好", "马上"), plan)
+        assertEquals(null, chineseContinuationReplacementPlan("你好马sh", "马", "马上"))
+    }
+
     @Test fun indonesianPrefixAndContinuationKeepHyphenatedWordsTogether() {
         assertEquals("buku-bu", suggestionPrefix("saya menulis buku-bu", Lang.ID))
         assertTrue(suggestionContextMayContinueWord("-buku", Lang.ID))

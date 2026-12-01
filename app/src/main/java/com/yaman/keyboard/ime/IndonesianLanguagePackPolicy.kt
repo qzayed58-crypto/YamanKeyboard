@@ -34,10 +34,23 @@ internal object IndonesianLanguagePackPolicy {
     const val MAX_ARCHIVE_BYTES = 800_000L
     const val MAX_UNCOMPRESSED_BYTES = 2_000_000L
 
-    fun availableLanguageIds(turkishInstalled: Boolean, indonesianInstalled: Boolean): List<String> =
+    fun availableLanguageIds(
+        turkishInstalled: Boolean,
+        indonesianInstalled: Boolean,
+        chineseInstalled: Boolean = false,
+        koreanInstalled: Boolean = false,
+        japaneseInstalled: Boolean = false,
+        frenchInstalled: Boolean = false,
+        spanishInstalled: Boolean = false,
+    ): List<String> =
         listOf(Lang.EN.id, Lang.AR.id) + buildList {
             if (turkishInstalled) add(Lang.TR.id)
             if (indonesianInstalled) add(Lang.ID.id)
+            if (chineseInstalled) add(Lang.ZH.id)
+            if (koreanInstalled) add(Lang.KO.id)
+            if (japaneseInstalled) add(Lang.JA.id)
+            if (frenchInstalled) add(Lang.FR.id)
+            if (spanishInstalled) add(Lang.ES.id)
         }
 
     fun sha256(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256")

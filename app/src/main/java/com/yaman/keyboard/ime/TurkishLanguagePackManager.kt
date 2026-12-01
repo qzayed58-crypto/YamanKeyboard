@@ -306,7 +306,12 @@ internal class TurkishLanguagePackManager(
             }.getOrDefault(emptyList())
         }
 
-        fun availableLanguageIds(context: Context): List<String> = TurkishLanguagePackPolicy.availableLanguageIds(isInstalled(context))
+        fun availableLanguageIds(context: Context): List<String> = TurkishLanguagePackPolicy.availableLanguageIds(
+            turkishInstalled = isInstalled(context),
+            indonesianInstalled = IndonesianLanguagePackManager.isInstalled(context),
+            chineseInstalled = ChineseLanguagePackManager.isInstalled(context),
+            koreanInstalled = KoreanLanguagePackManager.isInstalled(context),
+        )
 
         private fun invalidateValidationCache() {
             synchronized(validationLock) { validatedDirectorySignature = null }

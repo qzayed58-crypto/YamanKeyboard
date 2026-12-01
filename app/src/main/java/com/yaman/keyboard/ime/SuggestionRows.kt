@@ -3,10 +3,14 @@ package com.yaman.keyboard.ime
 /** The shared ranked list is split into four older top suggestions and three newest middle suggestions. */
 data class SuggestionRows(val compact: List<String>, val expanded: List<String>)
 
-internal val SUGGESTION_LAYOUT_IDS = setOf(Lang.EN.id, Lang.AR.id, Lang.TR.id, Lang.ID.id)
+internal val SUGGESTION_LAYOUT_IDS = setOf(
+    Lang.EN.id, Lang.AR.id, Lang.TR.id, Lang.ID.id, Lang.ZH.id, Lang.FR.id, Lang.ES.id,
+)
 
 internal fun defaultSuggestionCount(language: Lang): Int =
-    if (language == Lang.AR || language == Lang.TR || language == Lang.ID) 4 else 3
+    if (language == Lang.AR || language == Lang.TR || language == Lang.ID || language == Lang.ZH ||
+        language == Lang.FR || language == Lang.ES
+    ) 4 else 3
 
 fun splitSuggestionRows(candidates: List<String>): SuggestionRows {
     val newestFirst = candidates.asSequence().filter { it.isNotBlank() }.distinct().take(7).toList()
@@ -23,11 +27,17 @@ internal fun translationSuggestionCandidates(candidates: List<String>): List<Str
     candidates.asSequence().filter { it.isNotBlank() }.distinct().take(4).toList()
 
 /** Child order for a horizontal row: newest stays centered; previous is physically right, third is left. */
-internal fun middleSuggestionChildOrder(newestFirst: List<String>, rightToLeft: Boolean): List<String> {
+internal fun middleSuggestionChildOrder(
+    newestFirst: List<String>,
+    rightToLeft: Boolean,
+    primaryLeft: Boolean = false,
+): List<String> {
     val newest = newestFirst.getOrNull(0)
     val previous = newestFirst.getOrNull(1)
     val third = newestFirst.getOrNull(2)
-    val childOrder = if (rightToLeft) {
+    val childOrder = if (primaryLeft) {
+        listOf(newest, previous, third)
+    } else if (rightToLeft) {
         listOf(previous, newest, third)
     } else {
         listOf(third, newest, previous)

@@ -407,6 +407,28 @@ internal class GoogleSearchPanelView(
         queryInput.requestFocus()
     }
 
+    fun textBeforeCursor(): String {
+        val text = queryInput.text?.toString().orEmpty()
+        val start = queryInput.selectionStart
+        val end = queryInput.selectionEnd
+        if (start < 0 || end < 0 || start != end) return ""
+        return text.substring(0, start.coerceIn(0, text.length))
+    }
+
+    fun replacePinyinToneAtCursor(tone: String): Boolean {
+        if (destroyed) return false
+        val editable = queryInput.text
+        val replacement = replacePinyinToneAtCursor(
+            editable.toString(), queryInput.selectionStart, queryInput.selectionEnd, tone,
+        ) ?: return false
+        updateQuery {
+            editable.replace(0, editable.length, replacement.text)
+            queryInput.setSelection(replacement.cursorPosition.coerceIn(0, editable.length))
+        }
+        queryInput.requestFocus()
+        return true
+    }
+
     fun deleteBackward() {
         if (destroyed) return
         updateQuery {

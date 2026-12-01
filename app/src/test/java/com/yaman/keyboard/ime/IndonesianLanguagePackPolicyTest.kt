@@ -14,6 +14,57 @@ class IndonesianLanguagePackPolicyTest {
         assertEquals(listOf("en", "ar", "tr", "id"), IndonesianLanguagePackPolicy.availableLanguageIds(true, true))
     }
 
+    @Test fun ChineseFollowsTurkishAndIndonesianInTheInstalledLanguageList() {
+        assertEquals(
+            listOf("en", "ar", "zh"),
+            IndonesianLanguagePackPolicy.availableLanguageIds(
+                turkishInstalled = false,
+                indonesianInstalled = false,
+                chineseInstalled = true,
+            ),
+        )
+        assertEquals(
+            listOf("en", "ar", "tr", "id", "zh"),
+            IndonesianLanguagePackPolicy.availableLanguageIds(
+                turkishInstalled = true,
+                indonesianInstalled = true,
+                chineseInstalled = true,
+            ),
+        )
+    }
+
+    @Test fun KoreanAppearsOnlyAfterItsPackIsInstalledAndRemainsAvailableWhenDeactivated() {
+        val base = listOf(Lang.EN.id, Lang.AR.id)
+        val unavailable = IndonesianLanguagePackPolicy.availableLanguageIds(
+            turkishInstalled = false, indonesianInstalled = false, koreanInstalled = false,
+        )
+        assertEquals(base, KeyboardLanguagePolicy.toggleEnabled(base, Lang.KO.id, Lang.EN.id, unavailable))
+
+        val installed = IndonesianLanguagePackPolicy.availableLanguageIds(
+            turkishInstalled = false, indonesianInstalled = false, koreanInstalled = true,
+        )
+        val added = KeyboardLanguagePolicy.toggleEnabled(base, Lang.KO.id, Lang.EN.id, installed)
+        assertEquals(listOf(Lang.EN.id, Lang.AR.id, Lang.KO.id), added)
+        assertEquals(base, KeyboardLanguagePolicy.toggleEnabled(added, Lang.KO.id, Lang.EN.id, installed))
+        assertTrue(Lang.KO.id in installed)
+    }
+
+    @Test fun JapaneseAppearsOnlyAfterItsPackIsInstalledAndRemainsAvailableWhenDeactivated() {
+        val base = listOf(Lang.EN.id, Lang.AR.id)
+        val unavailable = IndonesianLanguagePackPolicy.availableLanguageIds(
+            turkishInstalled = false, indonesianInstalled = false, japaneseInstalled = false,
+        )
+        assertEquals(base, KeyboardLanguagePolicy.toggleEnabled(base, Lang.JA.id, Lang.EN.id, unavailable))
+
+        val installed = IndonesianLanguagePackPolicy.availableLanguageIds(
+            turkishInstalled = false, indonesianInstalled = false, japaneseInstalled = true,
+        )
+        val added = KeyboardLanguagePolicy.toggleEnabled(base, Lang.JA.id, Lang.EN.id, installed)
+        assertEquals(listOf(Lang.EN.id, Lang.AR.id, Lang.JA.id), added)
+        assertEquals(base, KeyboardLanguagePolicy.toggleEnabled(added, Lang.JA.id, Lang.EN.id, installed))
+        assertTrue(Lang.JA.id in installed)
+    }
+
     @Test fun verifiedWordListAcceptsIndonesianReduplicationAndChecksBytesCountAndUniqueness() {
         val bytes = "buku\nbuku-buku\nkeadaan\n".toByteArray(Charsets.UTF_8)
         val digest = IndonesianLanguagePackPolicy.sha256(bytes)

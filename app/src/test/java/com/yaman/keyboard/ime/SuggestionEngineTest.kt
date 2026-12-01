@@ -60,6 +60,18 @@ class SuggestionEngineTest {
         assertTrue(suggestions.all { isSuggestionCandidateForLanguage(it, Lang.ID) })
     }
 
+    @Test fun activatedKoreanPackWordsAppearAsHangulSuggestionsInSourceOrder() {
+        val korean = SuggestionEngine.defaultForTests(
+            koreanWords = listOf("안녕하세요", "안녕", "사랑", "hello"),
+        )
+        val suggestions = korean.suggest("안", "", enabled = false, language = Lang.KO, maxSuggestions = 7)
+
+        assertEquals(listOf("안녕하세요", "안녕"), suggestions)
+        assertTrue(suggestions.all { isSuggestionCandidateForLanguage(it, Lang.KO) })
+        assertTrue(isLearnableSuggestionWord("한국어", Lang.KO))
+        assertFalse(isLearnableSuggestionWord("hello", Lang.KO))
+    }
+
     @Test fun englishContextSuggestsFollowingWord() {
         assertEquals("am", engine.suggest("", "I", enabled = false).first())
     }

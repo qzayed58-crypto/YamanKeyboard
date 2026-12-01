@@ -2,6 +2,7 @@ package com.yaman.keyboard.sync
 
 import android.content.Context
 import androidx.work.*
+import com.yaman.keyboard.ime.ChinesePinyinLearningData
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -23,6 +24,7 @@ internal object SyncPayloadPolicy {
             add("learned_words_$lang"); add("learned_next_words_$lang"); add("learned_recent_next_words_$lang")
             add("learned_emoji_contexts_$lang")
         }
+        add("learned_chinese_pinyin")
         add("arabic_dialect_profile"); add("favorite_arabic_dialect_phrases")
     }
     const val SHORTCUTS_KEY = "_letter_shortcuts_v1"
@@ -109,7 +111,10 @@ internal object SyncMerge {
             val l = local.optString(key, ""); val r = remote.optString(key, "")
             if (l.isNotEmpty() && r.isNotEmpty()) {
                 val left = runCatching { JSONObject(l) }.getOrNull(); val right = runCatching { JSONObject(r) }.getOrNull()
-                if (left != null && right != null) result.put(key, JSONObject().put("v", mergeCounts(left, right)).toString().let { it.substring(5, it.length - 1) })
+                if (left != null && right != null) {
+                    val merged = if (key == "learned_chinese_pinyin") mergeChinesePinyinLearning(left, right) else mergeCounts(left, right)
+                    result.put(key, merged.toString())
+                }
             } else if (l.isNotEmpty()) result.put(key, l)
         }
         if (conflicts.length() > 0) result.put("_settings_conflict", conflicts)
@@ -126,6 +131,34 @@ internal object SyncMerge {
             }
         }
         return out
+    }
+    private fun mergeStructuredCounts(local: JSONObject, remote: JSONObject): JSONObject {
+        val out = JSONObject(remote.toString()); val keys = local.keys()
+        while (keys.hasNext()) {
+            val k = keys.next(); val a = local.opt(k); val b = remote.opt(k)
+            when {
+                a is Number && b is Number -> out.put(k, maxOf(a.toDouble(), b.toDouble()))
+                a is JSONObject && b is JSONObject -> out.put(k, mergeStructuredCounts(a, b))
+                !remote.has(k) -> out.put(k, a)
+            }
+        }
+        return out
+    }
+    private fun mergeChinesePinyinLearning(local: JSONObject, remote: JSONObject): JSONObject {
+        fun clearedAt(value: JSONObject): Long {
+            val number = (value.opt("clearedAt") as? Number)?.toDouble() ?: return 0L
+            return if (number.isFinite() && number >= 0 && number % 1.0 == 0.0) number.toLong() else 0L
+        }
+        val localClear = clearedAt(local)
+        val remoteClear = clearedAt(remote)
+        val combined = when {
+            localClear > remoteClear -> JSONObject(local.toString())
+            remoteClear > localClear -> JSONObject(remote.toString())
+            else -> mergeStructuredCounts(local, remote)
+        }
+        val normalized = ChinesePinyinLearningData()
+        normalized.load(combined.toString())
+        return JSONObject(normalized.serialize())
     }
 
     /** Apply cloud values while retaining allowlisted edits made after the worker's snapshot. */

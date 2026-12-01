@@ -259,6 +259,26 @@ object TranslationLanguages {
         TranslationLanguage("zu", "Zulu"),
     )
 
+    /** Keep API Chinese variants selectable even if the local engine aliases or omits them. */
+    fun isChineseVariant(code: String): Boolean =
+        code.equals("zh-CN", ignoreCase = true) || code.equals("zh-TW", ignoreCase = true)
+
+    fun isSupportedTarget(code: String, localLanguageSupported: (String) -> Boolean): Boolean =
+        isChineseVariant(code) || localLanguageSupported(code)
+
+    fun targetPickerLanguages(
+        localLanguageSupported: (String) -> Boolean,
+        canonicalLanguageCode: (String) -> String?,
+    ): List<TranslationLanguage> = all
+        .filter { isSupportedTarget(it.code, localLanguageSupported) }
+        .distinctBy { language ->
+            if (isChineseVariant(language.code)) {
+                "api:${language.code.lowercase()}"
+            } else {
+                "local:${canonicalLanguageCode(language.code) ?: language.code.lowercase()}"
+            }
+        }
+
     fun byCode(code: String): TranslationLanguage? = all.firstOrNull { it.code.equals(code, ignoreCase = true) }
 
     fun recordRecent(recentCodes: List<String>, selectedCode: String, limit: Int = 5): List<String> {

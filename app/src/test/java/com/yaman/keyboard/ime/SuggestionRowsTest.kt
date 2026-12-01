@@ -50,6 +50,7 @@ class SuggestionRowsTest {
         // RTL child order is physically right-to-left; LTR child order is physically left-to-right.
         assertEquals(listOf("previous", "newest", "third"), middleSuggestionChildOrder(newestFirst, rightToLeft = true))
         assertEquals(listOf("third", "newest", "previous"), middleSuggestionChildOrder(newestFirst, rightToLeft = false))
+        assertEquals(listOf("newest", "previous", "third"), middleSuggestionChildOrder(newestFirst, rightToLeft = false, primaryLeft = true))
     }
 
     @Test fun middleRowStaysToolbarUntilInputHasTextAndReturnsWhenItIsEmpty() {
