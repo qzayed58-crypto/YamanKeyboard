@@ -122,10 +122,10 @@ class ChinesePinyinIndexTest {
         assertEquals(listOf("行人"), continuationIndex.suggestFollowing("行", ChinesePinyinSyllable("xing", 2)))
     }
 
-    @Test fun aNewPinyinPrefixDisablesTheContinuationStateAndRestoresNormalPrefixMatching() {
+    @Test fun aNewPinyinPrefixDisablesTheContinuationStateAndRestoresNormalPinyinMatching() {
         assertEquals("", suggestionPrefix("马", Lang.ZH))
         assertEquals("sh", suggestionPrefix("马sh", Lang.ZH))
-        assertEquals(listOf("上"), continuationIndex.suggest("shang4", maxSuggestions = 7))
+        assertEquals(listOf("上", "马上"), continuationIndex.suggest("shang4", maxSuggestions = 7))
     }
 
     @Test fun multiSyllableToneConstraintsWorkWithOrWithoutSpaces() {
