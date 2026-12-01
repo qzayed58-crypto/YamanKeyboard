@@ -165,13 +165,17 @@ object KeyboardLayouts {
         Key("⏎", KeyAction.Enter, 1.5f, special = true),
     )
 
-    val english = removeSelfPopupDuplicates(KeyboardLayout("en", listOf(
-        numberRow(true),
-        letters("qwertyuiop", latinPopups),
-        letters("asdfghjkl", latinPopups),
-        listOf(Key("⇧", KeyAction.Shift, 1.5f, special = true)) + letters("zxcvbnm", latinPopups) + back,
-        bottomRow(",", listOf("'", "\""), listOf("!", "?", ";", ":", "…")),
-    )))
+    private fun latinQwertyLayout(id: String, popups: Map<String, List<String>>) =
+        removeSelfPopupDuplicates(KeyboardLayout(id, listOf(
+            numberRow(true),
+            letters("qwertyuiop", popups),
+            letters("asdfghjkl", popups),
+            listOf(Key("⇧", KeyAction.Shift, 1.5f, special = true)) + letters("zxcvbnm", popups) + back,
+            bottomRow(",", listOf("'", "\""), listOf("!", "?", ";", ":", "…")),
+        )))
+
+    // English keeps phrase shortcuts, but accented-letter variants are not useful there.
+    val english = latinQwertyLayout("en", emptyMap())
 
     val turkish = removeSelfPopupDuplicates(KeyboardLayout("tr", listOf(
         numberRow(true),
@@ -199,14 +203,17 @@ object KeyboardLayouts {
         bottomRow(",", listOf("'", "\"", "¡", "¿"), listOf("!", "?", ";", ":", "…")),
     )))
 
-    val indonesian = english.copy(id = "id")
+    // Preserve the existing long-press variants for Indonesian while English stays plain.
+    val indonesian = latinQwertyLayout("id", latinPopups)
 
-    /** Pinyin uses QWERTY; the ǎ key opens context-specific tone marks and long-press keeps punctuation. */
+    /** Pinyin uses QWERTY; the period-position key shows four tones without typing. */
     val chinese = english.copy(
         id = "zh",
         rows = english.rows.map { row -> row.map { key ->
             if ((key.action as? KeyAction.Text)?.text == ".") {
-                key.copy(label = "ǎ", action = KeyAction.Text("ǎ"), popup = listOf("。", "、", "，", "！", "？"))
+                key.copy(label = "ˉˊˇˋ", action = KeyAction.Text("ǎ"), popup = emptyList())
+            } else if ((key.action as? KeyAction.Text)?.text == ",") {
+                key.copy(popup = listOf("。", "、", "，", "！", "？"))
             } else key.copy(popup = emptyList())
         } },
     )

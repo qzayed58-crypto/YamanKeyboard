@@ -175,6 +175,10 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
                 this@KeyboardRootView.listener.pinyinToneVariantsFor(base)
             override fun pinyinToneVariantsForCurrentInput(): List<String> =
                 this@KeyboardRootView.listener.pinyinToneVariantsForCurrentInput()
+            override fun onPinyinToneSelected(index: Int) {
+                val tone = this@KeyboardRootView.listener.pinyinToneVariantsForCurrentInput().getOrNull(index) ?: return
+                this@KeyboardRootView.listener.onKey(KeyAction.Text(tone))
+            }
             override fun onKeyLongPress(action: KeyAction, behavior: KeyLongPressAction) {
                 LongPressKeyTarget.fromKeyAction(action)?.let {
                     this@KeyboardRootView.listener.onUiAction("key_long_press", it.id)

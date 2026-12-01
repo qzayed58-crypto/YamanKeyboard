@@ -43,6 +43,7 @@ class LetterShortcutStoreTest {
         val store = store()
         assertEquals("كيف حالك؟", store.defaultPhrase("ar", "ك"))
         assertEquals("How are you?", store.defaultPhrase("en", "h"))
+        assertEquals("I agree.", store.defaultPhrase("en", "i"))
         assertEquals("How are you?", store.defaultPhrase("en", "H"))
     }
 
