@@ -24,6 +24,12 @@ class JapaneseSuggestionIndexTest {
         assertTrue(index.suggest("abc").isEmpty())
     }
 
+    @Test fun candidatePrefixMatchingUsesTheJapaneseReading() {
+        val index = JapaneseSuggestionIndex(records)
+        assertTrue(index.matchesInput("日本", "にほ"))
+        assertFalse(index.matchesInput("猫", "にほ"))
+    }
+
     @Test fun ranksLearnedChoicesAndHonorsSuppression() {
         val index = JapaneseSuggestionIndex(records)
         assertEquals(

@@ -100,6 +100,7 @@ internal class RomanceLanguagePackManager(
     }
 
     private fun publish(next: RomanceLanguagePackStatus) {
+        KeyboardLanguageAvailability.invalidate()
         status = next
         onStatusChanged(next)
     }

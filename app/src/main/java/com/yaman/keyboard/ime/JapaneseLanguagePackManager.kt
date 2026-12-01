@@ -93,6 +93,7 @@ internal class JapaneseLanguagePackManager(
     }
 
     private fun publish(next: JapaneseLanguagePackStatus) {
+        KeyboardLanguageAvailability.invalidate()
         status = next
         onStatusChanged(next)
     }

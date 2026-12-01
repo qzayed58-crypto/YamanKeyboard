@@ -15,9 +15,9 @@ internal object RomanceLanguagePackPolicy {
     const val FRENCH_ARCHIVE_URL = "https://raw.githubusercontent.com/qzayed58-crypto/YamanKeyboard-Releases/main/french-language-pack.zip"
     const val SPANISH_ARCHIVE_URL = "https://raw.githubusercontent.com/qzayed58-crypto/YamanKeyboard-Releases/main/spanish-language-pack.zip"
     const val FRENCH_ARCHIVE_BYTES = 685_490L
-    const val SPANISH_ARCHIVE_BYTES = 969_762L
+    const val SPANISH_ARCHIVE_BYTES = 970_139L
     const val FRENCH_ARCHIVE_SHA256 = "ef7768d5d45d853f336a41bf2369f74321316111180c0343dd0ee9f454b93963"
-    const val SPANISH_ARCHIVE_SHA256 = "42efecf6cacd8d63109178db57fc536aa7e4cc42c2be1dbc121e27e3907286dd"
+    const val SPANISH_ARCHIVE_SHA256 = "dccfee397d56329d898fd5985dcc71916e8e108d96c4e424db5b79cc23ba7293"
 
     const val WORD_FILE = "suggestion_words.txt"
     const val INDEX_FILE = "suggestion_index.bin"

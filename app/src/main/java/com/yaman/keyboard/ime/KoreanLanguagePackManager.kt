@@ -92,6 +92,7 @@ internal class KoreanLanguagePackManager(
     }
 
     private fun publish(next: KoreanLanguagePackStatus) {
+        KeyboardLanguageAvailability.invalidate()
         status = next
         onStatusChanged(next)
     }

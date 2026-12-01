@@ -93,6 +93,13 @@ class ChinesePinyinIndexTest {
         assertEquals(ChinesePinyinSyllable("ma", 3), index.selectedSyllableFor("马", "m"))
     }
 
+    @Test fun exactSingleSyllableMatchingRequiresTheWholeReadingAndHonorsTone() {
+        assertTrue(index.isExactSingleSyllableMatch("你", "ni"))
+        assertTrue(index.isExactSingleSyllableMatch("你", "nǐ"))
+        assertFalse(index.isExactSingleSyllableMatch("你", "ní"))
+        assertFalse(index.isExactSingleSyllableMatch("你好", "ni"))
+    }
+
     @Test fun rememberedPinyinChoiceIsMovedToTheMiddleWithoutReorderingOtherCandidates() {
         val ordinary = index.suggest("ma", maxSuggestions = 7)
         val personalized = index.suggest("ma", maxSuggestions = 7, personalWords = listOf("马上"))

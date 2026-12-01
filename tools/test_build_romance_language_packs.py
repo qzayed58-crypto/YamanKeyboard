@@ -81,9 +81,16 @@ class RomanceLanguagePackBuildTest(unittest.TestCase):
         self.assertEqual("hablas", builder.normalize_suggestion("Hablás"))
         self.assertEqual("l’amour", builder.normalize_suggestion("L’amour"))
         self.assertEqual("apres-midi", builder.normalize_suggestion("Après-midi"))
+        self.assertEqual("\ue000andu", builder.normalize_suggestion("Ñandú"))
+        self.assertNotEqual(builder.normalize_suggestion("n"), builder.normalize_suggestion("ñ"))
+
+    def test_spanish_index_metadata_is_language_specific(self) -> None:
+        base = "YKSPX1; offsets then 3-character normalized buckets of uint32 IDs"
+        self.assertEqual(base, builder.index_format_for("french"))
+        self.assertEqual(f"{base}; Spanish ñ uses a distinct sentinel", builder.index_format_for("spanish"))
 
     def test_binary_indexes_keep_frequency_order_and_exact_utf8_offsets(self) -> None:
-        words = ["être", "école", "l'amour", "ñandú", "hablás", "a", "an"]
+        words = ["être", "école", "l'amour", "ñandú", "hablás", "a", "an", "nada"]
         text = ("\n".join(words) + "\n").encode("utf-8")
         index, heads, head_count = builder.make_index(words, text)
 
@@ -133,6 +140,8 @@ class RomanceLanguagePackBuildTest(unittest.TestCase):
         self.assertEqual([0], short_heads["et"])
         self.assertEqual([5, 6], short_heads["a"])
         self.assertEqual([6], short_heads["an"])
+        self.assertEqual([7], short_heads["n"])
+        self.assertEqual([3], short_heads["\ue000"])
         self.assertTrue(all(ids == sorted(set(ids)) for ids in short_heads.values()))
         self.assertNotIn("", short_heads)
 

@@ -40,7 +40,7 @@ data class KeyboardPreferences(
             if (p.contains("google_search_url")) p.edit().remove("google_search_url").apply()
             val order = p.getString("toolbar_order", null)?.split(',')
             val storedDefaultLanguage = p.getString("default_language", "en") ?: "en"
-            val installedKeyboardLanguages = IndonesianLanguagePackManager.availableLanguageIds(context)
+            val installedKeyboardLanguages = KeyboardLanguageAvailability.installedLanguageIds(context)
             val enabledKeyboardLanguages = KeyboardLanguagePolicy.normalizeEnabled(
                 p.getString("enabled_keyboard_languages", null)?.split(','), storedDefaultLanguage,
                 installedKeyboardLanguages,
@@ -129,7 +129,7 @@ data class KeyboardPreferences(
                 LongPressKeyTarget.BACKSPACE.speedPreferenceKey -> e.putInt(key,
                     KeyLongPressSettings.normalizeSpeed(value.toIntOrNull() ?: 10))
                 "default_language" -> {
-                    val available = IndonesianLanguagePackManager.availableLanguageIds(context)
+                    val available = KeyboardLanguageAvailability.installedLanguageIds(context)
                     val enabled = KeyboardLanguagePolicy.normalizeEnabled(
                         preferences.getString("enabled_keyboard_languages", null)?.split(','), value, available,
                     )
@@ -139,7 +139,7 @@ data class KeyboardPreferences(
                 "enabled_keyboard_languages" -> {
                     val defaultLanguage = preferences.getString("default_language", "en") ?: "en"
                     val enabled = KeyboardLanguagePolicy.normalizeEnabled(
-                        value.split(','), defaultLanguage, IndonesianLanguagePackManager.availableLanguageIds(context),
+                        value.split(','), defaultLanguage, KeyboardLanguageAvailability.installedLanguageIds(context),
                     )
                     e.putString(key, enabled.joinToString(","))
                 }

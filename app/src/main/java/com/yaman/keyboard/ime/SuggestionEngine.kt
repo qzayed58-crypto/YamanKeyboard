@@ -4,6 +4,7 @@ import android.content.Context
 import org.json.JSONObject
 import java.text.Normalizer
 import java.util.Locale
+import java.util.PriorityQueue
 
 /** Offline suggestions with language-matched bundled vocabulary and on-device learned words. */
 class SuggestionEngine private constructor(
@@ -75,6 +76,9 @@ class SuggestionEngine private constructor(
     internal fun selectedChinesePinyinSyllable(word: String, input: String): ChinesePinyinSyllable? =
         chinesePinyinIndex?.selectedSyllableFor(word, input)
 
+    internal fun isExactChinesePinyinSyllable(word: String, input: String): Boolean =
+        chinesePinyinIndex?.isExactSingleSyllableMatch(word, input) == true
+
     internal fun suggestChinesePage(
         input: String,
         offset: Int,
@@ -93,6 +97,12 @@ class SuggestionEngine private constructor(
 
     internal fun chinesePinyinReadingForPrefix(word: String, input: String): List<ChinesePinyinSyllable>? =
         chinesePinyinIndex?.readingForPrefix(word, input)
+
+    internal fun chinesePinyinMatchesSuggestion(word: String, input: String): Boolean =
+        chinesePinyinIndex?.matchesSuggestionInput(word, input) == true
+
+    internal fun japaneseReadingMatches(word: String, input: String): Boolean =
+        japaneseSuggestionIndex?.matchesInput(word, input) == true
 
     internal fun suggestChineseFollowing(
         firstCharacter: String,
@@ -225,7 +235,31 @@ class SuggestionEngine private constructor(
 
         fun countRankedDirectWords(): List<String> {
             val counts = previousContextKey?.let { learnedNextWords[it] }.orEmpty()
-            return counts.entries.sortedByDescending { it.value }.map { it.key }
+            if (counts.isEmpty()) return emptyList()
+            data class RankedWord(val key: String, val count: Int, val sourceOrder: Int)
+            val worstFirst = compareBy<RankedWord> { it.count }.thenByDescending { it.sourceOrder }
+            val bestByIdentity = linkedMapOf<String, RankedWord>()
+            counts.entries.forEachIndexed { sourceOrder, (key, count) ->
+                if (!isLearnableSuggestionWord(key, language)) return@forEachIndexed
+                val identity = suggestionIdentityKey(key, language)
+                if ((prefixKey.isNotEmpty() && !identity.startsWith(prefixKey)) ||
+                    identity in suppressed || identity == previousContextKey || identity == prefixKey || identity in ordered
+                ) return@forEachIndexed
+                val existing = bestByIdentity[identity]
+                if (existing == null || count > existing.count) {
+                    bestByIdentity[identity] = RankedWord(key, count, sourceOrder)
+                }
+            }
+            val top = PriorityQueue<RankedWord>(limit.coerceAtLeast(1), worstFirst)
+            bestByIdentity.values.forEach { candidate ->
+                if (top.size < limit) top.add(candidate)
+                else if (worstFirst.compare(candidate, top.peek()) > 0) {
+                    top.poll()
+                    top.add(candidate)
+                }
+            }
+            return top.toList().sortedWith(compareByDescending<RankedWord> { it.count }.thenBy { it.sourceOrder })
+                .map(RankedWord::key)
         }
 
         var corpusSlots = 0
@@ -348,13 +382,28 @@ class SuggestionEngine private constructor(
         )
 
         private fun initialOptionalWords(language: Lang): List<String> = when (language) {
-            Lang.TR -> listOf("merhaba", "ben", "sen", "evet", "hayır", "nasılsın", "lütfen", "tamam")
-            Lang.ID -> listOf("saya", "kamu", "yang", "dan", "tidak", "ini", "apa", "bisa")
+            Lang.TR -> listOf(
+                "merhaba", "ben", "sen", "evet", "hayır", "nasılsın", "lütfen", "tamam",
+                "merak", "merkez", "mavi", "mutlu", "mümkün", "müzik", "mahalle", "makine", "millet", "mutluluk",
+            )
+            Lang.ID -> listOf(
+                "saya", "kamu", "yang", "dan", "tidak", "ini", "apa", "bisa",
+                "makan", "makanan", "malam", "main", "mata", "mereka", "mau", "mudah",
+            )
             Lang.ZH -> listOf("你", "我", "他", "是", "好", "的", "有", "不")
-            Lang.KO -> listOf("안녕하세요", "저", "우리", "네", "감사합니다", "좋아요", "오늘", "사랑")
+            Lang.KO -> listOf(
+                "안녕하세요", "저", "우리", "네", "감사합니다", "좋아요", "오늘", "사랑",
+                "안녕", "안내", "안전", "안심", "안경",
+            )
             Lang.JA -> listOf("こんにちは", "私", "あなた", "はい", "ありがとう", "今日", "これ", "日本")
-            Lang.FR -> listOf("bonjour", "je", "vous", "oui", "merci", "comment", "bien", "aujourd'hui")
-            Lang.ES -> listOf("hola", "yo", "usted", "sí", "gracias", "cómo", "bien", "hoy")
+            Lang.FR -> listOf(
+                "bonjour", "je", "vous", "oui", "merci", "comment", "bien", "aujourd'hui",
+                "bon", "bonsoir", "beaucoup", "bienvenue",
+            )
+            Lang.ES -> listOf(
+                "hola", "yo", "usted", "sí", "gracias", "cómo", "bien", "hoy",
+                "hacer", "hasta", "hablar", "hombre",
+            )
             else -> emptyList()
         }
 
@@ -376,6 +425,8 @@ class SuggestionEngine private constructor(
                     JapaneseReadingRecord("あなた", "あなた"), JapaneseReadingRecord("はい", "はい"),
                     JapaneseReadingRecord("ありがとう", "ありがとう"), JapaneseReadingRecord("きょう", "今日"),
                     JapaneseReadingRecord("これ", "これ"), JapaneseReadingRecord("にほん", "日本"),
+                    JapaneseReadingRecord("ここ", "ここ"), JapaneseReadingRecord("こんや", "今夜"),
+                    JapaneseReadingRecord("こんしゅう", "今週"),
                 ),
             )
         }
@@ -581,7 +632,11 @@ private fun startsWithSuggestionPrefix(candidate: String, prefix: String, langua
 internal fun normalizeSuggestionText(text: String, language: Lang): String {
     if (language == Lang.AR) return normalizeArabicSuggestionPrefix(text)
     if (language == Lang.TR) return text.lowercase(language.locale)
-    val decomposed = Normalizer.normalize(text.lowercase(Locale.ROOT), Normalizer.Form.NFD)
+    if (language == Lang.KO) return normalizeKoreanSuggestionText(text)
+    val lower = if (language == Lang.ES) {
+        Normalizer.normalize(text, Normalizer.Form.NFC).lowercase(Locale.ROOT).replace("ñ", "\uE000")
+    } else text.lowercase(Locale.ROOT)
+    val decomposed = Normalizer.normalize(lower, Normalizer.Form.NFD)
     return buildString {
         decomposed.forEach { char ->
             val type = Character.getType(char.code)
@@ -590,6 +645,24 @@ internal fun normalizeSuggestionText(text: String, language: Lang): String {
                 type != Character.ENCLOSING_MARK.toInt()
             ) append(char)
         }
+    }
+}
+
+private val KOREAN_COMPATIBILITY_INITIALS = mapOf(
+    'ㄱ' to 'ᄀ', 'ㄲ' to 'ᄁ', 'ㄴ' to 'ᄂ', 'ㄷ' to 'ᄃ', 'ㄸ' to 'ᄄ', 'ㄹ' to 'ᄅ',
+    'ㅁ' to 'ᄆ', 'ㅂ' to 'ᄇ', 'ㅃ' to 'ᄈ', 'ㅅ' to 'ᄉ', 'ㅆ' to 'ᄊ', 'ㅇ' to 'ᄋ',
+    'ㅈ' to 'ᄌ', 'ㅉ' to 'ᄍ', 'ㅊ' to 'ᄎ', 'ㅋ' to 'ᄏ', 'ㅌ' to 'ᄐ', 'ㅍ' to 'ᄑ', 'ㅎ' to 'ᄒ',
+)
+private val KOREAN_COMPATIBILITY_VOWELS = mapOf(
+    'ㅏ' to 'ᅡ', 'ㅐ' to 'ᅢ', 'ㅑ' to 'ᅣ', 'ㅒ' to 'ᅤ', 'ㅓ' to 'ᅥ', 'ㅔ' to 'ᅦ',
+    'ㅕ' to 'ᅧ', 'ㅖ' to 'ᅨ', 'ㅗ' to 'ᅩ', 'ㅘ' to 'ᅪ', 'ㅙ' to 'ᅫ', 'ㅚ' to 'ᅬ',
+    'ㅛ' to 'ᅭ', 'ㅜ' to 'ᅮ', 'ㅝ' to 'ᅯ', 'ㅞ' to 'ᅰ', 'ㅟ' to 'ᅱ', 'ㅠ' to 'ᅲ',
+    'ㅡ' to 'ᅳ', 'ㅢ' to 'ᅴ', 'ㅣ' to 'ᅵ',
+)
+
+internal fun normalizeKoreanSuggestionText(text: String): String = buildString {
+    Normalizer.normalize(text, Normalizer.Form.NFD).forEach { char ->
+        append(KOREAN_COMPATIBILITY_INITIALS[char] ?: KOREAN_COMPATIBILITY_VOWELS[char] ?: char)
     }
 }
 

@@ -160,7 +160,9 @@ def expand_selected(
     return words
 
 def normalize_suggestion(text: str) -> str:
-    decomposed = unicodedata.normalize("NFD", text.casefold())
+    # Spanish treats ñ as a distinct letter, so protect it from generic accent removal.
+    folded = unicodedata.normalize("NFC", text).casefold().replace("ñ", "\ue000")
+    decomposed = unicodedata.normalize("NFD", folded)
     return "".join(c for c in decomposed if unicodedata.category(c) not in {"Mn", "Mc", "Me"})
 
 def make_index(words: list[str], text: bytes) -> tuple[bytes, bytes, int]:
@@ -207,6 +209,12 @@ def make_index(words: list[str], text: bytes) -> tuple[bytes, bytes, int]:
         prefix_binary += struct.pack("<I", len(heads[key]))
         prefix_binary += struct.pack("<" + "I" * len(heads[key]), *heads[key])
     return bytes(binary), bytes(prefix_binary), len(heads)
+
+def index_format_for(language: str) -> str:
+    base = "YKSPX1; offsets then 3-character normalized buckets of uint32 IDs"
+    if language == "spanish":
+        return f"{base}; Spanish ñ uses a distinct sentinel"
+    return base
 
 def build(language: str, output: Path, cache: Path, base_lemmas_output: Path | None = None) -> dict:
     lock = load_lock()
@@ -265,7 +273,7 @@ def build(language: str, output: Path, cache: Path, base_lemmas_output: Path | N
         "additional_form_count": len(ordered) - len(base_lemmas),
         "maximum_suggestion_entries": MAX_TOTAL_ENTRIES,
         "entries": len(ordered), "text_bytes": len(text), "sources": source_entries,
-        "index_format": "YKSPX1; offsets then 3-character normalized buckets of uint32 IDs",
+        "index_format": index_format_for(language),
         "prefix_heads_format": "YKPH1; sorted one/two-character normalized prefixes to IDs; no empty key",
         "licenses": ["MPL-2.0.txt", "MPL-1.1.txt", "wordfreq-NOTICE.md", "CC-BY-SA-4.0.txt"],
         "word_file": txt_name,
