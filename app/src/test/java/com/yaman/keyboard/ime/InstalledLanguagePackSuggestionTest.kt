@@ -30,7 +30,7 @@ class InstalledLanguagePackSuggestionTest {
                 TurkishLanguagePackPolicy.UNICODE_LICENSE_FILE,
             ),
             lemmas = listOf("kitap"),
-            suggestions = listOf("merhaba", "merkez", "merak"),
+            suggestions = listOf("merhaba", "merkez", "merak", "mavi", "mutlu", "mümkün", "müzik"),
         )
         installPackFixture(
             directory = IndonesianLanguagePackManager.installDirectory(context),
@@ -43,7 +43,7 @@ class InstalledLanguagePackSuggestionTest {
                 IndonesianLanguagePackPolicy.LICENSE_FILE,
             ),
             lemmas = listOf("buku"),
-            suggestions = listOf("buku-buku", "bahasa", "makanan", "makan"),
+            suggestions = listOf("buku-buku", "bahasa", "makanan", "makan", "malam", "main", "mata", "mereka", "mau"),
         )
 
         assertTrue(TurkishLanguagePackManager.isInstalled(context))
@@ -54,6 +54,30 @@ class InstalledLanguagePackSuggestionTest {
         enabled = KeyboardLanguagePolicy.toggleEnabled(enabled, Lang.ID.id, Lang.EN.id, available)
         assertTrue(enabled.contains(Lang.TR.id))
         assertTrue(enabled.contains(Lang.ID.id))
+
+        val inactiveWarmup = SuggestionEngine.loadInitialWarmup(context, setOf(Lang.EN.id, Lang.AR.id))
+        assertTrue("Installed optional packs must not load before activation", !inactiveWarmup.hasOptionalLanguageSuggestions(Lang.TR))
+        assertTrue("Installed optional packs must not load before activation", !inactiveWarmup.hasOptionalLanguageSuggestions(Lang.ID))
+
+        val warmup = SuggestionEngine.loadInitialWarmup(context, enabled.toSet())
+        assertTrue(warmup.hasOptionalLanguageSuggestions(Lang.TR))
+        assertTrue(warmup.hasOptionalLanguageSuggestions(Lang.ID))
+        assertEquals(4, warmup.suggest("", "", enabled = false, language = Lang.TR, maxSuggestions = 4).size)
+        assertEquals(4, warmup.suggest("", "", enabled = false, language = Lang.ID, maxSuggestions = 4).size)
+
+        val turkishFour = warmup.suggest("m", "", enabled = false, language = Lang.TR, maxSuggestions = 4)
+        val turkishSeven = warmup.suggest("m", "", enabled = false, language = Lang.TR, maxSuggestions = 7)
+        val indonesianFour = warmup.suggest("m", "", enabled = false, language = Lang.ID, maxSuggestions = 4)
+        val indonesianSeven = warmup.suggest("m", "", enabled = false, language = Lang.ID, maxSuggestions = 7)
+        assertEquals(4, turkishFour.size)
+        assertEquals(7, turkishSeven.size)
+        assertEquals(4, indonesianFour.size)
+        assertEquals(7, indonesianSeven.size)
+        assertTrue(turkishSeven.all { it.startsWith("m", ignoreCase = true) })
+        assertTrue(indonesianSeven.all { it.startsWith("m", ignoreCase = true) })
+        val turkishMe = warmup.suggest("me", "", enabled = false, language = Lang.TR, maxSuggestions = 7).toSet()
+        val turkishMer = warmup.suggest("mer", "", enabled = false, language = Lang.TR, maxSuggestions = 7).toSet()
+        assertTrue("Narrower prefixes must retain only matching Turkish candidates", turkishMe.containsAll(turkishMer))
 
         val engine = SuggestionEngine.load(context, ArabicDialectSuggestions.empty(), enabled.toSet())
         assertTrue(engine.hasOptionalLanguageSuggestions(Lang.TR))

@@ -85,6 +85,24 @@ class RomanceLanguagePackArtifactTest {
         assertTrue(spanish!!.candidatesForPrefix("hablais", 256).contains("habláis"))
         assertTrue(spanish.candidatesForPrefix("hablas", 256).contains("hablás"))
 
+        val warmup = SuggestionEngine.loadInitialWarmup(
+            context,
+            (enabledBeforeDownload + listOf(Lang.FR.id, Lang.ES.id)).toSet(),
+        )
+        assertTrue(warmup.hasOptionalLanguageSuggestions(Lang.FR))
+        assertTrue(warmup.hasOptionalLanguageSuggestions(Lang.ES))
+        assertEquals(4, warmup.suggest("", "", enabled = false, language = Lang.FR, maxSuggestions = 4).size)
+        assertEquals(4, warmup.suggest("", "", enabled = false, language = Lang.ES, maxSuggestions = 4).size)
+        listOf(Lang.FR, Lang.ES).forEach { language ->
+            val four = warmup.suggest("m", "", enabled = false, language = language, maxSuggestions = 4)
+            val seven = warmup.suggest("m", "", enabled = false, language = language, maxSuggestions = 7)
+            assertEquals("${language.id} should fill the four-suggestion setting", 4, four.size)
+            assertEquals("${language.id} should fill the seven-suggestion setting", 7, seven.size)
+            assertTrue("${language.id} results must all match m", seven.all {
+                normalizeSuggestionText(it, language).startsWith("m")
+            })
+        }
+
         val frenchAdded = KeyboardLanguagePolicy.toggleEnabled(enabledBeforeDownload, Lang.FR.id, Lang.EN.id, available)
         assertEquals(listOf(Lang.EN.id, Lang.AR.id, Lang.FR.id), frenchAdded)
         val spanishAdded = KeyboardLanguagePolicy.toggleEnabled(frenchAdded, Lang.ES.id, Lang.EN.id, available)
