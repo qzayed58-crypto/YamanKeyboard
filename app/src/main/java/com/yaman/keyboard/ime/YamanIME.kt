@@ -123,6 +123,13 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     }
     private var speechRecognizer: SpeechRecognizer? = null
     private var dictationActive = false
+    private var spaceSpeechRecognizer: SpeechRecognizer? = null
+    private var spaceSpeechHoldActive = false
+    private var spaceSpeechFinalizePending = false
+    private var spaceSpeechFinalResult: String? = null
+    private var spaceSpeechEditorIdentity: String? = null
+    private var spaceSpeechGeneration = 0
+    private var spaceSpeechFinalizeTimeout: Runnable? = null
     private var voiceAudioRecorder: VoiceAudioRecorder? = null
     private var voiceRecordingProvider = VoiceTranscriptionProvider.ANDROID
     private var voiceRecordingTarget = TARGET_HOST
@@ -144,6 +151,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private var offlineNoticeTimeout: Runnable? = null
     private var dictationTarget = TARGET_HOST
     private var permissionRequestInProgress = false
+    private var pendingSpaceDictationSetting = false
     private var speechRestartRunnable: Runnable? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private val turkishPackManagerDelegate = lazy {
@@ -271,6 +279,9 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private val suggestionAttemptSuppression = SuggestionAttemptSuppressionState()
     private val chinesePinyinLearning = ChinesePinyinLearningData()
     private var pendingChinesePinyinSelection: ChinesePinyinSelection? = null
+    private var chineseSuggestionPage = 0
+    private var chineseSuggestionQuery: String? = null
+    private var chineseSuggestionHasMore = false
     private val koreanHangulComposer = KoreanHangulComposer()
     private var koreanRenderedText = ""
     private val translationKoreanHangulComposer = KoreanHangulComposer()
@@ -465,6 +476,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         hostSelectionEnd = info.initialSelEnd
         translationSelectionFocusGuard.clear()
         val editorIdentity = listOf(info.packageName.orEmpty(), info.fieldId.toString(), info.fieldName.orEmpty(), info.inputType.toString()).joinToString("|")
+        if (spaceSpeechRecognizer != null && activeEditorIdentity != editorIdentity) cancelSpaceSpeechToText()
         val isGoogleSearchHost = GoogleSearchSession.active && googleSearchHostIdentity == editorIdentity
         if (voiceAudioRecorder != null && activeEditorIdentity != null && activeEditorIdentity != editorIdentity) {
             stopDictation(refreshUi = false)
@@ -488,6 +500,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         val keepAiPanel = activePanel == "ai" && restarting && activeEditorIdentity == editorIdentity
         if (!restarting || activeEditorIdentity != editorIdentity) {
             pendingChinesePinyinSelection = null
+            resetChineseSuggestionPaging()
             resetJapaneseComposition()
             resetJapaneseTranslationComposition()
             resetKoreanComposition()
@@ -577,6 +590,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
+        cancelSpaceSpeechToText()
         harakat = false
         finishJapaneseHostComposition(currentInputConnection)
         finishJapaneseTranslationComposition()
@@ -614,6 +628,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         clearClipboardSuggestionExpiry()
         runCatching { clipboard.removePrimaryClipChangedListener(clipboardChangedListener) }
         YamanSync.onRestoreApplied(null)
+        cancelSpaceSpeechToText()
         stopDictation(refreshUi = false)
         root?.dismissApiKeyEntryPopupsForServiceExit()
         voiceTranscriptionGeneration++
@@ -1187,6 +1202,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             KeyLongPressAction.NONE -> Unit
             KeyLongPressAction.DELETE_BEFORE_CURSOR -> deleteBeforeCursor()
             KeyLongPressAction.CLEAR_INPUT -> clearActiveInput()
+            KeyLongPressAction.SPEECH_TO_TEXT -> if (target == LongPressKeyTarget.SPACE) startSpaceSpeechToText()
             KeyLongPressAction.PROGRESSIVE_DELETE -> Unit // KeyboardView repeats Backspace at this key's saved rate.
         }
     }
@@ -1770,29 +1786,42 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             "spanish_language_remove" -> setRomanceLanguageEnabled(Lang.ES, spanishPackManager, enabled = false)
             "spanish_pack_delete" -> deleteRomanceLanguagePack(Lang.ES, spanishPackManager)
             "key_long_press" -> performConfiguredLongPress(value)
+            "key_long_press_end" -> {
+                val parts = value.split('|', limit = 2)
+                if (parts.firstOrNull() == LongPressKeyTarget.SPACE.id) {
+                    endSpaceSpeechToText(cancelled = parts.getOrNull(1) == "true")
+                }
+            }
             "setting" -> {
                 val key = value.substringBefore('|')
                 val v = value.substringAfter('|', "")
-                KeyboardPreferences.set(this, key, v)
-                if (ImeSyncPolicy.isSyncablePreference(key)) notifySyncDataChanged(key)
-                if (key == "seven_suggestions" && v == "true") suggestionToolbarDismissed = false
-                if (key == "default_language") {
-                    suggestionAttemptSuppression.resetAttempt()
-                    finishJapaneseHostComposition(currentInputConnection)
-                    finishJapaneseTranslationComposition()
-                    resetJapaneseComposition()
-                    resetJapaneseTranslationComposition()
-                    lang = Lang.fromId(prefs.defaultLanguage)
-                }
-                if (key == "enabled_keyboard_languages" && lang.id !in prefs.enabledKeyboardLanguages) {
-                    finishJapaneseHostComposition(currentInputConnection)
-                    finishJapaneseTranslationComposition()
-                    resetJapaneseComposition()
-                    resetJapaneseTranslationComposition()
-                    lang = Lang.fromId(prefs.defaultLanguage)
-                    symbols = false
-                    shift = ShiftState.OFF
-                    autoCap()
+                if (key == LongPressKeyTarget.SPACE.actionPreferenceKey &&
+                    v == KeyLongPressAction.SPEECH_TO_TEXT.storedValue &&
+                    ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED
+                ) {
+                    requestSpaceDictationPermission()
+                } else {
+                    KeyboardPreferences.set(this, key, v)
+                    if (ImeSyncPolicy.isSyncablePreference(key)) notifySyncDataChanged(key)
+                    if (key == "seven_suggestions" && v == "true") suggestionToolbarDismissed = false
+                    if (key == "default_language") {
+                        suggestionAttemptSuppression.resetAttempt()
+                        finishJapaneseHostComposition(currentInputConnection)
+                        finishJapaneseTranslationComposition()
+                        resetJapaneseComposition()
+                        resetJapaneseTranslationComposition()
+                        lang = Lang.fromId(prefs.defaultLanguage)
+                    }
+                    if (key == "enabled_keyboard_languages" && lang.id !in prefs.enabledKeyboardLanguages) {
+                        finishJapaneseHostComposition(currentInputConnection)
+                        finishJapaneseTranslationComposition()
+                        resetJapaneseComposition()
+                        resetJapaneseTranslationComposition()
+                        lang = Lang.fromId(prefs.defaultLanguage)
+                        symbols = false
+                        shift = ShiftState.OFF
+                        autoCap()
+                    }
                 }
             }
             "yaman_account_open" -> runCatching {
@@ -1800,6 +1829,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             }
             "height_mode" -> activePanel = null
             "toolbar_order" -> { KeyboardPreferences.set(this, "toolbar_order", value); notifySyncDataChanged("toolbar_order") }
+            "expand_chinese_suggestions" -> if (lang == Lang.ZH && chineseSuggestionHasMore) chineseSuggestionPage++
             "suggest" -> {
                 suggestionAttemptSuppression.resetAttempt()
                 suggestionSuppression.resetManualProgress()
@@ -1992,6 +2022,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             shift = ShiftState.OFF
             autoCap()
         }
+        if (!enabled) loadSuggestionEngineInBackground()
         refresh()
     }
 
@@ -2038,6 +2069,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             shift = ShiftState.OFF
             autoCap()
         }
+        if (!enabled) loadSuggestionEngineInBackground()
         refresh()
     }
 
@@ -2084,6 +2116,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             shift = ShiftState.OFF
             autoCap()
         }
+        if (!enabled) loadSuggestionEngineInBackground()
         refresh()
     }
 
@@ -2132,6 +2165,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             shift = ShiftState.OFF
             autoCap()
         }
+        if (!enabled) loadSuggestionEngineInBackground()
         refresh()
     }
 
@@ -2182,6 +2216,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             shift = ShiftState.OFF
             autoCap()
         }
+        if (!enabled) loadSuggestionEngineInBackground()
         refresh()
     }
 
@@ -2295,6 +2330,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         v.render(current, layout, shift, enterLabel(), lang, candidates, visibleClips().map { it.text to it.pinned },
             recentEmojis.toList(), quranHistory.toList(), translationDraft, translationSelectionStart, translationSelectionEnd,
             translationStatus, dictationActive, dictationTarget, harakatPopupOpen = harakat,
+            chineseSuggestionsHasMore = chineseSuggestionHasMore,
             apiKeys = cachedTranslationApiKeySummaries,
             apiKeyStatus = translationApiKeyStatus,
             apiFreeTierAcknowledged = localPrefs.getBoolean("translation_api_free_tier_ack_v1", false),
@@ -2357,6 +2393,12 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         return before
     }
 
+    private fun resetChineseSuggestionPaging() {
+        chineseSuggestionPage = 0
+        chineseSuggestionQuery = null
+        chineseSuggestionHasMore = false
+    }
+
     private fun currentSuggestions(prefs: KeyboardPreferences): List<String> {
         if (symbols || prefs.fontSize < 1 || activePanel == "quran") return emptyList()
         val aiPromptActive = activePanel == "ai"
@@ -2380,6 +2422,13 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             }
         }
         val before = ArabicWordExclusionPolicyProvider.current().removeBlockedWords(rawBefore)
+        val activePrefix = suggestionPrefix(before, lang)
+        val activeChineseQuery = if (lang == Lang.ZH) ChinesePinyinIndex.canonicalInputKey(activePrefix) else null
+        if (activeChineseQuery != chineseSuggestionQuery) {
+            chineseSuggestionPage = 0
+            chineseSuggestionQuery = activeChineseQuery
+            chineseSuggestionHasMore = false
+        }
         val wordSuggestions = suggestionsForText(
             before,
             prefs,
@@ -2392,10 +2441,11 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             language = lang,
             learned = if (prefs.learnWords) learnedEmojiContextsByLanguage.getValue(lang) else emptyMap(),
         )
+        val chinesePinyinInput = lang == Lang.ZH && activePrefix.isNotEmpty() && activePanel == null
         val candidates = (wordSuggestions + emojiSuggestions).distinct()
             .filterNot(suggestionSuppression::isSuppressed)
-            .filterNot { suggestionAttemptSuppression.isSuppressed(it, lang) }.take(
-            if (aiPromptActive) 4 else if (prefs.sevenSuggestions) 7 else defaultSuggestionCount(lang),
+            .filterNot { suggestionAttemptSuppression.isSuppressed(it, lang, activePrefix) }.take(
+            if (chinesePinyinInput) 7 else if (aiPromptActive) 4 else if (prefs.sevenSuggestions) 7 else defaultSuggestionCount(lang),
         )
         return ArabicWordExclusionPolicyProvider.current().filterSuggestions(candidates)
     }
@@ -2414,7 +2464,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         if (acceptedArabicPhrasePrefixes.isNotEmpty() && activePrefixes.isEmpty()) clearAcceptedDialectSuggestions()
         val engine = suggestionEngine ?: return emptyList()
         val limit = maxSuggestions ?: if (prefs.sevenSuggestions) 7 else defaultSuggestionCount(lang)
-        val suppressed = suggestionSuppression.hiddenCandidates() + suggestionAttemptSuppression.suppressedCandidates(lang)
+        val suppressed = suggestionSuppression.hiddenCandidates() + suggestionAttemptSuppression.suppressedCandidates(lang, prefix)
         val chineseContinuation = if (lang == Lang.ZH && activePanel == null && prefix.isEmpty()) {
             pendingChinesePinyinSelection?.takeIf { safeBefore.endsWith(it.character) }
         } else null
@@ -2432,6 +2482,19 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         val personalChineseWords = if (prefs.learnWords && lang == Lang.ZH && activePanel != "ai") {
             chinesePinyinLearning.wordsFor(prefix)
         } else emptyList()
+        if (lang == Lang.ZH && prefix.isNotEmpty() && activePanel == null) {
+            val page = engine.suggestChinesePage(
+                input = prefix,
+                offset = chineseSuggestionPage * 7,
+                pageSize = 7,
+                learned = if (prefs.learnWords) learnedWords else emptyMap(),
+                suppressedCandidates = suppressed,
+                personalWords = personalChineseWords,
+            )
+            chineseSuggestionHasMore = page.hasMore
+            return exclusionPolicy.filterSuggestions(page.candidates)
+        }
+        if (lang == Lang.ZH) chineseSuggestionHasMore = false
         return exclusionPolicy.filterSuggestions(engine.suggest(
             prefix = prefix,
             beforeWord = context,
@@ -3428,7 +3491,11 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             permissionRequestInProgress = true
             runCatching {
-                startActivity(Intent(this, MicPermissionActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                startActivity(
+                    Intent(this, MicPermissionActivity::class.java)
+                        .putExtra(MicPermissionActivity.EXTRA_PURPOSE, MicPermissionActivity.PURPOSE_DICTATION)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                )
             }.onFailure {
                 permissionRequestInProgress = false
                 Toast.makeText(this, if (prefs.appLanguage == "ar") "تعذّر طلب إذن الميكروفون." else "Could not request microphone permission.", Toast.LENGTH_LONG).show()
@@ -3452,6 +3519,131 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         }
         startSpeechSession()
         refresh()
+    }
+
+    private fun startSpaceSpeechToText() {
+        if (spaceSpeechRecognizer != null) cancelSpaceSpeechToText()
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            Toast.makeText(this, if (prefs.appLanguage == "ar") "أعد تفعيل إذن الميكروفون من خصائص زر المسافة." else "Re-enable microphone permission in Space key properties.", Toast.LENGTH_LONG).show()
+            return
+        }
+        if (isSensitiveInput()) {
+            Toast.makeText(this, if (prefs.appLanguage == "ar") "الإملاء الصوتي متوقف في الحقول الحساسة." else "Voice typing is disabled for sensitive fields.", Toast.LENGTH_LONG).show()
+            return
+        }
+        if (dictationActive || voiceAudioRecorder != null || voiceTranscriptionInFlight) {
+            Toast.makeText(this, if (prefs.appLanguage == "ar") "أوقف الإملاء الصوتي الآخر أولاً." else "Stop the other voice-typing session first.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+            Toast.makeText(this, if (prefs.appLanguage == "ar") "لا تتوفر خدمة التعرف على الكلام." else "Speech recognition is unavailable.", Toast.LENGTH_LONG).show()
+            return
+        }
+
+        val generation = ++spaceSpeechGeneration
+        spaceSpeechHoldActive = true
+        spaceSpeechFinalizePending = false
+        spaceSpeechFinalResult = null
+        spaceSpeechEditorIdentity = activeEditorIdentity
+        try {
+            val recognizer = SpeechRecognizer.createSpeechRecognizer(this)
+            spaceSpeechRecognizer = recognizer
+            recognizer.setRecognitionListener(object : RecognitionListener {
+                override fun onReadyForSpeech(params: Bundle?) = Unit
+                override fun onBeginningOfSpeech() = Unit
+                override fun onRmsChanged(rmsdB: Float) = Unit
+                override fun onBufferReceived(buffer: ByteArray?) = Unit
+                override fun onEndOfSpeech() = Unit
+                override fun onPartialResults(partialResults: Bundle?) = Unit
+                override fun onEvent(eventType: Int, params: Bundle?) = Unit
+
+                override fun onResults(results: Bundle?) {
+                    if (generation != spaceSpeechGeneration) return
+                    spaceSpeechFinalResult = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
+                    if (spaceSpeechFinalizePending) finishSpaceSpeechToText(generation)
+                }
+
+                override fun onError(error: Int) {
+                    if (generation != spaceSpeechGeneration) return
+                    if (spaceSpeechFinalizePending && !spaceSpeechFinalResult.isNullOrBlank()) {
+                        finishSpaceSpeechToText(generation)
+                    } else {
+                        clearSpaceSpeechToText(cancelRecognition = false)
+                        if (error != SpeechRecognizer.ERROR_NO_MATCH && error != SpeechRecognizer.ERROR_SPEECH_TIMEOUT && error != SpeechRecognizer.ERROR_CLIENT) {
+                            Toast.makeText(this@YamanIME, if (prefs.appLanguage == "ar") "تعذّر التعرّف على الكلام." else "Speech recognition failed.", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+            })
+            val request = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, DictationLanguagePolicy.fallbackFor(lang))
+            }
+            recognizer.startListening(request)
+        } catch (_: Exception) {
+            clearSpaceSpeechToText(cancelRecognition = true)
+            Toast.makeText(this, if (prefs.appLanguage == "ar") "تعذّر بدء الإملاء الصوتي." else "Could not start speech recognition.", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun endSpaceSpeechToText(cancelled: Boolean) {
+        if (spaceSpeechRecognizer == null && !spaceSpeechHoldActive) return
+        if (cancelled) {
+            clearSpaceSpeechToText(cancelRecognition = true)
+            return
+        }
+        spaceSpeechHoldActive = false
+        spaceSpeechFinalizePending = true
+        if (!spaceSpeechFinalResult.isNullOrBlank()) {
+            finishSpaceSpeechToText(spaceSpeechGeneration)
+            return
+        }
+        val generation = spaceSpeechGeneration
+        runCatching { spaceSpeechRecognizer?.stopListening() }.onFailure {
+            clearSpaceSpeechToText(cancelRecognition = true)
+            return
+        }
+        spaceSpeechFinalizeTimeout?.let(mainHandler::removeCallbacks)
+        val timeout = Runnable {
+            if (generation == spaceSpeechGeneration) {
+                if (!spaceSpeechFinalResult.isNullOrBlank()) finishSpaceSpeechToText(generation)
+                else clearSpaceSpeechToText(cancelRecognition = true)
+            }
+        }
+        spaceSpeechFinalizeTimeout = timeout
+        mainHandler.postDelayed(timeout, 2500L)
+    }
+
+    private fun cancelSpaceSpeechToText() {
+        if (spaceSpeechRecognizer == null && !spaceSpeechHoldActive) return
+        clearSpaceSpeechToText(cancelRecognition = true)
+    }
+
+    private fun finishSpaceSpeechToText(generation: Int) {
+        if (generation != spaceSpeechGeneration) return
+        val recognized = spaceSpeechFinalResult.orEmpty().trim()
+        val sameEditor = spaceSpeechEditorIdentity != null && spaceSpeechEditorIdentity == activeEditorIdentity
+        if (recognized.isNotEmpty() && sameEditor && !isSensitiveInput()) {
+            runCatching { currentInputConnection?.commitText(recognized, 1) }
+        }
+        clearSpaceSpeechToText(cancelRecognition = false)
+    }
+
+    private fun clearSpaceSpeechToText(cancelRecognition: Boolean) {
+        spaceSpeechGeneration++
+        spaceSpeechFinalizeTimeout?.let(mainHandler::removeCallbacks)
+        spaceSpeechFinalizeTimeout = null
+        val recognizer = spaceSpeechRecognizer
+        spaceSpeechRecognizer = null
+        spaceSpeechHoldActive = false
+        spaceSpeechFinalizePending = false
+        spaceSpeechFinalResult = null
+        spaceSpeechEditorIdentity = null
+        if (cancelRecognition) runCatching { recognizer?.cancel() }
+        runCatching { recognizer?.destroy() }
     }
 
     private fun beginCloudDictation(provider: VoiceTranscriptionProvider, target: String) {
@@ -4241,6 +4433,37 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         }
     }
 
+    private fun requestSpaceDictationPermission() {
+        pendingSpaceDictationSetting = true
+        permissionRequestInProgress = true
+        runCatching {
+            startActivity(
+                Intent(this, MicPermissionActivity::class.java)
+                    .putExtra(MicPermissionActivity.EXTRA_PURPOSE, MicPermissionActivity.PURPOSE_SPACE_DICTATION)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+        }.onFailure {
+            pendingSpaceDictationSetting = false
+            permissionRequestInProgress = false
+            Toast.makeText(this, if (prefs.appLanguage == "ar") "تعذّر طلب إذن الميكروفون." else "Could not request microphone permission.", Toast.LENGTH_LONG).show()
+            refresh()
+        }
+    }
+
+    private fun spaceDictationPermissionResult(granted: Boolean) {
+        permissionRequestInProgress = false
+        val shouldEnable = pendingSpaceDictationSetting
+        pendingSpaceDictationSetting = false
+        if (granted && shouldEnable) {
+            val key = LongPressKeyTarget.SPACE.actionPreferenceKey
+            KeyboardPreferences.set(this, key, KeyLongPressAction.SPEECH_TO_TEXT.storedValue)
+            if (ImeSyncPolicy.isSyncablePreference(key)) notifySyncDataChanged(key)
+        } else if (!granted && shouldEnable) {
+            Toast.makeText(this, if (prefs.appLanguage == "ar") "يلزم إذن الميكروفون لتفعيل إملاء المسافة." else "Microphone permission is required to enable Space dictation.", Toast.LENGTH_LONG).show()
+        }
+        refresh()
+    }
+
     companion object {
         private const val TARGET_HOST = "host"
         private const val TARGET_AI = "ai"
@@ -4265,7 +4488,14 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 ime.refresh()
             }
         }
-        fun onMicPermissionResult(granted: Boolean) { active?.get()?.translationPermissionResult(granted) }
+        fun onMicPermissionResult(granted: Boolean, purpose: String) {
+            val ime = active?.get() ?: return
+            ime.mainHandler.post {
+                if (ime.imeDestroyed) return@post
+                if (purpose == MicPermissionActivity.PURPOSE_SPACE_DICTATION) ime.spaceDictationPermissionResult(granted)
+                else ime.translationPermissionResult(granted)
+            }
+        }
     }
 }
 

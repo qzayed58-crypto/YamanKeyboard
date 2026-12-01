@@ -129,8 +129,20 @@ internal class VoiceTranscriptionSettingsPopup(
         val start = minOf(rawStart, rawEnd).coerceAtMost(editable.length)
         val end = maxOf(rawStart, rawEnd).coerceAtMost(editable.length)
         when (action) {
-            is KeyAction.Text -> { editable.replace(start, end, action.text); input.setSelection(start + action.text.length) }
-            KeyAction.Space -> { editable.replace(start, end, " "); input.setSelection(start + 1) }
+            is KeyAction.Text -> {
+                val oldLength = editable.length
+                val replacedLength = end - start
+                editable.replace(start, end, action.text)
+                val acceptedLength = (editable.length - (oldLength - replacedLength)).coerceAtLeast(0)
+                input.setSelection((start + acceptedLength).coerceIn(0, editable.length))
+            }
+            KeyAction.Space -> {
+                val oldLength = editable.length
+                val replacedLength = end - start
+                editable.replace(start, end, " ")
+                val acceptedLength = (editable.length - (oldLength - replacedLength)).coerceAtLeast(0)
+                input.setSelection((start + acceptedLength).coerceIn(0, editable.length))
+            }
             KeyAction.Backspace -> {
                 val deleteStart = if (start != end) start else if (start > 0) Character.offsetByCodePoints(editable, start, -1) else start
                 if (deleteStart < end || start == end && deleteStart < start) {

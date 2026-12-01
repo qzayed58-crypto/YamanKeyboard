@@ -29,14 +29,15 @@ class SuggestionAttemptSuppressionStateTest {
         assertFalse(state.isSuppressed("hidden", Lang.EN))
     }
 
-    @Test fun aDisplayedCandidateStaysHiddenEvenIfItStillMatchesTheNewPrefix() {
+    @Test fun aDisplayedCandidateRemainsAvailableOnlyWhileItMatchesTheNewPrefix() {
         val state = SuggestionAttemptSuppressionState()
         state.recordDisplayed(listOf("today", "there"), Lang.EN)
         state.noteManualInput("t", Lang.EN)
         state.recordDisplayed(listOf("today", "tuesday"), Lang.EN)
+        state.noteManualInput("o", Lang.EN)
 
-        assertTrue(state.isSuppressed("today", Lang.EN))
-        assertFalse(state.isSuppressed("tuesday", Lang.EN))
+        assertFalse(state.isSuppressed("today", Lang.EN, currentPrefix = "to"))
+        assertTrue(state.isSuppressed("tuesday", Lang.EN, currentPrefix = "to"))
     }
 
     @Test fun arabicMatchingUsesAlefAndDiacriticNormalizationButRetainsCandidateText() {

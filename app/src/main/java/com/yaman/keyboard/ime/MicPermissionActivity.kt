@@ -38,9 +38,15 @@ class MicPermissionActivity : Activity() {
     private fun deliver(granted: Boolean) {
         if (delivered) return
         delivered = true
-        YamanIME.onMicPermissionResult(granted)
+        val purpose = intent.getStringExtra(EXTRA_PURPOSE) ?: PURPOSE_DICTATION
+        YamanIME.onMicPermissionResult(granted, purpose)
         finish()
     }
 
-    companion object { private const val REQUEST_MICROPHONE = 7401 }
+    companion object {
+        private const val REQUEST_MICROPHONE = 7401
+        const val EXTRA_PURPOSE = "mic_permission_purpose"
+        const val PURPOSE_DICTATION = "dictation"
+        const val PURPOSE_SPACE_DICTATION = "space_long_press"
+    }
 }

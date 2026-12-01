@@ -75,6 +75,22 @@ class SuggestionEngine private constructor(
     internal fun selectedChinesePinyinSyllable(word: String, input: String): ChinesePinyinSyllable? =
         chinesePinyinIndex?.selectedSyllableFor(word, input)
 
+    internal fun suggestChinesePage(
+        input: String,
+        offset: Int,
+        pageSize: Int = 7,
+        learned: Map<String, Int> = emptyMap(),
+        suppressedCandidates: Set<String> = emptySet(),
+        personalWords: List<String> = emptyList(),
+    ): ChinesePinyinSuggestionPage = chinesePinyinIndex?.suggestPage(
+        input = input,
+        offset = offset,
+        pageSize = pageSize,
+        learned = learned,
+        suppressedCandidates = suppressedCandidates,
+        personalWords = personalWords,
+    ) ?: ChinesePinyinSuggestionPage(emptyList(), false)
+
     internal fun chinesePinyinReadingForPrefix(word: String, input: String): List<ChinesePinyinSyllable>? =
         chinesePinyinIndex?.readingForPrefix(word, input)
 
@@ -348,23 +364,27 @@ class SuggestionEngine private constructor(
                 .filter { isLearnableSuggestionWord(it, Lang.AR) }.distinct()
             val arabicNext = readNextWords(context, "next_words_ar.json")
             val corpusNext = readNextWords(context, "next_words_ar_corpus.json")
-            val turkishWords = mergeLanguageSuggestionWords(
+            val turkishWords = if (Lang.TR.id in enabledLanguageIds) mergeLanguageSuggestionWords(
                 language = Lang.TR,
                 bundledWords = readWords(context, "suggestion_words_tr.txt", emptyList()),
                 installedWords = TurkishLanguagePackManager.readInstalledSuggestions(context),
-            )
-            val indonesianWords = mergeLanguageSuggestionWords(
+            ) else emptyList()
+            val indonesianWords = if (Lang.ID.id in enabledLanguageIds) mergeLanguageSuggestionWords(
                 language = Lang.ID,
                 bundledWords = readWords(context, "suggestion_words_id.txt", emptyList()),
                 installedWords = IndonesianLanguagePackManager.readInstalledSuggestions(context),
-            )
-            val chinesePinyinRecords = ChineseLanguagePackManager.readInstalledPinyin(context)
-            val koreanWords = mergeLanguageSuggestionWords(
+            ) else emptyList()
+            val chinesePinyinRecords = if (Lang.ZH.id in enabledLanguageIds) {
+                ChineseLanguagePackManager.readInstalledPinyin(context)
+            } else emptyList()
+            val koreanWords = if (Lang.KO.id in enabledLanguageIds) mergeLanguageSuggestionWords(
                 language = Lang.KO,
                 bundledWords = emptyList(),
                 installedWords = KoreanLanguagePackManager.readInstalledSuggestions(context),
-            )
-            val japaneseReadings = JapaneseLanguagePackManager.readInstalledReadings(context)
+            ) else emptyList()
+            val japaneseReadings = if (Lang.JA.id in enabledLanguageIds) {
+                JapaneseLanguagePackManager.readInstalledReadings(context)
+            } else emptyList()
             val frenchDictionary = if (Lang.FR.id in enabledLanguageIds) {
                 RomanceLanguagePackManager.readInstalledSuggestionDictionary(context, Lang.FR)
             } else null

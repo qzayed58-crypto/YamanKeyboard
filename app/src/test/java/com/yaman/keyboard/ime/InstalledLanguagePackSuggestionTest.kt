@@ -55,7 +55,7 @@ class InstalledLanguagePackSuggestionTest {
         assertTrue(enabled.contains(Lang.TR.id))
         assertTrue(enabled.contains(Lang.ID.id))
 
-        val engine = SuggestionEngine.load(context, ArabicDialectSuggestions.empty())
+        val engine = SuggestionEngine.load(context, ArabicDialectSuggestions.empty(), enabled.toSet())
         assertTrue(engine.hasOptionalLanguageSuggestions(Lang.TR))
         assertTrue(engine.hasOptionalLanguageSuggestions(Lang.ID))
         assertTrue(engine.suggest("th", "", enabled = false, language = Lang.EN).isNotEmpty())
