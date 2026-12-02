@@ -5,7 +5,7 @@ All inputs are obtained from tools/data/romance-language-source-lock.json, check
 by byte length and SHA-256. Hunspell expansion is performed by unmunch; the
 record is always truncated before its first slash because unmunch may append
 flags. The pinned Wordfreq cB file supplies the ordering, while the project's
-blocklist_utils is used unchanged for exclusions.
+shared helper applies exact complete-word exclusions.
 """
 from __future__ import annotations
 
@@ -221,10 +221,8 @@ def build(language: str, output: Path, cache: Path, base_lemmas_output: Path | N
     spec = LANGS[language]
     files = locked_files(lock, cache, language)
     freq = wordfreq_scores(files[spec["freq"]])
-    from tools.blocklist_utils import (contains_blocked_fragment, is_blocklisted_word,
-                                       load_blocked_fragment_keys, load_blocked_word_keys)
+    from tools.blocklist_utils import is_blocklisted_word, load_blocked_word_keys
     blocked = load_blocked_word_keys()
-    fragments = load_blocked_fragment_keys()
     records_by_pair: dict[tuple[str, str], list[tuple[str, str]]] = {}
     candidates: set[str] = set()
     for pair in spec["pairs"]:
@@ -234,7 +232,7 @@ def build(language: str, output: Path, cache: Path, base_lemmas_output: Path | N
         candidates.update(lemma for lemma, _ in records)
     eligible_lemmas = {
         word for word in candidates
-        if not is_blocklisted_word(word, blocked) and not contains_blocked_fragment(word, fragments)
+        if not is_blocklisted_word(word, blocked)
     }
     base_lemmas = select_base_lemmas(eligible_lemmas, freq, BASE_LEMMA_TARGET)
     selected_base_set = set(base_lemmas)
@@ -243,8 +241,7 @@ def build(language: str, output: Path, cache: Path, base_lemmas_output: Path | N
         for pair in spec["pairs"]:
             forms.update(expand_selected(pair, records_by_pair[pair], files, Path(temporary), selected_base_set))
     words = {w for w in forms if is_compatible_suggestion_word(w)
-             and not is_blocklisted_word(w, blocked)
-             and not contains_blocked_fragment(w, fragments)}
+             and not is_blocklisted_word(w, blocked)}
     words.update(base_lemmas)
     additional_forms = sorted(
         words - selected_base_set,
@@ -268,7 +265,7 @@ def build(language: str, output: Path, cache: Path, base_lemmas_output: Path | N
         "source_lock": "tools/data/romance-language-source-lock.json",
         "morphology": "Hunspell unmunch expansion from 7,500 frequency-ranked compatible dictionary lemmas",
         "word_order": "all selected lemmas retained; additional forms ranked by pinned Wordfreq cB scores descending",
-        "blocklist": "tools/blocklist_utils.py (whole-word and fragment filters)",
+        "blocklist": "tools/blocklist_utils.py (exact complete-word filters)",
         "base_lemma_target": BASE_LEMMA_TARGET, "base_lemma_count": len(base_lemmas),
         "additional_form_count": len(ordered) - len(base_lemmas),
         "maximum_suggestion_entries": MAX_TOTAL_ENTRIES,

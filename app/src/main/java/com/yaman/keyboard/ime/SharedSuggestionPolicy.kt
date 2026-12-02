@@ -59,13 +59,6 @@ internal object SharedSuggestionPolicy {
         if (isBlockedToken(match.value)) maskWord(match.value) else match.value
     }
 
-    /** Return a replacement only when a complete blocked word is at the end of the text. */
-    fun completedWordMaskAtEnd(text: String): CompletedWordMask? {
-        val match = tokenPattern.findAll(text).lastOrNull() ?: return null
-        if (match.range.last != text.lastIndex || !isBlockedToken(match.value)) return null
-        return CompletedWordMask(match.value, maskWord(match.value))
-    }
-
     private fun maskWord(word: String): String {
         val letters = word.filter { char ->
             char != 'ـ' && Character.getType(char.code) !in setOf(

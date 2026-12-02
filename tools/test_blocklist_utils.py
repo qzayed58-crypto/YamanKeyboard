@@ -6,10 +6,10 @@ from tools.blocklist_utils import is_blocklisted_word, load_blocked_word_keys
 
 
 class BlocklistUtilsTest(unittest.TestCase):
-    def test_arabic_marks_and_tatweel_are_ignored(self):
+    def test_arabic_marks_are_ignored_but_other_letters_are_preserved(self):
         blocked = {"كلمة", "كلمه"}
         self.assertTrue(is_blocklisted_word("كَلِمَة", blocked))
-        self.assertTrue(is_blocklisted_word("كـلـمـه", blocked))
+        self.assertFalse(is_blocklisted_word("كـلـمـه", blocked))
 
     def test_only_ta_marbuta_gets_the_requested_heh_spelling(self):
         with tempfile.TemporaryDirectory() as directory:

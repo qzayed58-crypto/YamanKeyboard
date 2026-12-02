@@ -1,6 +1,7 @@
 package com.yaman.keyboard.ime
 
 import java.io.File
+import java.nio.ByteBuffer
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -16,13 +17,16 @@ class BundledKoreanLanguagePackTest {
         val manifest = LanguagePackManifestPolicy.parse(
             manifestBytes,
             KoreanLanguagePackPolicy.LANGUAGE_NAME,
-            listOf(setOf(KoreanLanguagePackPolicy.WORD_FILE)),
+            listOf(setOf(KoreanLanguagePackPolicy.WORD_FILE, "suggestions.bin")),
         )
         val words = LanguagePackManifestPolicy.verifyWordFile(
             File(root, KoreanLanguagePackPolicy.WORD_FILE).readBytes(),
             manifest.files.getValue(KoreanLanguagePackPolicy.WORD_FILE),
             Lang.KO,
         )
+        val binaryIndex = File(root, "suggestions.bin").readBytes()
+        val binarySpec = manifest.files.getValue("suggestions.bin")
+        val mappedIndex = MappedWordPrefixIndex.openForTest(ByteBuffer.wrap(binaryIndex), Lang.KO)
         val licenses = JSONObject(manifestBytes.toString(Charsets.UTF_8)).getJSONObject("licenses")
         setOf(KoreanLanguagePackPolicy.NOTICE_FILE, KoreanLanguagePackPolicy.SOURCE_README_FILE,
             KoreanLanguagePackPolicy.LICENSE_FILE).forEach { name ->
@@ -33,6 +37,12 @@ class BundledKoreanLanguagePackTest {
         }
 
         assertEquals(KoreanLanguagePackPolicy.WORD_COUNT, words.size)
+        assertEquals(binarySpec.entries, words.size)
+        assertEquals(binarySpec.bytes, binaryIndex.size.toLong())
+        assertEquals(binarySpec.sha256, LanguagePackManifestPolicy.sha256(binaryIndex))
+        val mappedSuggestions = mappedIndex.candidatesForPrefix("안녕").take(7).toList()
+        assertTrue(mappedSuggestions.isNotEmpty())
+        assertTrue(mappedSuggestions.all { normalizeSuggestionText(it, Lang.KO).startsWith(normalizeSuggestionText("안녕", Lang.KO)) })
         assertFalse(words.any(SharedSuggestionPolicy::containsBlockedWord))
         val engine = SuggestionEngine.defaultForTests(koreanWords = words)
         assertTrue(engine.hasOptionalLanguageSuggestions(Lang.KO))

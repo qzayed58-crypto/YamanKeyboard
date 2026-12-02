@@ -18,7 +18,13 @@ private data class ParsedPinyin(
 }
 
 /** Pinyin matching is tone-insensitive until the user explicitly types a tone mark or number. */
-internal class ChinesePinyinIndex(records: List<ChinesePinyinRecord>) {
+internal class ChinesePinyinIndex private constructor(
+    records: List<ChinesePinyinRecord>,
+    mappedReader: ChinesePinyinBinaryReader?,
+) {
+    internal constructor(records: List<ChinesePinyinRecord>) : this(records, null)
+    internal constructor(mappedReader: ChinesePinyinBinaryReader) : this(emptyList(), mappedReader)
+
     private data class Entry(
         val word: String,
         val reading: ParsedPinyin,
@@ -29,11 +35,23 @@ internal class ChinesePinyinIndex(records: List<ChinesePinyinRecord>) {
     )
     private data class FollowingKey(val character: String, val pinyin: String, val tone: Int)
 
-    private val entries: List<Entry> = records.mapIndexedNotNull { index, record ->
-        if (!isLearnableSuggestionWord(record.word, Lang.ZH)) return@mapIndexedNotNull null
-        val reading = parseReading(record.pinyin) ?: return@mapIndexedNotNull null
-        if (reading.letters.isEmpty()) return@mapIndexedNotNull null
-        Entry(
+    private val entries: List<Entry> = records.mapIndexedNotNull(::entryFor)
+    private val mappedBackend: MappedBackend? = mappedReader?.let(::MappedBackend)
+    private val followingEntriesByKey: Map<FollowingKey, List<Entry>> = if (mappedBackend == null) entries.mapNotNull { entry ->
+        val firstCharacter = hanCharacterAt(entry.word, 0) ?: return@mapNotNull null
+        val firstSyllable = entry.reading.syllables.firstOrNull() ?: return@mapNotNull null
+        val letters = entry.reading.letters.substring(firstSyllable.start, firstSyllable.endExclusive)
+        FollowingKey(firstCharacter, letters, firstSyllable.tone) to entry
+    }.groupBy({ it.first }, { it.second }) else emptyMap()
+    private val entriesByWord = if (mappedBackend == null) entries.groupBy(Entry::word) else emptyMap()
+    private val byAnyLetter = if (mappedBackend == null) buildLetterIndex(entries) else arrayOfNulls<MutableList<Entry>>(26)
+    private val byTwoLetters = if (mappedBackend == null) buildBigramIndex(entries) else arrayOfNulls<MutableList<Entry>>(26 * 26)
+
+    private fun entryFor(index: Int, record: ChinesePinyinRecord): Entry? {
+        if (!isLearnableSuggestionWord(record.word, Lang.ZH)) return null
+        val reading = parseReading(record.pinyin) ?: return null
+        if (reading.letters.isEmpty()) return null
+        return Entry(
             record.word,
             reading,
             index,
@@ -42,15 +60,56 @@ internal class ChinesePinyinIndex(records: List<ChinesePinyinRecord>) {
             toneSignature(reading, reading.letters.length),
         )
     }
-    private val followingEntriesByKey: Map<FollowingKey, List<Entry>> = entries.mapNotNull { entry ->
-        val firstCharacter = hanCharacterAt(entry.word, 0) ?: return@mapNotNull null
-        val firstSyllable = entry.reading.syllables.firstOrNull() ?: return@mapNotNull null
-        val letters = entry.reading.letters.substring(firstSyllable.start, firstSyllable.endExclusive)
-        FollowingKey(firstCharacter, letters, firstSyllable.tone) to entry
-    }.groupBy({ it.first }, { it.second })
-    private val entriesByWord = entries.groupBy(Entry::word)
-    private val byAnyLetter = buildLetterIndex(entries)
-    private val byTwoLetters = buildBigramIndex(entries)
+
+    private fun entryFor(index: Int, record: ChinesePinyinBinaryReader.Record): Entry? =
+        entryFor(index, ChinesePinyinRecord(record.word, record.pinyin))
+
+    private fun allEntries(): Sequence<Entry> = mappedBackend?.allEntries() ?: entries.asSequence()
+
+    private fun candidatePool(letters: String): Sequence<Entry>? {
+        mappedBackend?.let { return it.candidates(letters) }
+        val bucket = if (letters.length == 1) {
+            byAnyLetter[letters[0] - 'a']
+        } else {
+            val first = letters[0] - 'a'
+            val second = letters[1] - 'a'
+            if (first in 0..25 && second in 0..25) byTwoLetters[first * 26 + second] else null
+        }
+        return bucket?.asSequence()
+    }
+
+    private fun entriesForWord(word: String): Sequence<Entry> = mappedBackend?.entriesForWord(word)
+        ?: entriesByWord[word].orEmpty().asSequence()
+
+    private fun entriesForFollowingKey(key: FollowingKey): Sequence<Entry> = mappedBackend?.entriesForFollowingKey(key)
+        ?: followingEntriesByKey[key].orEmpty().asSequence()
+
+    /** Lookup tables are decoded from metadata; records remain lazy in mmap. */
+    private inner class MappedBackend(private val reader: ChinesePinyinBinaryReader) {
+        fun allEntries(): Sequence<Entry> = (0 until reader.size).asSequence().mapNotNull(::entryAt)
+        fun candidates(letters: String): Sequence<Entry>? {
+            val ids = if (letters.length == 1) reader.letterIds(letters[0] - 'a') else {
+                val a = letters[0] - 'a'; val b = letters[1] - 'a'
+                if (a in 0..25 && b in 0..25) reader.bigramIds(a * 26 + b) else emptySequence()
+            }
+            return ids.mapNotNull(::entryAt)
+        }
+        fun entriesForWord(word: String): Sequence<Entry> {
+            val character = hanCharacterAt(word, 0) ?: return emptySequence()
+            return reader.firstCharacterIds(character).mapNotNull(::entryAt).filter { it.word == word }
+        }
+        fun entriesForFollowingKey(key: FollowingKey): Sequence<Entry> =
+            reader.followingIds(ChinesePinyinBinaryReader.FollowingKey(key.character, key.pinyin, key.tone))
+                .mapNotNull(::entryAt)
+        private fun entryAt(recordId: Int): Entry? = entryFor(recordId, reader.recordAt(recordId))
+    }
+
+    fun topCandidates(maxSuggestions: Int): List<String> = allEntries()
+        .filterNot { it.isBlocked }
+        .distinctBy(Entry::identityKey)
+        .take(maxSuggestions.coerceIn(0, 7))
+        .map(Entry::word)
+        .toList()
 
     private fun buildLetterIndex(source: List<Entry>): Array<MutableList<Entry>?> {
         val buckets = arrayOfNulls<MutableList<Entry>>(26)
@@ -118,19 +177,12 @@ internal class ChinesePinyinIndex(records: List<ChinesePinyinRecord>) {
         val limit = pageSize.coerceIn(1, 7)
         val safeOffset = offset.coerceAtLeast(0)
         val firstPageLimit = firstPageSize.coerceIn(1, 7)
-        val pool = if (query.letters.length == 1) {
-            byAnyLetter[query.letters[0] - 'a']
-        } else {
-            val first = query.letters[0] - 'a'
-            val second = query.letters[1] - 'a'
-            if (first in 0..25 && second in 0..25) byTwoLetters[first * 26 + second] else null
-        }
-        if (pool.isNullOrEmpty()) return ChinesePinyinSuggestionPage(emptyList(), false)
+        val pool = candidatePool(query.letters) ?: return ChinesePinyinSuggestionPage(emptyList(), false)
         val suppressed = suppressedCandidates.mapTo(hashSetOf()) { suggestionIdentityKey(it, Lang.ZH) }
         if (safeOffset == 0 && limit <= firstPageLimit) {
             return suggestFirstPage(query, pool, limit, firstPageLimit, learned, suppressed, personalWords)
         }
-        val matches = pool.asSequence()
+        val matches = pool
             .filter { hasMatchingOccurrence(query, it.reading) }
             .filterNot { it.identityKey in suppressed || it.isBlocked }
             .distinctBy { it.identityKey }
@@ -187,7 +239,7 @@ internal class ChinesePinyinIndex(records: List<ChinesePinyinRecord>) {
 
     private fun suggestFirstPage(
         query: ParsedPinyin,
-        pool: List<Entry>,
+        pool: Sequence<Entry>,
         pageSize: Int,
         firstPageLimit: Int,
         learned: Map<String, Int>,
@@ -322,7 +374,7 @@ internal class ChinesePinyinIndex(records: List<ChinesePinyinRecord>) {
     fun selectedSyllableFor(word: String, input: String): ChinesePinyinSyllable? {
         val query = parsePinyin(input) ?: return null
         if (query.letters.isEmpty()) return null
-        val entry = entriesByWord[word].orEmpty().asSequence()
+        val entry = entriesForWord(word)
             .filter { it.reading.letters.startsWith(query.letters) && it.reading.syllables.size == 1 }
             .filter { toneConstraintsMatch(query, it.reading) }
             .minByOrNull(Entry::sourceOrder) ?: return null
@@ -332,7 +384,7 @@ internal class ChinesePinyinIndex(records: List<ChinesePinyinRecord>) {
     fun isExactSingleSyllableMatch(word: String, input: String): Boolean {
         val query = parsePinyin(input) ?: return false
         if (query.letters.isEmpty()) return false
-        return entriesByWord[word].orEmpty().any { entry ->
+        return entriesForWord(word).any { entry ->
             entry.reading.syllables.size == 1 &&
                 entry.reading.letters == query.letters && toneConstraintsMatch(query, entry.reading)
         }
@@ -342,7 +394,7 @@ internal class ChinesePinyinIndex(records: List<ChinesePinyinRecord>) {
     fun readingForPrefix(word: String, input: String): List<ChinesePinyinSyllable>? {
         val query = parsePinyin(input) ?: return null
         if (query.letters.isEmpty()) return null
-        val entry = entriesByWord[word].orEmpty().asSequence()
+        val entry = entriesForWord(word)
             .filter { it.reading.letters.startsWith(query.letters) }
             .filter { toneConstraintsMatch(query, it.reading) }
             .minByOrNull(Entry::sourceOrder) ?: return null
@@ -351,7 +403,7 @@ internal class ChinesePinyinIndex(records: List<ChinesePinyinRecord>) {
 
     fun matchesInput(word: String, input: String): Boolean {
         val query = parsePinyin(input) ?: return false
-        return query.letters.isNotEmpty() && entriesByWord[word].orEmpty().any { entry ->
+        return query.letters.isNotEmpty() && entriesForWord(word).any { entry ->
             entry.reading.letters.startsWith(query.letters) && toneConstraintsMatch(query, entry.reading)
         }
     }
@@ -359,7 +411,7 @@ internal class ChinesePinyinIndex(records: List<ChinesePinyinRecord>) {
     fun matchesSuggestionInput(word: String, input: String): Boolean {
         val query = parsePinyin(input) ?: return false
         if (query.letters.isEmpty()) return false
-        return entriesByWord[word].orEmpty().any { hasMatchingOccurrence(query, it.reading) }
+        return entriesForWord(word).any { hasMatchingOccurrence(query, it.reading) }
     }
 
     fun suggestFollowing(
@@ -374,8 +426,7 @@ internal class ChinesePinyinIndex(records: List<ChinesePinyinRecord>) {
         if (!isSingleHanCharacter(firstCharacter)) return emptyList()
         val limit = maxSuggestions.coerceIn(1, 7)
         val suppressed = suppressedCandidates.mapTo(hashSetOf()) { suggestionIdentityKey(it, Lang.ZH) }
-        val matching = followingEntriesByKey[FollowingKey(firstCharacter, firstSyllable.letters, firstSyllable.tone)]
-            .orEmpty().asSequence()
+        val matching = entriesForFollowingKey(FollowingKey(firstCharacter, firstSyllable.letters, firstSyllable.tone))
             .filterNot { it.identityKey in suppressed || it.isBlocked }
             .distinctBy { it.identityKey }
             .sortedWith(compareByDescending<Entry> { learned[it.identityKey] ?: 0 }.thenBy { it.sourceOrder })
@@ -410,8 +461,7 @@ internal class ChinesePinyinIndex(records: List<ChinesePinyinRecord>) {
         nextCharacter: String,
     ): ChinesePinyinSyllable? {
         if (!isSingleHanCharacter(firstCharacter) || !isSingleHanCharacter(nextCharacter)) return null
-        return followingEntriesByKey[FollowingKey(firstCharacter, firstSyllable.letters, firstSyllable.tone)]
-            .orEmpty().asSequence()
+        return entriesForFollowingKey(FollowingKey(firstCharacter, firstSyllable.letters, firstSyllable.tone))
             .filterNot(Entry::isBlocked)
             .filter { it.reading.syllables.size >= 2 }
             .filter { entry -> suggestionIdentityKey(hanCharacterAt(entry.word, 1).orEmpty(), Lang.ZH) ==

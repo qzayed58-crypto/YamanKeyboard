@@ -7,7 +7,7 @@ from zipfile import ZipFile
 
 from tools.build_turkish_language_pack import build_archive
 
-EXPECTED_ARCHIVE_SHA256 = "5e72c9a7e8cb2ca8a3866c9e1340cf339fa4a703153c74a083b9a2dd968d1448"
+EXPECTED_ARCHIVE_SHA256 = "3e8c9113772c6022e88a8dd4bbccbdb6e1853191b86a885e144a3711d93643ad"
 EXPECTED_ENTRIES = {
     "turkish_lemmas_expanded.txt",
     "turkish_suggestions_expanded.txt",

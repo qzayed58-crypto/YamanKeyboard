@@ -22,4 +22,4 @@ Source SHA-256: ef92c9b4d801f1da959372f53d2f586517b704239ea0b8756045a3d804438779
 GeoNames data is used under CC BY 4.0; attribution: GeoNames (https://www.geonames.org/).
 Turkish territory-name components use Babel 2.17.0 locale data based on Unicode CLDR. See LICENSE-UNICODE-V3.txt for the Unicode data license notice. Curated spelling and fact references include the UN M49 list, UN world-capital names, NGA Geographic Names Server, Natural Earth, UNESCO World Heritage List, Google Machine Learning Glossary, and Türkiye MFA country/capital list; only lexical names and components are retained.
 
-The pack is not included in the base app and is downloaded only when the user requests the optional Turkish language. The user may remove the downloaded language pack and its local files from the app settings.
+The Turkish suggestion index is bundled with the app and works offline. Adding or removing Turkish in settings changes only whether the language is active on the keyboard; no language-data download or removal is involved.

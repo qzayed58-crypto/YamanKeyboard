@@ -9,10 +9,10 @@ from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 try:
-    from .blocklist_utils import is_excluded_word, load_blocked_fragment_keys, load_blocked_word_keys
+    from .blocklist_utils import is_blocklisted_word, load_blocked_word_keys
     from .build_indonesian_wordlist import valid_indonesian_word
 except ImportError:  # direct execution as python tools/build_indonesian_language_pack.py
-    from blocklist_utils import is_excluded_word, load_blocked_fragment_keys, load_blocked_word_keys
+    from blocklist_utils import is_blocklisted_word, load_blocked_word_keys
     from build_indonesian_wordlist import valid_indonesian_word
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -38,7 +38,6 @@ def checked_payloads() -> dict[str, bytes]:
     payloads: dict[str, bytes] = {}
     file_manifest: dict[str, dict[str, int | str]] = {}
     blocked = load_blocked_word_keys()
-    blocked_fragments = load_blocked_fragment_keys()
     for archive_name, source_path, expected_count, expected_sha in FILES:
         data = source_path.read_bytes()
         entries = data.decode("utf-8").splitlines()
@@ -50,7 +49,7 @@ def checked_payloads() -> dict[str, bytes]:
             raise ValueError(f"{source_path.name}: checksum mismatch")
         if any(not word or word != word.strip() or not valid_indonesian_word(word) for word in entries):
             raise ValueError(f"{source_path.name}: invalid Indonesian word shape")
-        if any(is_excluded_word(word, blocked, blocked_fragments) for word in entries):
+        if any(is_blocklisted_word(word, blocked) for word in entries):
             raise ValueError(f"{source_path.name}: local exclusion filter failed")
         payloads[archive_name] = data
         file_manifest[archive_name] = {
@@ -94,7 +93,7 @@ def checked_payloads() -> dict[str, bytes]:
         "notes": [
             "Only lexical word strings and attested forms are retained; definitions, quotations, examples, and passages are not included.",
             "Source-marked nonstandard, slang, informal, dialectal, archaic, and obsolete forms are filtered.",
-            "Local complete-word and independently configured letter-sequence exclusions are applied before serialization.",
+            "Local complete-word exclusions are applied before serialization.",
         ],
         "files": file_manifest,
         "licenses": license_manifest,

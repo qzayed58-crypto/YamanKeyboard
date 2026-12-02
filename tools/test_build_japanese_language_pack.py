@@ -103,7 +103,6 @@ class JapaneseLanguagePackTests(unittest.TestCase):
             self.source_license,
             self.frequency,
             blocked_words={"猫"},
-            blocked_fragments=set(),
             verify_source=False,
             minimum_pairs=0,
         )
@@ -124,8 +123,8 @@ class JapaneseLanguagePackTests(unittest.TestCase):
 
     def test_build_is_deterministic(self) -> None:
         args = (self.source, self.attribution, self.source_license, self.frequency)
-        first = build_payloads(*args, blocked_words=set(), blocked_fragments=set(), verify_source=False, minimum_pairs=0)
-        second = build_payloads(*args, blocked_words=set(), blocked_fragments=set(), verify_source=False, minimum_pairs=0)
+        first = build_payloads(*args, blocked_words=set(), verify_source=False, minimum_pairs=0)
+        second = build_payloads(*args, blocked_words=set(), verify_source=False, minimum_pairs=0)
         self.assertEqual(first, second)
 
 

@@ -1,5 +1,6 @@
 package com.yaman.keyboard.ime
 
+import android.content.res.AssetManager
 import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
@@ -13,7 +14,7 @@ import java.nio.charset.StandardCharsets
 internal class RomanceSuggestionDictionary private constructor(
     private val language: Lang,
     private val wordCount: Int,
-    private val wordsBytes: MappedByteBuffer,
+    private val wordsBytes: ByteBuffer,
     private val indexBytes: MappedByteBuffer,
     private val offsetsBase: Int,
     private val prefixBuckets: Map<String, IdSlice>,
@@ -84,10 +85,40 @@ internal class RomanceSuggestionDictionary private constructor(
             val wordsFile = File(directory, RomanceLanguagePackPolicy.WORD_FILE)
             val indexFile = File(directory, RomanceLanguagePackPolicy.INDEX_FILE)
             val headsFile = File(directory, RomanceLanguagePackPolicy.PREFIX_HEADS_FILE)
-            val wordsBytes = mapReadOnly(wordsFile)
-            val indexBytes = mapReadOnly(indexFile).order(ByteOrder.LITTLE_ENDIAN) as MappedByteBuffer
+            return openMapped(mapReadOnly(wordsFile), mapReadOnly(indexFile), mapReadOnly(headsFile), language, expectedWordCount, localExclusions)
+        }
+
+        /** Maps uncompressed APK assets in place; no cache copy is created. */
+        fun openAssets(
+            assets: AssetManager,
+            assetDirectory: String,
+            language: Lang,
+            expectedWordCount: Int,
+            localExclusions: ArabicWordExclusionPolicy = ArabicWordExclusionPolicyProvider.current(),
+        ): RomanceSuggestionDictionary {
+            require(language in RomanceLanguagePackPolicy.languages) { "Unsupported Romance dictionary language" }
+            val words = assets.open("$assetDirectory/${RomanceLanguagePackPolicy.WORD_FILE}").use { input ->
+                ByteBuffer.wrap(input.readBytes())
+            }
+            return openMapped(
+                words,
+                mapAsset(assets, "$assetDirectory/${RomanceLanguagePackPolicy.INDEX_FILE}"),
+                mapAsset(assets, "$assetDirectory/${RomanceLanguagePackPolicy.PREFIX_HEADS_FILE}"),
+                language, expectedWordCount, localExclusions,
+            )
+        }
+
+        private fun openMapped(
+            wordsBytes: ByteBuffer,
+            rawIndexBytes: MappedByteBuffer,
+            rawHeadsBytes: MappedByteBuffer,
+            language: Lang,
+            expectedWordCount: Int,
+            localExclusions: ArabicWordExclusionPolicy,
+        ): RomanceSuggestionDictionary {
+            val indexBytes = rawIndexBytes.order(ByteOrder.LITTLE_ENDIAN) as MappedByteBuffer
             val index = parseIndex(indexBytes, expectedWordCount, wordsBytes.limit())
-            val headsBytes = mapReadOnly(headsFile).order(ByteOrder.LITTLE_ENDIAN) as MappedByteBuffer
+            val headsBytes = rawHeadsBytes.order(ByteOrder.LITTLE_ENDIAN) as MappedByteBuffer
             val heads = parseHeads(headsBytes, index.wordCount)
             return RomanceSuggestionDictionary(
                 language = language,
@@ -206,6 +237,15 @@ internal class RomanceSuggestionDictionary private constructor(
             return RandomAccessFile(file, "r").use { input ->
                 val channel = input.channel
                 channel.map(FileChannel.MapMode.READ_ONLY, 0, channel.size())
+            }
+        }
+
+        private fun mapAsset(assets: AssetManager, path: String): MappedByteBuffer {
+            assets.openFd(path).use { afd ->
+                require(afd.length in 1..Int.MAX_VALUE.toLong()) { "Romance asset is missing or too large: $path" }
+                return java.io.FileInputStream(afd.fileDescriptor).use { input ->
+                    input.channel.map(FileChannel.MapMode.READ_ONLY, afd.startOffset, afd.length)
+                }
             }
         }
 

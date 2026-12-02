@@ -21,6 +21,11 @@ android {
         versionName = providers.gradleProperty("versionName").orElse("0.1.111").get()
     }
 
+    androidResources {
+        noCompress += "bin"
+        ignoreAssetsPattern = "!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~:!chinese_pinyin.tsv:!chinese_words.txt:!japanese_readings.tsv:!japanese_words.txt:!korean_suggestions.txt:!suggestion_words_tr.txt:!suggestion_words_id.txt"
+    }
+
     // Release signing is only configured when these env vars exist (CI secrets).
     val ksPath = System.getenv("KEYSTORE_PATH")
     signingConfigs {

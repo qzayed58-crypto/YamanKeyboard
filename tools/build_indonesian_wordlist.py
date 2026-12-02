@@ -23,9 +23,9 @@ from typing import Iterable
 import msgpack
 
 try:
-    from .blocklist_utils import is_excluded_word, load_blocked_fragment_keys, load_blocked_word_keys
+    from .blocklist_utils import is_blocklisted_word, load_blocked_word_keys
 except ImportError:  # direct execution as python tools/build_indonesian_wordlist.py
-    from blocklist_utils import is_excluded_word, load_blocked_fragment_keys, load_blocked_word_keys
+    from blocklist_utils import is_blocklisted_word, load_blocked_word_keys
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA_DIR = ROOT / "tools" / "data"
@@ -75,8 +75,8 @@ def valid_indonesian_word(value: str) -> bool:
     return True
 
 
-def valid_and_unblocked(word: str, blocked: set[str], blocked_fragments: set[str]) -> bool:
-    return valid_indonesian_word(word) and not is_excluded_word(word, blocked, blocked_fragments)
+def valid_and_unblocked(word: str, blocked: set[str]) -> bool:
+    return valid_indonesian_word(word) and not is_blocklisted_word(word, blocked)
 
 
 def verify_sha256(path: Path, expected: str, description: str) -> None:
@@ -130,11 +130,9 @@ def usable_entry(record: dict) -> bool:
     )
 
 
-def add_ranked_word(
-    ranks: dict[str, int], value: str, rank: int, blocked: set[str], blocked_fragments: set[str],
-) -> bool:
+def add_ranked_word(ranks: dict[str, int], value: str, rank: int, blocked: set[str]) -> bool:
     word = normalize_indonesian_word(value)
-    if not valid_and_unblocked(word, blocked, blocked_fragments):
+    if not valid_and_unblocked(word, blocked):
         return False
     ranks[word] = min(ranks.get(word, rank), rank)
     return True
@@ -158,7 +156,6 @@ def collect_wiktionary(
     lemma_ranks: dict[str, int],
     suggestion_ranks: dict[str, int],
     blocked: set[str],
-    blocked_fragments: set[str],
     *,
     frequency_ceiling: int,
 ) -> dict[str, int]:
@@ -179,20 +176,20 @@ def collect_wiktionary(
             if not valid_indonesian_word(word):
                 stats["entries_excluded_shape"] += 1
                 continue
-            if is_excluded_word(word, blocked, blocked_fragments):
+            if is_blocklisted_word(word, blocked):
                 stats["entries_excluded_blocklist"] += 1
                 continue
 
             # Wordfreq provides frequency order; all Wiktionary headwords fill
             # the long tail while preserving good suggestion rank for common forms.
-            add_ranked_word(lemma_ranks, word, frequency_ceiling + 100, blocked, blocked_fragments)
+            add_ranked_word(lemma_ranks, word, frequency_ceiling + 100, blocked)
             sense_tags = {
                 tag.casefold()
                 for sense in (record.get("senses") or []) if isinstance(sense, dict)
                 for tag in (sense.get("tags") or [])
             }
             entry_rank = frequency_ceiling + (180 if "form-of" in sense_tags else 100)
-            add_ranked_word(suggestion_ranks, word, entry_rank, blocked, blocked_fragments)
+            add_ranked_word(suggestion_ranks, word, entry_rank, blocked)
             stats["wiktionary_headwords"] += 1
 
             forms = record.get("forms", [])
@@ -200,7 +197,7 @@ def collect_wiktionary(
                 if has_excluded_quality(tags):
                     stats["forms_excluded_quality"] += 1
                     continue
-                if add_ranked_word(suggestion_ranks, form, frequency_ceiling + 220, blocked, blocked_fragments):
+                if add_ranked_word(suggestion_ranks, form, frequency_ceiling + 220, blocked):
                     stats["attested_forms"] += 1
                 elif valid_indonesian_word(form):
                     stats["forms_excluded_blocklist"] += 1
@@ -211,7 +208,7 @@ def collect_wiktionary(
                 for related, tags in _single_word_values(record.get(field, [])):
                     if has_excluded_quality(tags):
                         continue
-                    if add_ranked_word(suggestion_ranks, related, frequency_ceiling + offset, blocked, blocked_fragments):
+                    if add_ranked_word(suggestion_ranks, related, frequency_ceiling + offset, blocked):
                         stats["related_lexical_forms"] += 1
 
     return dict(stats)
@@ -233,29 +230,27 @@ def build(
     suggestions_path: Path,
     *,
     blocked: set[str] | None = None,
-    blocked_fragments: set[str] | None = None,
 ) -> dict[str, int]:
     verify_sha256(wordfreq_path, WORDFREQ_SHA256, "Wordfreq Indonesian source")
     verify_sha256(wiktionary_path, WIKTEXTRACT_SHA256, "Wiktionary Indonesian source")
     blocked_words = load_blocked_word_keys() if blocked is None else blocked
-    blocked_sequences = load_blocked_fragment_keys() if blocked_fragments is None else blocked_fragments
 
     lemma_ranks: dict[str, int] = {}
     suggestion_ranks: dict[str, int] = {}
     for bucket, word in iter_wordfreq_tokens(wordfreq_path):
-        if add_ranked_word(lemma_ranks, word, bucket, blocked_words, blocked_sequences):
-            add_ranked_word(suggestion_ranks, word, bucket, blocked_words, blocked_sequences)
+        if add_ranked_word(lemma_ranks, word, bucket, blocked_words):
+            add_ranked_word(suggestion_ranks, word, bucket, blocked_words)
     wordfreq_tokens = len(lemma_ranks)
     frequency_ceiling = 1_000
     wiktionary_stats = collect_wiktionary(
-        wiktionary_path, lemma_ranks, suggestion_ranks, blocked_words, blocked_sequences,
+        wiktionary_path, lemma_ranks, suggestion_ranks, blocked_words,
         frequency_ceiling=frequency_ceiling,
     )
 
     sorted_lemmas = sorted(lemma_ranks, key=lambda word: (lemma_ranks[word], word))
     sorted_suggestions = sorted(suggestion_ranks, key=lambda word: (suggestion_ranks[word], word))
     for values in (sorted_lemmas, sorted_suggestions):
-        if any(not valid_and_unblocked(word, blocked_words, blocked_sequences) for word in values):
+        if any(not valid_and_unblocked(word, blocked_words) for word in values):
             raise ValueError("Generated Indonesian vocabulary failed its local safety filter.")
     write_lines(lemmas_path, sorted_lemmas)
     write_lines(suggestions_path, sorted_suggestions)

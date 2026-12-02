@@ -203,18 +203,12 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private val learnedRecentNextWords: LinkedHashMap<String, MutableList<String>> get() = learnedRecentNextWordsByLanguage.getValue(lang)
     @Volatile private var arabicDialectSuggestions = ArabicDialectSuggestions.empty()
     @Volatile private var suggestionEngine: SuggestionEngine? = null
+    @Volatile private var optionalSuggestionEngine: SuggestionEngine? = null
     @Volatile private var suggestionEngineGeneration = 0L
     private val progressiveOptionalSuggestionCandidates = ProgressiveSuggestionCandidates()
-    private var optionalSuggestionFallbackActive = false
     @Volatile private var dialectCorpusReady = false
     private val suggestionEngineLoadExecutor = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "yaman-suggestion-engine-load").apply {
-            isDaemon = true
-            priority = (Thread.NORM_PRIORITY - 1).coerceAtLeast(Thread.MIN_PRIORITY)
-        }
-    }
-    private val optionalLanguageActivationExecutor = Executors.newSingleThreadExecutor { runnable ->
-        Thread(runnable, "yaman-optional-language-activation").apply {
             isDaemon = true
             priority = (Thread.NORM_PRIORITY - 1).coerceAtLeast(Thread.MIN_PRIORITY)
         }
@@ -223,8 +217,6 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private var suggestionEngineLoadInProgress = false
     private var suggestionEngineReloadRequested = false
     private var suggestionEngineLoadFailures = 0
-    private var optionalLanguageActivationGeneration = 0L
-    private var pendingEnabledKeyboardLanguages: List<String>? = null
     private var skipNextCompletedWordAfterShortcut = false
     private val prefs get() = KeyboardPreferences.read(this)
     private val localPrefs by lazy { getSharedPreferences(KeyboardPreferences.FILE, Context.MODE_PRIVATE) }
@@ -300,8 +292,19 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             )
         }
         reloadAiApiKeySummaries()
+        ensureBundledOptionalSuggestionsReadyBeforeUi()
         loadSuggestionEngineInBackground()
         active = WeakReference(this)
+    }
+
+    private fun ensureBundledOptionalSuggestionsReadyBeforeUi() {
+        if (allOptionalIndexesReady()) return
+        val warmup = SuggestionEngine.loadInitialWarmup(this, prefs.enabledKeyboardLanguages.toSet())
+        check(LanguagePackActivationPolicy.optionalLanguageIds.all { languageId ->
+            warmup.hasOptionalLanguageSuggestions(Lang.fromId(languageId))
+        }) { "A bundled optional-language index is unavailable" }
+        optionalSuggestionEngine = warmup
+        suggestionEngine = warmup
     }
 
     private fun loadSuggestionEngineInBackground() {
@@ -339,6 +342,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                     mainHandler.post {
                         if (imeDestroyed || !isSuggestionEngineLoadCurrent(loadGeneration, enabledLanguageIds)) return@post
                         if (suggestionEngine == null) {
+                            optionalSuggestionEngine = warmup
                             suggestionEngine = warmup
                             resetOptionalSuggestionState()
                             refresh()
@@ -354,6 +358,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                     if (imeDestroyed || !isSuggestionEngineLoadCurrent(loadGeneration, enabledLanguageIds)) return@post
                     synchronized(YamanSync.identityLock) {
                         arabicDialectSuggestions = corpus
+                        optionalSuggestionEngine = engine
                         suggestionEngine = engine
                         dialectCorpusReady = true
                         arabicDialectProfile.clear()
@@ -565,7 +570,6 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         cancelTranslation()
         translationKeyLookupExecutor.shutdownNow()
         suggestionEngineLoadExecutor.shutdownNow()
-        optionalLanguageActivationExecutor.shutdownNow()
         clearOfflineTranslationNotice()
         translationEngine?.close()
         translationEngine = null
@@ -631,7 +635,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 KeyAction.ToggleSymbolShift -> symbolShifted = !symbolShifted
                 KeyAction.SwitchLanguage -> {
                     finishJapaneseTranslationComposition()
-                    lang = Lang.fromId(KeyboardLanguagePolicy.nextLanguage(lang.id, prefs.enabledKeyboardLanguages, prefs.installedKeyboardLanguages))
+                    lang = Lang.fromId(KeyboardLanguagePolicy.nextLanguage(lang.id, prefs.enabledKeyboardLanguages, prefs.availableKeyboardLanguages))
                     pendingChinesePinyinSelection = null
                     resetJapaneseComposition()
                     resetJapaneseTranslationComposition()
@@ -663,7 +667,11 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             resetKoreanTranslationComposition()
         }
         if (activePanel == "translate" && (root?.translationInputFocused == true || action == KeyAction.Enter)) {
+            val focusedTranslationTextEntry = root?.translationInputFocused == true &&
+                (action is KeyAction.Text || action == KeyAction.Space)
+            if (focusedTranslationTextEntry) autoCap()
             handleTranslationKey(action)
+            if (focusedTranslationTextEntry) autoCap()
             if (lang == Lang.KO && action is KeyAction.Text && KoreanHangulComposer.isInputJamo(action.text)) {
                 suggestionAttemptSuppression.noteManualInput(action.text, lang)
             } else if (lang == Lang.JA && action is KeyAction.Text && isJapaneseRomajiKey(action.text)) {
@@ -710,20 +718,16 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 }
                 val t = if (shift != ShiftState.OFF && lang.latin) uppercaseForLanguage(action.text, lang) else action.text
                 val boundary = isWordBoundary(t)
-                var maskedBlockedWord = false
-                if (boundary) {
-                    learnCompletedWord()
-                    maskedBlockedWord = maskCompletedWordBeforeBoundary()
-                }
+                if (boundary) learnCompletedWord()
                 if (t.length == 1 && t in listOf(",", ".", "!", "?", ":", ";", "،", "؛", "؟") &&
                     ic.getTextBeforeCursor(1, 0)?.toString() == " ") ic.deleteSurroundingText(1, 0)
                 ic.commitText(t, 1)
+                if (CommaSpacingPolicy.shouldInsertTrailingSpace(t, ic.getTextAfterCursor(1, 0))) {
+                    ic.commitText(" ", 1)
+                }
                 if (lang == Lang.ZH && boundary) pendingChinesePinyinSelection = null
                 if (lang == Lang.JA && boundary) resetJapaneseComposition()
                 if (lang == Lang.KO && boundary) resetKoreanComposition()
-                if (!boundary && !maskedBlockedWord) maskedBlockedWord = maskCompletedWordBeforeBoundary()
-                if (maskedBlockedWord) profanityReminderVisible = true
-                else if (!boundary) updateProfanityReminderForCurrentWord()
                 recordManualSuggestionKey(action, t)
                 if (shift == ShiftState.ON) shift = ShiftState.OFF
                 autoCap()
@@ -732,7 +736,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 finishJapaneseHostComposition(ic)
                 resetJapaneseComposition()
                 learnCompletedWord()
-                if (maskCompletedWordBeforeBoundary()) profanityReminderVisible = true
+                maskCompletedWordAfterSpace()
                 ic.commitText(" ", 1)
                 pendingChinesePinyinSelection = null
                 resetKoreanComposition()
@@ -769,12 +773,12 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 finishJapaneseHostComposition(ic)
                 resetJapaneseComposition()
                 learnCompletedWord()
-                if (maskCompletedWordBeforeBoundary()) profanityReminderVisible = true
                 recordManualSuggestionKey(action, "\n")
                 resetKoreanComposition()
                 handleEnter()
                 pendingChinesePinyinSelection = null
                 clipboardSuggestionState.onSent()
+                autoCap()
             }
             KeyAction.Shift -> {
                 val now = SystemClock.uptimeMillis()
@@ -797,7 +801,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 resetJapaneseTranslationComposition()
                 resetKoreanComposition()
                 resetKoreanTranslationComposition()
-                lang = Lang.fromId(KeyboardLanguagePolicy.nextLanguage(lang.id, prefs.enabledKeyboardLanguages, prefs.installedKeyboardLanguages))
+                lang = Lang.fromId(KeyboardLanguagePolicy.nextLanguage(lang.id, prefs.enabledKeyboardLanguages, prefs.availableKeyboardLanguages))
                 pendingChinesePinyinSelection = null
                 symbols = false; symbolPage = 0; symbolShifted = false; shift = ShiftState.OFF
                 autoCap()
@@ -1370,7 +1374,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             KeyAction.ToggleSymbolPage -> { symbolPage = 1 - symbolPage; symbolShifted = false }
             KeyAction.ToggleSymbolShift -> symbolShifted = !symbolShifted
             KeyAction.SwitchLanguage -> {
-                lang = Lang.fromId(KeyboardLanguagePolicy.nextLanguage(lang.id, prefs.enabledKeyboardLanguages, prefs.installedKeyboardLanguages))
+                lang = Lang.fromId(KeyboardLanguagePolicy.nextLanguage(lang.id, prefs.enabledKeyboardLanguages, prefs.availableKeyboardLanguages))
                 symbols = false
                 symbolPage = 0
                 symbolShifted = false
@@ -1409,7 +1413,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             KeyAction.ToggleSymbolPage -> { symbolPage = 1 - symbolPage; symbolShifted = false }
             KeyAction.ToggleSymbolShift -> symbolShifted = !symbolShifted
             KeyAction.SwitchLanguage -> {
-                lang = Lang.fromId(KeyboardLanguagePolicy.nextLanguage(lang.id, prefs.enabledKeyboardLanguages, prefs.installedKeyboardLanguages))
+                lang = Lang.fromId(KeyboardLanguagePolicy.nextLanguage(lang.id, prefs.enabledKeyboardLanguages, prefs.availableKeyboardLanguages))
                 symbols = false
                 symbolPage = 0
                 symbolShifted = false
@@ -1707,16 +1711,8 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 ) {
                     requestSpaceDictationPermission()
                 } else {
-                    val enabledLanguagesBefore = if (key == "enabled_keyboard_languages" || key == "default_language") {
-                        prefs.enabledKeyboardLanguages
-                    } else emptyList()
                     KeyboardPreferences.set(this, key, v)
                     if (ImeSyncPolicy.isSyncablePreference(key)) notifySyncDataChanged(key)
-                    if ((key == "enabled_keyboard_languages" || key == "default_language") &&
-                        LanguagePackActivationPolicy.requiresSuggestionEngineReload(
-                            enabledLanguagesBefore, prefs.enabledKeyboardLanguages,
-                        )
-                    ) loadSuggestionEngineInBackground()
                     if (key == "seven_suggestions" && v == "true") suggestionToolbarDismissed = false
                     if (key == "default_language") {
                         suggestionAttemptSuppression.resetAttempt()
@@ -1898,10 +1894,20 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     }
 
     private fun autoCap() {
-        if (lang.latin && !symbols && shift == ShiftState.OFF) {
-            val info = currentInputEditorInfo ?: return
-            val caps = currentInputConnection?.getCursorCapsMode(info.inputType) ?: 0
-            if (caps != 0) shift = ShiftState.ON
+        if (symbols || shift != ShiftState.OFF || lang.suggestionScript != Character.UnicodeScript.LATIN) return
+        val translationInputFocused = activePanel == "translate" && root?.translationInputFocused == true
+        val input = currentInputConnection
+        val textBeforeCursor = if (translationInputFocused) {
+            translationDraft.substring(0, translationSelectionStart.coerceIn(0, translationDraft.length))
+        } else {
+            input?.getTextBeforeCursor(256, 0)?.toString()
+        }
+        val editorCapsRequested = if (translationInputFocused) false else {
+            val info = currentInputEditorInfo
+            info != null && input?.getCursorCapsMode(info.inputType)?.let { it != 0 } == true
+        }
+        if (AutoCapitalizationPolicy.shouldCapitalize(lang, textBeforeCursor, editorCapsRequested)) {
+            shift = ShiftState.ON
         }
     }
 
@@ -1910,69 +1916,20 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         val desired = KeyboardLanguagePolicy.normalizeEnabled(
             requested,
             current.defaultLanguage,
-            current.installedKeyboardLanguages,
+            current.availableKeyboardLanguages,
         )
-        if (desired == (pendingEnabledKeyboardLanguages ?: current.enabledKeyboardLanguages)) return
-        val missingOptional = desired.map { Lang.fromId(it) }
-            .filter { LanguagePackActivationPolicy.isOptionalLanguage(it) }
-            .filterNot { suggestionEngine?.hasOptionalLanguageSuggestions(it) == true }
-        if (missingOptional.isEmpty()) {
-            optionalLanguageActivationGeneration++
-            pendingEnabledKeyboardLanguages = null
-            commitEnabledKeyboardLanguages(desired)
+        if (desired == current.enabledKeyboardLanguages) {
+            refresh()
             return
         }
-
-        val baseline = current.enabledKeyboardLanguages
-        val generation = ++optionalLanguageActivationGeneration
-        pendingEnabledKeyboardLanguages = desired
-        Toast.makeText(
-            this,
-            if (current.appLanguage == "ar") "جارٍ تجهيز اقتراحات اللغة لتفعيلها…"
-            else "Preparing this language's suggestions…",
-            Toast.LENGTH_SHORT,
-        ).show()
-        synchronized(suggestionEngineLoadLock) { suggestionEngineGeneration++ }
-        optionalLanguageActivationExecutor.execute {
-            val prepared = runCatching {
-                SuggestionEngine.loadInitialWarmup(this, missingOptional.map { it.id }.toSet())
-            }
-                .onFailure { android.util.Log.e("YamanIME", "Could not prepare optional language suggestions", it) }
-                .getOrNull()
-            mainHandler.post {
-                if (imeDestroyed) return@post
-                if (generation != optionalLanguageActivationGeneration) return@post
-                pendingEnabledKeyboardLanguages = null
-                if (prefs.enabledKeyboardLanguages != baseline) {
-                    loadSuggestionEngineInBackground()
-                    refresh()
-                    return@post
-                }
-                if (prepared == null || missingOptional.any { !prepared.hasOptionalLanguageSuggestions(it) }) {
-                    val message = if (prefs.appLanguage == "ar") {
-                        "تعذّر تجهيز قاموس اللغة للاقتراحات. لم يتم تفعيلها؛ حاول مرة أخرى."
-                    } else {
-                        "Could not prepare this language's suggestion dictionary. It was not activated; try again."
-                    }
-                    Toast.makeText(this, message, Toast.LENGTH_LONG).show()
-                    loadSuggestionEngineInBackground()
-                    refresh()
-                    return@post
-                }
-                val engine = suggestionEngine ?: prepared
-                synchronized(YamanSync.identityLock) {
-                    if (engine === prepared) {
-                        suggestionEngine = prepared
-                    } else {
-                        engine.installOptionalLanguageSuggestionsFrom(prepared, missingOptional.map { it.id }.toSet())
-                    }
-                }
-                suggestionEngineLoadFailures = 0
-                resetOptionalSuggestionState()
-                commitEnabledKeyboardLanguages(desired)
-            }
-        }
+        commitEnabledKeyboardLanguages(desired, reloadSuggestionEngine = !dialectCorpusReady)
     }
+
+    private fun allOptionalIndexesReady(): Boolean = (optionalSuggestionEngine ?: suggestionEngine)?.let { engine ->
+        LanguagePackActivationPolicy.optionalLanguageIds.all { languageId ->
+            engine.hasOptionalLanguageSuggestions(Lang.fromId(languageId))
+        }
+    } ?: false
 
     private fun commitEnabledKeyboardLanguages(enabled: List<String>, reloadSuggestionEngine: Boolean = true) {
         val previous = prefs.enabledKeyboardLanguages
@@ -2011,7 +1968,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private fun refresh() {
         val v = root ?: return
         val current = prefs
-        if (lang.id !in current.installedKeyboardLanguages) {
+        if (lang.id !in current.availableKeyboardLanguages) {
             lang = Lang.fromId(current.defaultLanguage)
             symbols = false
             shift = ShiftState.OFF
@@ -2049,7 +2006,6 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             voiceGroqApiKeys = cachedGroqVoiceApiKeys,
             voiceTranscriptionStatus = voiceSettingsStatus,
             clipboardSuggestion = clipboardSuggestionState.visibleText?.takeUnless(exclusionPolicy::containsBlockedWord),
-            pendingLanguageIds = pendingEnabledKeyboardLanguages.orEmpty().toSet(),
             hasActiveInputText = hasInputText)
         v.setGoogleSearchMode(googleSearchUiActive)
         v.setPanel(activePanel)
@@ -2093,18 +2049,17 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
 
     private fun resetOptionalSuggestionState() {
         progressiveOptionalSuggestionCandidates.reset()
-        optionalSuggestionFallbackActive = false
         resetChineseSuggestionPaging()
     }
 
     private fun suggestionEngineFor(
         language: Lang,
         preferences: KeyboardPreferences,
-    ): SuggestionEngine? = SuggestionEngine.forLanguage(
-        language = language,
-        enabledLanguageIds = preferences.enabledKeyboardLanguages.toSet(),
-        currentEngine = suggestionEngine,
-    )
+    ): SuggestionEngine? {
+        val enabledLanguages = preferences.enabledKeyboardLanguages.toSet()
+        return SuggestionEngine.forLanguage(language, enabledLanguages, suggestionEngine)
+            ?: SuggestionEngine.forLanguage(language, enabledLanguages, optionalSuggestionEngine)
+    }
 
     private fun currentSuggestions(
         prefs: KeyboardPreferences,
@@ -2179,6 +2134,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         maxSuggestions: Int? = null,
         hasInputText: Boolean? = null,
     ): List<String> {
+        if (!KeyboardLanguagePolicy.isEnabled(lang.id, prefs.enabledKeyboardLanguages)) return emptyList()
         val exclusionPolicy = ArabicWordExclusionPolicyProvider.current()
         val safeBefore = exclusionPolicy.removeBlockedWords(before)
         val prefix = suggestionPrefix(safeBefore, lang)
@@ -2196,46 +2152,10 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         val engine = suggestionEngineFor(lang, prefs)
         val japaneseReadingMatcher: ((String, String) -> Boolean)? = if (lang == Lang.JA) {
             { candidate, typedPrefix ->
-                engine?.japaneseReadingMatches(candidate, typedPrefix)
-                    ?: SuggestionEngine.initialOptionalCandidateMatches(lang, candidate, typedPrefix)
+                engine?.japaneseReadingMatches(candidate, typedPrefix) == true
             }
         } else null
-        if (engine == null) {
-            if (!LanguagePackActivationPolicy.isOptionalLanguage(lang)) return emptyList()
-            val fallbackCandidates = if (initialSuggestionsRow) {
-                SuggestionEngine.initialOptionalCandidatePool(lang)
-            } else {
-                SuggestionEngine.initialOptionalSuggestionsForPrefix(lang, prefix, limit)
-            }
-            val fallbackSuppressed = suggestionSuppression.hiddenCandidates() + suggestionAttemptSuppression.suppressedCandidates(
-                lang, prefix, japaneseReadingMatcher,
-            )
-            val fallbackSuppressedIdentities = fallbackSuppressed.mapTo(hashSetOf()) { suggestionIdentityKey(it, lang) }
-            val fallback = progressiveOptionalSuggestionCandidates.apply(
-                language = lang,
-                context = context,
-                prefix = prefix,
-                candidates = fallbackCandidates.filterNot {
-                    SharedSuggestionPolicy.containsBlockedWord(it) ||
-                        suggestionIdentityKey(it, lang) in fallbackSuppressedIdentities
-                },
-                maxSuggestions = limit,
-                matchesPrefix = { candidate, typedPrefix ->
-                    !SharedSuggestionPolicy.containsBlockedWord(candidate) &&
-                        suggestionIdentityKey(candidate, lang) !in fallbackSuppressedIdentities &&
-                        SuggestionEngine.initialOptionalCandidateMatches(lang, candidate, typedPrefix)
-                },
-                rank = { candidate, typedPrefix ->
-                    if (lang == Lang.ZH && SuggestionEngine.isExactInitialChineseSyllable(candidate, typedPrefix)) 0 else 1
-                },
-            )
-            optionalSuggestionFallbackActive = true
-            return exclusionPolicy.filterSuggestions(fallback).take(limit)
-        }
-        if (optionalSuggestionFallbackActive) {
-            progressiveOptionalSuggestionCandidates.reset()
-            optionalSuggestionFallbackActive = false
-        }
+        if (engine == null) return emptyList()
         val suppressed = suggestionSuppression.hiddenCandidates() + suggestionAttemptSuppression.suppressedCandidates(
             lang, prefix, japaneseReadingMatcher,
         )
@@ -2509,11 +2429,12 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         rememberLastWordBeforeCursor(before)
     }
 
-    private fun maskCompletedWordBeforeBoundary(): Boolean {
+    private fun maskCompletedWordAfterSpace(): Boolean {
         if (isSensitiveInput()) return false
         val input = currentInputConnection ?: return false
         val before = input.getTextBeforeCursor(120, 0)?.toString().orEmpty()
-        val mask = SharedSuggestionPolicy.completedWordMaskAtEnd(before) ?: return false
+        val mask = ArabicWordExclusionPolicyProvider.current()
+            .maskCompletedWordAfterSpace(before, spacePressed = true) ?: return false
         input.beginBatchEdit()
         return try {
             if (!input.deleteSurroundingText(mask.original.length, 0)) return false
@@ -2525,15 +2446,6 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         } finally {
             input.endBatchEdit()
         }
-    }
-
-    private fun updateProfanityReminderForCurrentWord() {
-        if (isSensitiveInput()) {
-            profanityReminderVisible = false
-            return
-        }
-        val before = currentInputConnection?.getTextBeforeCursor(120, 0)?.toString().orEmpty()
-        profanityReminderVisible = SharedSuggestionPolicy.completedWordMaskAtEnd(before) != null
     }
 
     private fun learnCompletedTranslationWord() {
@@ -2866,7 +2778,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             KeyAction.SwitchLanguage -> {
                 finishJapaneseTranslationComposition()
                 resetJapaneseTranslationComposition()
-                lang = Lang.fromId(KeyboardLanguagePolicy.nextLanguage(lang.id, prefs.enabledKeyboardLanguages, prefs.installedKeyboardLanguages))
+                lang = Lang.fromId(KeyboardLanguagePolicy.nextLanguage(lang.id, prefs.enabledKeyboardLanguages, prefs.availableKeyboardLanguages))
                 symbols = false
                 symbolPage = 0
                 symbolShifted = false
@@ -4315,14 +4227,6 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         private const val RECENT_CONTEXT_SUGGESTIONS = 7
         private val WORD_REGEX = Regex("[\\p{L}][\\p{L}\\p{M}'’]*")
         private var active: WeakReference<YamanIME>? = null
-        fun onLanguagePackUpdated() {
-            val ime = active?.get() ?: return
-            ime.mainHandler.post {
-                if (ime.imeDestroyed) return@post
-                ime.loadSuggestionEngineInBackground()
-                ime.refresh()
-            }
-        }
         fun onMicPermissionResult(granted: Boolean, purpose: String) {
             val ime = active?.get() ?: return
             ime.mainHandler.post {

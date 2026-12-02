@@ -23,7 +23,7 @@ class ChinesePackTest(unittest.TestCase):
         data = "吗|嗎|ma5\t吗, 嗎<br>ma<br>- particle\n你好|你好|ni3 hao3\thello\n".encode()
         self.assertEqual([("吗", "嗎", "ma5"), ("你好", "你好", "ni3 hao3")], b.parse_cedict(data))
     def test_parse_filters_mixed_and_retains_variants_and_homophones(self):
-        payload = b.build_payloads(CEDICT, wf(["学校", "好", "行", "學校", "坏", "壞"]), blocked_words={"好"}, blocked_fragments=set())
+        payload = b.build_payloads(CEDICT, wf(["学校", "好", "行", "學校", "坏", "壞"]), blocked_words={"好"})
         words = payload["chinese_words.txt"].decode().splitlines()
         tsv = payload["chinese_pinyin.tsv"].decode().splitlines()
         self.assertNotIn("好", words)
@@ -36,7 +36,7 @@ class ChinesePackTest(unittest.TestCase):
         self.assertEqual(b.CEDICT_BYTES, 17756698)
         self.assertEqual(len(b.CEDICT_SHA256), 64)
         with self.assertRaises(ValueError): b._checked(b"wrong", b.CEDICT_SHA256, "test", 1)
-        payload = b.build_payloads(CEDICT, wf(["学校", "好", "行", "學校", "坏", "壞"]), blocked_words=set(), blocked_fragments=set())
+        payload = b.build_payloads(CEDICT, wf(["学校", "好", "行", "學校", "坏", "壞"]), blocked_words=set())
         manifest = json.loads(payload["manifest.json"])
         self.assertEqual("2026-10-31", manifest["sources"][0]["snapshot"])
         self.assertEqual(b.sha256(payload["chinese_words.txt"]), manifest["files"]["chinese_words.txt"]["sha256"])

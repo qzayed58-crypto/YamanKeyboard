@@ -14,7 +14,7 @@ data class KeyboardPreferences(
     val theme: String = "",
     val defaultLanguage: String = "en",
     val enabledKeyboardLanguages: List<String> = listOf(Lang.EN.id, Lang.AR.id),
-    val installedKeyboardLanguages: List<String> = Lang.builtInLanguageIds,
+    val availableKeyboardLanguages: List<String> = Lang.builtInLanguageIds,
     val appLanguage: String = "ar",
     val learnWords: Boolean = true,
     val communitySharing: Boolean = false,
@@ -40,10 +40,10 @@ data class KeyboardPreferences(
             if (p.contains("google_search_url")) p.edit().remove("google_search_url").apply()
             val order = p.getString("toolbar_order", null)?.split(',')
             val storedDefaultLanguage = p.getString("default_language", "en") ?: "en"
-            val installedKeyboardLanguages = KeyboardLanguageAvailability.availableLanguageIds()
+            val availableKeyboardLanguages = KeyboardLanguageAvailability.availableLanguageIds()
             val enabledKeyboardLanguages = KeyboardLanguagePolicy.normalizeEnabled(
                 p.getString("enabled_keyboard_languages", null)?.split(','), storedDefaultLanguage,
-                installedKeyboardLanguages,
+                availableKeyboardLanguages,
             )
             return KeyboardPreferences(
                 keyHeight = p.getInt("key_height", 54).coerceIn(34, 66),
@@ -52,10 +52,10 @@ data class KeyboardPreferences(
                 fontWeight = p.getInt("font_weight", 300).coerceIn(300, 700),
                 theme = p.getString("theme", "") ?: "",
                 defaultLanguage = KeyboardLanguagePolicy.normalizeDefault(
-                    storedDefaultLanguage, enabledKeyboardLanguages, installedKeyboardLanguages,
+                    storedDefaultLanguage, enabledKeyboardLanguages, availableKeyboardLanguages,
                 ),
                 enabledKeyboardLanguages = enabledKeyboardLanguages,
-                installedKeyboardLanguages = installedKeyboardLanguages,
+                availableKeyboardLanguages = availableKeyboardLanguages,
                 appLanguage = p.getString("app_language", "ar") ?: "ar",
                 learnWords = p.getBoolean("learn_words", true),
                 communitySharing = false,

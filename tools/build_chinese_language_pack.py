@@ -9,9 +9,9 @@ try:
 except ImportError:  # pragma: no cover
     msgpack = None
 try:
-    from .blocklist_utils import is_excluded_word, load_blocked_fragment_keys, load_blocked_word_keys
+    from .blocklist_utils import is_blocklisted_word, load_blocked_word_keys
 except ImportError:
-    from blocklist_utils import is_excluded_word, load_blocked_fragment_keys, load_blocked_word_keys
+    from blocklist_utils import is_blocklisted_word, load_blocked_word_keys
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA_DIR = ROOT / "tools" / "data"
@@ -79,9 +79,8 @@ def download_sources() -> tuple[bytes, bytes]:
     wf = urllib.request.urlopen(WORDFREQ_URL, timeout=180).read()
     return _checked(cedict, CEDICT_SHA256, "CC-CEDICT", CEDICT_BYTES), _checked(wf, WORDFREQ_SHA256, "Wordfreq")
 
-def build_payloads(cedict_data: bytes, wordfreq_data: bytes, *, blocked_words=None, blocked_fragments=None) -> dict[str, bytes]:
+def build_payloads(cedict_data: bytes, wordfreq_data: bytes, *, blocked_words=None) -> dict[str, bytes]:
     blocked_words = load_blocked_word_keys() if blocked_words is None else blocked_words
-    blocked_fragments = load_blocked_fragment_keys() if blocked_fragments is None else blocked_fragments
     ranks = wordfreq_ranks(wordfreq_data)
     forms: dict[str, tuple[int, int, str]] = {}
     candidates: dict[tuple[str, str], tuple[int, int]] = {}
@@ -89,7 +88,7 @@ def build_payloads(cedict_data: bytes, wordfreq_data: bytes, *, blocked_words=No
     for simplified, traditional, pinyin in parse_cedict(cedict_data):
         key = normalize_pinyin(pinyin)
         for form in (simplified, traditional):
-            if not _is_han(form) or is_excluded_word(form, blocked_words, blocked_fragments):
+            if not _is_han(form) or is_blocklisted_word(form, blocked_words):
                 continue
             rank = ranks.get(form, ranks.get(simplified, 10**9))
             forms.setdefault(form, (rank, order, key))

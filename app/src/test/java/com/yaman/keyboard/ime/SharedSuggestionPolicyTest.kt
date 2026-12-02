@@ -22,14 +22,6 @@ class SharedSuggestionPolicyTest {
     }
 
     @Test
-    fun localExclusionsAreFilteredFromSharedSuggestionCandidates() {
-        assertTrue(SharedSuggestionPolicy.containsBlockedWord("fixtureة"))
-        assertTrue(SharedSuggestionPolicy.containsBlockedWord("fixtureه"))
-        assertFalse(SharedSuggestionPolicy.containsBlockedWord("fixture"))
-        assertEquals(listOf("safe"), SharedSuggestionPolicy.filterSuggestions(listOf("fixtureة", "safe")))
-    }
-
-    @Test
     fun excludedEntryCannotReturnFromDictionaryPersonalOrContextualSources() {
         val engine = SuggestionEngine.defaultForTests(
             englishWords = listOf("scenario", "safe", "friendly", "fun"),
@@ -49,12 +41,4 @@ class SharedSuggestionPolicyTest {
         assertTrue(candidates.none(SharedSuggestionPolicy::containsBlockedWord))
     }
 
-    @Test
-    fun completedExcludedTokenKeepsOnlyItsFirstLetterAndMasksTheRest() {
-        val mask = SharedSuggestionPolicy.completedWordMaskAtEnd("fixtureة")
-
-        assertEquals("fixtureة", mask?.original)
-        assertEquals("f*******", mask?.replacement)
-        assertEquals("f*******", SharedSuggestionPolicy.maskText("fixtureة"))
-    }
 }

@@ -30,6 +30,9 @@ object KeyboardLanguagePolicy {
         ?: availableIds.firstOrNull()
         ?: Lang.EN.id
 
+    fun isEnabled(languageId: String, enabledLanguageIds: Collection<String>): Boolean =
+        languageId in enabledLanguageIds
+
     /** Keeps the user's enabled order at the top and the remaining bundled languages below it. */
     fun enabledFirst(enabled: List<String>, availableIds: List<String> = Lang.builtInLanguageIds): List<String> {
         val normalized = normalizeEnabled(enabled, enabled.firstOrNull() ?: Lang.EN.id, availableIds)

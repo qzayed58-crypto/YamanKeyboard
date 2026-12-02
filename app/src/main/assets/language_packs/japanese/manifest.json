@@ -10,6 +10,11 @@
       "bytes": 221432,
       "entries": 23036,
       "sha256": "3923b65c14450ecfad385a920b712d4f0f8ce4d0c07ef48136b3932c9b1b1b71"
+    },
+    "suggestions.bin": {
+      "bytes": 678028,
+      "entries": 23285,
+      "sha256": "a7fb098722f4bccd54c3324573dd5b9a53f13469516dd4c65f9b25c352c314cc"
     }
   },
   "generator": "tools/build_japanese_language_pack.py",
