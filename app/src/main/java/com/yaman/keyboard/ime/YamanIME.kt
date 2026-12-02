@@ -42,6 +42,7 @@ import com.yaman.keyboard.ai.AiGroundingUsageStore
 import com.yaman.keyboard.ai.GeminiAiClient
 import com.yaman.keyboard.ai.GeminiGroundedAiClient
 import com.yaman.keyboard.ai.GroqAiClient
+import com.yaman.keyboard.voice.GroqTranscriptionCancellation
 import com.yaman.keyboard.voice.GroqTranscriptionClient
 import com.yaman.keyboard.voice.GroqTranscriptionException
 import com.yaman.keyboard.voice.VoiceAudioRecorder
@@ -74,6 +75,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private var shift = ShiftState.OFF
     private var lastShiftTap = 0L
     private var activePanel: String? = null
+    private var clipboardReturnPanel: String? = null
     private var googleSearchSuggestions: List<String> = emptyList()
     private var googleSearchHostIdentity: String? = null
     private val googleSearchUiActive: Boolean get() = GoogleSearchSession.active
@@ -142,6 +144,10 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private var voiceTranscriptionInFlight = false
     private var voiceTranscriptionGeneration = 0
     private var voiceTranscriptionTask: Future<*>? = null
+    private var voiceTranscriptionTimeout: Runnable? = null
+    private var groqTranscriptionCancellation: GroqTranscriptionCancellation? = null
+    private var voiceTranscriptionAudioFile: java.io.File? = null
+    private var voiceTranscriptionTarget = TARGET_HOST
     private var cachedGroqVoiceApiKeys: List<VoiceTranscriptionApiKeySummary> = emptyList()
     private var voiceSettingsStatus = ""
     private val voiceTranscriptionExecutor = Executors.newSingleThreadExecutor { runnable ->
@@ -572,6 +578,12 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_BACK && activePanel == "clip") {
+            activePanel = clipboardReturnPanel
+            clipboardReturnPanel = null
+            refresh()
+            return true
+        }
         if (keyCode == KeyEvent.KEYCODE_BACK && googleSearchUiActive) {
             closeGoogleSearch()
             return true
@@ -587,6 +599,12 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         cancelSpaceSpeechToText()
         stopDictation(refreshUi = false)
         root?.dismissApiKeyEntryPopupsForServiceExit()
+        voiceTranscriptionTimeout?.let(mainHandler::removeCallbacks)
+        voiceTranscriptionTimeout = null
+        groqTranscriptionCancellation?.cancel()
+        groqTranscriptionCancellation = null
+        voiceTranscriptionAudioFile?.delete()
+        voiceTranscriptionAudioFile = null
         voiceTranscriptionGeneration++
         voiceTranscriptionTask?.cancel(true)
         voiceTranscriptionTask = null
@@ -1258,6 +1276,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private fun closeGoogleSearch(refreshUi: Boolean = true) {
         if (dictationActive && dictationTarget == TARGET_SEARCH) stopDictation(refreshUi = false)
         GoogleSearchSession.end()
+        clipboardReturnPanel = null
         googleSearchHostIdentity = null
         if (activePanel == "google") activePanel = null
         googleSearchSuggestions = emptyList()
@@ -1470,6 +1489,16 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             if (voiceTranscriptionInFlight) cancelVoiceTranscription()
         }
         when (action) {
+            "translation_input_changed" -> runCatching { JSONObject(value) }.getOrNull()?.let { payload ->
+                translationDraft = payload.optString("text")
+                translationSelectionStart = payload.optInt("selectionStart", translationDraft.length)
+                    .coerceIn(0, translationDraft.length)
+                translationSelectionEnd = payload.optInt("selectionEnd", translationSelectionStart)
+                    .coerceIn(0, translationDraft.length)
+                resetJapaneseTranslationComposition()
+                resetKoreanTranslationComposition()
+                translationDraftChanged()
+            }
             "translation_selection" -> {
                 val parts = value.split('|', limit = 2)
                 val start = parts.getOrNull(0)?.toIntOrNull()
@@ -1492,11 +1521,22 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 } else if (value == "google") {
                     if (activePanel == "ai") cancelAiRequest()
                     if (activePanel == "translate") cancelTranslation()
+                    clipboardReturnPanel = null
                     activePanel = "google"
                     googleSearchSuggestions = GoogleSearchSuggestionsPolicy.snapshot(currentSuggestions(prefs.copy(sevenSuggestions = true)))
                     googleSearchHostIdentity = activeEditorIdentity
                     GoogleSearchSession.begin()
+                } else if (value == "clip") {
+                    if (activePanel == "clip") {
+                        activePanel = clipboardReturnPanel
+                        clipboardReturnPanel = null
+                    } else {
+                        clipboardReturnPanel = if (googleSearchUiActive && activePanel == "google") "google" else activePanel
+                        activePanel = "clip"
+                        savePrimaryClip()
+                    }
                 } else if (value != "ai") {
+                    clipboardReturnPanel = null
                     if (googleSearchUiActive) closeGoogleSearch(refreshUi = false)
                     val id = if (value == "tr") "translate" else value
                     if (id == "translate" && activePanel != "translate" && !hasInternetConnection()) showOfflineNotice = true
@@ -1822,6 +1862,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             "clip_paste" -> {
                 suggestionSuppression.resetManualProgress()
                 var insertedIntoApiKey = false
+                var insertedIntoReturnPanel = false
                 clipAt(value.toIntOrNull())?.let { entry ->
                     insertedIntoApiKey = root?.insertClipboardTextIntoOpenApiKeyField(entry.text) == true
                     if (!insertedIntoApiKey) {
@@ -1829,15 +1870,32 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                         if (pastedIntoShortcutEditor) {
                             root?.setPanel(null)
                         } else {
-                            val input = currentInputConnection
-                            val before = input?.getTextBeforeCursor(120, 0)?.toString().orEmpty()
-                            if (input?.commitText(entry.text, 1) == true) {
-                                learnPastedText(entry.text, before)
-                            } else Unit
+                            when (clipboardReturnPanel) {
+                                "translate" -> {
+                                    activePanel = "translate"
+                                    clipboardReturnPanel = null
+                                    replaceTranslationSelection(entry.text)
+                                    insertedIntoReturnPanel = true
+                                }
+                                "google" -> {
+                                    activePanel = "google"
+                                    clipboardReturnPanel = null
+                                    root?.appendGoogleSearchText(entry.text)
+                                    insertedIntoReturnPanel = true
+                                }
+                                else -> {
+                                    val input = currentInputConnection
+                                    val before = input?.getTextBeforeCursor(120, 0)?.toString().orEmpty()
+                                    if (input?.commitText(entry.text, 1) == true) learnPastedText(entry.text, before)
+                                }
+                            }
                         }
                     }
                 }
-                if (!insertedIntoApiKey) activePanel = null
+                if (!insertedIntoApiKey && !insertedIntoReturnPanel) {
+                    activePanel = null
+                    clipboardReturnPanel = null
+                }
             }
             "clip_pin" -> {
                 val entry = clipAt(value.toIntOrNull())
@@ -1909,7 +1967,10 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             "dictate_translation" -> toggleDictation(TARGET_TRANSLATION)
             "dictate_ai" -> toggleDictation(TARGET_AI)
             "dismiss_harakat" -> harakat = false
-            "close_panel" -> activePanel = null
+            "close_panel" -> {
+                activePanel = null
+                clipboardReturnPanel = null
+            }
         }
         refresh()
         if (showOfflineNotice) showOfflineTranslationNotice()
@@ -3698,7 +3759,11 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         }
 
         val generation = ++voiceTranscriptionGeneration
+        val cancellation = if (provider == VoiceTranscriptionProvider.GROQ) GroqTranscriptionCancellation() else null
         voiceTranscriptionInFlight = true
+        voiceTranscriptionTarget = target
+        voiceTranscriptionAudioFile = audioFile
+        groqTranscriptionCancellation = cancellation
         if (target != TARGET_TRANSLATION) {
             Toast.makeText(this, if (uiLanguage == "ar") "جارٍ تفريغ التسجيل…" else "Transcribing recording…", Toast.LENGTH_LONG).show()
         }
@@ -3709,7 +3774,11 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 try {
                     if (Thread.currentThread().isInterrupted) throw InterruptedException()
                     transcript = when (provider) {
-                        VoiceTranscriptionProvider.GROQ -> GroqTranscriptionClient().transcribe(audioFile, apiKey)
+                        VoiceTranscriptionProvider.GROQ -> GroqTranscriptionClient().transcribe(
+                            audioFile,
+                            apiKey,
+                            checkNotNull(cancellation),
+                        )
                         VoiceTranscriptionProvider.ANDROID -> null
                     }
                     if (transcript.isNullOrBlank()) errorCode = "empty_transcript"
@@ -3725,6 +3794,10 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 }
                 mainHandler.post {
                     if (imeDestroyed || generation != voiceTranscriptionGeneration) return@post
+                    voiceTranscriptionTimeout?.let(mainHandler::removeCallbacks)
+                    voiceTranscriptionTimeout = null
+                    groqTranscriptionCancellation = null
+                    voiceTranscriptionAudioFile = null
                     voiceTranscriptionTask = null
                     voiceTranscriptionInFlight = false
                     val finalText = transcript?.trim().orEmpty()
@@ -3746,7 +3819,10 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 }
             }
         } catch (_: Exception) {
+            cancellation?.cancel()
             audioFile.delete()
+            voiceTranscriptionAudioFile = null
+            groqTranscriptionCancellation = null
             voiceTranscriptionInFlight = false
             voiceTranscriptionTask = null
             val message = if (uiLanguage == "ar") "تعذّر بدء التفريغ. لم يُجرَ تبديل تلقائي للمزوّد." else "Could not start transcription. No automatic provider fallback was used."
@@ -3755,32 +3831,44 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             refresh()
             null
         }
-    }
-
-    private fun cancelVoiceTranscription() {
-        if (!voiceTranscriptionInFlight) return
-        voiceTranscriptionGeneration++
-        voiceTranscriptionTask?.cancel(true)
-        voiceTranscriptionTask = null
-        if (translationStatus.contains("Transcribing", true) || translationStatus.contains("تفريغ", true)) {
-            translationStatus = if (uiLanguage == "ar") "جارٍ إلغاء التفريغ…" else "Cancelling transcription…"
-        }
-        val cancellationGeneration = voiceTranscriptionGeneration
-        try {
-            voiceTranscriptionExecutor.execute {
-                mainHandler.post {
-                    if (!imeDestroyed && cancellationGeneration == voiceTranscriptionGeneration && voiceTranscriptionInFlight) {
-                        voiceTranscriptionInFlight = false
-                        voiceTranscriptionTask = null
-                        if (translationStatus.contains("Cancelling", true) || translationStatus.contains("إلغاء التفريغ", true)) translationStatus = ""
-                        refresh()
-                    }
+        if (provider == VoiceTranscriptionProvider.GROQ && voiceTranscriptionTask != null) {
+            val timeout = Runnable {
+                if (!imeDestroyed && generation == voiceTranscriptionGeneration && voiceTranscriptionInFlight) {
+                    cancelVoiceTranscription(timeoutExceeded = true)
                 }
             }
-        } catch (_: Exception) {
-            voiceTranscriptionInFlight = false
-            voiceTranscriptionTask = null
+            voiceTranscriptionTimeout = timeout
+            mainHandler.postDelayed(timeout, GroqTranscriptionClient.REQUEST_TIMEOUT_MS)
         }
+    }
+
+    private fun cancelVoiceTranscription(timeoutExceeded: Boolean = false) {
+        if (!voiceTranscriptionInFlight) return
+        val target = voiceTranscriptionTarget
+        voiceTranscriptionGeneration++
+        voiceTranscriptionTimeout?.let(mainHandler::removeCallbacks)
+        voiceTranscriptionTimeout = null
+        groqTranscriptionCancellation?.cancel()
+        groqTranscriptionCancellation = null
+        voiceTranscriptionTask?.cancel(true)
+        voiceTranscriptionTask = null
+        voiceTranscriptionAudioFile?.delete()
+        voiceTranscriptionAudioFile = null
+        voiceTranscriptionInFlight = false
+        if (timeoutExceeded) {
+            val message = if (uiLanguage == "ar") {
+                "تجاوز التفريغ ثانيتين؛ أُلغي الطلب، ويمكنك التسجيل مجددًا."
+            } else {
+                "Transcription exceeded two seconds and was cancelled; you can record again."
+            }
+            if (target == TARGET_TRANSLATION) translationStatus = message
+            else Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+        } else if (target == TARGET_TRANSLATION &&
+            (translationStatus.contains("Transcribing", true) || translationStatus.contains("تفريغ", true))
+        ) {
+            translationStatus = ""
+        }
+        if (!imeDestroyed) refresh()
     }
 
     private fun isVoiceDestinationCurrent(target: String, editorIdentity: String?, panel: String?): Boolean {
@@ -3788,7 +3876,8 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         return when (target) {
             TARGET_TRANSLATION -> activePanel == "translate"
             TARGET_AI -> activePanel == "ai"
-            TARGET_SEARCH -> activePanel == "google" && GoogleSearchSession.active
+            TARGET_SEARCH -> GoogleSearchSession.active &&
+                (activePanel == "google" || (activePanel == "clip" && clipboardReturnPanel == "google"))
             else -> activePanel == panel && currentInputConnection != null
         }
     }
@@ -3829,6 +3918,11 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         } else if (target == TARGET_AI) {
             root?.appendAiPromptText(insertionText)
         } else if (target == TARGET_SEARCH) {
+            if (activePanel == "clip" && clipboardReturnPanel == "google") {
+                activePanel = "google"
+                clipboardReturnPanel = null
+                root?.setPanel("google")
+            }
             root?.appendGoogleSearchText(insertionText)
         } else {
             currentInputConnection?.commitText(insertionText, 1)
