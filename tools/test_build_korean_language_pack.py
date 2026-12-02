@@ -42,23 +42,22 @@ class KoreanLanguagePackTests(unittest.TestCase):
         with patch("tools.build_korean_language_pack.SOURCE_ROWS", 4):
             self.assertEqual([(1, "사랑"), (3, "한국어"), (4, "행복")], parse_frequency_list(source))
 
-    def test_pack_applies_whole_word_and_in_word_exclusions_before_serializing(self) -> None:
+    def test_pack_excludes_exact_words_without_filtering_substrings(self) -> None:
         with patch("tools.build_korean_language_pack.SOURCE_ROWS", 4):
             payloads = build_payloads(
                 self.source,
                 self.readme,
                 self.license,
                 blocked_words={"한국어"},
-                blocked_fragments={"행"},
-                expected_count=2,
+                expected_count=3,
                 verify_source=False,
             )
         words = payloads[WORD_FILE].decode("utf-8")
-        self.assertEqual("사랑\n안녕하세요\n", words)
+        self.assertEqual("사랑\n행복\n안녕하세요\n", words)
         self.assertNotIn("한국어", words)
-        self.assertNotIn("행복", words)
+        self.assertIn("행복", words)
         manifest = json.loads(payloads["manifest.json"])
-        self.assertEqual(2, manifest["files"][WORD_FILE]["entries"])
+        self.assertEqual(3, manifest["files"][WORD_FILE]["entries"])
         self.assertIn("LICENSE-CC-BY-4.0.txt", payloads)
         self.assertIn("SOURCE-README.txt", payloads)
 

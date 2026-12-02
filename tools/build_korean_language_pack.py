@@ -15,9 +15,9 @@ from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 try:
-    from .blocklist_utils import is_excluded_word, load_blocked_fragment_keys, load_blocked_word_keys
+    from .blocklist_utils import is_blocklisted_word, load_blocked_word_keys
 except ImportError:  # direct execution as python tools/build_korean_language_pack.py
-    from blocklist_utils import is_excluded_word, load_blocked_fragment_keys, load_blocked_word_keys
+    from blocklist_utils import is_blocklisted_word, load_blocked_word_keys
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA_DIR = ROOT / "tools" / "data"
@@ -102,14 +102,12 @@ def suggestion_bytes(
     rows: list[tuple[int, str]],
     *,
     blocked_words: set[str] | None = None,
-    blocked_fragments: set[str] | None = None,
 ) -> bytes:
     blocked_words = load_blocked_word_keys() if blocked_words is None else blocked_words
-    blocked_fragments = load_blocked_fragment_keys() if blocked_fragments is None else blocked_fragments
     words: list[str] = []
     seen: set[str] = set()
     for _rank, word in rows:
-        if not valid_korean_word(word) or word in seen or is_excluded_word(word, blocked_words, blocked_fragments):
+        if not valid_korean_word(word) or word in seen or is_blocklisted_word(word, blocked_words):
             continue
         seen.add(word)
         words.append(word)
@@ -124,7 +122,6 @@ def build_payloads(
     license_text: bytes,
     *,
     blocked_words: set[str] | None = None,
-    blocked_fragments: set[str] | None = None,
     expected_count: int | None = EXPECTED_WORD_COUNT,
     verify_source: bool = True,
 ) -> dict[str, bytes]:
@@ -136,7 +133,7 @@ def build_payloads(
         if len(license_text) != LICENSE_BYTES or sha256(license_text) != LICENSE_SHA256:
             raise ValueError("Pinned CC BY 4.0 license text failed integrity verification")
     rows = parse_frequency_list(source_gzip)
-    words = suggestion_bytes(rows, blocked_words=blocked_words, blocked_fragments=blocked_fragments)
+    words = suggestion_bytes(rows, blocked_words=blocked_words)
     word_list = words.decode("utf-8").splitlines()
     if expected_count is not None and len(word_list) != expected_count:
         raise ValueError(f"Expected {expected_count} Korean entries, got {len(word_list)}")
@@ -168,7 +165,7 @@ def build_payloads(
         "notes": [
             "Only Hangul dictionary-form lemmas are retained; entries are ranked by the source frequency rank.",
             "No source sentences, glosses, or definitions are redistributed.",
-            "Local complete-word and in-word sequence exclusions are applied before serialization.",
+            "Local complete-word exclusions are applied before serialization.",
             "The pack is an offline suggestion vocabulary, not a Korean morphological analyzer.",
         ],
         "files": {

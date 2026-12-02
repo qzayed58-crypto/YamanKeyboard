@@ -29,15 +29,14 @@ class ArabicSuggestionAssetTest(unittest.TestCase):
         self.assertEqual(self.source_words, self.asset_words[-EXPECTED_SOURCE_ENTRIES:])
         self.assertTrue(ASSET.read_bytes().endswith(b"\n"))
 
-    def test_source_entries_pass_the_separate_local_exclusion_filter(self) -> None:
+    def test_source_entries_pass_the_local_complete_word_filter(self) -> None:
         sys.dont_write_bytecode = True
         sys.path.insert(0, str(ROOT / "tools"))
         import blocklist_utils
 
         blocked = blocklist_utils.load_blocked_word_keys()
-        fragments = blocklist_utils.load_blocked_fragment_keys()
         excluded_count = sum(
-            blocklist_utils.is_excluded_word(word, blocked, fragments)
+            blocklist_utils.is_blocklisted_word(word, blocked)
             for word in self.source_words
         )
         self.assertEqual(0, excluded_count, f"{excluded_count} source entries are excluded")

@@ -13,9 +13,9 @@ from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 try:
-    from .blocklist_utils import is_excluded_word, load_blocked_fragment_keys, load_blocked_word_keys
+    from .blocklist_utils import is_blocklisted_word, load_blocked_word_keys
 except ImportError:  # direct execution as python tools/build_japanese_language_pack.py
-    from blocklist_utils import is_excluded_word, load_blocked_fragment_keys, load_blocked_word_keys
+    from blocklist_utils import is_blocklisted_word, load_blocked_word_keys
 
 try:
     import msgpack
@@ -209,12 +209,10 @@ def build_payloads(
     wordfreq_data: bytes,
     *,
     blocked_words: set[str] | None = None,
-    blocked_fragments: set[str] | None = None,
     verify_source: bool = True,
     minimum_pairs: int | None = MINIMUM_PAIRS,
 ) -> dict[str, bytes]:
     blocked_words = load_blocked_word_keys() if blocked_words is None else blocked_words
-    blocked_fragments = load_blocked_fragment_keys() if blocked_fragments is None else blocked_fragments
     if verify_source:
         pinned = (
             (source_json, SOURCE_SHA256, SOURCE_BYTES, "Japanese vocabulary source"),
@@ -231,7 +229,7 @@ def build_payloads(
     retained: dict[tuple[str, str], tuple[int, int]] = {}
     excluded = 0
     for reading, surface, source_order in source_pairs:
-        if is_excluded_word(surface, blocked_words, blocked_fragments) or is_excluded_word(reading, blocked_words, blocked_fragments):
+        if is_blocklisted_word(surface, blocked_words) or is_blocklisted_word(reading, blocked_words):
             excluded += 1
             continue
         rank = ranks.get(surface, ranks.get(reading, 10**9))
@@ -290,7 +288,7 @@ def build_payloads(
             "Only common attested Japanese surface forms and readings are retained; glosses, definitions, examples, and sentences are not redistributed.",
             "Readings are normalized to Hiragana and paired only with source-attested common surface forms.",
             "Candidates are ordered by Wordfreq frequency bucket, then deterministic source order.",
-            "Local complete-word and in-word sequence exclusions are applied before serialization; excluded terms are not copied into the pack or manifest.",
+            "Local complete-word exclusions are applied before serialization; excluded terms are not copied into the pack or manifest.",
             "The pack supports offline Romaji-to-Hiragana candidate lookup and does not provide a runtime morphological analyzer.",
         ],
         "excluded_pair_count": excluded,
