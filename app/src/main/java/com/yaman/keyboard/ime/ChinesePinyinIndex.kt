@@ -182,15 +182,18 @@ internal class ChinesePinyinIndex private constructor(
         if (safeOffset == 0 && limit <= firstPageLimit) {
             return suggestFirstPage(query, pool, limit, firstPageLimit, learned, suppressed, personalWords)
         }
-        val matches = pool
-            .filter { hasMatchingOccurrence(query, it.reading) }
-            .filterNot { it.identityKey in suppressed || it.isBlocked }
-            .distinctBy { it.identityKey }
-            .sortedWith(
-                compareByDescending<Entry> { learned[it.identityKey] ?: 0 }
-                    .thenBy { it.sourceOrder },
-            )
-            .toList()
+        val matches = mutableListOf<Entry>()
+        val seenMatches = hashSetOf<String>()
+        for (entry in pool) {
+            if (Thread.currentThread().isInterrupted) return ChinesePinyinSuggestionPage(emptyList(), false)
+            if (!hasMatchingOccurrence(query, entry.reading)) continue
+            if (entry.identityKey in suppressed || entry.isBlocked || !seenMatches.add(entry.identityKey)) continue
+            matches += entry
+        }
+        matches.sortWith(
+            compareByDescending<Entry> { learned[it.identityKey] ?: 0 }
+                .thenBy { it.sourceOrder },
+        )
         if (matches.isEmpty()) return ChinesePinyinSuggestionPage(emptyList(), false)
 
         val exact = matches.filter { it.reading.letters == query.letters }
@@ -267,6 +270,7 @@ internal class ChinesePinyinIndex private constructor(
         var matchCount = 0
 
         for (entry in pool) {
+            if (Thread.currentThread().isInterrupted) return ChinesePinyinSuggestionPage(emptyList(), false)
             if (!hasMatchingOccurrence(query, entry.reading)) continue
             val key = entry.identityKey
             if (key in suppressed || entry.isBlocked || !seen.add(key)) continue

@@ -2,11 +2,13 @@ package com.yaman.keyboard.ime
 
 import android.view.View
 import android.view.ViewGroup
+import android.content.SharedPreferences
 import android.widget.TextView
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -124,6 +126,84 @@ class LanguageSuggestionVisibilityInstrumentedTest {
         }
     }
 
+    @Test(timeout = 60_000L)
+    fun optionalLanguageSwitchMovesBetweenGroupsAndKeepsBundledLearning() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val store = context.getSharedPreferences(KeyboardPreferences.FILE, android.content.Context.MODE_PRIVATE)
+        val original = store.all
+        val learnedWordsKey = "learned_words_zh"
+        val learnedPinyinKey = "learned_chinese_pinyin"
+        val learnedWords = "你好=2"
+        val learnedPinyin = "你=ni3"
+        try {
+            store.edit().putString(learnedWordsKey, learnedWords).putString(learnedPinyinKey, learnedPinyin).commit()
+            val initialPrefs = KeyboardPreferences(
+                defaultLanguage = Lang.EN.id,
+                enabledKeyboardLanguages = listOf(Lang.EN.id, Lang.AR.id),
+                availableKeyboardLanguages = Lang.builtInLanguageIds,
+                appLanguage = "en",
+            )
+            val uiActions = mutableListOf<Pair<String, String>>()
+            val scenario = ActivityScenario.launch(GoogleSearchTestHostActivity::class.java)
+            try {
+                scenario.onActivity { activity ->
+                    val root = KeyboardRootView(activity, object : KeyboardRootView.Listener {
+                        override fun onKey(action: KeyAction) = Unit
+                        override fun onUiAction(action: String, value: String) {
+                            uiActions += action to value
+                        }
+                    })
+                    activity.setContentView(root)
+                    render(root, Lang.EN, initialPrefs, emptyList())
+                    root.setPanel("set")
+
+                    val entryTitle = checkNotNull(findTextView(root, "Keyboard languages"))
+                    assertTrue("The language settings entry should open", checkNotNull(clickableAncestor(entryTitle)).performClick())
+                    val chineseName = Lang.ZH.displayName
+                    assertTrue(findTextView(root, "Active languages") != null)
+                    assertTrue(findTextView(root, "Available languages") != null)
+                    val availableGroup = checkNotNull(nearestAncestorContainingText(root, chineseName, "Available languages"))
+                    assertTrue(nearestAncestorContainingText(root, chineseName, "Active languages") == null)
+                    assertTrue("The switch-based screen must not show Add/Remove controls", descendantViews(root)
+                        .filterIsInstance<TextView>().none { it.text.toString() in setOf("Add", "Remove", "إضافة", "إزالة") })
+
+                    val enableChinese = checkNotNull(findViewByContentDescription(root, "Enable $chineseName"))
+                    assertFalse(enableChinese.isSelected)
+                    assertTrue("The blue language switch should activate Chinese", enableChinese.performClick())
+                    val enabled = KeyboardLanguagePolicy.toggleEnabled(
+                        initialPrefs.enabledKeyboardLanguages, Lang.ZH.id, Lang.EN.id, Lang.builtInLanguageIds,
+                    )
+                    assertEquals("setting" to "enabled_keyboard_languages|${enabled.joinToString(",")}", uiActions.last())
+                    KeyboardPreferences.set(context, "enabled_keyboard_languages", enabled.joinToString(","))
+                    assertEquals(learnedWords, store.getString(learnedWordsKey, null))
+                    assertEquals(learnedPinyin, store.getString(learnedPinyinKey, null))
+
+                    render(root, Lang.EN, initialPrefs.copy(enabledKeyboardLanguages = enabled), emptyList())
+                    val activeGroup = checkNotNull(nearestAncestorContainingText(root, chineseName, "Active languages"))
+                    assertTrue("Chinese must move into the active frame", activeGroup !== availableGroup)
+                    assertTrue(nearestAncestorContainingText(root, chineseName, "Available languages") == null)
+                    val disableChinese = checkNotNull(findViewByContentDescription(root, "Turn off $chineseName"))
+                    assertTrue("The switch should show Chinese as enabled", disableChinese.isSelected)
+                    assertTrue("The same switch should deactivate Chinese", disableChinese.performClick())
+
+                    val disabled = KeyboardLanguagePolicy.toggleEnabled(enabled, Lang.ZH.id, Lang.EN.id)
+                    assertEquals("setting" to "enabled_keyboard_languages|${disabled.joinToString(",")}", uiActions.last())
+                    KeyboardPreferences.set(context, "enabled_keyboard_languages", disabled.joinToString(","))
+                    render(root, Lang.EN, initialPrefs.copy(enabledKeyboardLanguages = disabled), emptyList())
+                    checkNotNull(nearestAncestorContainingText(root, chineseName, "Available languages"))
+                    assertTrue(nearestAncestorContainingText(root, chineseName, "Active languages") == null)
+                    assertEquals(learnedWords, store.getString(learnedWordsKey, null))
+                    assertEquals(learnedPinyin, store.getString(learnedPinyinKey, null))
+                }
+                InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+            } finally {
+                runCatching { scenario.close() }
+            }
+        } finally {
+            restore(store, original)
+        }
+    }
+
     private data class CandidateWords(val seven: List<String>, val four: List<String>)
 
     private fun sampleWordsFromAsset(context: android.content.Context, language: Lang): List<String> {
@@ -199,10 +279,47 @@ class LanguageSuggestionVisibilityInstrumentedTest {
         return null
     }
 
+    private fun findTextView(root: View, text: String): TextView? =
+        descendantViews(root).filterIsInstance<TextView>().firstOrNull { it.text.toString() == text }
+
+    private fun clickableAncestor(view: View): View? {
+        var current: View? = view
+        while (current != null) {
+            if (current.isClickable) return current
+            current = current.parent as? View
+        }
+        return null
+    }
+
+    private fun nearestAncestorContainingText(root: View, childText: String, ancestorText: String): View? {
+        val child = findTextView(root, childText) ?: return null
+        var current = child.parent as? View
+        while (current != null) {
+            if (findTextView(current, ancestorText) != null) return current
+            current = current.parent as? View
+        }
+        return null
+    }
+
     private fun descendantViews(root: View): List<View> = buildList {
         add(root)
         if (root is ViewGroup) {
             for (index in 0 until root.childCount) addAll(descendantViews(root.getChildAt(index)))
         }
+    }
+
+    private fun restore(store: SharedPreferences, values: Map<String, *>) {
+        val editor = store.edit().clear()
+        values.forEach { (key, value) ->
+            when (value) {
+                is String -> editor.putString(key, value)
+                is Boolean -> editor.putBoolean(key, value)
+                is Int -> editor.putInt(key, value)
+                is Long -> editor.putLong(key, value)
+                is Float -> editor.putFloat(key, value)
+                is Set<*> -> editor.putStringSet(key, value.filterIsInstance<String>().toSet())
+            }
+        }
+        editor.commit()
     }
 }

@@ -456,8 +456,8 @@ class SuggestionEngine private constructor(
             context: Context,
             enabledLanguageIds: Set<String> = emptySet(),
         ): SuggestionEngine {
-            // Match English: every bundled language is ready before the user changes the switcher.
-            val preloadLanguageIds = enabledLanguageIds + LanguagePackActivationPolicy.optionalLanguageIds
+            // Only prepare optional packs that are active. Callers run this loader off the input thread.
+            val preloadLanguageIds = enabledLanguageIds.intersect(LanguagePackActivationPolicy.optionalLanguageIds.toSet())
             val turkishIndex = if (Lang.TR.id in preloadLanguageIds) MappedWordPrefixIndex.openBundled(context, Lang.TR) else null
             val indonesianIndex = if (Lang.ID.id in preloadLanguageIds) MappedWordPrefixIndex.openBundled(context, Lang.ID) else null
             val chinesePinyinReader = if (Lang.ZH.id in preloadLanguageIds) {
@@ -509,8 +509,8 @@ class SuggestionEngine private constructor(
             val arabicNext = readNextWords(context, "next_words_ar.json")
             val corpusNext = readNextWords(context, "next_words_ar_corpus.json")
             val optionalLanguageIds = LanguagePackActivationPolicy.optionalLanguageIds.toSet()
-            // Keep every bundled optional index resident; enabledLanguageIds controls visibility only.
-            val requiredOptionalIds = optionalLanguageIds + enabledLanguageIds.intersect(optionalLanguageIds)
+            // Optional packs remain in the APK and are opened locally as their language is enabled.
+            val requiredOptionalIds = enabledLanguageIds.intersect(optionalLanguageIds)
             val reusableOptionalIds = optionalLanguageIds.filterTo(linkedSetOf()) { id ->
                 optionalSuggestionSource?.hasOptionalLanguageSuggestions(Lang.fromId(id)) == true
             }
