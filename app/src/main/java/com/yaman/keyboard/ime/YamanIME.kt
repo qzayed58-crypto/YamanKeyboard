@@ -713,6 +713,9 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 if (t.length == 1 && t in listOf(",", ".", "!", "?", ":", ";", "،", "؛", "؟") &&
                     ic.getTextBeforeCursor(1, 0)?.toString() == " ") ic.deleteSurroundingText(1, 0)
                 ic.commitText(t, 1)
+                if (CommaSpacingPolicy.shouldInsertTrailingSpace(t, ic.getTextAfterCursor(1, 0))) {
+                    ic.commitText(" ", 1)
+                }
                 if (lang == Lang.ZH && boundary) pendingChinesePinyinSelection = null
                 if (lang == Lang.JA && boundary) resetJapaneseComposition()
                 if (lang == Lang.KO && boundary) resetKoreanComposition()
