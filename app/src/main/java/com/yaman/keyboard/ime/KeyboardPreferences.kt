@@ -27,6 +27,7 @@ data class KeyboardPreferences(
     val spaceLongPressSpeed: Int = 10,
     val enterLongPressSpeed: Int = 10,
     val backspaceLongPressSpeed: Int = 10,
+    val enterBlankLineCount: Int = KeyLongPressSettings.DEFAULT_BLANK_LINE_COUNT,
 ) {
     companion object {
         const val FILE = "yaman_prefs"
@@ -74,6 +75,9 @@ data class KeyboardPreferences(
                 spaceLongPressSpeed = KeyLongPressSettings.normalizeSpeed(p.getInt(LongPressKeyTarget.SPACE.speedPreferenceKey, 10)),
                 enterLongPressSpeed = KeyLongPressSettings.normalizeSpeed(p.getInt(LongPressKeyTarget.ENTER.speedPreferenceKey, 10)),
                 backspaceLongPressSpeed = KeyLongPressSettings.normalizeSpeed(p.getInt(LongPressKeyTarget.BACKSPACE.speedPreferenceKey, 10)),
+                enterBlankLineCount = KeyLongPressSettings.normalizeBlankLineCount(
+                    p.getInt(KeyLongPressSettings.BLANK_LINE_INCREMENT_PREFERENCE_KEY, KeyLongPressSettings.DEFAULT_BLANK_LINE_COUNT),
+                ),
             )
         }
 
@@ -98,7 +102,8 @@ data class KeyboardPreferences(
             "enabled_keyboard_languages", "app_language", "learn_words", "seven_suggestions", "toolbar_order",
             LongPressKeyTarget.SPACE.actionPreferenceKey, LongPressKeyTarget.ENTER.actionPreferenceKey,
             LongPressKeyTarget.BACKSPACE.actionPreferenceKey, LongPressKeyTarget.SPACE.speedPreferenceKey,
-            LongPressKeyTarget.ENTER.speedPreferenceKey, LongPressKeyTarget.BACKSPACE.speedPreferenceKey)
+            LongPressKeyTarget.ENTER.speedPreferenceKey, LongPressKeyTarget.BACKSPACE.speedPreferenceKey,
+            KeyLongPressSettings.BLANK_LINE_INCREMENT_PREFERENCE_KEY)
 
         private fun setUnlocked(context: Context, key: String, value: String) {
             val preferences = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
@@ -128,6 +133,12 @@ data class KeyboardPreferences(
                 LongPressKeyTarget.ENTER.speedPreferenceKey,
                 LongPressKeyTarget.BACKSPACE.speedPreferenceKey -> e.putInt(key,
                     KeyLongPressSettings.normalizeSpeed(value.toIntOrNull() ?: 10))
+                KeyLongPressSettings.BLANK_LINE_INCREMENT_PREFERENCE_KEY -> e.putInt(
+                    key,
+                    KeyLongPressSettings.normalizeBlankLineCount(
+                        value.toIntOrNull() ?: KeyLongPressSettings.DEFAULT_BLANK_LINE_COUNT,
+                    ),
+                )
                 "default_language" -> {
                     val available = KeyboardLanguageAvailability.availableLanguageIds()
                     val enabled = KeyboardLanguagePolicy.normalizeEnabled(

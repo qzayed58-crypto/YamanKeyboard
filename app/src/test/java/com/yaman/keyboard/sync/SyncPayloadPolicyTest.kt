@@ -10,7 +10,7 @@ class SyncPayloadPolicyTest {
     @Test fun payloadCoversThePersonalizationCategoriesRequestedForSync() {
         listOf("key_height", "theme", "font_size", "toolbar_order", "learned_words_ar",
             "learned_next_words_en", "suppressed_suggestions", "recent_emojis",
-            "quran_history", SyncPayloadPolicy.SHORTCUTS_KEY).forEach {
+            "quran_history", "enter_blank_line_count", SyncPayloadPolicy.SHORTCUTS_KEY).forEach {
             assertTrue("missing sync personalization key: $it", it in SyncPayloadPolicy.keys)
         }
         assertFalse("a user-editable Google Search URL must not be synced", "google_search_url" in SyncPayloadPolicy.keys)
@@ -37,13 +37,14 @@ class SyncPayloadPolicyTest {
             "community_sharing" to true, "translation_api_key" to "secret", "ai_api_keys" to "encrypted store",
             "gemini_api_key" to "secret", "unknown" to "ignored",
             "toolbar_order" to setOf("set", "clip"), "suppressed_suggestions" to setOf("candidate"),
-            "key_gap" to listOf(1, 2),
+            "key_gap" to listOf(1, 2), "enter_blank_line_count" to 25,
         ))
         assertEquals("ocean", payload.getString("theme"))
         assertEquals(true, payload.getBoolean("learn_words"))
         assertEquals("{\"مرحبا\":2}", payload.getString("learned_words_ar"))
         assertFalse(payload.has("learned_chinese_pinyin"))
         assertTrue(payload.has("toolbar_order"))
+        assertEquals(25, payload.getInt("enter_blank_line_count"))
         assertEquals("candidate", payload.getJSONArray("suppressed_suggestions").getString(0))
         assertFalse(payload.has("clipboard_history"))
         assertFalse(payload.has("community_sharing"))

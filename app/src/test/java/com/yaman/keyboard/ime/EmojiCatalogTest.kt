@@ -59,6 +59,22 @@ class EmojiCatalogTest {
         assertEquals("", repeatedEmojiInsertion("🌹", "", 0))
     }
 
+    @Test fun emojiRepeatOrientationDefaultsToHorizontalAndReadsSavedChoices() {
+        assertEquals(EmojiRepeatOrientation.HORIZONTAL, EmojiRepeatOrientation.fromStoredValue(null))
+        assertEquals(EmojiRepeatOrientation.HORIZONTAL, EmojiRepeatOrientation.fromStoredValue("unknown"))
+        assertEquals(EmojiRepeatOrientation.VERTICAL, EmojiRepeatOrientation.fromStoredValue("vertical"))
+        assertEquals(EmojiRepeatOrientation.HORIZONTAL, EmojiRepeatOrientation.fromStoredValue("horizontal"))
+    }
+
+    @Test fun verticalEmojiRepeatPlacesEachSingleOrDecoratedItemOnItsOwnLine() {
+        assertEquals("🌹\n🌹\n🌹", repeatedEmojiInsertion("🌹", "", 3, EmojiRepeatOrientation.VERTICAL))
+        assertEquals("()\n()", repeatedEmojiInsertion("(", ")", 2, EmojiRepeatOrientation.VERTICAL))
+        assertEquals(
+            "✿(◕‿◕)✿\n✿(◕‿◕)✿",
+            repeatedEmojiInsertion("✿(◕‿◕)✿", "", 2, EmojiRepeatOrientation.VERTICAL),
+        )
+    }
+
     @Test fun repeatPopupOffersTheFourRequestedCountsInOrder() {
         assertEquals(listOf(10, 20, 50, 100), EMOJI_REPEAT_COUNTS)
     }

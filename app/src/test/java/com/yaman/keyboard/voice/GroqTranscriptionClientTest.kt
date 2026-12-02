@@ -39,6 +39,10 @@ class GroqTranscriptionClientTest {
         }
     }
 
+    @Test fun groqTranscriptionCancellationThresholdIsFiveSeconds() {
+        assertEquals(5_000L, GroqTranscriptionClient.REQUEST_TIMEOUT_MS)
+    }
+
     @Test fun quotaResponseStopsAfterOneRequestWithoutRetry() {
         val server = FakeHttpServer(429, "rate limited")
         val audio = File.createTempFile("yaman-groq-quota", ".m4a")

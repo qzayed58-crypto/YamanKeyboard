@@ -8,6 +8,7 @@ class ImeSyncPolicyTest {
     @Test fun syncableSettingsAndLearningAreRecognized() {
         listOf("key_height", "key_gap", "font_size", "font_weight", "theme", "default_language",
             "enabled_keyboard_languages", "app_language", "learn_words", "seven_suggestions",
+            "enter_blank_line_count",
             "toolbar_order", "learned_words_en", "learned_words_ar",
             "learned_next_words_en", "learned_recent_next_words_ar", "learned_emoji_contexts_en",
             "translate_target", "recent_translate_targets", "recent_emojis", "quran_history", "suppressed_suggestions",

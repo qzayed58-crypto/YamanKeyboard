@@ -116,7 +116,7 @@ internal class GroqTranscriptionClient(
         const val ENDPOINT = "https://api.groq.com/openai/v1/audio/transcriptions"
         const val MODEL = "whisper-large-v3-turbo"
         const val MAX_AUDIO_BYTES = 25_000_000L
-        const val REQUEST_TIMEOUT_MS = 2_000L
+        const val REQUEST_TIMEOUT_MS = 5_000L
         private const val HTTP_TOO_MANY_REQUESTS = 429
         private const val CONNECT_TIMEOUT_MS = 15_000
         private const val READ_TIMEOUT_MS = 120_000
