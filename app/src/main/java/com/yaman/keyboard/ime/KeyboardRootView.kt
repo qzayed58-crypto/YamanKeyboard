@@ -409,6 +409,18 @@ private val specialColor get() = colors.special
                 updateTranslationBar()
             }
         }
+        translationInput.addTextChangedListener { editable ->
+            if (!suppressTranslationSelectionEvents) {
+                listener.onUiAction(
+                    "translation_input_changed",
+                    JSONObject()
+                        .put("text", editable?.toString().orEmpty())
+                        .put("selectionStart", translationInput.selectionStart)
+                        .put("selectionEnd", translationInput.selectionEnd)
+                        .toString(),
+                )
+            }
+        }
         translationInputContainer.addView(translationInput, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         translationClearButton.apply {
             text = "×"
@@ -1382,6 +1394,33 @@ private val specialColor get() = colors.special
         googleSearchBody = column
     }
 
+    private fun renderGoogleClipboardBody(clipboardHeight: Int, showToolbar: Boolean) {
+        detachKeyboardFromParent()
+        (suggestions.parent as? ViewGroup)?.removeView(suggestions)
+        (toolbar.parent as? ViewGroup)?.removeView(toolbar)
+        googleSearchPanel?.let { (it.parent as? ViewGroup)?.removeView(it) }
+        body.removeAllViews()
+
+        val column = LinearLayout(context).apply {
+            orientation = VERTICAL
+            setBackgroundColor(panelColor)
+        }
+        val clipContents = LinearLayout(context).apply {
+            orientation = VERTICAL
+            setPadding(dp(5), dp(4), dp(5), dp(4))
+        }
+        clipboardPanel(clipContents)
+        val clipScroll = ScrollView(context).apply {
+            isFillViewport = true
+            addView(clipContents, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+        column.addView(clipScroll, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, clipboardHeight))
+        toolbar.visibility = if (showToolbar) View.VISIBLE else View.GONE
+        if (showToolbar) column.addView(toolbar, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(50)))
+        body.addView(column, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        googleSearchBody = null
+    }
+
     private fun googleSearchPanelHeight(): Int {
         val noteHeight = if (googleSearchPanel?.infoNoteForTesting?.visibility == View.VISIBLE) dp(20) else 0
         return dp(50) + noteHeight
@@ -1476,6 +1515,19 @@ private val specialColor get() = colors.special
                 LayoutParams.MATCH_PARENT,
                 displayedPanelHeight + suggestionHeight + toolbarHeight + keyboardHeight,
             )
+            if (selectedPanel == "clip") {
+                val fullHeight = maxOf(
+                    (body.layoutParams as LayoutParams).height,
+                    googleSearchExpandedBodyHeight,
+                )
+                val showClipboardToolbar = googleSearchKeyboardVisible
+                body.layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, fullHeight)
+                renderGoogleClipboardBody(
+                    clipboardHeight = (fullHeight - if (showClipboardToolbar) dp(50) else 0).coerceAtLeast(dp(80)),
+                    showToolbar = showClipboardToolbar,
+                )
+                return
+            }
             renderGoogleSearchBody(baseHeight, displayedPanelHeight)
             return
         }
