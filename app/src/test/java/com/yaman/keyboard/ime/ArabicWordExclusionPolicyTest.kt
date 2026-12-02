@@ -1,104 +1,139 @@
 package com.yaman.keyboard.ime
 
+import com.yaman.keyboard.sync.SyncPayloadPolicy
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ArabicWordExclusionPolicyTest {
-    @Test fun finalTaMarbutaVariantAndInternalEntrySpacesAreNormalized() {
-        val policy = ArabicWordExclusionPolicy.fromEntries(listOf("fixt ureةً"))
+    @Test
+    fun matchingIsCompleteTokenOnlyAndIgnoresArabicDiacritics() {
+        val policy = ArabicWordExclusionPolicy.fromEntries(listOf("qzx", "ثجخة"))
 
-        assertTrue(policy.isBlockedWord("fixtureة"))
-        assertTrue(policy.isBlockedWord("fixtureه"))
+        assertTrue(policy.isBlockedWord("qzx"))
+        assertTrue(policy.isBlockedWord("ثَجْخَة"))
+        assertFalse(policy.isBlockedWord("aqzxw"))
+        assertFalse(policy.containsBlockedWord("aqzxw"))
+        assertFalse(policy.containsBlockedWord("منيرة"))
+        assertEquals(listOf("aqzxw", "منيرة"), policy.filterSuggestions(listOf("qzx", "aqzxw", "منيرة")))
     }
 
-    @Test fun ArabicMarksAreIgnoredAndOnlyTheTaMarbutaHehVariantIsDerived() {
-        val policy = ArabicWordExclusionPolicy.fromEntries(listOf("كَلِمَة"))
+    @Test
+    fun finalHehVariantMustBeExplicitlyPresent() {
+        val baseOnly = ArabicWordExclusionPolicy.fromEntries(listOf("ثجخة"))
+        assertTrue(baseOnly.isBlockedWord("ثجخة"))
+        assertFalse(baseOnly.isBlockedWord("ثجخه"))
 
-        assertTrue(policy.isBlockedWord("كلمة"))
-        assertTrue(policy.isBlockedWord("كَلِمَة"))
-        assertTrue(policy.isBlockedWord("كلمه"))
-        assertFalse(policy.isBlockedWord("كلمات"))
-        assertFalse(policy.isBlockedWord("مكلمة"))
+        val withExplicitVariant = ArabicWordExclusionPolicy.fromEntries(listOf("ثجخة", "ثجخه"))
+        assertTrue(withExplicitVariant.isBlockedWord("ثجخه"))
+        assertEquals("ث**ه", withExplicitVariant.maskCompletedWordAfterSpace("ثجخه", spacePressed = true)?.replacement)
     }
 
-    @Test fun onlyWholeTokensAreMatched() {
-        val policy = ArabicWordExclusionPolicy.fromEntries(listOf("fixture"))
+    @Test
+    fun maskRequiresSpaceAndUsesThreeLetterOrLongerMiddlePattern() {
+        val policy = ArabicWordExclusionPolicy.fromEntries(listOf("qzx", "qzxw", "qzxwa"))
 
-        assertTrue(policy.containsBlockedWord("before fixture after"))
-        assertFalse(policy.containsBlockedWord("prefixture"))
-        assertFalse(policy.containsBlockedWord("fixtures"))
+        assertNull(policy.maskCompletedWordAfterSpace("qzx", spacePressed = false))
+        assertEquals("q*x", policy.maskCompletedWordAfterSpace("qzx", spacePressed = true)?.replacement)
+        assertEquals("q**w", policy.maskCompletedWordAfterSpace("qzxw", spacePressed = true)?.replacement)
+        assertEquals("q**wa", policy.maskCompletedWordAfterSpace("qzxwa", spacePressed = true)?.replacement)
+        val shortPolicy = ArabicWordExclusionPolicy.fromEntries(listOf("qx"))
+        assertEquals("**", shortPolicy.maskCompletedWordAfterSpace("qx", spacePressed = true)?.replacement)
     }
 
-    @Test fun substringFragmentsMatchWithinOneCompleteTokenOnly() {
-        val policy = ArabicWordExclusionPolicy.fromEntries(emptyList(), listOf("xyz"))
-        assertTrue(policy.isBlockedWord("prefixxyzsuffix"))
-        assertTrue(policy.containsBlockedWord("before prefixxyzsuffix after"))
-        assertFalse(policy.containsBlockedWord("before prefix x y z suffix"))
-        assertEquals("before   after", policy.removeBlockedWords("before prefixxyzsuffix after"))
-        assertEquals(listOf("safe", "other"), policy.filterSuggestions(listOf("safe", "prefixxyzsuffix", "other")))
+    @Test
+    fun maskingKeepsDiacriticsAttachedToRetainedGraphemes() {
+        val policy = ArabicWordExclusionPolicy.fromEntries(listOf("ثجخ"))
+        val mask = policy.maskCompletedWordAfterSpace("ث\u064Eج\u0650خ\u064F", spacePressed = true)
+
+        assertEquals("ث\u064E*خ\u064F", mask?.replacement)
     }
 
-    @Test fun blockedTokensAreRemovedFromContextAndSuggestionResults() {
-        val policy = ArabicWordExclusionPolicy.fromEntries(listOf("fixture"))
+    @Test
+    fun partialTypingAndNonSpaceActionsDoNotProduceAMask() {
+        val policy = ArabicWordExclusionPolicy.fromEntries(listOf("qzx"))
 
-        assertEquals("before   after", policy.removeBlockedWords("before fixture after"))
-        assertEquals(listOf("safe", "prefixture"), policy.filterSuggestions(listOf("safe", "fixture", "prefixture")))
+        assertNull(policy.maskCompletedWordAfterSpace("qz", spacePressed = false))
+        assertNull(policy.maskCompletedWordAfterSpace("qz", spacePressed = true))
+        assertNull(policy.maskCompletedWordAfterSpace("qzx", spacePressed = false))
+        assertEquals("q*x", policy.maskCompletedWordAfterSpace("qzx", spacePressed = true)?.replacement)
     }
 
-    @Test fun localLearningRejectsBlockedWordsAndScrubsBlockedContext() {
-        val policy = ArabicWordExclusionPolicy.fromEntries(listOf("fixture"))
+    @Test
+    fun localLearningDoesNotStoreBlockedTokensOrContexts() {
+        val policy = ArabicWordExclusionPolicy.fromEntries(listOf("qzx"))
         val learning = LocalSuggestionLearningData(
             language = Lang.EN,
             wordExclusionPolicy = { policy },
         )
 
-        assertFalse(learning.remember("fixture", "hello"))
-        assertTrue(learning.remember("safe", "hello fixture"))
-        assertFalse(learning.nextWords.keys.any(policy::containsBlockedWord))
-        assertFalse(learning.recentNextWords.keys.any(policy::containsBlockedWord))
-    }
-
-    @Test fun learnedHistoryRejectsAndPrunesWordsContainingFragments() {
-        val policy = ArabicWordExclusionPolicy.fromEntries(emptyList(), listOf("xyz"))
-        val learning = LocalSuggestionLearningData(
-            language = Lang.EN,
-            words = linkedMapOf("prefixxyzsuffix" to 2, "safe" to 1),
-            nextWords = linkedMapOf(
-                "prefixxyzsuffix" to linkedMapOf("prefixxyzsuffix" to 1, "safe" to 1),
-                "hello" to linkedMapOf("prefixxyzsuffix" to 1, "world" to 2),
-            ),
-            recentNextWords = linkedMapOf(
-                "prefixxyzsuffix" to mutableListOf("safe"),
-                "hello" to mutableListOf("prefixxyzsuffix", "world"),
-            ),
-            wordExclusionPolicy = { policy },
-        )
-
-        assertFalse(learning.remember("prefixxyzsuffix", "hello"))
-        assertTrue(learning.remember("clear", "hello prefixxyzsuffix"))
-        assertTrue(learning.pruneBlockedEntries())
-        assertTrue(learning.words.keys.none(policy::isBlockedWord))
+        assertFalse(learning.remember("qzx", "safe context"))
+        assertTrue(learning.words.isEmpty())
+        assertTrue(learning.remember("hello", "qzx"))
         assertTrue(learning.nextWords.keys.none(policy::containsBlockedWord))
-        assertTrue(learning.nextWords.values.all { followers -> followers.keys.none(policy::isBlockedWord) })
+        assertTrue(learning.nextWords.values.flatMap { it.keys }.none(policy::isBlockedWord))
+    }
+
+    @Test
+    fun oldLearningStructuresArePrunedBeforeReuseOrSync() {
+        val policy = ArabicWordExclusionPolicy.fromEntries(listOf("qzx"))
+        val words = linkedMapOf("qzx" to 1, "hello" to 2)
+        val transitions = linkedMapOf(
+            "safe" to linkedMapOf("qzx" to 1, "hello" to 2),
+            "qzx" to linkedMapOf("hello" to 1),
+        )
+        val recent = linkedMapOf(
+            "safe" to mutableListOf("qzx", "hello"),
+            "qzx" to mutableListOf("hello"),
+        )
+        val learning = LocalSuggestionLearningData(
+            language = Lang.EN,
+            words = words,
+            nextWords = transitions,
+            recentNextWords = recent,
+            wordExclusionPolicy = { policy },
+        )
+
+        assertTrue(learning.pruneBlockedEntries())
+        assertFalse(learning.words.containsKey("qzx"))
+        assertTrue(learning.nextWords.keys.none(policy::containsBlockedWord))
+        assertTrue(learning.nextWords.values.flatMap { it.keys }.none(policy::isBlockedWord))
         assertTrue(learning.recentNextWords.keys.none(policy::containsBlockedWord))
         assertTrue(learning.recentNextWords.values.flatten().none(policy::isBlockedWord))
     }
 
-    @Test fun previouslyStoredBlockedWordsAndContextsCanBePruned() {
-        val policy = ArabicWordExclusionPolicy.fromEntries(listOf("fixture"))
-        val learning = LocalSuggestionLearningData(
-            language = Lang.EN,
-            words = linkedMapOf("fixture" to 2, "safe" to 1),
-            nextWords = linkedMapOf("fixture" to linkedMapOf("safe" to 1), "hello" to linkedMapOf("fixture" to 1, "world" to 2)),
-            recentNextWords = linkedMapOf("fixture" to mutableListOf("safe"), "hello" to mutableListOf("fixture", "world")),
-            wordExclusionPolicy = { policy },
-        )
+    @Test
+    fun syncPayloadSanitizationRemovesExactBlockedLearningEntries() {
+        val previous = ArabicWordExclusionPolicyProvider.current()
+        val policy = ArabicWordExclusionPolicy.fromEntries(listOf("qzx"))
+        ArabicWordExclusionPolicyProvider.setForTests(policy)
+        try {
+            val payload = JSONObject().put(
+                "learned_words_en",
+                JSONObject().put("qzx", 1).put("hello", 2).toString(),
+            )
+            val safe = SyncPayloadPolicy.sanitize(payload)
+            val words = JSONObject(safe.getString("learned_words_en"))
 
-        assertTrue(learning.pruneBlockedEntries())
-        assertEquals(mapOf("safe" to 1), learning.words)
-        assertEquals(mapOf("hello" to linkedMapOf("world" to 2)), learning.nextWords)
-        assertEquals(mapOf("hello" to mutableListOf("world")), learning.recentNextWords)
+            assertFalse(words.has("qzx"))
+            assertTrue(words.has("hello"))
+        } finally {
+            ArabicWordExclusionPolicyProvider.setForTests(previous)
+        }
+    }
+
+    @Test
+    fun neutralWordIsNotMaskedBySubstringMatching() {
+        val previous = ArabicWordExclusionPolicyProvider.current()
+        ArabicWordExclusionPolicyProvider.setForTests(ArabicWordExclusionPolicy.fromEntries(listOf("qzx")))
+        try {
+            assertFalse(SharedSuggestionPolicy.containsBlockedWord("منيرة"))
+            assertEquals("منيرة", SharedSuggestionPolicy.maskText("منيرة"))
+        } finally {
+            ArabicWordExclusionPolicyProvider.setForTests(previous)
+        }
     }
 }

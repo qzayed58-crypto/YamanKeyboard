@@ -718,11 +718,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 }
                 val t = if (shift != ShiftState.OFF && lang.latin) uppercaseForLanguage(action.text, lang) else action.text
                 val boundary = isWordBoundary(t)
-                var maskedBlockedWord = false
-                if (boundary) {
-                    learnCompletedWord()
-                    maskedBlockedWord = maskCompletedWordBeforeBoundary()
-                }
+                if (boundary) learnCompletedWord()
                 if (t.length == 1 && t in listOf(",", ".", "!", "?", ":", ";", "،", "؛", "؟") &&
                     ic.getTextBeforeCursor(1, 0)?.toString() == " ") ic.deleteSurroundingText(1, 0)
                 ic.commitText(t, 1)
@@ -732,9 +728,6 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 if (lang == Lang.ZH && boundary) pendingChinesePinyinSelection = null
                 if (lang == Lang.JA && boundary) resetJapaneseComposition()
                 if (lang == Lang.KO && boundary) resetKoreanComposition()
-                if (!boundary && !maskedBlockedWord) maskedBlockedWord = maskCompletedWordBeforeBoundary()
-                if (maskedBlockedWord) profanityReminderVisible = true
-                else if (!boundary) updateProfanityReminderForCurrentWord()
                 recordManualSuggestionKey(action, t)
                 if (shift == ShiftState.ON) shift = ShiftState.OFF
                 autoCap()
@@ -743,7 +736,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 finishJapaneseHostComposition(ic)
                 resetJapaneseComposition()
                 learnCompletedWord()
-                if (maskCompletedWordBeforeBoundary()) profanityReminderVisible = true
+                maskCompletedWordAfterSpace()
                 ic.commitText(" ", 1)
                 pendingChinesePinyinSelection = null
                 resetKoreanComposition()
@@ -780,7 +773,6 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 finishJapaneseHostComposition(ic)
                 resetJapaneseComposition()
                 learnCompletedWord()
-                if (maskCompletedWordBeforeBoundary()) profanityReminderVisible = true
                 recordManualSuggestionKey(action, "\n")
                 resetKoreanComposition()
                 handleEnter()
@@ -2437,11 +2429,12 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         rememberLastWordBeforeCursor(before)
     }
 
-    private fun maskCompletedWordBeforeBoundary(): Boolean {
+    private fun maskCompletedWordAfterSpace(): Boolean {
         if (isSensitiveInput()) return false
         val input = currentInputConnection ?: return false
         val before = input.getTextBeforeCursor(120, 0)?.toString().orEmpty()
-        val mask = SharedSuggestionPolicy.completedWordMaskAtEnd(before) ?: return false
+        val mask = ArabicWordExclusionPolicyProvider.current()
+            .maskCompletedWordAfterSpace(before, spacePressed = true) ?: return false
         input.beginBatchEdit()
         return try {
             if (!input.deleteSurroundingText(mask.original.length, 0)) return false
@@ -2453,15 +2446,6 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         } finally {
             input.endBatchEdit()
         }
-    }
-
-    private fun updateProfanityReminderForCurrentWord() {
-        if (isSensitiveInput()) {
-            profanityReminderVisible = false
-            return
-        }
-        val before = currentInputConnection?.getTextBeforeCursor(120, 0)?.toString().orEmpty()
-        profanityReminderVisible = SharedSuggestionPolicy.completedWordMaskAtEnd(before) != null
     }
 
     private fun learnCompletedTranslationWord() {

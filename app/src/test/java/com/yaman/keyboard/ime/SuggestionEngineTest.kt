@@ -868,23 +868,6 @@ class SuggestionEngineTest {
         }
     }
 
-    @Test fun blockedWordsAreMaskedOnlyWhenTheCompleteWordHasBeenTyped() {
-        assertEquals("Allah watches you.", SharedSuggestionPolicy.REMINDER_PHRASE)
-        assertEquals(
-            SharedSuggestionPolicy.CompletedWordMask("fuck", maskExceptFirstForTest("fuck")),
-            SharedSuggestionPolicy.completedWordMaskAtEnd("fuck"),
-        )
-        assertEquals("fuck", SharedSuggestionPolicy.completedWordMaskAtEnd("I said fuck")?.original)
-        assertEquals(maskExceptFirstForTest("bitch"), SharedSuggestionPolicy.maskText("bitch"))
-        assertEquals(maskExceptFirstForTest("الزانية"), SharedSuggestionPolicy.maskText("الزانية"))
-        assertNull(SharedSuggestionPolicy.completedWordMaskAtEnd("fu"))
-        assertNull(SharedSuggestionPolicy.completedWordMaskAtEnd("fucki"))
-        assertNull(SharedSuggestionPolicy.completedWordMaskAtEnd("fuck "))
-        assertNull(SharedSuggestionPolicy.completedWordMaskAtEnd("truck"))
-        assertNull(SharedSuggestionPolicy.completedWordMaskAtEnd("fuck!"))
-        assertFalse(SharedSuggestionPolicy.containsBlockedWord("fucki"))
-    }
-
     @Test fun severeTermsStayPersonalWhenTheyWereLearnedFromTheUsersOwnTyping() {
         val privateWord = "fuck"
         val indexed = SuggestionEngine.defaultForTests(englishWords = listOf(privateWord, "fucking"))
