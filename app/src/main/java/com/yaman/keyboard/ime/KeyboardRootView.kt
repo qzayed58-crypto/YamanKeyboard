@@ -502,12 +502,16 @@ private val specialColor get() = colors.special
         hasActiveInputText: Boolean = false,
     ) {
         lastPrefs = prefs
+        isArabic = AppLanguageResolver.resolve(
+            prefs.appLanguage,
+            resources.configuration.locales[0]?.language ?: Locale.getDefault().language,
+        ) == "ar"
         if (!prefs.sevenSuggestions && lang != Lang.ZH) expandedSuggestionMode = false
         keyboardLayout = layout
         calculatorTextDirection = CalculatorTextDirection.fromKeyboardLanguage(lang)
         shiftState = shift
         enterText = enterLabel
-        spaceText = lang.displayName
+        spaceText = displayLanguageName(lang)
         suggestionsNow = suggested
         clipboardSuggestionNow = clipboardSuggestion
         lastClipRows = clipItems
@@ -558,8 +562,6 @@ private val specialColor get() = colors.special
         if (!heightMode) heightPreview = prefs.keyHeight
         currentTarget = context.getSharedPreferences(KeyboardPreferences.FILE, Context.MODE_PRIVATE)
             .getString("translate_target", currentTarget) ?: currentTarget
-        isArabic = prefs.appLanguage == "ar" || (prefs.appLanguage == "system" &&
-            (resources.configuration.locales[0]?.language ?: "en").startsWith("ar"))
         body.layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
         setBackgroundColor(panelColor)
         keyboard.preferences = prefs.copy(keyHeight = if (heightMode) heightPreview else prefs.keyHeight)
@@ -567,9 +569,9 @@ private val specialColor get() = colors.special
         keyboard.harakatPopupVisible = harakatPopupOpen
         keyboard.shift = shift
         keyboard.enterLabel = enterLabel
-        keyboard.spaceLabel = lang.displayName
+        keyboard.spaceLabel = displayLanguageName(lang)
         val nextKeyboardLanguage = KeyboardLanguagePolicy.nextLanguage(lang.id, prefs.enabledKeyboardLanguages, prefs.availableKeyboardLanguages)
-        keyboard.nextSpaceLabel = Lang.values().firstOrNull { it.id == nextKeyboardLanguage }?.displayName.orEmpty()
+        keyboard.nextSpaceLabel = Lang.values().firstOrNull { it.id == nextKeyboardLanguage }?.let(::displayLanguageName).orEmpty()
         keyboard.languageSwitchEnabled = prefs.enabledKeyboardLanguages.size > 1
         updateTranslationBar()
         renderToolbar()
@@ -914,6 +916,8 @@ private val specialColor get() = colors.special
 
     private fun label(ar: String, en: String) = if (isArabic) ar else en
 
+    private fun displayLanguageName(language: Lang): String = language.displayNameFor(if (isArabic) "ar" else "en")
+
     private fun updateTranslationBar() {
         suppressTranslationSelectionEvents = true
         if (translationInput.text.toString() != translationDraft) {
@@ -943,7 +947,10 @@ private val specialColor get() = colors.special
             selectedPanel = selectedPanel,
             googleSearchMode = googleSearchMode,
             toolbarOrder = lastPrefs.toolbarOrder.toList(),
-            appLanguage = lastPrefs.appLanguage,
+            appLanguage = AppLanguageResolver.resolve(
+                lastPrefs.appLanguage,
+                resources.configuration.locales[0]?.language ?: Locale.getDefault().language,
+            ),
             isArabic = isArabic,
             theme = lastPrefs.theme,
             micListening = micListening,
@@ -1127,36 +1134,32 @@ private val specialColor get() = colors.special
         val textViews = mutableListOf<TextView>()
         repeat(3) { index ->
             if (index > 0) {
-                middle.addView(View(context).apply { setBackgroundColor(withAlpha(textColor, 48)) }, LayoutParams(dp(1), dp(24)))
+                middle.addView(View(context).apply { setBackgroundColor(withAlpha(textColor, 48)) }, LayoutParams(dp(1), dp(18)))
             }
             val suggestion = TextView(context)
             bindExpandedSuggestionView(suggestion, middleSuggestions.getOrNull(index).orEmpty())
             textViews += suggestion
-            if (index == 2) {
-                val slot = FrameLayout(context)
-                slot.addView(suggestion, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-                val more = TextView(context).apply {
-                    text = "→"
-                    textSize = 10f
-                    gravity = Gravity.CENTER
-                    setTextColor(accent)
-                    includeFontPadding = false
-                    contentDescription = label("اقتراحات صينية إضافية", "More Chinese suggestions")
-                    isClickable = true
-                    isFocusable = true
-                    background = ColorDrawable(Color.TRANSPARENT)
-                    visibility = if (keyboardLayout.id == Lang.ZH.id && chineseSuggestionsHasMore) View.VISIBLE else View.GONE
-                    setOnClickListener { listener.onUiAction("expand_chinese_suggestions") }
-                }
-                expandedSuggestionMoreArrow = more
-                slot.addView(more, FrameLayout.LayoutParams(dp(15), LayoutParams.MATCH_PARENT, Gravity.RIGHT or Gravity.CENTER_VERTICAL))
-                middle.addView(slot, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
-            } else {
-                middle.addView(suggestion, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
-            }
+            middle.addView(suggestion, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
         }
         expandedSuggestionViews = textViews
-        toolbar.addView(middle, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f).apply { setMargins(dp(2), 0, dp(2), 0) })
+        toolbar.addView(middle, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f).apply { setMargins(dp(1), 0, dp(1), 0) })
+
+        val more = TextView(context).apply {
+            text = "→"
+            textSize = 22f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            includeFontPadding = false
+            contentDescription = label("اقتراحات صينية إضافية", "More Chinese suggestions")
+            isClickable = true
+            isFocusable = true
+            background = oval(accent)
+            visibility = if (keyboardLayout.id == Lang.ZH.id && chineseSuggestionsHasMore) View.VISIBLE else View.GONE
+            setOnClickListener { listener.onUiAction("expand_chinese_suggestions") }
+        }
+        expandedSuggestionMoreArrow = more
+        toolbar.addView(more, LayoutParams(dp(36), dp(36)).apply { setMargins(dp(1), dp(7), dp(1), dp(7)) })
 
         val mic = FrameLayout(context).apply {
             contentDescription = label("الإملاء الصوتي", "Voice typing")
@@ -2032,7 +2035,11 @@ private val specialColor get() = colors.special
 
         panel.addView(settingsSectionHeading(label("إعدادات أخرى", "Other settings")), LayoutParams(LayoutParams.MATCH_PARENT, dp(34)))
         panel.addView(
-            settingCard(SettingCard("app_language", "▯", label("لغة التطبيق", "App language"), if (lastPrefs.appLanguage == "system") label("النظام", "System") else if (lastPrefs.appLanguage == "ar") "العربية" else "English")),
+            settingCard(SettingCard("app_language", "▯", label("لغة التطبيق", "App language"), when (lastPrefs.appLanguage) {
+                "system" -> label("النظام", "System")
+                "ar" -> label("العربية", "Arabic")
+                else -> label("الإنجليزية", "English")
+            })),
             LayoutParams(LayoutParams.MATCH_PARENT, dp(82)).apply { setMargins(dp(4), dp(4), dp(4), dp(4)) },
         )
         panel.addView(
@@ -2307,8 +2314,10 @@ private val specialColor get() = colors.special
     }
 
     private fun keyboardLanguagesEntryCard(): View {
-        val names = lastPrefs.enabledKeyboardLanguages.mapNotNull { id -> Lang.values().firstOrNull { it.id == id }?.displayName }
-        return settingCard(SettingCard("languages", "◎", label("لغات لوحة المفاتيح", "Keyboard languages"), names.joinToString("، ")))
+        val names = lastPrefs.enabledKeyboardLanguages.mapNotNull { id ->
+            Lang.values().firstOrNull { it.id == id }?.let(::displayLanguageName)
+        }
+        return settingCard(SettingCard("languages", "◎", label("لغات لوحة المفاتيح", "Keyboard languages"), names.joinToString(if (isArabic) "، " else ", ")))
     }
 
     private fun lettersSettingsPanel(panel: LinearLayout) {
@@ -2341,7 +2350,8 @@ private val specialColor get() = colors.special
             textSize = 12f
             setTextColor(mutedColor)
         }, LayoutParams(LayoutParams.MATCH_PARENT, dp(38)))
-        val defaultName = Lang.values().firstOrNull { it.id == lastPrefs.defaultLanguage }?.displayName ?: Lang.EN.displayName
+        val defaultName = Lang.values().firstOrNull { it.id == lastPrefs.defaultLanguage }?.let(::displayLanguageName)
+            ?: displayLanguageName(Lang.EN)
         panel.addView(
             settingCard(SettingCard("default_language", "◎", label("اللغة الافتراضية", "Default language"), defaultName)),
             LayoutParams(LayoutParams.MATCH_PARENT, dp(82)).apply { setMargins(dp(4), dp(3), dp(4), dp(6)) },
@@ -2411,6 +2421,7 @@ private val specialColor get() = colors.special
             languageIds.mapNotNull { id -> Lang.values().firstOrNull { it.id == id } }.forEach { language ->
                 val selected = language.id in enabledIds
                 val isDefault = language.id == lastPrefs.defaultLanguage
+                val localizedName = displayLanguageName(language)
                 val row = LinearLayout(context).apply {
                     orientation = HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
@@ -2433,8 +2444,8 @@ private val specialColor get() = colors.special
                 toggle = SettingsToggleView(
                     initialChecked = selected,
                     contentDescriptionText = label(
-                        "${if (selected) "إيقاف" else "تفعيل"} ${language.displayName}",
-                        "${if (selected) "Turn off" else "Enable"} ${language.displayName}",
+                        "${if (selected) "إيقاف" else "تفعيل"} $localizedName",
+                        "${if (selected) "Turn off" else "Enable"} $localizedName",
                     ),
                     onCheckedChange = { _ -> changeSelection() },
                 ).apply {
@@ -2443,7 +2454,7 @@ private val specialColor get() = colors.special
                 }
                 row.addView(toggle, LayoutParams(dp(68), dp(48)))
                 val suffix = if (isDefault) label(" · افتراضية", " · default") else ""
-                row.addView(title(language.displayName + suffix).apply {
+                row.addView(title(localizedName + suffix).apply {
                     textSize = 14f
                     gravity = Gravity.RIGHT or Gravity.CENTER_VERTICAL
                     textAlignment = View.TEXT_ALIGNMENT_GRAVITY
@@ -2722,9 +2733,13 @@ private val specialColor get() = colors.special
 
     private fun settingOptions(key: String): List<Pair<String, String>> = when (key) {
         "default_language" -> lastPrefs.enabledKeyboardLanguages.mapNotNull { id ->
-            Lang.values().firstOrNull { it.id == id }?.let { it.id to it.displayName }
+            Lang.values().firstOrNull { it.id == id }?.let { it.id to displayLanguageName(it) }
         }
-        "app_language" -> listOf("ar" to "العربية", "system" to label("النظام", "System"))
+        "app_language" -> listOf(
+            "ar" to label("العربية", "Arabic"),
+            "en" to label("الإنجليزية", "English"),
+            "system" to label("النظام", "System"),
+        )
         "font_size" -> listOf("16" to label("صغير", "Small"), "19" to label("متوسط", "Medium"), "22" to label("كبير", "Large"), "25" to label("كبير جداً", "Extra large"))
         "font_weight" -> listOf("300" to label("رفيع", "Thin"), "400" to label("عادي", "Regular"), "700" to label("عريض", "Bold"))
         "key_gap" -> listOf("2" to label("ضيق", "Tight"), "4" to label("متوسط", "Medium"), "8" to label("واسع", "Wide"))

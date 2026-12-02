@@ -14,8 +14,23 @@ class KeyboardPreferencesTest {
         assertEquals(300, defaults.fontWeight)
         assertTrue(defaults.sevenSuggestions)
         assertEquals(listOf(Lang.EN.id, Lang.AR.id), defaults.enabledKeyboardLanguages)
+        assertEquals("system", defaults.appLanguage)
         assertEquals(Lang.builtInLanguageIds, defaults.availableKeyboardLanguages)
         assertEquals(9, defaults.availableKeyboardLanguages.size)
+    }
+
+    @Test fun appUiLanguageFollowsAndroidUnlessTheUserChoosesAnOverride() {
+        assertEquals("ar", AppLanguageResolver.resolve("system", "ar-SA"))
+        assertEquals("en", AppLanguageResolver.resolve("system", "en-US"))
+        assertEquals("ar", AppLanguageResolver.resolve("ar", "en-US"))
+        assertEquals("en", AppLanguageResolver.resolve("en", "ar-SA"))
+    }
+
+    @Test fun keyboardLanguageNamesUseTheInterfaceLanguageNotTheirNativeNames() {
+        assertEquals("الصينية", Lang.ZH.displayNameFor("ar"))
+        assertEquals("Chinese", Lang.ZH.displayNameFor("en"))
+        assertEquals("Korean", Lang.KO.displayNameFor("en"))
+        assertEquals("اليابانية", Lang.JA.displayNameFor("ar"))
     }
 
     @Test fun addingQuranAndNewToolsPreservesAnExistingToolbarOrder() {

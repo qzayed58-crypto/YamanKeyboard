@@ -1,12 +1,67 @@
 package com.yaman.keyboard.ime
 
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.json.JSONObject
 
 class ChinesePinyinLearningDataTest {
+    @Test fun initialChineseDefaultsContainFourChoicesWithOnlyTheRequestedGreetingException() {
+        assertEquals(listOf("我", "你", "他", "你好"), ChinesePinyinLearningData.INITIAL_SUGGESTIONS)
+    }
+
+    @Test fun pluralSuffixIsOnlyDefaultAfterItsThreePronounContexts() {
+        val expected = listOf("们", "很", "是", "不", "没", "爱", "去")
+        listOf("我", "你", "他").forEach { context ->
+            assertEquals(expected, ChinesePinyinLearningData.defaultSuggestionsForContext(context))
+        }
+        assertFalse(ChinesePinyinLearningData.defaultSuggestionsForContext("你好").contains("们"))
+        val learning = ChinesePinyinLearningData()
+        assertTrue(learning.suggestionsForContext("我").containsAll(listOf("爱", "去")))
+        assertEquals(0, JSONObject(learning.serialize()).getJSONObject("contexts").length())
+        assertTrue(learning.rememberContextChoice("我", "们"))
+        assertFalse(learning.rememberContextChoice("你好", "们"))
+    }
+
+    @Test fun contextChoicesReplaceFallbacksGraduallyAndStaySeparateByContext() {
+        val learning = ChinesePinyinLearningData()
+        assertTrue(learning.rememberContextChoice("我", "不"))
+        assertEquals(listOf("不", "们", "很", "是", "没", "爱", "去"), learning.suggestionsForContext("我"))
+        assertEquals(ChinesePinyinLearningData.defaultSuggestionsForContext("你"), learning.suggestionsForContext("你"))
+        assertTrue(learning.rememberContextChoice("我", "很"))
+        assertEquals(listOf("很", "不", "们", "是", "没", "爱", "去"), learning.suggestionsForContext("我"))
+        assertTrue(learning.rememberContextChoice("好", "甲"))
+        assertEquals("甲", learning.suggestionsForContext("好").first())
+        assertEquals("们", learning.suggestionsForContext("你").first())
+    }
+
+    @Test fun contextLearningAcceptsOnlyTheLastSingleHanziKey() {
+        val learning = ChinesePinyinLearningData()
+        assertFalse(learning.rememberContextChoice("你好", "甲"))
+        assertEquals(ChinesePinyinLearningData.defaultSuggestionsForContext("你好"), learning.suggestionsForContext("你好"))
+        assertTrue(learning.rememberContextChoice("好", "甲"))
+        assertEquals("甲", learning.suggestionsForContext("好").first())
+
+        val malformedContext = JSONObject().put(
+            "contexts",
+            JSONObject().put("你好", JSONObject().put("甲", 1)),
+        )
+        assertTrue(learning.load(malformedContext.toString()))
+        assertFalse(JSONObject(learning.serialize()).getJSONObject("contexts").has("你好"))
+    }
+
+    @Test fun contextHistoryKeepsTheLatestSevenAndSurvivesLocalSerialization() {
+        val learning = ChinesePinyinLearningData()
+        val selected = listOf("甲", "乙", "丙", "丁", "戊", "己", "庚", "辛")
+        selected.forEach { assertTrue(learning.rememberContextChoice("好", it)) }
+        assertEquals(selected.takeLast(7).asReversed(), learning.suggestionsForContext("好"))
+
+        val restored = ChinesePinyinLearningData()
+        assertFalse(restored.load(learning.serialize()))
+        assertEquals(selected.takeLast(7).asReversed(), restored.suggestionsForContext("好"))
+    }
+
     @Test fun selectedSingleHanziChoicesAreRememberedByPinyinAndPromotedLocally() {
         val learning = ChinesePinyinLearningData()
 
@@ -66,6 +121,7 @@ class ChinesePinyinLearningDataTest {
     @Test fun clearingLocalLearningCreatesATombstoneThatSurvivesSerialization() {
         val learning = ChinesePinyinLearningData()
         learning.rememberChoice("ma", "马")
+        learning.rememberContextChoice("我", "们")
         learning.clear()
 
         val serialized = learning.serialize()
@@ -73,6 +129,7 @@ class ChinesePinyinLearningDataTest {
         val restored = ChinesePinyinLearningData()
         assertFalse(restored.load(serialized))
         assertTrue(restored.wordsFor("ma").isEmpty())
+        assertEquals(ChinesePinyinLearningData.defaultSuggestionsForContext("我"), restored.suggestionsForContext("我"))
     }
 
     @Test fun malformedCountsAreRejectedAndRecentChoicesWinWhenStorageIsCapped() {

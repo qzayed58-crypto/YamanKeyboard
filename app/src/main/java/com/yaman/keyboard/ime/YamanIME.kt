@@ -184,6 +184,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private val suggestionAttemptSuppression = SuggestionAttemptSuppressionState()
     private val chinesePinyinLearning = ChinesePinyinLearningData()
     private var pendingChinesePinyinSelection: ChinesePinyinSelection? = null
+    private var pendingChineseContext: String? = null
     private var chineseSuggestionPage = 0
     private var chineseSuggestionQuery: String? = null
     private var chineseSuggestionHasMore = false
@@ -250,6 +251,10 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private var suggestionEngineLoadFailures = 0
     private var skipNextCompletedWordAfterShortcut = false
     private val prefs get() = KeyboardPreferences.read(this)
+    private val uiLanguage get() = AppLanguageResolver.resolve(
+        prefs.appLanguage,
+        resources.configuration.locales[0]?.language ?: Locale.getDefault().language,
+    )
     private val localPrefs by lazy { getSharedPreferences(KeyboardPreferences.FILE, Context.MODE_PRIVATE) }
     private val groqVoiceApiKeyStore by lazy { VoiceTranscriptionApiKeyStore(this, VoiceTranscriptionApiKeyProvider.GROQ) }
 
@@ -450,6 +455,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         val keepAiPanel = activePanel == "ai" && restarting && activeEditorIdentity == editorIdentity
         if (!restarting || activeEditorIdentity != editorIdentity) {
             pendingChinesePinyinSelection = null
+            pendingChineseContext = null
             resetChineseSuggestionPaging()
             resetJapaneseComposition()
             resetJapaneseTranslationComposition()
@@ -659,6 +665,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                     finishJapaneseTranslationComposition()
                     lang = Lang.fromId(KeyboardLanguagePolicy.nextLanguage(lang.id, prefs.enabledKeyboardLanguages, prefs.availableKeyboardLanguages))
                     pendingChinesePinyinSelection = null
+                    pendingChineseContext = null
                     resetJapaneseComposition()
                     resetJapaneseTranslationComposition()
                     resetKoreanComposition()
@@ -747,7 +754,10 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 if (CommaSpacingPolicy.shouldInsertTrailingSpace(t, ic.getTextAfterCursor(1, 0))) {
                     ic.commitText(" ", 1)
                 }
-                if (lang == Lang.ZH && boundary) pendingChinesePinyinSelection = null
+                if (lang == Lang.ZH && boundary) {
+                    pendingChinesePinyinSelection = null
+                    pendingChineseContext = null
+                }
                 if (lang == Lang.JA && boundary) resetJapaneseComposition()
                 if (lang == Lang.KO && boundary) resetKoreanComposition()
                 recordManualSuggestionKey(action, t)
@@ -761,6 +771,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 maskCompletedWordAfterSpace()
                 ic.commitText(" ", 1)
                 pendingChinesePinyinSelection = null
+                pendingChineseContext = null
                 resetKoreanComposition()
                 recordManualSuggestionKey(action, " ")
                 autoCap()
@@ -785,9 +796,12 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
                 if (lang == Lang.ZH) {
                     val remaining = suggestionTextBeforeCursor(ic)
-                    val pending = pendingChinesePinyinSelection
-                    if (pending != null && suggestionPrefix(remaining, Lang.ZH).isEmpty() && !remaining.endsWith(pending.character)) {
+                    val pendingContext = pendingChineseContext
+                    if (pendingContext != null && suggestionPrefix(remaining, Lang.ZH).isEmpty() &&
+                        !remaining.endsWith(pendingContext)
+                    ) {
                         pendingChinesePinyinSelection = null
+                        pendingChineseContext = null
                     }
                 }
             }
@@ -799,6 +813,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 resetKoreanComposition()
                 handleEnter()
                 pendingChinesePinyinSelection = null
+                pendingChineseContext = null
                 clipboardSuggestionState.onSent()
                 autoCap()
             }
@@ -825,6 +840,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 resetKoreanTranslationComposition()
                 lang = Lang.fromId(KeyboardLanguagePolicy.nextLanguage(lang.id, prefs.enabledKeyboardLanguages, prefs.availableKeyboardLanguages))
                 pendingChinesePinyinSelection = null
+                pendingChineseContext = null
                 symbols = false; symbolPage = 0; symbolShifted = false; shift = ShiftState.OFF
                 autoCap()
             }
@@ -1254,7 +1270,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private fun startAiRequest(prompt: String, style: AiAnswerStyle, targetWordCount: Int?) {
         val cleanPrompt = prompt.trim()
         if (cleanPrompt.isBlank()) {
-            aiAnswerStatus = if (prefs.appLanguage == "ar") "اكتب طلبًا أولًا." else "Enter a request first."
+            aiAnswerStatus = if (uiLanguage == "ar") "اكتب طلبًا أولًا." else "Enter a request first."
             return
         }
         learnAiPromptDraft(cleanPrompt, includeFinalWord = true)
@@ -1264,7 +1280,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         if (key.isNullOrBlank()) {
             aiAnswerText = ""
             aiSearchEntryPointHtml = ""
-            aiAnswerStatus = if (prefs.appLanguage == "ar") {
+            aiAnswerStatus = if (uiLanguage == "ar") {
                 "أضف مفتاح ${if (provider == AiAnswerProvider.GROQ) "Groq" else "Gemini"} واختره من إعدادات الذكاء الاصطناعي أولًا."
             } else {
                 "Add and select a ${if (provider == AiAnswerProvider.GROQ) "Groq" else "Gemini"} key in AI Settings first."
@@ -1280,7 +1296,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         aiLastPrompt = cleanPrompt
         aiAnswerText = ""
         aiSearchEntryPointHtml = ""
-        aiAnswerStatus = if (prefs.appLanguage == "ar") "جارٍ إنشاء الإجابة…" else "Generating answer…"
+        aiAnswerStatus = if (uiLanguage == "ar") "جارٍ إنشاء الإجابة…" else "Generating answer…"
         aiRequestInFlight = true
         aiAnswerStyle = style
         aiTargetWordCount = targetWordCount?.takeIf { it in AI_WORD_LIMITS }
@@ -1300,7 +1316,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                     aiSearchEntryPointHtml = entryPoint
                     aiAnswerStatus = if (provider == AiAnswerProvider.GEMINI_SEARCH && searchQueryCount > 0) {
                         val totalQueries = aiGroundingUsageStore.usage().second
-                        if (prefs.appLanguage == "ar") "بحث Google: $searchQueryCount استعلامات في هذا الرد، $totalQueries اليوم." else "Google Search: $searchQueryCount queries in this answer, $totalQueries today."
+                        if (uiLanguage == "ar") "بحث Google: $searchQueryCount استعلامات في هذا الرد، $totalQueries اليوم." else "Google Search: $searchQueryCount queries in this answer, $totalQueries today."
                     } else ""
                 } else {
                     aiAnswerText = ""
@@ -1330,7 +1346,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         groundedGeminiAiClient?.cancel()
         groqAiClient?.cancel()
         aiRequestInFlight = false
-        if (aiAnswerStatus == (if (prefs.appLanguage == "ar") "جارٍ إنشاء الإجابة…" else "Generating answer…")) {
+        if (aiAnswerStatus == (if (uiLanguage == "ar") "جارٍ إنشاء الإجابة…" else "Generating answer…")) {
             aiAnswerStatus = ""
         }
     }
@@ -1343,27 +1359,27 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
 
     private fun ensureGroqAiClient(): GroqAiClient = groqAiClient ?: GroqAiClient().also { groqAiClient = it }
 
-    private fun groundingLimitMessage(): String = if (prefs.appLanguage == "ar") {
+    private fun groundingLimitMessage(): String = if (uiLanguage == "ar") {
         "اكتملت حصة البحث المجاني لهذا التطبيق اليوم (500 طلب مؤرّض). لا يوجد تحويل مدفوع؛ أعد المحاولة بعد تجدد الحصة."
     } else {
         "This app reached its free Google Search limit for today (500 grounded prompts). No paid fallback; try again after the quota resets."
     }
 
     private fun aiErrorText(error: String, provider: AiAnswerProvider): String = when (error) {
-        "missing_api_key" -> if (prefs.appLanguage == "ar") "أضف مفتاح ${provider.displayName} واختره." else "Add and select a ${provider.displayName} key."
-        "empty_prompt" -> if (prefs.appLanguage == "ar") "اكتب طلبًا أولًا." else "Enter a request first."
-        "prompt_too_long" -> if (prefs.appLanguage == "ar") "الطلب طويل جدًا؛ اختصره وحاول مجددًا." else "Request is too long; shorten it and try again."
-        "invalid_word_limit" -> if (prefs.appLanguage == "ar") "اختر عدد كلمات صالحًا." else "Choose a valid word count."
-        "api_access_denied" -> if (prefs.appLanguage == "ar") "رفض ${provider.displayName} المفتاح أو صلاحية الوصول." else "${provider.displayName} rejected the key or its access."
-        "model_unavailable" -> if (prefs.appLanguage == "ar") "النموذج غير متاح لهذا المفتاح." else "This model is unavailable for the selected key."
-        "request_timeout" -> if (prefs.appLanguage == "ar") "انتهت مهلة الطلب؛ حاول مجددًا." else "The request timed out; try again."
+        "missing_api_key" -> if (uiLanguage == "ar") "أضف مفتاح ${provider.displayName} واختره." else "Add and select a ${provider.displayName} key."
+        "empty_prompt" -> if (uiLanguage == "ar") "اكتب طلبًا أولًا." else "Enter a request first."
+        "prompt_too_long" -> if (uiLanguage == "ar") "الطلب طويل جدًا؛ اختصره وحاول مجددًا." else "Request is too long; shorten it and try again."
+        "invalid_word_limit" -> if (uiLanguage == "ar") "اختر عدد كلمات صالحًا." else "Choose a valid word count."
+        "api_access_denied" -> if (uiLanguage == "ar") "رفض ${provider.displayName} المفتاح أو صلاحية الوصول." else "${provider.displayName} rejected the key or its access."
+        "model_unavailable" -> if (uiLanguage == "ar") "النموذج غير متاح لهذا المفتاح." else "This model is unavailable for the selected key."
+        "request_timeout" -> if (uiLanguage == "ar") "انتهت مهلة الطلب؛ حاول مجددًا." else "The request timed out; try again."
         "quota_exhausted" -> if (provider == AiAnswerProvider.GEMINI_SEARCH) {
-            if (prefs.appLanguage == "ar") "أبلغ Google عن بلوغ حصة/حد سرعة البحث لهذا المفتاح؛ أوقفنا هذا الخيار اليوم دون تحويل مدفوع." else "Google reported a Search quota/rate limit for this key; this option is stopped for today with no paid fallback."
-        } else if (prefs.appLanguage == "ar") "وصلت إلى حد الاستخدام المتاح لهذا المفتاح." else "This key has reached its available usage limit."
-        "service_unavailable" -> if (prefs.appLanguage == "ar") "خدمة ${provider.displayName} غير متاحة مؤقتًا." else "${provider.displayName} is temporarily unavailable."
-        "network_unavailable" -> if (prefs.appLanguage == "ar") "تعذّر الاتصال بالإنترنت." else "Could not connect to the internet."
-        "empty_response" -> if (prefs.appLanguage == "ar") "لم تصل إجابة؛ أعد المحاولة." else "No answer was returned; try again."
-        else -> if (prefs.appLanguage == "ar") "تعذّر إنشاء الإجابة. تحقق من المفتاح والاتصال." else "Could not generate an answer. Check the key and connection."
+            if (uiLanguage == "ar") "أبلغ Google عن بلوغ حصة/حد سرعة البحث لهذا المفتاح؛ أوقفنا هذا الخيار اليوم دون تحويل مدفوع." else "Google reported a Search quota/rate limit for this key; this option is stopped for today with no paid fallback."
+        } else if (uiLanguage == "ar") "وصلت إلى حد الاستخدام المتاح لهذا المفتاح." else "This key has reached its available usage limit."
+        "service_unavailable" -> if (uiLanguage == "ar") "خدمة ${provider.displayName} غير متاحة مؤقتًا." else "${provider.displayName} is temporarily unavailable."
+        "network_unavailable" -> if (uiLanguage == "ar") "تعذّر الاتصال بالإنترنت." else "Could not connect to the internet."
+        "empty_response" -> if (uiLanguage == "ar") "لم تصل إجابة؛ أعد المحاولة." else "No answer was returned; try again."
+        else -> if (uiLanguage == "ar") "تعذّر إنشاء الإجابة. تحقق من المفتاح والاتصال." else "Could not generate an answer. Check the key and connection."
     }
 
     private fun handleGoogleSearchKey(action: KeyAction) {
@@ -1572,9 +1588,9 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 val saved = runCatching { aiKeyStore(targetProvider).addKey(enteredKey) }
                 reloadAiApiKeySummaries()
                 if (saved.isSuccess) {
-                    aiApiKeyStatus = if (prefs.appLanguage == "ar") "تم حفظ المفتاح واختياره محليًا. لم يُرسل طلب تحقق." else "Key saved and selected on this device. No validation request was sent."
+                    aiApiKeyStatus = if (uiLanguage == "ar") "تم حفظ المفتاح واختياره محليًا. لم يُرسل طلب تحقق." else "Key saved and selected on this device. No validation request was sent."
                 } else {
-                    aiApiKeyStatus = if (prefs.appLanguage == "ar") "تعذّر حفظ المفتاح المحمي." else "Could not save the protected key."
+                    aiApiKeyStatus = if (uiLanguage == "ar") "تعذّر حفظ المفتاح المحمي." else "Could not save the protected key."
                 }
                 updateAiApiKeySettingsView()
             }
@@ -1585,9 +1601,9 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 val selected = runCatching { aiKeyStore(targetProvider).select(keyId) }.getOrDefault(false)
                 reloadAiApiKeySummaries()
                 aiApiKeyStatus = if (selected) {
-                    if (prefs.appLanguage == "ar") "تم اختيار المفتاح النشط." else "Active key selected."
+                    if (uiLanguage == "ar") "تم اختيار المفتاح النشط." else "Active key selected."
                 } else {
-                    if (prefs.appLanguage == "ar") "تعذّر اختيار المفتاح." else "Could not select that key."
+                    if (uiLanguage == "ar") "تعذّر اختيار المفتاح." else "Could not select that key."
                 }
                 updateAiApiKeySettingsView()
             }
@@ -1598,9 +1614,9 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 val deleted = runCatching { aiKeyStore(targetProvider).delete(keyId) }.getOrDefault(false)
                 reloadAiApiKeySummaries()
                 aiApiKeyStatus = if (deleted) {
-                    if (prefs.appLanguage == "ar") "تم حذف المفتاح." else "Key deleted."
+                    if (uiLanguage == "ar") "تم حذف المفتاح." else "Key deleted."
                 } else {
-                    if (prefs.appLanguage == "ar") "تعذّر حذف المفتاح." else "Could not delete that key."
+                    if (uiLanguage == "ar") "تعذّر حذف المفتاح." else "Could not delete that key."
                 }
                 val sameActiveStore = (targetProvider == AiAnswerProvider.GROQ) == (selectedAiProvider() == AiAnswerProvider.GROQ)
                 if (deleted && sameActiveStore && cachedAiApiKeySummaries.none { it.selected }) cancelAiRequest()
@@ -1643,7 +1659,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 val provider = TranslationApiProvider.fromStored(value)
                 cancelTranslation()
                 localPrefs.edit().putString(TranslationApiProvider.PREFERENCE_KEY, provider.storedValue).apply()
-                translationApiKeyStatus = if (prefs.appLanguage == "ar") {
+                translationApiKeyStatus = if (uiLanguage == "ar") {
                     "تم اختيار ${provider.displayName}. لن تُرسل الطلبات إلى المزوّد الآخر."
                 } else {
                     "${provider.displayName} selected. Requests will not be sent to the other provider."
@@ -1655,9 +1671,9 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 val provider = if (parts.size == 2) TranslationApiProvider.fromStored(parts[0]) else selectedTranslationApiProvider()
                 val enteredKey = (if (parts.size == 2) parts[1] else parts[0]).trim()
                 if (enteredKey.isEmpty()) {
-                    translationApiKeyStatus = if (prefs.appLanguage == "ar") "أدخل مفتاح API أولاً." else "Enter an API key first."
+                    translationApiKeyStatus = if (uiLanguage == "ar") "أدخل مفتاح API أولاً." else "Enter an API key first."
                 } else {
-                    translationApiKeyStatus = if (prefs.appLanguage == "ar") "جارٍ التحقق من المفتاح…" else "Validating key…"
+                    translationApiKeyStatus = if (uiLanguage == "ar") "جارٍ التحقق من المفتاح…" else "Validating key…"
                     val managerGeneration = translationKeyManagerGeneration
                     val validate: ((Boolean, String?) -> Unit) -> Unit = { callback ->
                         when (provider) {
@@ -1671,7 +1687,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                             if (valid) {
                                 runCatching { translationKeyStore(provider).addVerifiedKey(enteredKey) }
                                     .onSuccess {
-                                        translationApiKeyStatus = if (prefs.appLanguage == "ar") {
+                                        translationApiKeyStatus = if (uiLanguage == "ar") {
                                             "تم التحقق من مفتاح ${provider.displayName} واختياره."
                                         } else {
                                             "${provider.displayName} key validated and selected."
@@ -1679,7 +1695,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                                         reloadTranslationApiKeySummaries()
                                     }
                                     .onFailure {
-                                        translationApiKeyStatus = if (prefs.appLanguage == "ar") "تعذّر حفظ المفتاح المحمي." else "Could not save the protected key."
+                                        translationApiKeyStatus = if (uiLanguage == "ar") "تعذّر حفظ المفتاح المحمي." else "Could not save the protected key."
                                     }
                             } else {
                                 translationApiKeyStatus = translationApiKeyErrorText(error ?: "validation_failed")
@@ -1696,9 +1712,9 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 val selected = runCatching { translationKeyStore(provider).select(id) }.getOrDefault(false)
                 if (selected) reloadTranslationApiKeySummaries()
                 translationApiKeyStatus = if (selected) {
-                    if (prefs.appLanguage == "ar") "تم اختيار المفتاح." else "Key selected."
+                    if (uiLanguage == "ar") "تم اختيار المفتاح." else "Key selected."
                 } else {
-                    if (prefs.appLanguage == "ar") "تعذّر اختيار المفتاح." else "Could not select that key."
+                    if (uiLanguage == "ar") "تعذّر اختيار المفتاح." else "Could not select that key."
                 }
             }
             "translation_key_delete" -> {
@@ -1708,9 +1724,9 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 val deleted = runCatching { translationKeyStore(provider).delete(id) }.getOrDefault(false)
                 if (deleted) reloadTranslationApiKeySummaries()
                 translationApiKeyStatus = if (deleted) {
-                    if (prefs.appLanguage == "ar") "تم حذف المفتاح." else "Key deleted."
+                    if (uiLanguage == "ar") "تم حذف المفتاح." else "Key deleted."
                 } else {
-                    if (prefs.appLanguage == "ar") "تعذّر حذف المفتاح." else "Could not delete that key."
+                    if (uiLanguage == "ar") "تعذّر حذف المفتاح." else "Could not delete that key."
                 }
             }
             "key_long_press" -> performConfiguredLongPress(value)
@@ -1887,7 +1903,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             }
             "calculator_error" -> Toast.makeText(
                 this,
-                if (prefs.appLanguage == "ar") "أكمل العملية الحسابية أولاً." else "Complete the calculation first.",
+                if (uiLanguage == "ar") "أكمل العملية الحسابية أولاً." else "Complete the calculation first.",
                 Toast.LENGTH_SHORT,
             ).show()
             "dictate_translation" -> toggleDictation(TARGET_TRANSLATION)
@@ -1968,6 +1984,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             resetKoreanComposition()
             resetKoreanTranslationComposition()
             pendingChinesePinyinSelection = null
+            pendingChineseContext = null
             lang = Lang.fromId(prefs.defaultLanguage)
             symbols = false
             shift = ShiftState.OFF
@@ -1979,7 +1996,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     }
 
     private fun enterLabel(): String = if (googleSearchUiActive) {
-        if (prefs.appLanguage == "ar") "بحث" else "Search"
+        if (uiLanguage == "ar") "بحث" else "Search"
     } else EnterButtonPolicy.label(
         translationPanelOpen = activePanel == "translate",
         inputLanguage = EnterButtonPolicy.translationSourceLanguage(translationDraft, lang),
@@ -2176,11 +2193,11 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         val contextWords = suggestionContextWords(context, lang)
         val activePrefixes = activeDialectPrefixes(contextWords, acceptedArabicSuggestionTrail, acceptedArabicPhrasePrefixes)
         if (acceptedArabicPhrasePrefixes.isNotEmpty() && activePrefixes.isEmpty()) clearAcceptedDialectSuggestions()
-        val chineseContinuation = if (lang == Lang.ZH && activePanel == null && prefix.isEmpty()) {
-            pendingChinesePinyinSelection?.takeIf { safeBefore.endsWith(it.character) }
+        val chineseContext = if (lang == Lang.ZH && activePanel == null && prefix.isEmpty()) {
+            pendingChineseContext?.takeIf { safeBefore.endsWith(it) }
         } else null
         val initialSuggestionsRow = hasInputText?.not() ?: (
-            prefix.isEmpty() && contextWords.isEmpty() && chineseContinuation == null
+            prefix.isEmpty() && contextWords.isEmpty() && chineseContext == null
         )
         val limit = if (lang == Lang.ZH && activePanel == null) 7 else
             maxSuggestions ?: if (initialSuggestionsRow) 4 else if (prefs.sevenSuggestions) 7 else defaultSuggestionCount(lang)
@@ -2190,23 +2207,21 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 engine?.japaneseReadingMatches(candidate, typedPrefix) == true
             }
         } else null
+        if (lang == Lang.ZH && activePanel == null && chineseContext != null) {
+            return if (prefs.learnWords) {
+                chinesePinyinLearning.suggestionsForContext(chineseContext, maxSuggestions = limit)
+            } else {
+                ChinesePinyinLearningData.defaultSuggestionsForContext(chineseContext).take(limit)
+            }
+        }
+        if (lang == Lang.ZH && activePanel == null && initialSuggestionsRow && prefix.isEmpty()) {
+            return ChinesePinyinLearningData.INITIAL_SUGGESTIONS.take(4)
+        }
         if (engine == null) return emptyList()
         val suppressed = suggestionSuppression.hiddenCandidates() + suggestionAttemptSuppression.suppressedCandidates(
             lang, prefix, japaneseReadingMatcher,
         )
         val suppressedIdentities = suppressed.mapTo(hashSetOf()) { suggestionIdentityKey(it, lang) }
-        if (chineseContinuation != null) {
-            val candidates = exclusionPolicy.filterSuggestions(engine.suggestChineseFollowing(
-                firstCharacter = chineseContinuation.character,
-                firstSyllable = chineseContinuation.syllable,
-                learned = if (prefs.learnWords) learnedWords else emptyMap(),
-                maxSuggestions = limit,
-                suppressedCandidates = suppressed,
-                personalWords = if (prefs.learnWords) chinesePinyinLearning.wordsFor(chineseContinuation.inputKey) else emptyList(),
-                preferredNext = if (prefs.learnWords) chinesePinyinLearning.preferredNextSyllable(chineseContinuation.inputKey) else null,
-            ))
-            return candidates
-        }
         val personalChineseWords = if (prefs.learnWords && lang == Lang.ZH && activePanel != "ai") {
             chinesePinyinLearning.wordsFor(prefix)
         } else emptyList()
@@ -2380,6 +2395,10 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             val contextBeforePinyin = if (prefix.isEmpty()) before else before.dropLast(prefix.length)
             pendingChinesePinyinSelection?.takeIf { contextBeforePinyin.trimEnd().endsWith(it.character) }
         } else null
+        val contextBeforePinyin = if (prefix.isEmpty()) before else before.dropLast(prefix.length)
+        val activeChineseContext = if (lang == Lang.ZH && activePanel == null) {
+            pendingChineseContext?.takeIf { contextBeforePinyin.trimEnd().endsWith(it) }
+        } else null
         val preferredNext = activeChineseContinuation?.takeIf { prefix.isEmpty() && prefs.learnWords }
             ?.let { chinesePinyinLearning.preferredNextSyllable(it.inputKey) }
         val isChineseContinuationWord = activeChineseContinuation != null && prefix.isEmpty() &&
@@ -2409,9 +2428,11 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 continuation = activeChineseContinuation,
                 preferredNext = preferredNext,
                 isContinuationWord = isChineseContinuationWord,
+                selectedContext = activeChineseContext,
             )
         } else {
             pendingChinesePinyinSelection = null
+            pendingChineseContext = null
         }
         noteAcceptedDialectSuggestion(word, exclusionPolicy.removeBlockedWords(plan.contextBefore))
         shift = ShiftState.OFF; autoCap(); activePanel = null
@@ -2423,6 +2444,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         continuation: ChinesePinyinSelection?,
         preferredNext: ChinesePinyinNextChoice?,
         isContinuationWord: Boolean,
+        selectedContext: String?,
     ) {
         val engine = suggestionEngineFor(Lang.ZH, prefs)
         val canLearn = prefs.learnWords && !isSensitiveInput()
@@ -2432,6 +2454,9 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         var changed = false
         if (canLearn) {
             if (pinyinInput.isNotBlank()) changed = chinesePinyinLearning.rememberChoice(pinyinInput, word) || changed
+            if (selectedContext != null && isSingleHanCharacter(word)) {
+                changed = chinesePinyinLearning.rememberContextChoice(selectedContext, word) || changed
+            }
 
             if (continuation != null) {
                 when {
@@ -2478,6 +2503,16 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             }
         }
         if (changed) persistChinesePinyinLearning()
+
+        val nextContextCharacter = when {
+            isSingleHanCharacter(word) -> word
+            word == "你好" -> chineseCharacterAt(word, 1)
+            else -> null
+        }
+        pendingChineseContext = if (nextContextCharacter != null &&
+            !SharedSuggestionPolicy.containsBlockedWord(word) &&
+            !ArabicWordExclusionPolicyProvider.current().isBlockedWord(word)
+        ) nextContextCharacter else null
 
         pendingChinesePinyinSelection = when {
             pinyinInput.isNotBlank() && isSingleHanCharacter(word) -> {
@@ -2934,7 +2969,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         val generation = translationGeneration
         val text = translationDraft.trim()
         if (text.isBlank()) {
-            translationStatus = if (prefs.appLanguage == "ar") "أدخل النص المراد ترجمته." else "Enter text to translate."
+            translationStatus = if (uiLanguage == "ar") "أدخل النص المراد ترجمته." else "Enter text to translate."
             refresh()
             return
         }
@@ -2949,7 +2984,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             ?.name ?: targetLanguage
         val selectedApiProvider = selectedTranslationApiProvider()
         val hasAcknowledgedFreeTier = localPrefs.getBoolean("translation_api_free_tier_ack_v1", false)
-        translationStatus = if (prefs.appLanguage == "ar") "جارٍ الترجمة…" else "Translating…"
+        translationStatus = if (uiLanguage == "ar") "جارٍ الترجمة…" else "Translating…"
         refresh()
 
         translationKeyLookupTask = try {
@@ -2958,7 +2993,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 mainHandler.post {
                     if (generation != translationGeneration || activePanel != "translate") return@post
                     if (selectedKey.isFailure) {
-                        translationStatus = if (prefs.appLanguage == "ar") {
+                        translationStatus = if (uiLanguage == "ar") {
                             "تعذّر فتح مخزن مفاتيح الترجمة."
                         } else {
                             "Could not open the protected translation-key store."
@@ -2973,7 +3008,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                         hasAcknowledgedGeminiFreeTier = hasAcknowledgedFreeTier,
                     )
                     if (provider == TranslationProvider.ACKNOWLEDGEMENT_REQUIRED) {
-                        translationStatus = if (prefs.appLanguage == "ar") {
+                        translationStatus = if (uiLanguage == "ar") {
                             "أكّد أن المشروع المرتبط على الخطة المجانية قبل استخدام المفتاح."
                         } else {
                             "Confirm that the linked project is on the Free tier before using this key."
@@ -2983,9 +3018,9 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                     }
                     translationStatus = when (provider) {
                         TranslationProvider.GEMINI_API, TranslationProvider.GROQ_API ->
-                            if (prefs.appLanguage == "ar") "جارٍ الترجمة…" else "Translating…"
+                            if (uiLanguage == "ar") "جارٍ الترجمة…" else "Translating…"
                         TranslationProvider.ACKNOWLEDGEMENT_REQUIRED -> return@post
-                        TranslationProvider.MYMEMORY -> if (prefs.appLanguage == "ar") "جارٍ تحديد اللغة…" else "Detecting language…"
+                        TranslationProvider.MYMEMORY -> if (uiLanguage == "ar") "جارٍ تحديد اللغة…" else "Detecting language…"
                     }
                     refresh()
                     startTranslationRequest(
@@ -3001,7 +3036,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 }
             }
         } catch (_: java.util.concurrent.RejectedExecutionException) {
-            translationStatus = if (prefs.appLanguage == "ar") "تعذّر بدء الترجمة. أعد المحاولة." else "Could not start translation. Please retry."
+            translationStatus = if (uiLanguage == "ar") "تعذّر بدء الترجمة. أعد المحاولة." else "Could not start translation. Please retry."
             refresh()
             null
         }
@@ -3135,7 +3170,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private fun applyTranslationToHost(text: String): Boolean {
         val ic = currentInputConnection
         if (ic == null) {
-            translationStatus = if (prefs.appLanguage == "ar") "افتح حقل كتابة أولاً." else "Open a text field first."
+            translationStatus = if (uiLanguage == "ar") "افتح حقل كتابة أولاً." else "Open a text field first."
             return false
         }
         val previous = lastTranslationOutput
@@ -3159,7 +3194,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         }
         suggestionSuppression.resetManualProgress()
         if (!ic.commitText(text, 1)) {
-            translationStatus = if (prefs.appLanguage == "ar") "تعذّر إدراج الترجمة." else "Could not insert translation."
+            translationStatus = if (uiLanguage == "ar") "تعذّر إدراج الترجمة." else "Could not insert translation."
             return false
         }
         lastTranslationOutput = text
@@ -3218,30 +3253,30 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     }
 
     private fun translationStatusText(state: String): String = when (state) {
-        "detecting" -> if (prefs.appLanguage == "ar") "جارٍ تحديد اللغة…" else "Detecting language…"
-        "translating" -> if (prefs.appLanguage == "ar") "جارٍ الترجمة…" else "Translating…"
+        "detecting" -> if (uiLanguage == "ar") "جارٍ تحديد اللغة…" else "Detecting language…"
+        "translating" -> if (uiLanguage == "ar") "جارٍ الترجمة…" else "Translating…"
         else -> state
     }
 
     private fun translationErrorText(error: String, apiProvider: TranslationApiProvider? = null): String = when (error) {
-        "unknown_source" -> if (prefs.appLanguage == "ar") "تعذّر تحديد لغة النص." else "Could not identify the text language."
-        "unsupported_target" -> if (prefs.appLanguage == "ar") "هذه اللغة غير مدعومة." else "This language is not supported."
-        "quota_exhausted" -> if (prefs.appLanguage == "ar") "تم بلوغ حد الاستخدام المتاح. توقفت الترجمة؛ أعد المحاولة بعد تجدد الحصة." else "The available quota was reached. Translation has stopped; try again after the quota resets."
-        "api_access_denied" -> if (prefs.appLanguage == "ar") "رفض ${apiProvider?.displayName ?: "المزوّد"} الطلب. تحقّق من صلاحية المفتاح وإعداداته." else "${apiProvider?.displayName ?: "The provider"} rejected the request. Check the selected key and access settings."
-        "model_unavailable" -> if (prefs.appLanguage == "ar") "النموذج المحدد غير متاح لهذا المفتاح. لم يتم التحويل إلى مزوّد آخر." else "The selected model is unavailable for this key. No other provider was used."
-        "service_unavailable" -> if (prefs.appLanguage == "ar") "خدمة ${apiProvider?.displayName ?: "الترجمة"} غير متاحة مؤقتًا." else "${apiProvider?.displayName ?: "The translation service"} is temporarily unavailable."
-        "request_timeout" -> if (prefs.appLanguage == "ar") "استغرق طلب الترجمة وقتًا أطول من المهلة المحددة. أعد المحاولة." else "The translation request timed out. Please try again."
-        "request_rejected" -> if (prefs.appLanguage == "ar") "تعذّر قبول طلب الترجمة." else "The translation request was rejected."
+        "unknown_source" -> if (uiLanguage == "ar") "تعذّر تحديد لغة النص." else "Could not identify the text language."
+        "unsupported_target" -> if (uiLanguage == "ar") "هذه اللغة غير مدعومة." else "This language is not supported."
+        "quota_exhausted" -> if (uiLanguage == "ar") "تم بلوغ حد الاستخدام المتاح. توقفت الترجمة؛ أعد المحاولة بعد تجدد الحصة." else "The available quota was reached. Translation has stopped; try again after the quota resets."
+        "api_access_denied" -> if (uiLanguage == "ar") "رفض ${apiProvider?.displayName ?: "المزوّد"} الطلب. تحقّق من صلاحية المفتاح وإعداداته." else "${apiProvider?.displayName ?: "The provider"} rejected the request. Check the selected key and access settings."
+        "model_unavailable" -> if (uiLanguage == "ar") "النموذج المحدد غير متاح لهذا المفتاح. لم يتم التحويل إلى مزوّد آخر." else "The selected model is unavailable for this key. No other provider was used."
+        "service_unavailable" -> if (uiLanguage == "ar") "خدمة ${apiProvider?.displayName ?: "الترجمة"} غير متاحة مؤقتًا." else "${apiProvider?.displayName ?: "The translation service"} is temporarily unavailable."
+        "request_timeout" -> if (uiLanguage == "ar") "استغرق طلب الترجمة وقتًا أطول من المهلة المحددة. أعد المحاولة." else "The translation request timed out. Please try again."
+        "request_rejected" -> if (uiLanguage == "ar") "تعذّر قبول طلب الترجمة." else "The translation request was rejected."
         "network_unavailable" -> ""
-        else -> if (prefs.appLanguage == "ar") "تعذّرت الترجمة. أعد المحاولة." else "Translation failed. Please retry."
+        else -> if (uiLanguage == "ar") "تعذّرت الترجمة. أعد المحاولة." else "Translation failed. Please retry."
     }
 
     private fun translationApiKeyErrorText(error: String): String = when (error) {
-        "invalid_key" -> if (prefs.appLanguage == "ar") "المفتاح غير صالح أو لا يملك صلاحية الوصول." else "The key is invalid or lacks access."
-        "model_unavailable" -> if (prefs.appLanguage == "ar") "النموذج المجاني المحدد غير متاح لهذا المفتاح." else "The selected free-tier model is unavailable for this key."
-        "quota_exhausted" -> if (prefs.appLanguage == "ar") "تم بلوغ حد الاستخدام. لم يُحفظ المفتاح." else "The usage quota was reached. The key was not saved."
-        "network_unavailable" -> if (prefs.appLanguage == "ar") "تعذّر الاتصال للتحقق من المفتاح." else "Could not connect to validate the key."
-        else -> if (prefs.appLanguage == "ar") "تعذّر التحقق من المفتاح." else "Could not validate the key."
+        "invalid_key" -> if (uiLanguage == "ar") "المفتاح غير صالح أو لا يملك صلاحية الوصول." else "The key is invalid or lacks access."
+        "model_unavailable" -> if (uiLanguage == "ar") "النموذج المجاني المحدد غير متاح لهذا المفتاح." else "The selected free-tier model is unavailable for this key."
+        "quota_exhausted" -> if (uiLanguage == "ar") "تم بلوغ حد الاستخدام. لم يُحفظ المفتاح." else "The usage quota was reached. The key was not saved."
+        "network_unavailable" -> if (uiLanguage == "ar") "تعذّر الاتصال للتحقق من المفتاح." else "Could not connect to validate the key."
+        else -> if (uiLanguage == "ar") "تعذّر التحقق من المفتاح." else "Could not validate the key."
     }
 
     private fun selectedVoiceProvider(): VoiceTranscriptionProvider =
@@ -3254,7 +3289,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         val groq = runCatching { groqVoiceApiKeyStore.summaries() }
         cachedGroqVoiceApiKeys = groq.getOrDefault(emptyList())
         if (groq.isFailure) {
-            voiceSettingsStatus = if (prefs.appLanguage == "ar") "تعذّر قراءة مخزن المفاتيح المشفّرة." else "Could not read the encrypted API-key store."
+            voiceSettingsStatus = if (uiLanguage == "ar") "تعذّر قراءة مخزن المفاتيح المشفّرة." else "Could not read the encrypted API-key store."
         }
     }
 
@@ -3270,14 +3305,14 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         val provider = VoiceTranscriptionProvider.values().firstOrNull { it.storedValue == value } ?: return
         val hasKey = voiceKeyStore(value)?.let { runCatching { it.selectedKey() }.getOrNull() != null } ?: false
         if (!VoiceTranscriptionProviderPolicy.canSelect(provider, hasKey)) {
-            voiceSettingsStatus = if (prefs.appLanguage == "ar") "أضف مفتاحًا واختره لهذا المزوّد أولًا." else "Add and select a key for this provider first."
+            voiceSettingsStatus = if (uiLanguage == "ar") "أضف مفتاحًا واختره لهذا المزوّد أولًا." else "Add and select a key for this provider first."
             updateVoiceSettingsPopup()
             return
         }
         localPrefs.edit().putString(VoiceTranscriptionProviderPolicy.PREFERENCE_KEY, provider.storedValue).apply()
         voiceSettingsStatus = when (provider) {
-            VoiceTranscriptionProvider.ANDROID -> if (prefs.appLanguage == "ar") "تم تفعيل الخيار الافتراضي فقط." else "Only the default provider is active."
-            VoiceTranscriptionProvider.GROQ -> if (prefs.appLanguage == "ar") "تم تفعيل Groq فقط. لا يوجد تبديل تلقائي للمفاتيح." else "Groq alone is active. API keys never rotate automatically."
+            VoiceTranscriptionProvider.ANDROID -> if (uiLanguage == "ar") "تم تفعيل الخيار الافتراضي فقط." else "Only the default provider is active."
+            VoiceTranscriptionProvider.GROQ -> if (uiLanguage == "ar") "تم تفعيل Groq فقط. لا يوجد تبديل تلقائي للمفاتيح." else "Groq alone is active. API keys never rotate automatically."
         }
         updateVoiceSettingsPopup()
     }
@@ -3285,16 +3320,16 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private fun addVoiceApiKey(provider: String, rawKey: String) {
         val store = voiceKeyStore(provider)
         if (store == null || rawKey.isBlank()) {
-            voiceSettingsStatus = if (prefs.appLanguage == "ar") "أدخل مفتاح API صالحًا." else "Enter a valid API key."
+            voiceSettingsStatus = if (uiLanguage == "ar") "أدخل مفتاح API صالحًا." else "Enter a valid API key."
             updateVoiceSettingsPopup()
             return
         }
         val result = runCatching { store.addKey(rawKey) }
         reloadVoiceApiKeySummaries()
         if (result.isSuccess) {
-            voiceSettingsStatus = if (prefs.appLanguage == "ar") "حُفظ المفتاح مشفّرًا محليًا فقط. اختره يدويًا؛ لم يُرسل طلب تحقق." else "Key saved encrypted on this device. Select it manually; no validation request was sent."
+            voiceSettingsStatus = if (uiLanguage == "ar") "حُفظ المفتاح مشفّرًا محليًا فقط. اختره يدويًا؛ لم يُرسل طلب تحقق." else "Key saved encrypted on this device. Select it manually; no validation request was sent."
         } else {
-            voiceSettingsStatus = if (prefs.appLanguage == "ar") "تعذّر حفظ المفتاح المشفّر." else "Could not save the encrypted key."
+            voiceSettingsStatus = if (uiLanguage == "ar") "تعذّر حفظ المفتاح المشفّر." else "Could not save the encrypted key."
         }
         updateVoiceSettingsPopup()
     }
@@ -3303,9 +3338,9 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         val selected = voiceKeyStore(provider)?.let { runCatching { it.select(id) }.getOrDefault(false) } ?: false
         reloadVoiceApiKeySummaries()
         voiceSettingsStatus = if (selected) {
-            if (prefs.appLanguage == "ar") "تم اختيار المفتاح يدويًا؛ لن تُدوّر المفاتيح تلقائيًا." else "Key selected manually; keys will not rotate automatically."
+            if (uiLanguage == "ar") "تم اختيار المفتاح يدويًا؛ لن تُدوّر المفاتيح تلقائيًا." else "Key selected manually; keys will not rotate automatically."
         } else {
-            if (prefs.appLanguage == "ar") "تعذّر اختيار المفتاح." else "Could not select that key."
+            if (uiLanguage == "ar") "تعذّر اختيار المفتاح." else "Could not select that key."
         }
         updateVoiceSettingsPopup()
     }
@@ -3314,16 +3349,16 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         val deleted = voiceKeyStore(provider)?.let { runCatching { it.delete(id) }.getOrDefault(false) } ?: false
         reloadVoiceApiKeySummaries()
         voiceSettingsStatus = if (deleted) {
-            if (prefs.appLanguage == "ar") "حُذف المفتاح. إذا كان المحدد، اختر مفتاحًا آخر يدويًا." else "Key deleted. If it was selected, choose another key manually."
+            if (uiLanguage == "ar") "حُذف المفتاح. إذا كان المحدد، اختر مفتاحًا آخر يدويًا." else "Key deleted. If it was selected, choose another key manually."
         } else {
-            if (prefs.appLanguage == "ar") "تعذّر حذف المفتاح." else "Could not delete that key."
+            if (uiLanguage == "ar") "تعذّر حذف المفتاح." else "Could not delete that key."
         }
         updateVoiceSettingsPopup()
     }
 
     private fun toggleDictation(target: String) {
         if (voiceTranscriptionInFlight) {
-            Toast.makeText(this, if (prefs.appLanguage == "ar") "انتظر انتهاء تفريغ التسجيل الحالي." else "Wait for the current transcription to finish.", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, if (uiLanguage == "ar") "انتظر انتهاء تفريغ التسجيل الحالي." else "Wait for the current transcription to finish.", Toast.LENGTH_SHORT).show()
             return
         }
         if (voiceAudioRecorder != null) {
@@ -3339,7 +3374,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             return
         }
         if (target != TARGET_AI && isSensitiveInput()) {
-            Toast.makeText(this, if (prefs.appLanguage == "ar") "الإملاء الصوتي متوقف في الحقول الحساسة." else "Voice typing is disabled for sensitive fields.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, if (uiLanguage == "ar") "الإملاء الصوتي متوقف في الحقول الحساسة." else "Voice typing is disabled for sensitive fields.", Toast.LENGTH_LONG).show()
             return
         }
         dictationTarget = target
@@ -3353,7 +3388,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 )
             }.onFailure {
                 permissionRequestInProgress = false
-                Toast.makeText(this, if (prefs.appLanguage == "ar") "تعذّر طلب إذن الميكروفون." else "Could not request microphone permission.", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, if (uiLanguage == "ar") "تعذّر طلب إذن الميكروفون." else "Could not request microphone permission.", Toast.LENGTH_LONG).show()
             }
             return
         }
@@ -3365,12 +3400,12 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
 
     private fun beginDictation() {
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
-            Toast.makeText(this, if (prefs.appLanguage == "ar") "لا تتوفر خدمة التعرف على الكلام." else "Speech recognition is unavailable.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, if (uiLanguage == "ar") "لا تتوفر خدمة التعرف على الكلام." else "Speech recognition is unavailable.", Toast.LENGTH_LONG).show()
             return
         }
         dictationActive = true
         if (dictationTarget == TARGET_TRANSLATION) {
-            translationStatus = if (prefs.appLanguage == "ar") "جارٍ الاستماع… اضغط الميكروفون للإيقاف." else "Listening… tap the microphone to stop."
+            translationStatus = if (uiLanguage == "ar") "جارٍ الاستماع… اضغط الميكروفون للإيقاف." else "Listening… tap the microphone to stop."
         }
         startSpeechSession()
         refresh()
@@ -3379,19 +3414,19 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private fun startSpaceSpeechToText() {
         if (spaceSpeechRecognizer != null) cancelSpaceSpeechToText()
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            Toast.makeText(this, if (prefs.appLanguage == "ar") "أعد تفعيل إذن الميكروفون من خصائص زر المسافة." else "Re-enable microphone permission in Space key properties.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, if (uiLanguage == "ar") "أعد تفعيل إذن الميكروفون من خصائص زر المسافة." else "Re-enable microphone permission in Space key properties.", Toast.LENGTH_LONG).show()
             return
         }
         if (isSensitiveInput()) {
-            Toast.makeText(this, if (prefs.appLanguage == "ar") "الإملاء الصوتي متوقف في الحقول الحساسة." else "Voice typing is disabled for sensitive fields.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, if (uiLanguage == "ar") "الإملاء الصوتي متوقف في الحقول الحساسة." else "Voice typing is disabled for sensitive fields.", Toast.LENGTH_LONG).show()
             return
         }
         if (dictationActive || voiceAudioRecorder != null || voiceTranscriptionInFlight) {
-            Toast.makeText(this, if (prefs.appLanguage == "ar") "أوقف الإملاء الصوتي الآخر أولاً." else "Stop the other voice-typing session first.", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, if (uiLanguage == "ar") "أوقف الإملاء الصوتي الآخر أولاً." else "Stop the other voice-typing session first.", Toast.LENGTH_SHORT).show()
             return
         }
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
-            Toast.makeText(this, if (prefs.appLanguage == "ar") "لا تتوفر خدمة التعرف على الكلام." else "Speech recognition is unavailable.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, if (uiLanguage == "ar") "لا تتوفر خدمة التعرف على الكلام." else "Speech recognition is unavailable.", Toast.LENGTH_LONG).show()
             return
         }
 
@@ -3425,7 +3460,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                     } else {
                         clearSpaceSpeechToText(cancelRecognition = false)
                         if (error != SpeechRecognizer.ERROR_NO_MATCH && error != SpeechRecognizer.ERROR_SPEECH_TIMEOUT && error != SpeechRecognizer.ERROR_CLIENT) {
-                            Toast.makeText(this@YamanIME, if (prefs.appLanguage == "ar") "تعذّر التعرّف على الكلام." else "Speech recognition failed.", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(this@YamanIME, if (uiLanguage == "ar") "تعذّر التعرّف على الكلام." else "Speech recognition failed.", Toast.LENGTH_SHORT).show()
                         }
                     }
                 }
@@ -3440,7 +3475,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             recognizer.startListening(request)
         } catch (_: Exception) {
             clearSpaceSpeechToText(cancelRecognition = true)
-            Toast.makeText(this, if (prefs.appLanguage == "ar") "تعذّر بدء الإملاء الصوتي." else "Could not start speech recognition.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, if (uiLanguage == "ar") "تعذّر بدء الإملاء الصوتي." else "Could not start speech recognition.", Toast.LENGTH_LONG).show()
         }
     }
 
@@ -3503,12 +3538,12 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
 
     private fun beginCloudDictation(provider: VoiceTranscriptionProvider, target: String) {
         if (!hasInternetConnection()) {
-            Toast.makeText(this, if (prefs.appLanguage == "ar") "يلزم اتصال بالإنترنت لهذا المزوّد." else "This provider requires an internet connection.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, if (uiLanguage == "ar") "يلزم اتصال بالإنترنت لهذا المزوّد." else "This provider requires an internet connection.", Toast.LENGTH_LONG).show()
             return
         }
         val key = voiceKeyStore(provider.storedValue)?.let { runCatching { it.selectedKey() }.getOrNull() }
         if (key.isNullOrBlank()) {
-            Toast.makeText(this, if (prefs.appLanguage == "ar") "أضف مفتاحًا واختره من الإعدادات ← الصوت." else "Add and select a key in Settings → Voice.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, if (uiLanguage == "ar") "أضف مفتاحًا واختره من الإعدادات ← الصوت." else "Add and select a key in Settings → Voice.", Toast.LENGTH_LONG).show()
             return
         }
         val maxAudioBytes = when (provider) {
@@ -3526,7 +3561,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             dictationTarget = target
             dictationActive = true
             if (target == TARGET_TRANSLATION) {
-                translationStatus = if (prefs.appLanguage == "ar") "جارٍ الاستماع… اضغط تم أو الميكروفون للتفريغ." else "Listening… tap Done or the microphone to transcribe."
+                translationStatus = if (uiLanguage == "ar") "جارٍ الاستماع… اضغط تم أو الميكروفون للتفريغ." else "Listening… tap Done or the microphone to transcribe."
             }
             recorder.start {
                 mainHandler.post {
@@ -3534,7 +3569,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 }
             }
             if (target != TARGET_TRANSLATION) {
-                Toast.makeText(this, if (prefs.appLanguage == "ar") "جارٍ التسجيل؛ اضغط تم أو زر الميكروفون لإدراج التفريغ." else "Recording; tap Done or the microphone to insert the transcript.", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, if (uiLanguage == "ar") "جارٍ التسجيل؛ اضغط تم أو زر الميكروفون لإدراج التفريغ." else "Recording; tap Done or the microphone to insert the transcript.", Toast.LENGTH_LONG).show()
             }
             refresh()
         } catch (_: Exception) {
@@ -3543,7 +3578,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             voiceRecordingApiKey = null
             dictationActive = false
             if (target == TARGET_TRANSLATION) translationStatus = ""
-            Toast.makeText(this, if (prefs.appLanguage == "ar") "تعذّر بدء التسجيل الصوتي." else "Could not start audio recording.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, if (uiLanguage == "ar") "تعذّر بدء التسجيل الصوتي." else "Could not start audio recording.", Toast.LENGTH_LONG).show()
             refresh()
         }
     }
@@ -3573,7 +3608,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             dictationActive = false
             speechRecognizer?.destroy()
             speechRecognizer = null
-            Toast.makeText(this, if (prefs.appLanguage == "ar") "تعذّر بدء الإملاء الصوتي." else "Could not start voice typing.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, if (uiLanguage == "ar") "تعذّر بدء الإملاء الصوتي." else "Could not start voice typing.", Toast.LENGTH_LONG).show()
             refresh()
         }
     }
@@ -3645,19 +3680,19 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         dictationActive = false
         val audioFile = recorder.stop()
         if (target == TARGET_TRANSLATION) {
-            translationStatus = if (prefs.appLanguage == "ar") "جارٍ تفريغ التسجيل…" else "Transcribing recording…"
+            translationStatus = if (uiLanguage == "ar") "جارٍ تفريغ التسجيل…" else "Transcribing recording…"
         }
         refresh()
         if (audioFile == null) {
-            if (target == TARGET_TRANSLATION) translationStatus = if (prefs.appLanguage == "ar") "لم يُلتقط صوت صالح للتفريغ." else "No usable audio was recorded."
-            else Toast.makeText(this, if (prefs.appLanguage == "ar") "لم يُلتقط صوت صالح للتفريغ." else "No usable audio was recorded.", Toast.LENGTH_LONG).show()
+            if (target == TARGET_TRANSLATION) translationStatus = if (uiLanguage == "ar") "لم يُلتقط صوت صالح للتفريغ." else "No usable audio was recorded."
+            else Toast.makeText(this, if (uiLanguage == "ar") "لم يُلتقط صوت صالح للتفريغ." else "No usable audio was recorded.", Toast.LENGTH_LONG).show()
             refresh()
             return
         }
         if (apiKey.isNullOrBlank()) {
             audioFile.delete()
-            if (target == TARGET_TRANSLATION) translationStatus = if (prefs.appLanguage == "ar") "لا يوجد مفتاح محدد لهذا المزوّد." else "No key is selected for this provider."
-            else Toast.makeText(this, if (prefs.appLanguage == "ar") "لا يوجد مفتاح محدد لهذا المزوّد." else "No key is selected for this provider.", Toast.LENGTH_LONG).show()
+            if (target == TARGET_TRANSLATION) translationStatus = if (uiLanguage == "ar") "لا يوجد مفتاح محدد لهذا المزوّد." else "No key is selected for this provider."
+            else Toast.makeText(this, if (uiLanguage == "ar") "لا يوجد مفتاح محدد لهذا المزوّد." else "No key is selected for this provider.", Toast.LENGTH_LONG).show()
             refresh()
             return
         }
@@ -3665,7 +3700,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         val generation = ++voiceTranscriptionGeneration
         voiceTranscriptionInFlight = true
         if (target != TARGET_TRANSLATION) {
-            Toast.makeText(this, if (prefs.appLanguage == "ar") "جارٍ تفريغ التسجيل…" else "Transcribing recording…", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, if (uiLanguage == "ar") "جارٍ تفريغ التسجيل…" else "Transcribing recording…", Toast.LENGTH_LONG).show()
         }
         voiceTranscriptionTask = try {
             voiceTranscriptionExecutor.submit {
@@ -3698,7 +3733,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                             onSpeechText(finalText, target)
                             if (target == TARGET_TRANSLATION) translationStatus = ""
                         } else {
-                            val message = if (prefs.appLanguage == "ar") "تغيّر الحقل؛ أُهمل التفريغ لمنع إدراجه في مكان آخر." else "The input changed; the transcript was discarded to prevent inserting it elsewhere."
+                            val message = if (uiLanguage == "ar") "تغيّر الحقل؛ أُهمل التفريغ لمنع إدراجه في مكان آخر." else "The input changed; the transcript was discarded to prevent inserting it elsewhere."
                             if (target == TARGET_TRANSLATION) translationStatus = message
                             else Toast.makeText(this, message, Toast.LENGTH_LONG).show()
                         }
@@ -3714,7 +3749,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             audioFile.delete()
             voiceTranscriptionInFlight = false
             voiceTranscriptionTask = null
-            val message = if (prefs.appLanguage == "ar") "تعذّر بدء التفريغ. لم يُجرَ تبديل تلقائي للمزوّد." else "Could not start transcription. No automatic provider fallback was used."
+            val message = if (uiLanguage == "ar") "تعذّر بدء التفريغ. لم يُجرَ تبديل تلقائي للمزوّد." else "Could not start transcription. No automatic provider fallback was used."
             if (target == TARGET_TRANSLATION) translationStatus = message
             else Toast.makeText(this, message, Toast.LENGTH_LONG).show()
             refresh()
@@ -3728,7 +3763,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         voiceTranscriptionTask?.cancel(true)
         voiceTranscriptionTask = null
         if (translationStatus.contains("Transcribing", true) || translationStatus.contains("تفريغ", true)) {
-            translationStatus = if (prefs.appLanguage == "ar") "جارٍ إلغاء التفريغ…" else "Cancelling transcription…"
+            translationStatus = if (uiLanguage == "ar") "جارٍ إلغاء التفريغ…" else "Cancelling transcription…"
         }
         val cancellationGeneration = voiceTranscriptionGeneration
         try {
@@ -3759,7 +3794,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     }
 
     private fun voiceTranscriptionErrorText(provider: VoiceTranscriptionProvider, error: String): String {
-        val ar = prefs.appLanguage == "ar"
+        val ar = uiLanguage == "ar"
         val providerName = when (provider) {
             VoiceTranscriptionProvider.GROQ -> "Groq"
             VoiceTranscriptionProvider.ANDROID -> "Android"
@@ -3812,7 +3847,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private fun showOfflineTranslationNotice() {
         val anchor = root ?: return
         clearOfflineTranslationNotice()
-        val message = if (prefs.appLanguage == "ar") "أنت غير متصل بالإنترنت" else "You are offline."
+        val message = if (uiLanguage == "ar") "أنت غير متصل بالإنترنت" else "You are offline."
         val notice = Snackbar.make(anchor, message, Snackbar.LENGTH_INDEFINITE)
             .setDuration(OFFLINE_NOTICE_DURATION_MS.toInt())
         offlineNotice = notice
@@ -4023,6 +4058,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         learnedRecentNextWordsByLanguage.values.forEach { it.clear() }
         learnedEmojiContextsByLanguage.values.forEach { it.clear() }
         pendingChinesePinyinSelection = null
+        pendingChineseContext = null
         arabicDialectProfile.clear()
         favoriteArabicPhrases.clear()
         clearAcceptedDialectSuggestions()
@@ -4282,7 +4318,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         if (granted) beginDictation()
         else {
             dictationActive = false
-            Toast.makeText(this, if (prefs.appLanguage == "ar") "يلزم إذن الميكروفون للإملاء الصوتي." else "Microphone permission is required for voice typing.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, if (uiLanguage == "ar") "يلزم إذن الميكروفون للإملاء الصوتي." else "Microphone permission is required for voice typing.", Toast.LENGTH_LONG).show()
             refresh()
         }
     }
@@ -4299,7 +4335,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         }.onFailure {
             pendingSpaceDictationSetting = false
             permissionRequestInProgress = false
-            Toast.makeText(this, if (prefs.appLanguage == "ar") "تعذّر طلب إذن الميكروفون." else "Could not request microphone permission.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, if (uiLanguage == "ar") "تعذّر طلب إذن الميكروفون." else "Could not request microphone permission.", Toast.LENGTH_LONG).show()
             refresh()
         }
     }
@@ -4313,7 +4349,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             KeyboardPreferences.set(this, key, KeyLongPressAction.SPEECH_TO_TEXT.storedValue)
             if (ImeSyncPolicy.isSyncablePreference(key)) notifySyncDataChanged(key)
         } else if (!granted && shouldEnable) {
-            Toast.makeText(this, if (prefs.appLanguage == "ar") "يلزم إذن الميكروفون لتفعيل إملاء المسافة." else "Microphone permission is required to enable Space dictation.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, if (uiLanguage == "ar") "يلزم إذن الميكروفون لتفعيل إملاء المسافة." else "Microphone permission is required to enable Space dictation.", Toast.LENGTH_LONG).show()
         }
         refresh()
     }

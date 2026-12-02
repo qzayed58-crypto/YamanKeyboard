@@ -98,10 +98,44 @@ enum class Lang(val id: String, val displayName: String, val latin: Boolean, val
     }
     val isRtl: Boolean get() = id in rtlLanguageIds
 
+    fun displayNameFor(uiLanguage: String): String = if (uiLanguage == "ar") {
+        when (this) {
+            EN -> "الإنجليزية"
+            AR -> "العربية"
+            TR -> "التركية"
+            ID -> "الإندونيسية"
+            ZH -> "الصينية"
+            KO -> "الكورية"
+            JA -> "اليابانية"
+            FR -> "الفرنسية"
+            ES -> "الإسبانية"
+        }
+    } else {
+        when (this) {
+            EN -> "English"
+            AR -> "Arabic"
+            TR -> "Turkish"
+            ID -> "Indonesian"
+            ZH -> "Chinese"
+            KO -> "Korean"
+            JA -> "Japanese"
+            FR -> "French"
+            ES -> "Spanish"
+        }
+    }
+
     companion object {
         private val rtlLanguageIds = setOf("ar", "fa", "he", "ur", "ps", "sd", "ug", "yi")
         val builtInLanguageIds: List<String> = values().map { it.id }
         fun fromId(id: String?) = values().firstOrNull { it.id == id } ?: EN
+    }
+}
+
+internal object AppLanguageResolver {
+    fun resolve(selection: String?, systemLanguage: String?): String = when (selection) {
+        "ar" -> "ar"
+        "en" -> "en"
+        else -> if (systemLanguage.orEmpty().startsWith("ar", ignoreCase = true)) "ar" else "en"
     }
 }
 
