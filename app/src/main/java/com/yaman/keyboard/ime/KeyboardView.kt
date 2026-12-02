@@ -16,9 +16,6 @@ import android.view.MotionEvent
 import android.view.View
 import kotlin.math.abs
 
-private const val DEFAULT_LONG_PRESS_DELAY_MS = 400L
-private const val DELETE_BEFORE_CURSOR_LONG_PRESS_DELAY_MS = 300L
-
 internal fun fittedKeyboardLabelTextSize(baseSize: Float, measuredWidth: Float, availableWidth: Float): Float =
     if (measuredWidth <= availableWidth || measuredWidth <= 0f || availableWidth <= 0f) baseSize
     else baseSize * availableWidth / measuredWidth
@@ -140,9 +137,13 @@ class KeyboardView(context: android.content.Context) : View(context) {
                 activeLongPressBehavior = behavior
                 listener?.onKeyLongPress(p.key.action, behavior)
             }
-            if (behavior == KeyLongPressAction.PROGRESSIVE_DELETE) {
-                val speed = KeyboardPreferences.longPressSpeed(target, preferences)
-                repeatIntervalMs = (1000L / speed).coerceAtLeast(1L)
+            val repeatInterval = KeyLongPressSettings.repeatIntervalMs(
+                target,
+                behavior,
+                KeyboardPreferences.longPressSpeed(target, preferences),
+            )
+            if (repeatInterval != null) {
+                repeatIntervalMs = repeatInterval
                 repeating = true
                 h.postDelayed(repeat, repeatIntervalMs)
             }
@@ -162,9 +163,15 @@ class KeyboardView(context: android.content.Context) : View(context) {
 
     private val repeat = object : Runnable {
         override fun run() {
-            if (!repeating || LongPressKeyTarget.fromKeyAction(pressed?.key?.action ?: return) == null) return
-            listener?.onKey(KeyAction.Backspace)
-            if (repeating && LongPressKeyTarget.fromKeyAction(pressed?.key?.action ?: return) != null) {
+            if (!repeating) return
+            val action = pressed?.key?.action ?: return
+            val target = LongPressKeyTarget.fromKeyAction(action) ?: return
+            if (target == LongPressKeyTarget.ENTER && activeLongPressBehavior == KeyLongPressAction.INSERT_BLANK_LINES) {
+                listener?.onKeyLongPress(action, KeyLongPressAction.INSERT_BLANK_LINES)
+            } else {
+                listener?.onKey(KeyAction.Backspace)
+            }
+            if (repeating && pressed?.key?.action == action) {
                 h.postDelayed(this, repeatIntervalMs)
             }
         }
@@ -526,11 +533,9 @@ class KeyboardView(context: android.content.Context) : View(context) {
                     spaceStartX = e.x
                 }
                 if (longPressTarget != null || kr.key.popup.isNotEmpty() || isLetterKey(kr.key)) {
-                    val delay = if (longPressAction == KeyLongPressAction.DELETE_BEFORE_CURSOR) {
-                        DELETE_BEFORE_CURSOR_LONG_PRESS_DELAY_MS
-                    } else {
-                        DEFAULT_LONG_PRESS_DELAY_MS
-                    }
+                    val delay = if (longPressTarget != null && longPressAction != null) {
+                        KeyLongPressSettings.longPressStartDelayMs(longPressTarget, longPressAction)
+                    } else KeyLongPressSettings.STANDARD_LONG_PRESS_DELAY_MS
                     h.postDelayed(longPress, delay)
                 }
                 invalidate()

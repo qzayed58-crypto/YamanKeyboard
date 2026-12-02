@@ -231,6 +231,12 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
     private var emojiContentScrollListener: View.OnScrollChangeListener? = null
     private var displayedEmojiCategory: String? = null
     private var expandedClipIndex: Int? = null
+    private var clipboardReturnPanel: String? = null
+    private var clipboardPanelScroll: ScrollView? = null
+    private var clipboardPanelContent: LinearLayout? = null
+    private var renderedClipboardRows: List<Pair<String, Boolean>>? = null
+    private var renderedExpandedClipIndex: Int? = null
+    private var googleClipboardBody: LinearLayout? = null
     private var currentTarget = "en"
     private var lastPrefs = KeyboardPreferences()
     private var isArabic = true
@@ -512,6 +518,7 @@ private val specialColor get() = colors.special
         clipboardSuggestion: String? = null,
         chineseSuggestionsHasMore: Boolean = false,
         hasActiveInputText: Boolean = false,
+        clipboardReturnPanel: String? = null,
     ) {
         lastPrefs = prefs
         isArabic = AppLanguageResolver.resolve(
@@ -527,6 +534,7 @@ private val specialColor get() = colors.special
         suggestionsNow = suggested
         clipboardSuggestionNow = clipboardSuggestion
         lastClipRows = clipItems
+        this.clipboardReturnPanel = clipboardReturnPanel
         lastRecents = recentItems
         quranHistory = quranHistoryItems.take(QuranSearch.HISTORY_LIMIT)
         translationDraft = draft
@@ -1192,13 +1200,16 @@ private val specialColor get() = colors.special
 
     private fun renderSuggestions() {
         val aiMode = !googleSearchMode && selectedPanel == "ai"
+        val translationClipboardOverlay = selectedPanel == "clip" && clipboardReturnPanel == "translate"
         val profanityReminderActive = suggestionsNow.firstOrNull() == SharedSuggestionPolicy.REMINDER_PHRASE
         val showClipboardSuggestion = !profanityReminderActive && !googleSearchMode && !aiMode &&
             selectedPanel == null && keyboardLayout.id != Lang.ZH.id && !clipboardSuggestionNow.isNullOrBlank()
         val hasSearchSuggestions = suggestionsNow.any { it.isNotBlank() }
         suggestions.visibility = if (googleSearchMode) {
             if (hasSearchSuggestions) View.VISIBLE else View.GONE
-        } else if (profanityReminderActive) View.GONE else if (aiMode) View.VISIBLE else if ((suggestionsNow.isEmpty() && !showClipboardSuggestion) || (keyboardLayout.id !in SUGGESTION_LAYOUT_IDS && !showClipboardSuggestion) || (selectedPanel != null && selectedPanel != "translate")) View.GONE else View.VISIBLE
+        } else if (profanityReminderActive) View.GONE else if (aiMode) View.VISIBLE else if ((suggestionsNow.isEmpty() && !showClipboardSuggestion) || (keyboardLayout.id !in SUGGESTION_LAYOUT_IDS && !showClipboardSuggestion) ||
+            (selectedPanel != null && selectedPanel != "translate" && !translationClipboardOverlay)
+        ) View.GONE else View.VISIBLE
         if (suggestions.visibility == View.GONE) {
             val expandedDisplayed = if (!googleSearchMode && !aiMode && isExpandedSuggestionToolbarVisible()) {
                 splitSuggestionRows(suggestionsNow, preserveEmptySlots = keyboardLayout.id == Lang.ZH.id).expanded
@@ -1207,7 +1218,8 @@ private val specialColor get() = colors.special
             return
         }
         val arabicSuggestions = keyboardLayout.id == "ar"
-        val translationSuggestionsActive = !googleSearchMode && selectedPanel == "translate" && translationFieldFocused
+        val translationSuggestionsActive = !googleSearchMode &&
+            ((selectedPanel == "translate" && translationFieldFocused) || translationClipboardOverlay)
         val suggestionCount = when {
             googleSearchMode -> minOf(GoogleSearchSuggestionsPolicy.TOP_ROW_COUNT, suggestionsNow.count { it.isNotBlank() })
             aiMode -> 4
@@ -1326,21 +1338,130 @@ private val specialColor get() = colors.special
             isClickable = true
             isFocusable = true
         }
-        val popup = PopupWindow(deleteButton, dp(164), dp(50), true).apply {
+        val localPreferences = context.getSharedPreferences(KeyboardPreferences.FILE, Context.MODE_PRIVATE)
+        var selectedCount = SuggestionRepeatPolicy.normalizeCount(
+            localPreferences.getInt(SuggestionRepeatPolicy.PREFERENCE_KEY, SuggestionRepeatPolicy.DEFAULT_COUNT),
+        )
+        val repeatRowColor = Color.parseColor("#E8F4EF")
+        val repeatTextColor = Color.parseColor("#245B4B")
+        val row = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(4), 0, dp(4), 0)
+            background = roundedStroke(repeatRowColor, 8, Color.parseColor("#B8D5CA"), dp(1))
+        }
+        val countLabel = TextView(context).apply {
+            text = selectedCount.toString()
+            textSize = 14f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setTextColor(repeatTextColor)
+        }
+        val countSelector = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            contentDescription = label("عدد التكرارات $selectedCount، تغيير العدد", "Repeat count $selectedCount, change count")
+            isClickable = true
+            isFocusable = true
+        }
+        countSelector.addView(TextView(context).apply {
+            text = "⌄"
+            textSize = 16f
+            gravity = Gravity.CENTER
+            setTextColor(repeatTextColor)
+            contentDescription = label("اختيار العدد", "Choose count")
+        }, LayoutParams(dp(20), LayoutParams.MATCH_PARENT))
+        countSelector.addView(countLabel, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
+        val repeatButton = TextView(context).apply {
+            text = label("تكرار", "Repeat")
+            textSize = 14f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setTextColor(repeatTextColor)
+            contentDescription = label("تكرار الاقتراح $selectedCount مرات", "Repeat suggestion $selectedCount times")
+            isClickable = true
+            isFocusable = true
+        }
+        row.addView(countSelector, LayoutParams(0, dp(34), 1f))
+        row.addView(View(context).apply {
+            setBackgroundColor(Color.parseColor("#B8D5CA"))
+        }, LayoutParams(dp(1), dp(22)))
+        row.addView(repeatButton, LayoutParams(0, dp(34), 1f))
+
+        val popupContent = LinearLayout(context).apply {
+            orientation = VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+        }
+        popupContent.addView(deleteButton, LayoutParams(LayoutParams.MATCH_PARENT, dp(50)))
+        popupContent.addView(row, LayoutParams(LayoutParams.MATCH_PARENT, dp(36)).apply { topMargin = dp(2) })
+        val popup = PopupWindow(popupContent, dp(164), dp(88), true).apply {
             isOutsideTouchable = true
             setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
             elevation = dp(8).toFloat()
+        }
+        countSelector.setOnClickListener {
+            val countList = object : android.widget.BaseAdapter() {
+                override fun getCount(): Int = SuggestionRepeatPolicy.MAX_COUNT
+                override fun getItem(position: Int): Any = position + SuggestionRepeatPolicy.MIN_COUNT
+                override fun getItemId(position: Int): Long = position.toLong()
+                override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+                    val option = (convertView as? TextView) ?: TextView(context).apply {
+                        textSize = 14f
+                        gravity = Gravity.CENTER
+                        setTextColor(repeatTextColor)
+                        setBackgroundColor(Color.WHITE)
+                    }
+                    option.text = (position + SuggestionRepeatPolicy.MIN_COUNT).toString()
+                    return option
+                }
+            }
+            val list = android.widget.ListView(context).apply {
+                adapter = countList
+                divider = android.graphics.drawable.ColorDrawable(Color.parseColor("#D7E6DF"))
+                dividerHeight = dp(1)
+                isVerticalScrollBarEnabled = true
+                setSelection(selectedCount - SuggestionRepeatPolicy.MIN_COUNT)
+            }
+            val countPopup = PopupWindow(list, dp(82), dp(240), true).apply {
+                isOutsideTouchable = true
+                setBackgroundDrawable(roundedStroke(Color.WHITE, 8, Color.parseColor("#B8D5CA"), dp(1)))
+                elevation = dp(8).toFloat()
+            }
+            list.setOnItemClickListener { _, _, position, _ ->
+                selectedCount = position + SuggestionRepeatPolicy.MIN_COUNT
+                countLabel.text = selectedCount.toString()
+                countSelector.contentDescription = label(
+                    "عدد التكرارات $selectedCount، تغيير العدد",
+                    "Repeat count $selectedCount, change count",
+                )
+                repeatButton.contentDescription = label(
+                    "تكرار الاقتراح $selectedCount مرات",
+                    "Repeat suggestion $selectedCount times",
+                )
+                localPreferences.edit().putInt(SuggestionRepeatPolicy.PREFERENCE_KEY, selectedCount).apply()
+                countPopup.dismiss()
+            }
+            countPopup.showAsDropDown(countSelector, 0, 0)
         }
         deleteButton.setOnClickListener {
             popup.dismiss()
             listener.onUiAction("delete_suggestion", word)
         }
+        repeatButton.setOnClickListener {
+            popup.dismiss()
+            listener.onUiAction(
+                "repeat_suggestion",
+                JSONObject().put("text", word).put("count", selectedCount).toString(),
+            )
+        }
         popup.showAsDropDown(anchor, 0, dp(4))
         return true
     }
 
-    private fun renderGoogleSearchBody(baseHeight: Int, panelHeight: Int) {
-        val panel = googleSearchPanel ?: GoogleSearchPanelView(context, onReturnToKeyboard = {
+    private fun ensureGoogleSearchPanel(): GoogleSearchPanelView {
+        return googleSearchPanel ?: GoogleSearchPanelView(context, onReturnToKeyboard = {
             listener.onUiAction("google_search_close")
         }, initialUrl = GoogleSearchUrlPolicy.DEFAULT_URL,
             onDictateSearch = { listener.onUiAction("google_search_voice") },
@@ -1357,6 +1478,10 @@ private val specialColor get() = colors.special
                 )
             })
             .also { googleSearchPanel = it }
+    }
+
+    private fun renderGoogleSearchBody(baseHeight: Int, panelHeight: Int) {
+        val panel = ensureGoogleSearchPanel()
         val existingBody = googleSearchBody
         panel.setVoiceInputListening(micListening && dictationTarget == "search")
         panel.setKeyboardVisible(googleSearchKeyboardVisible)
@@ -1394,31 +1519,104 @@ private val specialColor get() = colors.special
         googleSearchBody = column
     }
 
-    private fun renderGoogleClipboardBody(clipboardHeight: Int, showToolbar: Boolean) {
+    private fun renderGoogleClipboardBody(
+        panelHeight: Int,
+        suggestionHeight: Int,
+        toolbarHeight: Int,
+        clipboardHeight: Int,
+    ) {
+        val panel = ensureGoogleSearchPanel()
+        panel.setVoiceInputListening(micListening && dictationTarget == "search")
+        panel.setKeyboardVisible(googleSearchKeyboardVisible)
+        panel.refreshLanguage()
+        val existingBody = googleClipboardBody
+        if (existingBody?.parent === body && existingBody.childCount == 4 &&
+            existingBody.getChildAt(0) === panel && existingBody.getChildAt(1) === suggestions &&
+            existingBody.getChildAt(2) === toolbar && existingBody.getChildAt(3) === clipboardPanelScroll
+        ) {
+            panel.layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, panelHeight)
+            suggestions.visibility = if (suggestionHeight > 0) View.VISIBLE else View.GONE
+            suggestions.layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, suggestionHeight)
+            toolbar.visibility = if (toolbarHeight > 0) View.VISIBLE else View.GONE
+            toolbar.layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, toolbarHeight)
+            clipboardPanelScroll?.layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, clipboardHeight)
+            updateClipboardPanelContent()
+            return
+        }
         detachKeyboardFromParent()
         (suggestions.parent as? ViewGroup)?.removeView(suggestions)
         (toolbar.parent as? ViewGroup)?.removeView(toolbar)
-        googleSearchPanel?.let { (it.parent as? ViewGroup)?.removeView(it) }
+        (panel.parent as? ViewGroup)?.removeView(panel)
         body.removeAllViews()
-
         val column = LinearLayout(context).apply {
             orientation = VERTICAL
             setBackgroundColor(panelColor)
         }
+        column.addView(panel, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, panelHeight))
+        suggestions.visibility = if (suggestionHeight > 0) View.VISIBLE else View.GONE
+        column.addView(suggestions, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, suggestionHeight))
+        toolbar.visibility = if (toolbarHeight > 0) View.VISIBLE else View.GONE
+        column.addView(toolbar, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, toolbarHeight))
         val clipContents = LinearLayout(context).apply {
             orientation = VERTICAL
             setPadding(dp(5), dp(4), dp(5), dp(4))
         }
-        clipboardPanel(clipContents)
         val clipScroll = ScrollView(context).apply {
             isFillViewport = true
+            clipToPadding = false
             addView(clipContents, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
         column.addView(clipScroll, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, clipboardHeight))
-        toolbar.visibility = if (showToolbar) View.VISIBLE else View.GONE
-        if (showToolbar) column.addView(toolbar, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(50)))
         body.addView(column, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        googleClipboardBody = column
         googleSearchBody = null
+        clipboardPanelContent = clipContents
+        clipboardPanelScroll = clipScroll
+        updateClipboardPanelContent(force = true)
+        addFloatingKeyboardButton()
+    }
+
+    private fun renderClipboardOnlyBody() {
+        val existingScroll = clipboardPanelScroll
+        if (existingScroll?.parent === body && clipboardPanelContent != null) {
+            updateClipboardPanelContent()
+            return
+        }
+        detachKeyboardFromParent()
+        body.removeAllViews()
+        val content = LinearLayout(context).apply {
+            orientation = VERTICAL
+            layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+            setBackgroundColor(panelColor)
+            setPadding(dp(6), dp(4), dp(6), dp(8))
+        }
+        val scroll = ScrollView(context).apply {
+            isFillViewport = true
+            clipToPadding = false
+            addView(content, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        }
+        body.addView(scroll, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        clipboardPanelContent = content
+        clipboardPanelScroll = scroll
+        googleClipboardBody = null
+        googleSearchBody = null
+        updateClipboardPanelContent(force = true)
+        addFloatingKeyboardButton()
+    }
+
+    private fun updateClipboardPanelContent(force: Boolean = false) {
+        val content = clipboardPanelContent ?: return
+        val scroll = clipboardPanelScroll ?: return
+        if (!force && renderedClipboardRows == lastClipRows && renderedExpandedClipIndex == expandedClipIndex) return
+        val previousScrollY = scroll.scrollY
+        content.removeAllViews()
+        clipboardPanel(content)
+        renderedClipboardRows = lastClipRows.toList()
+        renderedExpandedClipIndex = expandedClipIndex
+        scroll.post {
+            val maxScrollY = (content.height - scroll.height).coerceAtLeast(0)
+            scroll.scrollTo(0, previousScrollY.coerceAtMost(maxScrollY))
+        }
     }
 
     private fun googleSearchPanelHeight(): Int {
@@ -1495,8 +1693,11 @@ private val specialColor get() = colors.special
 
     private fun renderBody() {
         rememberSettingsScrollPosition()
-        translationBar.visibility = if (!googleSearchMode && selectedPanel == "translate") View.VISIBLE else View.GONE
-        translationStatusView.visibility = if (!googleSearchMode && selectedPanel == "translate" && translationStatus.isNotBlank()) View.VISIBLE else View.GONE
+        val showTranslationBar = !googleSearchMode && (
+            selectedPanel == "translate" || (selectedPanel == "clip" && clipboardReturnPanel == "translate")
+        )
+        translationBar.visibility = if (showTranslationBar) View.VISIBLE else View.GONE
+        translationStatusView.visibility = if (showTranslationBar && translationStatus.isNotBlank()) View.VISIBLE else View.GONE
         val baseHeight = dp(lastPrefs.keyHeight * keyboardLayout.rows.size + lastPrefs.keyGap * (keyboardLayout.rows.size - 1) + 8)
         if (googleSearchMode) {
             val searchPanelHeight = googleSearchPanelHeight()
@@ -1516,15 +1717,21 @@ private val specialColor get() = colors.special
                 displayedPanelHeight + suggestionHeight + toolbarHeight + keyboardHeight,
             )
             if (selectedPanel == "clip") {
-                val fullHeight = maxOf(
-                    (body.layoutParams as LayoutParams).height,
-                    googleSearchExpandedBodyHeight,
+                val clipboardPanelHeight = searchPanelHeight
+                val clipboardSuggestionHeight = if (suggestions.visibility == View.VISIBLE) dp(30) else 0
+                val clipboardToolbarHeight = if (toolbar.visibility == View.VISIBLE) dp(50) else 0
+                val clipboardHeight = (
+                    googleSearchExpandedBodyHeight - clipboardPanelHeight - clipboardSuggestionHeight - clipboardToolbarHeight
+                ).coerceAtLeast(baseHeight)
+                body.layoutParams = LayoutParams(
+                    LayoutParams.MATCH_PARENT,
+                    clipboardPanelHeight + clipboardSuggestionHeight + clipboardToolbarHeight + clipboardHeight,
                 )
-                val showClipboardToolbar = googleSearchKeyboardVisible
-                body.layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, fullHeight)
                 renderGoogleClipboardBody(
-                    clipboardHeight = (fullHeight - if (showClipboardToolbar) dp(50) else 0).coerceAtLeast(dp(80)),
-                    showToolbar = showClipboardToolbar,
+                    panelHeight = clipboardPanelHeight,
+                    suggestionHeight = clipboardSuggestionHeight,
+                    toolbarHeight = clipboardToolbarHeight,
+                    clipboardHeight = clipboardHeight,
                 )
                 return
             }
@@ -1551,6 +1758,10 @@ private val specialColor get() = colors.special
             (if (!heightMode && selectedPanel == "quran" && quranSearchFocused) baseHeight else 0) +
             (if (!heightMode && selectedPanel == "calculator") dp(24) else 0)
         body.layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, baseHeight + extraHeight)
+        if (!heightMode && selectedPanel == "clip") {
+            renderClipboardOnlyBody()
+            return
+        }
         val keepPicker = selectedPanel == "translate" && targetPickerOpen &&
             targetPickerView != null && body.childCount == 2 && body.getChildAt(1) === targetPickerView
         if (keepPicker) return
@@ -2184,12 +2395,16 @@ private val specialColor get() = colors.special
             setPadding(0, dp(3), 0, dp(5))
         }, LayoutParams(LayoutParams.MATCH_PARENT, dp(30)))
 
-        KeyLongPressAction.values().filter { target == LongPressKeyTarget.SPACE || it != KeyLongPressAction.SPEECH_TO_TEXT }.forEach { action ->
+        KeyLongPressAction.values().filter {
+            (it != KeyLongPressAction.SPEECH_TO_TEXT || target == LongPressKeyTarget.SPACE) &&
+                (it != KeyLongPressAction.INSERT_BLANK_LINES || target == LongPressKeyTarget.ENTER)
+        }.forEach { action ->
             val selected = action == currentAction
             val caption = when (action) {
                 KeyLongPressAction.NONE -> label("لا شيء", "None")
                 KeyLongPressAction.DELETE_BEFORE_CURSOR -> label("حذف ما قبل المؤشر", "Delete before cursor")
                 KeyLongPressAction.CLEAR_INPUT -> label("تنظيف الكل", "Clear all")
+                KeyLongPressAction.INSERT_BLANK_LINES -> label("إدراج أسطر فارغة", "Insert blank lines")
                 KeyLongPressAction.SPEECH_TO_TEXT -> label("إملاء الصوت إلى نص (النظام)", "System speech-to-text")
                 KeyLongPressAction.PROGRESSIVE_DELETE -> label("حذف تدريجي", "Progressive delete")
             }
@@ -2252,6 +2467,60 @@ private val specialColor get() = colors.special
                 }, LayoutParams(0, dp(22), 1f))
             }
             card.addView(speedLabels, LayoutParams(LayoutParams.MATCH_PARENT, dp(22)))
+        }
+        if (currentAction == KeyLongPressAction.INSERT_BLANK_LINES) {
+            val count = lastPrefs.enterBlankLineCount
+            val countText = title(label("$count سطرًا في كل دفعة", "$count blank lines per batch")).apply {
+                textSize = 12f
+                gravity = Gravity.CENTER
+                setTextColor(mutedColor)
+            }
+            card.addView(countText, LayoutParams(LayoutParams.MATCH_PARENT, dp(28)))
+            card.addView(title(label(
+                "ضغطة Enter تُدرج هذه الكمية؛ مع الاستمرار تبدأ الإضافة بعد ثانية ثم تتكرر كل ثانية.",
+                "An Enter tap inserts this amount; holding starts after one second and adds another batch each second.",
+            )).apply {
+                textSize = 11f
+                gravity = Gravity.CENTER
+                setTextColor(mutedColor)
+            }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                setMargins(dp(2), 0, dp(2), dp(3))
+            })
+            val slider = SeekBar(context).apply {
+                layoutDirection = View.LAYOUT_DIRECTION_LTR
+                max = KeyLongPressSettings.MAX_BLANK_LINE_COUNT - KeyLongPressSettings.MIN_BLANK_LINE_COUNT
+                progress = count - KeyLongPressSettings.MIN_BLANK_LINE_COUNT
+                progressTintList = ColorStateList.valueOf(Color.parseColor("#2878F0"))
+                thumbTintList = ColorStateList.valueOf(Color.parseColor("#2878F0"))
+                progressBackgroundTintList = ColorStateList.valueOf(withAlpha(Color.parseColor("#2878F0"), 70))
+            }
+            slider.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                private fun chosenCount(progress: Int) = KeyLongPressSettings.normalizeBlankLineCount(
+                    progress + KeyLongPressSettings.MIN_BLANK_LINE_COUNT,
+                )
+                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    val chosen = chosenCount(progress)
+                    countText.text = label("$chosen سطرًا في كل دفعة", "$chosen blank lines per batch")
+                }
+                override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+                override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                    val chosen = chosenCount(seekBar?.progress ?: 0)
+                    listener.onUiAction("setting", "${KeyLongPressSettings.BLANK_LINE_INCREMENT_PREFERENCE_KEY}|$chosen")
+                }
+            })
+            card.addView(slider, LayoutParams(LayoutParams.MATCH_PARENT, dp(42)))
+            val countLabels = LinearLayout(context).apply {
+                orientation = HORIZONTAL
+                layoutDirection = View.LAYOUT_DIRECTION_LTR
+            }
+            listOf(KeyLongPressSettings.MIN_BLANK_LINE_COUNT, KeyLongPressSettings.MAX_BLANK_LINE_COUNT).forEach { amount ->
+                countLabels.addView(title(amount.toString()).apply {
+                    textSize = 11f
+                    gravity = Gravity.CENTER
+                    setTextColor(mutedColor)
+                }, LayoutParams(0, dp(22), 1f))
+            }
+            card.addView(countLabels, LayoutParams(LayoutParams.MATCH_PARENT, dp(22)))
         }
         return card
     }
@@ -4084,13 +4353,63 @@ private val specialColor get() = colors.special
 
     private fun showEmojiRepeatPopup(anchor: View, item: EmojiItem) {
         emojiRepeatPopup?.dismiss()
+        val preferences = context.getSharedPreferences(KeyboardPreferences.FILE, Context.MODE_PRIVATE)
+        var selectedOrientation = EmojiRepeatOrientation.fromStoredValue(
+            preferences.getString(EmojiRepeatOrientation.PREFERENCE_KEY, null),
+        )
+        val popupContent = LinearLayout(context).apply {
+            orientation = VERTICAL
+            setPadding(dp(6), dp(6), dp(6), dp(6))
+        }
+        val orientationRow = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER
+            layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+        }
         val row = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER
             layoutDirection = View.LAYOUT_DIRECTION_LTR
-            setPadding(dp(6), dp(6), dp(6), dp(6))
         }
-        val popup = PopupWindow(row, dp(196), dp(48), true).apply {
+        val orientationButtons = linkedMapOf<EmojiRepeatOrientation, TextView>()
+        fun updateOrientationButtonStyles() {
+            orientationButtons.forEach { (orientation, button) ->
+                val selected = orientation == selectedOrientation
+                button.setTextColor(if (selected) Color.WHITE else textColor)
+                button.background = roundedStroke(if (selected) accent else keyColor, 8, accent, dp(1))
+            }
+        }
+        EmojiRepeatOrientation.values().forEach { orientation ->
+            val option = TextView(context).apply {
+                text = when (orientation) {
+                    EmojiRepeatOrientation.HORIZONTAL -> label("أفقي", "Horizontal")
+                    EmojiRepeatOrientation.VERTICAL -> label("عمودي", "Vertical")
+                }
+                textSize = 12f
+                gravity = Gravity.CENTER
+                contentDescription = when (orientation) {
+                    EmojiRepeatOrientation.HORIZONTAL -> label("اتجاه التكرار أفقي", "Horizontal repeat orientation")
+                    EmojiRepeatOrientation.VERTICAL -> label("اتجاه التكرار عمودي", "Vertical repeat orientation")
+                }
+                isClickable = true
+                isFocusable = true
+                setOnClickListener {
+                    selectedOrientation = orientation
+                    preferences.edit().putString(EmojiRepeatOrientation.PREFERENCE_KEY, orientation.storedValue).apply()
+                    updateOrientationButtonStyles()
+                }
+            }
+            orientationButtons[orientation] = option
+            orientationRow.addView(option, LayoutParams(0, dp(32), 1f).apply {
+                setMargins(dp(2), 0, dp(2), 0)
+            })
+        }
+        updateOrientationButtonStyles()
+        popupContent.addView(orientationRow, LayoutParams(LayoutParams.MATCH_PARENT, dp(32)))
+        popupContent.addView(row, LayoutParams(LayoutParams.MATCH_PARENT, dp(36)).apply {
+            topMargin = dp(4)
+        })
+        val popup = PopupWindow(popupContent, dp(196), dp(84), true).apply {
             setBackgroundDrawable(rounded(panelColor, 12))
             isOutsideTouchable = true
             elevation = dp(8).toFloat()
@@ -4108,7 +4427,10 @@ private val specialColor get() = colors.special
                 setOnClickListener {
                     popup.dismiss()
                     if (emojiRepeatPopup === popup) emojiRepeatPopup = null
-                    listener.onUiAction("emoji_repeat", "$count\u0000${item.before}\u0000${item.after}")
+                    listener.onUiAction(
+                        "emoji_repeat",
+                        "$count\u0000${item.before}\u0000${item.after}\u0000${selectedOrientation.storedValue}",
+                    )
                 }
             }
             row.addView(option, LayoutParams(dp(42), dp(36)).apply { setMargins(dp(2), 0, dp(2), 0) })

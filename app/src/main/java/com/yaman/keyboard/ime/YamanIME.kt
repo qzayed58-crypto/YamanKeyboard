@@ -652,6 +652,15 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             refresh()
             return
         }
+        if (action == KeyAction.Enter && root?.aiApiKeyInputFocused != true && root?.translationKeyInputFocused != true) {
+            val enterPreferences = KeyboardPreferences.read(this)
+            if (KeyboardPreferences.longPressAction(LongPressKeyTarget.ENTER, enterPreferences) ==
+                KeyLongPressAction.INSERT_BLANK_LINES && canInsertConfiguredBlankLines()
+            ) {
+                insertConfiguredBlankLines(enterPreferences.enterBlankLineCount)
+                return
+            }
+        }
         if (googleSearchUiActive) {
             handleGoogleSearchKey(action)
             refresh()
@@ -1188,10 +1197,14 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
 
     private fun performConfiguredLongPress(targetId: String) {
         val target = LongPressKeyTarget.fromId(targetId) ?: return
-        when (KeyboardPreferences.longPressAction(target, KeyboardPreferences.read(this))) {
+        val preferences = KeyboardPreferences.read(this)
+        when (KeyboardPreferences.longPressAction(target, preferences)) {
             KeyLongPressAction.NONE -> Unit
             KeyLongPressAction.DELETE_BEFORE_CURSOR -> deleteBeforeCursor()
             KeyLongPressAction.CLEAR_INPUT -> clearActiveInput()
+            KeyLongPressAction.INSERT_BLANK_LINES -> if (target == LongPressKeyTarget.ENTER) {
+                insertConfiguredBlankLines(preferences.enterBlankLineCount)
+            }
             KeyLongPressAction.SPEECH_TO_TEXT -> if (target == LongPressKeyTarget.SPACE) startSpaceSpeechToText()
             KeyLongPressAction.PROGRESSIVE_DELETE -> Unit // KeyboardView repeats Backspace at this key's saved rate.
         }
@@ -1214,6 +1227,56 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             }
         }
         refresh()
+    }
+
+    private fun insertConfiguredBlankLines(count: Int) {
+        if (root?.voiceApiKeyInputFocused == true || root?.aiApiKeyInputFocused == true ||
+            root?.translationKeyInputFocused == true || !canInsertConfiguredBlankLines()
+        ) return
+        val blankLines = KeyLongPressSettings.blankLineInsertion(count)
+        suggestionToolbarDismissed = false
+        if (googleSearchUiActive && (activePanel == "google" || (activePanel == "clip" && clipboardReturnPanel == "google"))) {
+            root?.appendGoogleSearchText(blankLines)
+            refresh()
+            return
+        }
+        if (activePanel == "ai" || (activePanel == "clip" && clipboardReturnPanel == "ai")) {
+            if (activePanel == "clip") {
+                activePanel = "ai"
+                clipboardReturnPanel = null
+            }
+            root?.appendAiPromptText(blankLines)
+            refresh()
+            return
+        }
+        if (activePanel == "translate" || (activePanel == "clip" && clipboardReturnPanel == "translate")) {
+            if (activePanel == "clip") {
+                activePanel = "translate"
+                clipboardReturnPanel = null
+            }
+            replaceTranslationSelection(blankLines)
+            refresh()
+            return
+        }
+        if (acceptedArabicPhrasePrefixes.isNotEmpty()) clearAcceptedDialectSuggestions()
+        val input = currentInputConnection ?: return
+        finishJapaneseHostComposition(input)
+        resetJapaneseComposition()
+        learnCompletedWord()
+        recordManualSuggestionKey(KeyAction.Enter, "\n")
+        resetKoreanComposition()
+        input.commitText(blankLines, 1)
+        pendingChinesePinyinSelection = null
+        pendingChineseContext = null
+        clipboardSuggestionState.onSent()
+        autoCap()
+        refresh()
+    }
+    private fun canInsertConfiguredBlankLines(): Boolean = when {
+        googleSearchUiActive -> activePanel == "google" || (activePanel == "clip" && clipboardReturnPanel == "google")
+        activePanel == "clip" -> clipboardReturnPanel == "ai" || clipboardReturnPanel == "translate"
+        activePanel == null || activePanel == "ai" || activePanel == "translate" -> true
+        else -> false
     }
 
     private fun clearActiveInput() {
@@ -1842,6 +1905,30 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 if (suggestionSuppression.suppress(value)) persistSuggestionSuppression()
                 refresh()
             }
+            "repeat_suggestion" -> runCatching { JSONObject(value) }.getOrNull()?.let { payload ->
+                val suggestion = payload.optString("text")
+                val count = SuggestionRepeatPolicy.normalizeCount(
+                    payload.optInt("count", SuggestionRepeatPolicy.DEFAULT_COUNT),
+                )
+                val repeated = SuggestionRepeatPolicy.repeatedText(suggestion, count)
+                if (repeated.isNotEmpty()) {
+                    suggestionSuppression.resetManualProgress()
+                    when (SuggestionRepeatPolicy.insertionDestination(
+                        activePanel = activePanel,
+                        googleSearchActive = googleSearchUiActive,
+                        translationInputActive = root?.translationInputFocused == true,
+                        clipboardReturnPanel = clipboardReturnPanel,
+                    )) {
+                        SuggestionRepeatDestination.GOOGLE_SEARCH -> root?.applyGoogleSearchSuggestion(repeated)
+                        SuggestionRepeatDestination.AI -> root?.applyAiSuggestion(repeated)
+                        SuggestionRepeatDestination.TRANSLATION -> {
+                            activePanel = "translate"
+                            replaceTranslationSuggestion(repeated)
+                        }
+                        SuggestionRepeatDestination.HOST -> acceptSuggestion(repeated)
+                    }
+                }
+            }
             "suggestion_toolbar" -> suggestionToolbarDismissed = true
             "letter_shortcut_insert" -> {
                 suggestionSuppression.resetManualProgress()
@@ -1926,12 +2013,13 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             }
             "emoji_repeat" -> {
                 suggestionSuppression.resetManualProgress()
-                val parts = value.split('\u0000', limit = 3)
+                val parts = value.split('\u0000', limit = 4)
                 val count = parts.getOrNull(0)?.toIntOrNull()
                 val before = parts.getOrNull(1).orEmpty()
                 val after = parts.getOrNull(2).orEmpty()
+                val orientation = EmojiRepeatOrientation.fromStoredValue(parts.getOrNull(3))
                 if (count != null && count in EMOJI_REPEAT_COUNTS && before.isNotEmpty()) {
-                    insertEmojiRepeated(before, after, count)
+                    insertEmojiRepeated(before, after, count, orientation)
                 }
             }
             "emoji_pair" -> {
@@ -2105,7 +2193,8 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             voiceGroqApiKeys = cachedGroqVoiceApiKeys,
             voiceTranscriptionStatus = voiceSettingsStatus,
             clipboardSuggestion = clipboardSuggestionState.visibleText?.takeUnless(exclusionPolicy::containsBlockedWord),
-            hasActiveInputText = hasInputText)
+            hasActiveInputText = hasInputText,
+            clipboardReturnPanel = clipboardReturnPanel)
         v.setGoogleSearchMode(googleSearchUiActive)
         v.setPanel(activePanel)
         v.setExpandedSuggestionMode(
@@ -2869,11 +2958,18 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         insertEmojiRepeated(before, after, 1)
     }
 
-    private fun insertEmojiRepeated(before: String, after: String, count: Int) {
+    private fun insertEmojiRepeated(
+        before: String,
+        after: String,
+        count: Int,
+        orientation: EmojiRepeatOrientation = EmojiRepeatOrientation.fromStoredValue(
+            localPrefs.getString(EmojiRepeatOrientation.PREFERENCE_KEY, null),
+        ),
+    ) {
         val ic = currentInputConnection ?: return
         val textBeforeEmoji = ic.getTextBeforeCursor(120, 0)?.toString().orEmpty()
         if (after.isEmpty() && EmojiContextSuggestions.isEligibleEmoji(before)) recordEmojiChoice(textBeforeEmoji, before)
-        ic.commitText(repeatedEmojiInsertion(before, after, count), 1)
+        ic.commitText(repeatedEmojiInsertion(before, after, count, orientation), 1)
         if (after.isNotEmpty()) {
             repeat(after.codePointCount(0, after.length)) { sendDownUpKeyEvents(KeyEvent.KEYCODE_DPAD_LEFT) }
         }
@@ -3857,9 +3953,9 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         voiceTranscriptionInFlight = false
         if (timeoutExceeded) {
             val message = if (uiLanguage == "ar") {
-                "تجاوز التفريغ ثانيتين؛ أُلغي الطلب، ويمكنك التسجيل مجددًا."
+                "تجاوز التفريغ خمس ثوانٍ؛ أُلغي الطلب، ويمكنك التسجيل مجددًا."
             } else {
-                "Transcription exceeded two seconds and was cancelled; you can record again."
+                "Transcription exceeded five seconds and was cancelled; you can record again."
             }
             if (target == TARGET_TRANSLATION) translationStatus = message
             else Toast.makeText(this, message, Toast.LENGTH_LONG).show()
@@ -4481,6 +4577,7 @@ internal object ImeSyncPolicy {
         "enabled_keyboard_languages", "app_language", "learn_words", "seven_suggestions", "toolbar_order",
         "long_press_space_action", "long_press_enter_action", "long_press_backspace_action",
         "long_press_space_speed", "long_press_enter_speed", "long_press_backspace_speed",
+        "enter_blank_line_count",
         "translate_target", "recent_translate_targets", "recent_emojis", "quran_history", "suppressed_suggestions")
     fun isSyncablePreference(key: String): Boolean = key in settings ||
         key.matches(Regex("learned_(words|next_words|recent_next_words|emoji_contexts)_(en|ar)")) ||

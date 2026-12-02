@@ -17,6 +17,7 @@ internal object SyncPayloadPolicy {
         "enabled_keyboard_languages", "app_language", "learn_words", "seven_suggestions", "toolbar_order",
         "long_press_space_action", "long_press_enter_action", "long_press_backspace_action",
         "long_press_space_speed", "long_press_enter_speed", "long_press_backspace_speed",
+        "enter_blank_line_count",
         "translate_target", "recent_translate_targets", "recent_emojis", "quran_history",
         "suppressed_suggestions")
     val learningKeys = buildSet {
@@ -122,6 +123,9 @@ internal object SyncPayloadPolicy {
             if (!safeJson.has(key)) return@forEach
             when (key) {
                 "learn_words", "seven_suggestions" -> editor.putBoolean(key, safeJson.optBoolean(key))
+                "enter_blank_line_count" -> if (safeJson.opt(key) is Number) {
+                    editor.putInt(key, safeJson.getInt(key).coerceIn(1, 1000))
+                }
                 "key_height", "key_gap", "font_size", "font_weight",
                 "long_press_space_speed", "long_press_enter_speed", "long_press_backspace_speed" ->
                     if (safeJson.opt(key) is Number) editor.putInt(key, safeJson.getInt(key))

@@ -7,6 +7,18 @@ import org.json.JSONObject
 const val EMOJI_LONG_PRESS_TIMEOUT_MS = 330L
 val EMOJI_REPEAT_COUNTS = listOf(10, 20, 50, 100)
 
+enum class EmojiRepeatOrientation(val storedValue: String, val separator: String) {
+    HORIZONTAL("horizontal", ""),
+    VERTICAL("vertical", "\n");
+
+    companion object {
+        const val PREFERENCE_KEY = "emoji_repeat_orientation"
+
+        fun fromStoredValue(value: String?): EmojiRepeatOrientation =
+            values().firstOrNull { it.storedValue == value } ?: HORIZONTAL
+    }
+}
+
 data class EmojiItem(val label: String, val before: String, val after: String = "")
 data class EmojiCategory(val id: String, val icon: String, val nameAr: String, val nameEn: String)
 enum class EmojiGridStyle { STANDARD, FLOWERS, FLOWER_PAIRS, PACKAGES, PAIRS, DECORATIONS }
@@ -28,10 +40,15 @@ fun emojiGridCellMaxLines(style: EmojiGridStyle): Int =
         else -> 2
     }
 
-fun repeatedEmojiInsertion(before: String, after: String, count: Int): String {
+fun repeatedEmojiInsertion(
+    before: String,
+    after: String,
+    count: Int,
+    orientation: EmojiRepeatOrientation = EmojiRepeatOrientation.HORIZONTAL,
+): String {
     if (count <= 0) return ""
     val insertion = if (after.isEmpty()) before else before + after
-    return insertion.repeat(count)
+    return List(count) { insertion }.joinToString(orientation.separator)
 }
 
 fun emojiGridStyleFor(category: String, isPairs: Boolean, isPackages: Boolean): EmojiGridStyle = when {
