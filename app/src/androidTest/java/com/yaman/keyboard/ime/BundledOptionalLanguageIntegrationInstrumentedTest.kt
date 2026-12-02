@@ -7,6 +7,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -26,7 +27,7 @@ class BundledOptionalLanguageIntegrationInstrumentedTest {
 
     @Test(timeout = 120_000L)
     fun test03_chineseLoadsItsPinyinIndexFromApkAssets() {
-        val engine = load(Lang.ZH)
+        val engine = load()
         assertTrue(engine.hasOptionalLanguageSuggestions(Lang.ZH))
         assertEquals("你", engine.suggest("ni", "", enabled = false, language = Lang.ZH, maxSuggestions = 7).first())
         assertFourBeforeTyping(engine, Lang.ZH)
@@ -46,7 +47,7 @@ class BundledOptionalLanguageIntegrationInstrumentedTest {
 
     @Test(timeout = 180_000L)
     fun test08_turkishWarmupIsRetainedByFullEngineLoad() {
-        val enabled = setOf(Lang.TR.id)
+        val enabled = setOf(Lang.EN.id, Lang.AR.id)
         val warmup = SuggestionEngine.loadInitialWarmup(context, enabled)
         val engine = SuggestionEngine.load(context, ArabicDialectSuggestions.empty(), enabled, warmup)
 
@@ -57,10 +58,11 @@ class BundledOptionalLanguageIntegrationInstrumentedTest {
     @Test(timeout = 180_000L)
     fun test09_allSevenOptionalLanguagesLoadTogetherFromBundledAssets() {
         val optional = listOf(Lang.TR, Lang.ID, Lang.ZH, Lang.KO, Lang.JA, Lang.FR, Lang.ES)
+        val coreOnly = setOf(Lang.EN.id, Lang.AR.id)
         val engine = SuggestionEngine.load(
             context,
             ArabicDialectSuggestions.empty(),
-            Lang.builtInLanguageIds.toSet(),
+            coreOnly,
         )
         optional.forEach { language ->
             assertTrue("${language.displayName} must load from bundled assets", engine.hasOptionalLanguageSuggestions(language))
@@ -69,6 +71,37 @@ class BundledOptionalLanguageIntegrationInstrumentedTest {
         assertEquals("你", engine.suggest("ni", "", enabled = false, language = Lang.ZH, maxSuggestions = 7).first())
         assertTrue(engine.suggest("bon", "", enabled = false, language = Lang.FR, maxSuggestions = 7).size >= 4)
         assertTrue(engine.suggest("a", "", enabled = false, language = Lang.ES, maxSuggestions = 7).size >= 4)
+    }
+
+    @Test(timeout = 180_000L)
+    fun test12_everyOptionalLanguageCanToggleAndShowBundledSuggestionsWithoutLoading() {
+        val core = listOf(Lang.EN.id, Lang.AR.id)
+        val engine = SuggestionEngine.load(context, ArabicDialectSuggestions.empty(), core.toSet())
+        val optional = listOf(Lang.TR, Lang.ID, Lang.ZH, Lang.KO, Lang.JA, Lang.FR, Lang.ES)
+        val prefixes = mapOf(
+            Lang.TR to "m", Lang.ID to "m", Lang.ZH to "ni", Lang.KO to "안",
+            Lang.JA to "に", Lang.FR to "bon", Lang.ES to "a",
+        )
+        var enabled = core
+
+        optional.forEach { language ->
+            assertTrue("${language.displayName} data is already loaded while disabled", engine.hasOptionalLanguageSuggestions(language))
+            assertNull(SuggestionEngine.forLanguage(language, enabled.toSet(), engine))
+
+            enabled = KeyboardLanguagePolicy.toggleEnabled(enabled, language.id, Lang.EN.id, Lang.builtInLanguageIds)
+            val activeEngine = checkNotNull(SuggestionEngine.forLanguage(language, enabled.toSet(), engine))
+            val suggestions = activeEngine.suggest(
+                prefixes.getValue(language), "", enabled = false, language = language, maxSuggestions = 7,
+            )
+            assertTrue("${language.displayName} suggestions appear immediately after toggling on", suggestions.isNotEmpty())
+            assertTrue("${language.displayName} respects the seven-suggestion maximum", suggestions.size <= 7)
+
+            enabled = KeyboardLanguagePolicy.toggleEnabled(enabled, language.id, Lang.EN.id, Lang.builtInLanguageIds)
+            assertFalse(language.id in enabled)
+            assertNull(SuggestionEngine.forLanguage(language, enabled.toSet(), engine))
+            assertTrue("${language.displayName} data remains loaded after toggling off", engine.hasOptionalLanguageSuggestions(language))
+        }
+        assertEquals(core, enabled)
     }
 
     @Test
@@ -124,7 +157,7 @@ class BundledOptionalLanguageIntegrationInstrumentedTest {
     }
 
     private fun assertBundledLanguage(language: Lang, prefix: String) {
-        val engine = load(language)
+        val engine = load()
         assertTrue("${language.displayName} must load from APK assets", engine.hasOptionalLanguageSuggestions(language))
         assertFourBeforeTyping(engine, language)
         val candidates = engine.suggest(prefix, "", enabled = false, language = language, maxSuggestions = 7)
@@ -133,8 +166,8 @@ class BundledOptionalLanguageIntegrationInstrumentedTest {
         assertFalse(candidates.any(SharedSuggestionPolicy::containsBlockedWord))
     }
 
-    private fun load(language: Lang): SuggestionEngine =
-        SuggestionEngine.loadInitialWarmup(context, setOf(language.id))
+    private fun load(): SuggestionEngine =
+        SuggestionEngine.loadInitialWarmup(context, setOf(Lang.EN.id, Lang.AR.id))
 
     private fun assertFourBeforeTyping(engine: SuggestionEngine, language: Lang) {
         val candidates = engine.suggest("", "", enabled = false, language = language, maxSuggestions = 4)

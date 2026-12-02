@@ -213,18 +213,10 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             priority = (Thread.NORM_PRIORITY - 1).coerceAtLeast(Thread.MIN_PRIORITY)
         }
     }
-    private val optionalLanguageActivationExecutor = Executors.newSingleThreadExecutor { runnable ->
-        Thread(runnable, "yaman-optional-language-activation").apply {
-            isDaemon = true
-            priority = (Thread.NORM_PRIORITY - 1).coerceAtLeast(Thread.MIN_PRIORITY)
-        }
-    }
     private val suggestionEngineLoadLock = Any()
     private var suggestionEngineLoadInProgress = false
     private var suggestionEngineReloadRequested = false
     private var suggestionEngineLoadFailures = 0
-    private var optionalLanguageActivationGeneration = 0L
-    private var pendingEnabledKeyboardLanguages: List<String>? = null
     private var skipNextCompletedWordAfterShortcut = false
     private val prefs get() = KeyboardPreferences.read(this)
     private val localPrefs by lazy { getSharedPreferences(KeyboardPreferences.FILE, Context.MODE_PRIVATE) }
@@ -565,7 +557,6 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         cancelTranslation()
         translationKeyLookupExecutor.shutdownNow()
         suggestionEngineLoadExecutor.shutdownNow()
-        optionalLanguageActivationExecutor.shutdownNow()
         clearOfflineTranslationNotice()
         translationEngine?.close()
         translationEngine = null
@@ -1707,16 +1698,8 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 ) {
                     requestSpaceDictationPermission()
                 } else {
-                    val enabledLanguagesBefore = if (key == "enabled_keyboard_languages" || key == "default_language") {
-                        prefs.enabledKeyboardLanguages
-                    } else emptyList()
                     KeyboardPreferences.set(this, key, v)
                     if (ImeSyncPolicy.isSyncablePreference(key)) notifySyncDataChanged(key)
-                    if ((key == "enabled_keyboard_languages" || key == "default_language") &&
-                        LanguagePackActivationPolicy.requiresSuggestionEngineReload(
-                            enabledLanguagesBefore, prefs.enabledKeyboardLanguages,
-                        )
-                    ) loadSuggestionEngineInBackground()
                     if (key == "seven_suggestions" && v == "true") suggestionToolbarDismissed = false
                     if (key == "default_language") {
                         suggestionAttemptSuppression.resetAttempt()
@@ -1912,66 +1895,18 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             current.defaultLanguage,
             current.installedKeyboardLanguages,
         )
-        if (desired == (pendingEnabledKeyboardLanguages ?: current.enabledKeyboardLanguages)) return
-        val missingOptional = desired.map { Lang.fromId(it) }
-            .filter { LanguagePackActivationPolicy.isOptionalLanguage(it) }
-            .filterNot { suggestionEngine?.hasOptionalLanguageSuggestions(it) == true }
-        if (missingOptional.isEmpty()) {
-            optionalLanguageActivationGeneration++
-            pendingEnabledKeyboardLanguages = null
-            commitEnabledKeyboardLanguages(desired)
+        if (desired == current.enabledKeyboardLanguages) {
+            refresh()
             return
         }
-
-        val baseline = current.enabledKeyboardLanguages
-        val generation = ++optionalLanguageActivationGeneration
-        pendingEnabledKeyboardLanguages = desired
-        Toast.makeText(
-            this,
-            if (current.appLanguage == "ar") "جارٍ تجهيز اقتراحات اللغة لتفعيلها…"
-            else "Preparing this language's suggestions…",
-            Toast.LENGTH_SHORT,
-        ).show()
-        synchronized(suggestionEngineLoadLock) { suggestionEngineGeneration++ }
-        optionalLanguageActivationExecutor.execute {
-            val prepared = runCatching {
-                SuggestionEngine.loadInitialWarmup(this, missingOptional.map { it.id }.toSet())
+        val allOptionalSuggestionsReady = suggestionEngine?.let { engine ->
+            LanguagePackActivationPolicy.optionalLanguageIds.all { languageId ->
+                engine.hasOptionalLanguageSuggestions(Lang.fromId(languageId))
             }
-                .onFailure { android.util.Log.e("YamanIME", "Could not prepare optional language suggestions", it) }
-                .getOrNull()
-            mainHandler.post {
-                if (imeDestroyed) return@post
-                if (generation != optionalLanguageActivationGeneration) return@post
-                pendingEnabledKeyboardLanguages = null
-                if (prefs.enabledKeyboardLanguages != baseline) {
-                    loadSuggestionEngineInBackground()
-                    refresh()
-                    return@post
-                }
-                if (prepared == null || missingOptional.any { !prepared.hasOptionalLanguageSuggestions(it) }) {
-                    val message = if (prefs.appLanguage == "ar") {
-                        "تعذّر تجهيز قاموس اللغة للاقتراحات. لم يتم تفعيلها؛ حاول مرة أخرى."
-                    } else {
-                        "Could not prepare this language's suggestion dictionary. It was not activated; try again."
-                    }
-                    Toast.makeText(this, message, Toast.LENGTH_LONG).show()
-                    loadSuggestionEngineInBackground()
-                    refresh()
-                    return@post
-                }
-                val engine = suggestionEngine ?: prepared
-                synchronized(YamanSync.identityLock) {
-                    if (engine === prepared) {
-                        suggestionEngine = prepared
-                    } else {
-                        engine.installOptionalLanguageSuggestionsFrom(prepared, missingOptional.map { it.id }.toSet())
-                    }
-                }
-                suggestionEngineLoadFailures = 0
-                resetOptionalSuggestionState()
-                commitEnabledKeyboardLanguages(desired)
-            }
-        }
+        } ?: false
+        // The switcher changes immediately. Normally all bundled packs are already warm; the
+        // background loader is only a startup/recovery fallback and never blocks this toggle.
+        commitEnabledKeyboardLanguages(desired, reloadSuggestionEngine = !allOptionalSuggestionsReady)
     }
 
     private fun commitEnabledKeyboardLanguages(enabled: List<String>, reloadSuggestionEngine: Boolean = true) {
@@ -2049,7 +1984,6 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             voiceGroqApiKeys = cachedGroqVoiceApiKeys,
             voiceTranscriptionStatus = voiceSettingsStatus,
             clipboardSuggestion = clipboardSuggestionState.visibleText?.takeUnless(exclusionPolicy::containsBlockedWord),
-            pendingLanguageIds = pendingEnabledKeyboardLanguages.orEmpty().toSet(),
             hasActiveInputText = hasInputText)
         v.setGoogleSearchMode(googleSearchUiActive)
         v.setPanel(activePanel)
@@ -2179,6 +2113,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         maxSuggestions: Int? = null,
         hasInputText: Boolean? = null,
     ): List<String> {
+        if (!KeyboardLanguagePolicy.isEnabled(lang.id, prefs.enabledKeyboardLanguages)) return emptyList()
         val exclusionPolicy = ArabicWordExclusionPolicyProvider.current()
         val safeBefore = exclusionPolicy.removeBlockedWords(before)
         val prefix = suggestionPrefix(safeBefore, lang)
