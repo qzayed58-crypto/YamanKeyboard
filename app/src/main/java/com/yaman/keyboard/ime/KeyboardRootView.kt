@@ -2361,6 +2361,9 @@ private val specialColor get() = colors.special
             setPadding(dp(8), dp(7), dp(8), dp(8))
             background = roundedStroke(keyColor, 14, withAlpha(textColor, 20), dp(1))
         }
+        val enabledIds = lastPrefs.enabledKeyboardLanguages
+        val availableIds = lastPrefs.availableKeyboardLanguages
+        val groups = LanguagePackActivationPolicy.groups(enabledIds, availableIds)
         val heading = LinearLayout(context).apply {
             orientation = HORIZONTAL
             layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
@@ -2370,80 +2373,88 @@ private val specialColor get() = colors.special
             textSize = 14f
             typeface = Typeface.create("sans-serif", Typeface.BOLD)
         }, LayoutParams(0, dp(34), 1f))
-        heading.addView(title("${lastPrefs.enabledKeyboardLanguages.size}/${KeyboardLanguagePolicy.MAX_ENABLED_LANGUAGES}").apply {
+        heading.addView(title("${groups.activeIds.size}/${KeyboardLanguagePolicy.MAX_ENABLED_LANGUAGES}").apply {
             textSize = 12f
             setTextColor(mutedColor)
             gravity = Gravity.CENTER
         }, LayoutParams(dp(44), dp(34)))
         card.addView(heading, LayoutParams(LayoutParams.MATCH_PARENT, dp(36)))
 
-        val availableIds = lastPrefs.availableKeyboardLanguages
-        val enabledIds = lastPrefs.enabledKeyboardLanguages
-        val orderedLanguages = KeyboardLanguagePolicy.enabledFirst(enabledIds, availableIds)
-            .mapNotNull { id -> Lang.values().firstOrNull { it.id == id } }
-        orderedLanguages.forEach { language ->
-            val selected = language.id in enabledIds
-            val isDefault = language.id == lastPrefs.defaultLanguage
-            val row = LinearLayout(context).apply {
-                orientation = HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                layoutDirection = View.LAYOUT_DIRECTION_LTR
-                setPadding(dp(7), dp(2), dp(7), dp(2))
-                background = roundedStroke(keyColor, 10, if (selected) withAlpha(accent, 110) else withAlpha(textColor, 18), dp(1))
+        fun addLanguageGroup(groupTitle: String, languageIds: List<String>, activeGroup: Boolean) {
+            val group = LinearLayout(context).apply {
+                orientation = VERTICAL
+                layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+                setPadding(dp(7), dp(5), dp(7), dp(7))
+                background = roundedStroke(panelColor, 12, withAlpha(textColor, 28), dp(1))
             }
-            lateinit var toggle: SettingsToggleView
-            val optionalLanguage = LanguagePackActivationPolicy.isOptionalLanguage(language)
-            fun changeSelection() {
-                val updated = KeyboardLanguagePolicy.toggleEnabled(
-                    enabledIds, language.id, lastPrefs.defaultLanguage, availableIds,
-                )
-                if (updated != enabledIds) {
-                    listener.onUiAction("setting", "enabled_keyboard_languages|${updated.joinToString(",")}")
-                } else {
-                    toggle.setCheckedSilently(selected)
-                }
-            }
-            toggle = SettingsToggleView(
-                initialChecked = selected,
-                contentDescriptionText = label("لغة ${language.displayName}", "${language.displayName} language"),
-                onCheckedChange = { _ -> changeSelection() },
-            )
-            val actionView: View = if (optionalLanguage) {
-                TextView(context).apply {
-                    text = if (selected) label("إزالة", "Remove") else label("إضافة", "Add")
+            group.addView(title(groupTitle).apply {
+                textSize = 12f
+                typeface = Typeface.create("sans-serif", Typeface.BOLD)
+                setTextColor(if (activeGroup) accent else mutedColor)
+                setPadding(dp(3), 0, dp(3), dp(4))
+            }, LayoutParams(LayoutParams.MATCH_PARENT, dp(30)))
+            if (languageIds.isEmpty()) {
+                group.addView(title(label("لا توجد لغات هنا الآن.", "No languages here right now.")).apply {
                     textSize = 12f
-                    gravity = Gravity.CENTER
-                    setTextColor(if (selected) accent else textColor)
-                    setPadding(dp(7), 0, dp(7), 0)
-                    background = roundedStroke(keyColor, 9, withAlpha(accent, if (selected) 150 else 85), dp(1))
-                    contentDescription = label(
-                        if (selected) "إزالة ${language.displayName}" else "إضافة ${language.displayName}",
-                        if (selected) "Remove ${language.displayName}" else "Add ${language.displayName}",
-                    )
-                    isEnabled = LanguagePackActivationPolicy.addControlEnabled(
-                        selected = selected,
-                        enabledLanguageCount = enabledIds.size,
-                        maximumEnabledLanguages = KeyboardLanguagePolicy.MAX_ENABLED_LANGUAGES,
-                    )
-                    alpha = if (isEnabled) 1f else 0.5f
-                    setOnClickListener { changeSelection() }
+                    setTextColor(mutedColor)
+                    setPadding(dp(5), dp(4), dp(5), dp(4))
+                }, LayoutParams(LayoutParams.MATCH_PARENT, dp(36)))
+            }
+            languageIds.mapNotNull { id -> Lang.values().firstOrNull { it.id == id } }.forEach { language ->
+                val selected = language.id in enabledIds
+                val isDefault = language.id == lastPrefs.defaultLanguage
+                val row = LinearLayout(context).apply {
+                    orientation = HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    layoutDirection = View.LAYOUT_DIRECTION_LTR
+                    setPadding(dp(7), dp(2), dp(7), dp(2))
+                    background = roundedStroke(keyColor, 10, if (selected) withAlpha(accent, 110) else withAlpha(textColor, 18), dp(1))
                 }
-            } else toggle
-            row.addView(actionView, 0, LayoutParams(dp(72), dp(48)))
-            val suffix = if (isDefault) label(" · افتراضية", " · default") else ""
-            row.addView(title(language.displayName + suffix).apply {
-                textSize = 14f
-                gravity = Gravity.RIGHT or Gravity.CENTER_VERTICAL
-                textAlignment = View.TEXT_ALIGNMENT_GRAVITY
-            }, LayoutParams(0, dp(42), 1f))
-            row.setOnClickListener { if (actionView.isEnabled) actionView.performClick() }
-            card.addView(row, LayoutParams(LayoutParams.MATCH_PARENT, dp(56)).apply {
-                setMargins(0, dp(2), 0, dp(2))
+                lateinit var toggle: SettingsToggleView
+                fun changeSelection() {
+                    val updated = KeyboardLanguagePolicy.toggleEnabled(
+                        enabledIds, language.id, lastPrefs.defaultLanguage, availableIds,
+                    )
+                    if (updated != enabledIds) {
+                        listener.onUiAction("setting", "enabled_keyboard_languages|${updated.joinToString(",")}")
+                    } else {
+                        toggle.setCheckedSilently(selected)
+                    }
+                }
+                val canChange = selected || enabledIds.size < KeyboardLanguagePolicy.MAX_ENABLED_LANGUAGES
+                toggle = SettingsToggleView(
+                    initialChecked = selected,
+                    contentDescriptionText = label(
+                        "${if (selected) "إيقاف" else "تفعيل"} ${language.displayName}",
+                        "${if (selected) "Turn off" else "Enable"} ${language.displayName}",
+                    ),
+                    onCheckedChange = { _ -> changeSelection() },
+                ).apply {
+                    isEnabled = canChange
+                    alpha = if (canChange) 1f else 0.5f
+                }
+                row.addView(toggle, LayoutParams(dp(68), dp(48)))
+                val suffix = if (isDefault) label(" · افتراضية", " · default") else ""
+                row.addView(title(language.displayName + suffix).apply {
+                    textSize = 14f
+                    gravity = Gravity.RIGHT or Gravity.CENTER_VERTICAL
+                    textAlignment = View.TEXT_ALIGNMENT_GRAVITY
+                }, LayoutParams(0, dp(42), 1f))
+                row.setOnClickListener { if (toggle.isEnabled) toggle.performClick() }
+                group.addView(row, LayoutParams(LayoutParams.MATCH_PARENT, dp(56)).apply {
+                    setMargins(0, dp(2), 0, dp(2))
+                })
+            }
+            card.addView(group, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                setMargins(0, dp(3), 0, dp(4))
             })
         }
+
+        addLanguageGroup(label("اللغات المفعّلة", "Active languages"), groups.activeIds, activeGroup = true)
+        addLanguageGroup(label("اللغات المتاحة", "Available languages"), groups.availableIds, activeGroup = false)
         card.addView(title(label(
-            "يمكن إيقاف أي لغة، حتى الافتراضية أو لغة النظام. تبقى بياناتها وسياق التعلم محفوظين؛ وإذا أوقفت آخر لغة فستُفعّل لغة أخرى تلقائيًا.",
-            "Any language can be turned off, including the default or system language. Its bundled data and learning context stay saved; turning off the last active language automatically enables another one.",
+            "بدّل المفتاح لنقل اللغة بين الإطارين. تبقى بياناتها المضمّنة وسياق التعلّم محفوظين، وتُحمّل الاقتراحات محليًا في الخلفية عند تفعيلها.",
+            "Use the switch to move a language between the two groups. Its bundled data and learning stay saved; suggestions load locally in the background when enabled.",
         )).apply {
             textSize = 11f
             setTextColor(mutedColor)

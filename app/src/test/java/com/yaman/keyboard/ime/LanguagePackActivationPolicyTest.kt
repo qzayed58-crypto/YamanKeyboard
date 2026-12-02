@@ -3,6 +3,7 @@ package com.yaman.keyboard.ime
 import java.io.File
 import java.nio.ByteBuffer
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -15,18 +16,14 @@ class LanguagePackActivationPolicyTest {
     }
 
     @Test
-    fun addIsImmediatelyEnabledAndAllBundledLanguagesSuggestRealWordsWithoutWaiting() {
+    fun bundledLanguagesRemainAvailableOfflineAndCanMoveBetweenGroupsWithOneToggle() {
         val current = listOf(Lang.EN.id, Lang.AR.id)
-        // These are the same prebuilt files opened before the IME presents its settings UI.
+        // The prebuilt local indexes are inspected here independently of when the IME opens them.
         val engine = loadAllBundledOptionalIndexes(repositoryRoot())
         assertTrue(LanguagePackActivationPolicy.optionalLanguageIds.all { engine.hasOptionalLanguageSuggestions(Lang.fromId(it)) })
-        assertTrue(
-            LanguagePackActivationPolicy.addControlEnabled(
-                selected = false,
-                enabledLanguageCount = current.size,
-                maximumEnabledLanguages = KeyboardLanguagePolicy.MAX_ENABLED_LANGUAGES,
-            ),
-        )
+        val groupsBefore = LanguagePackActivationPolicy.groups(current, Lang.builtInLanguageIds)
+        assertEquals(current, groupsBefore.activeIds)
+        assertEquals(LanguagePackActivationPolicy.optionalLanguageIds, groupsBefore.availableIds)
 
         val prefixes = listOf(
             Lang.TR to "mer",
@@ -53,13 +50,21 @@ class LanguagePackActivationPolicyTest {
 
         val activated = KeyboardLanguagePolicy.toggleEnabled(current, Lang.FR.id, Lang.EN.id)
         assertTrue(Lang.FR.id in activated)
-        // Toggling only changes visibility: the already-open bundled index returns the same results now.
+        val groupsAfterEnable = LanguagePackActivationPolicy.groups(activated, Lang.builtInLanguageIds)
+        assertTrue(Lang.FR.id in groupsAfterEnable.activeIds)
+        assertFalse(Lang.FR.id in groupsAfterEnable.availableIds)
+        // Toggling changes only the active list; the bundled index and its candidates remain intact.
         prefixes.forEach { (language, prefix) ->
             assertEquals(
                 firstResults.getValue(language),
                 engine.suggest(prefix, "", enabled = false, language = language, maxSuggestions = 7),
             )
         }
+        val disabled = KeyboardLanguagePolicy.toggleEnabled(activated, Lang.FR.id, Lang.EN.id)
+        val groupsAfterDisable = LanguagePackActivationPolicy.groups(disabled, Lang.builtInLanguageIds)
+        assertEquals(current, groupsAfterDisable.activeIds)
+        assertEquals(LanguagePackActivationPolicy.optionalLanguageIds, groupsAfterDisable.availableIds)
+        assertTrue(engine.hasOptionalLanguageSuggestions(Lang.FR))
     }
 
     private fun loadAllBundledOptionalIndexes(root: File): SuggestionEngine {

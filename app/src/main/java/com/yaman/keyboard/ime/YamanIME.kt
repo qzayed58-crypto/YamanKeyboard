@@ -56,6 +56,9 @@ import org.json.JSONObject
 import java.lang.ref.WeakReference
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 import java.util.Locale
 
 class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootView.Listener {
@@ -185,6 +188,34 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private var chineseSuggestionQuery: String? = null
     private var chineseSuggestionHasMore = false
     private var chineseSuggestionFirstPageCandidates: List<String> = emptyList()
+    private data class ChineseSuggestionRequestKey(
+        val prefix: String,
+        val context: String,
+        val page: Int,
+        val pageSize: Int,
+        val learnEnabled: Boolean,
+        val learnedHash: Int,
+        val suppressedHash: Int,
+        val personalWordsHash: Int,
+        val engineIdentity: Int,
+    )
+    private data class ChineseSuggestionResult(
+        val key: ChineseSuggestionRequestKey,
+        val candidates: List<String>,
+        val hasMore: Boolean,
+    )
+    private val chineseSuggestionExecutor = ThreadPoolExecutor(
+        1,
+        1,
+        0L,
+        TimeUnit.MILLISECONDS,
+        LinkedBlockingQueue(),
+        { runnable -> Thread(runnable, "yaman-chinese-suggestions").apply { isDaemon = true; priority = Thread.NORM_PRIORITY - 1 } },
+    )
+    private var chineseSuggestionRequestGeneration = 0L
+    private var chineseSuggestionRequestKey: ChineseSuggestionRequestKey? = null
+    private var chineseSuggestionFuture: Future<*>? = null
+    private var chineseSuggestionResult: ChineseSuggestionResult? = null
     private val koreanHangulComposer = KoreanHangulComposer()
     private var koreanRenderedText = ""
     private val translationKoreanHangulComposer = KoreanHangulComposer()
@@ -292,19 +323,8 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             )
         }
         reloadAiApiKeySummaries()
-        ensureBundledOptionalSuggestionsReadyBeforeUi()
         loadSuggestionEngineInBackground()
         active = WeakReference(this)
-    }
-
-    private fun ensureBundledOptionalSuggestionsReadyBeforeUi() {
-        if (allOptionalIndexesReady()) return
-        val warmup = SuggestionEngine.loadInitialWarmup(this, prefs.enabledKeyboardLanguages.toSet())
-        check(LanguagePackActivationPolicy.optionalLanguageIds.all { languageId ->
-            warmup.hasOptionalLanguageSuggestions(Lang.fromId(languageId))
-        }) { "A bundled optional-language index is unavailable" }
-        optionalSuggestionEngine = warmup
-        suggestionEngine = warmup
     }
 
     private fun loadSuggestionEngineInBackground() {
@@ -570,6 +590,8 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         cancelTranslation()
         translationKeyLookupExecutor.shutdownNow()
         suggestionEngineLoadExecutor.shutdownNow()
+        cancelChineseSuggestionRequest(clearResult = true)
+        chineseSuggestionExecutor.shutdownNow()
         clearOfflineTranslationNotice()
         translationEngine?.close()
         translationEngine = null
@@ -1922,14 +1944,13 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             refresh()
             return
         }
-        commitEnabledKeyboardLanguages(desired, reloadSuggestionEngine = !dialectCorpusReady)
-    }
-
-    private fun allOptionalIndexesReady(): Boolean = (optionalSuggestionEngine ?: suggestionEngine)?.let { engine ->
-        LanguagePackActivationPolicy.optionalLanguageIds.all { languageId ->
-            engine.hasOptionalLanguageSuggestions(Lang.fromId(languageId))
+        val loadedEngine = optionalSuggestionEngine ?: suggestionEngine
+        val needsBackgroundLoad = !dialectCorpusReady || desired.any { languageId ->
+            languageId in LanguagePackActivationPolicy.optionalLanguageIds &&
+                loadedEngine?.hasOptionalLanguageSuggestions(Lang.fromId(languageId)) != true
         }
-    } ?: false
+        commitEnabledKeyboardLanguages(desired, reloadSuggestionEngine = needsBackgroundLoad)
+    }
 
     private fun commitEnabledKeyboardLanguages(enabled: List<String>, reloadSuggestionEngine: Boolean = true) {
         val previous = prefs.enabledKeyboardLanguages
@@ -2041,10 +2062,22 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     }
 
     private fun resetChineseSuggestionPaging() {
+        cancelChineseSuggestionRequest(clearResult = true)
         chineseSuggestionPage = 0
         chineseSuggestionQuery = null
         chineseSuggestionHasMore = false
         chineseSuggestionFirstPageCandidates = emptyList()
+    }
+
+    private fun cancelChineseSuggestionRequest(clearResult: Boolean) {
+        chineseSuggestionRequestGeneration++
+        chineseSuggestionFuture?.let { future ->
+            future.cancel(true)
+            (future as? Runnable)?.let(chineseSuggestionExecutor::remove)
+        }
+        chineseSuggestionFuture = null
+        chineseSuggestionRequestKey = null
+        if (clearResult) chineseSuggestionResult = null
     }
 
     private fun resetOptionalSuggestionState() {
@@ -2091,6 +2124,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         val initialSuggestionRow = !hasInputText
         val activeChineseQuery = if (lang == Lang.ZH) ChinesePinyinIndex.canonicalInputKey(activePrefix) else null
         if (activeChineseQuery != chineseSuggestionQuery) {
+            cancelChineseSuggestionRequest(clearResult = true)
             chineseSuggestionPage = 0
             chineseSuggestionQuery = activeChineseQuery
             chineseSuggestionHasMore = false
@@ -2178,36 +2212,41 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         if (lang == Lang.ZH && prefix.isNotEmpty() && activePanel == null) {
             val pageSize = if (prefs.sevenSuggestions) 7 else 4
             val isFirstPage = chineseSuggestionPage == 0
-            val pageSuppressed = if (isFirstPage) suppressed else suppressed + chineseSuggestionFirstPageCandidates
-            val pageSuppressedIdentities = pageSuppressed.mapTo(hashSetOf()) { suggestionIdentityKey(it, lang) }
+            val pageSuppressed = (if (isFirstPage) suppressed else suppressed + chineseSuggestionFirstPageCandidates).toSet()
             val offset = if (isFirstPage) 0 else (chineseSuggestionPage - 1).coerceAtLeast(0) * pageSize
-            val page = engine.suggestChinesePage(
-                input = prefix,
+            val learnedSnapshot = if (prefs.learnWords) learnedWords.toMap() else emptyMap()
+            val personalSnapshot = personalChineseWords.toList()
+            val requestKey = ChineseSuggestionRequestKey(
+                prefix = prefix,
+                context = context,
+                page = chineseSuggestionPage,
+                pageSize = pageSize,
+                learnEnabled = prefs.learnWords,
+                learnedHash = learnedSnapshot.hashCode(),
+                suppressedHash = pageSuppressed.hashCode(),
+                personalWordsHash = personalSnapshot.hashCode(),
+                engineIdentity = System.identityHashCode(engine),
+            )
+            chineseSuggestionResult?.takeIf { it.key == requestKey }?.let { result ->
+                chineseSuggestionHasMore = result.hasMore
+                if (isFirstPage) chineseSuggestionFirstPageCandidates = result.candidates
+                return result.candidates.take(limit)
+            }
+            requestChineseSuggestions(
+                requestKey = requestKey,
+                engine = engine,
+                prefix = prefix,
+                context = context,
+                page = chineseSuggestionPage,
                 offset = offset,
                 pageSize = pageSize,
-                learned = if (prefs.learnWords) learnedWords else emptyMap(),
-                suppressedCandidates = pageSuppressed,
-                personalWords = personalChineseWords,
+                limit = limit,
+                learned = learnedSnapshot,
+                suppressed = pageSuppressed,
+                personalWords = personalSnapshot,
+                exclusionPolicy = exclusionPolicy,
             )
-            chineseSuggestionHasMore = page.hasMore
-            if (!isFirstPage) return exclusionPolicy.filterSuggestions(page.candidates).take(limit)
-            val progressive = progressiveOptionalSuggestionCandidates.apply(
-                language = lang,
-                context = context,
-                prefix = prefix,
-                candidates = page.candidates,
-                maxSuggestions = pageSize,
-                matchesPrefix = { candidate, typedPrefix ->
-                    if (SharedSuggestionPolicy.containsBlockedWord(candidate) ||
-                        suggestionIdentityKey(candidate, lang) in pageSuppressedIdentities
-                    ) false else engine.chinesePinyinMatchesSuggestion(candidate, typedPrefix)
-                },
-                rank = { candidate, typedPrefix ->
-                    if (engine.isExactChinesePinyinSyllable(candidate, typedPrefix)) 0 else 1
-                },
-            )
-            val candidates = exclusionPolicy.filterSuggestions(progressive).take(limit)
-            return candidates.also { chineseSuggestionFirstPageCandidates = it }
+            return emptyList()
         }
         if (lang == Lang.ZH) chineseSuggestionHasMore = false
         val suggestions = exclusionPolicy.filterSuggestions(engine.suggest(
@@ -2247,6 +2286,75 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             },
         )
         return progressive.take(limit)
+    }
+
+    private fun requestChineseSuggestions(
+        requestKey: ChineseSuggestionRequestKey,
+        engine: SuggestionEngine,
+        prefix: String,
+        context: String,
+        page: Int,
+        offset: Int,
+        pageSize: Int,
+        limit: Int,
+        learned: Map<String, Int>,
+        suppressed: Set<String>,
+        personalWords: List<String>,
+        exclusionPolicy: ArabicWordExclusionPolicy,
+    ) {
+        if (chineseSuggestionResult?.key == requestKey || chineseSuggestionRequestKey == requestKey) return
+        cancelChineseSuggestionRequest(clearResult = false)
+        val generation = chineseSuggestionRequestGeneration
+        chineseSuggestionRequestKey = requestKey
+        val suppressedIdentities = suppressed.mapTo(hashSetOf()) { suggestionIdentityKey(it, Lang.ZH) }
+        val task = Runnable {
+            val result = runCatching {
+                engine.suggestChinesePage(
+                    input = prefix,
+                    offset = offset,
+                    pageSize = pageSize,
+                    learned = learned,
+                    suppressedCandidates = suppressed,
+                    personalWords = personalWords,
+                )
+            }.getOrElse { failure ->
+                android.util.Log.w("YamanIME", "Chinese suggestions could not be prepared", failure)
+                ChinesePinyinSuggestionPage(emptyList(), false)
+            }
+            if (Thread.currentThread().isInterrupted) return@Runnable
+            mainHandler.post {
+                if (imeDestroyed || generation != chineseSuggestionRequestGeneration ||
+                    chineseSuggestionRequestKey != requestKey
+                ) return@post
+                chineseSuggestionFuture = null
+                chineseSuggestionRequestKey = null
+                chineseSuggestionHasMore = result.hasMore
+                val candidates = if (page == 0) {
+                    val progressive = progressiveOptionalSuggestionCandidates.apply(
+                        language = Lang.ZH,
+                        context = context,
+                        prefix = prefix,
+                        candidates = result.candidates,
+                        maxSuggestions = pageSize,
+                        matchesPrefix = { candidate, typedPrefix ->
+                            if (SharedSuggestionPolicy.containsBlockedWord(candidate) ||
+                                suggestionIdentityKey(candidate, Lang.ZH) in suppressedIdentities
+                            ) false else engine.chinesePinyinMatchesSuggestion(candidate, typedPrefix)
+                        },
+                        rank = { candidate, typedPrefix ->
+                            if (engine.isExactChinesePinyinSyllable(candidate, typedPrefix)) 0 else 1
+                        },
+                    )
+                    exclusionPolicy.filterSuggestions(progressive).take(limit)
+                } else {
+                    exclusionPolicy.filterSuggestions(result.candidates).take(limit)
+                }
+                if (page == 0) chineseSuggestionFirstPageCandidates = candidates
+                chineseSuggestionResult = ChineseSuggestionResult(requestKey, candidates, result.hasMore)
+                refresh()
+            }
+        }
+        chineseSuggestionFuture = chineseSuggestionExecutor.submit(task)
     }
 
     private fun acceptSuggestion(word: String) {
