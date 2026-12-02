@@ -9,14 +9,14 @@ ASSET = ROOT / "app/src/main/assets/language_packs/chinese"
 
 class BinaryIndexTest(unittest.TestCase):
     def test_repeat_build_is_byte_identical_and_header_is_valid(self):
-        source = b"\xe4\xbd\xa0\tni3\n\xe4\xbd\xa0\xe5\xa5\xbd\tni3 hao3\n"
+        source = "你\tni3\n尼\tni2\n".encode("utf-8")
         one, two = build(source), build(source)
         self.assertEqual(one, two, "binary output must be deterministic")
         magic, version, count = HEADER.unpack_from(one)[:3]
         self.assertEqual((MAGIC, VERSION, 2), (magic, version, count), "binary header mismatch")
 
     def test_binary_prefix_tones_and_context_source_records(self):
-        raw = build("你\tni3\n你好\tni3 hao3\n尼好\tni2 hao3\n".encode())
+        raw = build("你\tni3\n好\thao3\n尼\tni2\n".encode())
         magic, version, count, offsets, metadata, records, metadata_len, records_len = HEADER.unpack_from(raw)
         self.assertEqual((MAGIC, VERSION, 3), (magic, version, count))
         positions = [U32.unpack_from(raw, offsets + 4*i)[0] for i in range(count+1)]

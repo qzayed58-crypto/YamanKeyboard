@@ -2182,7 +2182,8 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         val initialSuggestionsRow = hasInputText?.not() ?: (
             prefix.isEmpty() && contextWords.isEmpty() && chineseContinuation == null
         )
-        val limit = maxSuggestions ?: if (initialSuggestionsRow) 4 else if (prefs.sevenSuggestions) 7 else defaultSuggestionCount(lang)
+        val limit = if (lang == Lang.ZH && activePanel == null) 7 else
+            maxSuggestions ?: if (initialSuggestionsRow) 4 else if (prefs.sevenSuggestions) 7 else defaultSuggestionCount(lang)
         val engine = suggestionEngineFor(lang, prefs)
         val japaneseReadingMatcher: ((String, String) -> Boolean)? = if (lang == Lang.JA) {
             { candidate, typedPrefix ->
@@ -2210,10 +2211,10 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             chinesePinyinLearning.wordsFor(prefix)
         } else emptyList()
         if (lang == Lang.ZH && prefix.isNotEmpty() && activePanel == null) {
-            val pageSize = if (prefs.sevenSuggestions) 7 else 4
+            val pageSize = 7
             val isFirstPage = chineseSuggestionPage == 0
-            val pageSuppressed = (if (isFirstPage) suppressed else suppressed + chineseSuggestionFirstPageCandidates).toSet()
-            val offset = if (isFirstPage) 0 else (chineseSuggestionPage - 1).coerceAtLeast(0) * pageSize
+            val pageSuppressed = suppressed
+            val offset = chineseSuggestionPage * pageSize
             val learnedSnapshot = if (prefs.learnWords) learnedWords.toMap() else emptyMap()
             val personalSnapshot = personalChineseWords.toList()
             val requestKey = ChineseSuggestionRequestKey(
@@ -2751,7 +2752,6 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
 
     private fun persistChinesePinyinLearning() = synchronized(YamanSync.identityLock) {
         localPrefs.edit().putString("learned_chinese_pinyin", chinesePinyinLearning.serialize()).apply()
-        notifySyncDataChanged("learned_chinese_pinyin")
     }
 
     private fun writeLearnedData(language: Lang, editor: android.content.SharedPreferences.Editor) {
@@ -4055,7 +4055,6 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         val rejected = chinesePinyinLearning.load(localPrefs.getString("learned_chinese_pinyin", null))
         if (!rejected) return
         localPrefs.edit().putString("learned_chinese_pinyin", chinesePinyinLearning.serialize()).apply()
-        notifySyncDataChanged("learned_chinese_pinyin")
     }
 
     private fun persistLearnedEmojiContexts(language: Lang) = synchronized(YamanSync.identityLock) {
@@ -4355,6 +4354,5 @@ internal object ImeSyncPolicy {
         "translate_target", "recent_translate_targets", "recent_emojis", "quran_history", "suppressed_suggestions")
     fun isSyncablePreference(key: String): Boolean = key in settings ||
         key.matches(Regex("learned_(words|next_words|recent_next_words|emoji_contexts)_(en|ar)")) ||
-        key == "learned_chinese_pinyin" ||
         key == "arabic_dialect_profile" || key == "favorite_arabic_dialect_phrases"
 }

@@ -7,14 +7,15 @@ import org.junit.Test
 import org.json.JSONObject
 
 class ChinesePinyinLearningDataTest {
-    @Test fun selectedWordIsRememberedByPinyinAndPromotedToTheFrontOfPersonalChoices() {
+    @Test fun selectedSingleHanziChoicesAreRememberedByPinyinAndPromotedLocally() {
         val learning = ChinesePinyinLearningData()
 
         assertTrue(learning.rememberChoice("ma", "马"))
-        assertTrue(learning.rememberChoice("ma", "马上"))
+        assertTrue(learning.rememberChoice("ma", "妈"))
+        assertTrue(learning.rememberChoice("ma", "马"))
 
-        assertEquals(listOf("马上", "马"), learning.wordsFor("ma"))
-        assertEquals(listOf("马上", "马"), learning.wordsFor("mǎ"))
+        assertEquals(listOf("马", "妈"), learning.wordsFor("ma"))
+        assertEquals(listOf("马", "妈"), learning.wordsFor("mǎ"))
     }
 
     @Test fun aChosenSecondSyllableIsRememberedAgainstItsFirstSyllable() {
@@ -26,23 +27,24 @@ class ChinesePinyinLearningDataTest {
         assertEquals(ChinesePinyinNextChoice("shang4", "上"), learning.preferredNextSyllable("mǎ"))
     }
 
-    @Test fun recentFullWordAndSyllableSequenceSurviveSerialization() {
+    @Test fun localCharacterChoicesAndSyllableContextSurviveSerialization() {
         val learning = ChinesePinyinLearningData()
-        learning.rememberChoice("ma", "马上")
+        learning.rememberChoice("ma", "马")
         learning.rememberNextSyllable("ma", "shang4", "上")
 
         val restored = ChinesePinyinLearningData()
         assertFalse(restored.load(learning.serialize()))
 
-        assertEquals(listOf("马上"), restored.wordsFor("ma"))
+        assertEquals(listOf("马"), restored.wordsFor("ma"))
         assertEquals(ChinesePinyinNextChoice("shang4", "上"), restored.preferredNextSyllable("ma"))
     }
 
     @Test fun malformedPinyinAndNonChineseWordsAreNeverLearned() {
         val learning = ChinesePinyinLearningData()
 
-        assertFalse(learning.rememberChoice("@", "马上"))
+        assertFalse(learning.rememberChoice("@", "马"))
         assertFalse(learning.rememberChoice("ma", "hello"))
+        assertFalse(learning.rememberChoice("ma", "马上"))
         assertFalse(learning.rememberNextSyllable("ma", "shang", "上课"))
         assertTrue(learning.wordsFor("ma").isEmpty())
         assertEquals(null, learning.preferredNextSyllable("ma"))
@@ -61,9 +63,9 @@ class ChinesePinyinLearningDataTest {
         assertTrue(learning.wordsFor("ni").isEmpty())
     }
 
-    @Test fun clearingLearningCreatesASyncTombstoneThatSurvivesSerialization() {
+    @Test fun clearingLocalLearningCreatesATombstoneThatSurvivesSerialization() {
         val learning = ChinesePinyinLearningData()
-        learning.rememberChoice("ma", "马上")
+        learning.rememberChoice("ma", "马")
         learning.clear()
 
         val serialized = learning.serialize()

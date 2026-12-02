@@ -19,7 +19,7 @@ internal object ChineseLanguagePackManager {
         if (spec.bytes != null && bytes.size.toLong() != spec.bytes) throw IOException("Chinese Pinyin-file size mismatch")
         if (ChineseLanguagePackPolicy.sha256(bytes) != spec.sha256) throw IOException("Chinese Pinyin-file checksum mismatch")
         if (bytes.last() != '\n'.code.toByte()) throw IOException("Chinese Pinyin file is missing its final line ending")
-        val pattern = Regex("[A-Za-züÜvV:1-5'’ -]+")
+        val pattern = Regex("[a-zv]+[1-5]")
         val seen = if (requireUniqueEntries) hashSetOf<String>() else null
         val records = mutableListOf<ChinesePinyinRecord>()
         val count = ByteArrayInputStream(bytes).bufferedReader(Charsets.UTF_8).useLines { lines ->
@@ -29,7 +29,7 @@ internal object ChineseLanguagePackManager {
                 val tab = line.indexOf('\t')
                 if (tab <= 0 || line.indexOf('\t', tab + 1) >= 0) throw IOException("Chinese Pinyin file contains an invalid entry")
                 val word = line.substring(0, tab); val pinyin = line.substring(tab + 1)
-                if (!isLearnableSuggestionWord(word, Lang.ZH) || pinyin.isBlank() || !pattern.matches(pinyin)) throw IOException("Chinese Pinyin file contains an invalid entry")
+                if (!isSingleHanCharacter(word) || !pattern.matches(pinyin)) throw IOException("Chinese Pinyin file contains an invalid entry")
                 if (includeWord(word)) records += ChinesePinyinRecord(word, pinyin)
                 n++
             }
@@ -43,9 +43,9 @@ internal object ChineseLanguagePackManager {
         fun asset(name: String) = context.assets.open("${ChineseLanguagePackPolicy.ASSET_DIRECTORY}/$name").use { it.readBytes() }
         val bytes = asset(ChineseLanguagePackPolicy.MANIFEST_FILE)
         val manifest = LanguagePackManifestPolicy.parse(bytes, ChineseLanguagePackPolicy.LANGUAGE_NAME, listOf(WORD_FILE_NAMES))
-        LanguagePackManifestPolicy.verifyWordFileContents(asset(ChineseLanguagePackPolicy.WORDS_FILE), manifest.files.getValue(ChineseLanguagePackPolicy.WORDS_FILE), Lang.ZH, requireUniqueEntries = false)
+        LanguagePackManifestPolicy.verifyWordFileContents(asset(ChineseLanguagePackPolicy.WORDS_FILE), manifest.files.getValue(ChineseLanguagePackPolicy.WORDS_FILE), Lang.ZH)
         val exclusions = ArabicWordExclusionPolicyProvider.current()
-        val records = verifyPinyinFile(asset(ChineseLanguagePackPolicy.PINYIN_FILE), manifest.files.getValue(ChineseLanguagePackPolicy.PINYIN_FILE), false) {
+        val records = verifyPinyinFile(asset(ChineseLanguagePackPolicy.PINYIN_FILE), manifest.files.getValue(ChineseLanguagePackPolicy.PINYIN_FILE)) {
             !SharedSuggestionPolicy.containsBlockedWord(it) && !exclusions.containsBlockedWord(it)
         }
         records

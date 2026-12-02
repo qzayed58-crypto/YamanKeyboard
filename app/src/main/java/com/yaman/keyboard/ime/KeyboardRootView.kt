@@ -502,7 +502,7 @@ private val specialColor get() = colors.special
         hasActiveInputText: Boolean = false,
     ) {
         lastPrefs = prefs
-        if (!prefs.sevenSuggestions) expandedSuggestionMode = false
+        if (!prefs.sevenSuggestions && lang != Lang.ZH) expandedSuggestionMode = false
         keyboardLayout = layout
         calculatorTextDirection = CalculatorTextDirection.fromKeyboardLanguage(lang)
         shiftState = shift
@@ -519,6 +519,9 @@ private val specialColor get() = colors.special
         translationStatus = translateStatus
         this.chineseSuggestionsHasMore = chineseSuggestionsHasMore
         this.hasActiveInputText = hasActiveInputText
+        if (lang == Lang.ZH) {
+            expandedSuggestionMode = hasActiveInputText && suggested.size > 4 && selectedPanel == null
+        }
         translationApiKeys = apiKeys
         this.translationGeminiApiKeys = translationGeminiApiKeys.ifEmpty {
             if (translationApiProvider == TranslationApiProvider.GEMINI) apiKeys else emptyList()
@@ -890,7 +893,7 @@ private val specialColor get() = colors.special
     }
 
     fun setExpandedSuggestionMode(active: Boolean) {
-        val next = active && lastPrefs.sevenSuggestions
+        val next = active && (lastPrefs.sevenSuggestions || keyboardLayout.id == Lang.ZH.id)
         if (expandedSuggestionMode == next) return
         expandedSuggestionMode = next
         renderToolbar()
@@ -1037,9 +1040,9 @@ private val specialColor get() = colors.special
 
     private fun isExpandedSuggestionToolbarVisible(): Boolean =
         shouldShowExpandedSuggestionToolbar(
-            sevenSuggestions = lastPrefs.sevenSuggestions && expandedSuggestionMode,
+            sevenSuggestions = (lastPrefs.sevenSuggestions || keyboardLayout.id == Lang.ZH.id) && expandedSuggestionMode,
             hasInputText = suggestionsNow.isNotEmpty(),
-            candidateCount = suggestionsNow.size,
+            candidateCount = if (keyboardLayout.id == Lang.ZH.id) suggestionsNow.count(String::isNotBlank) else suggestionsNow.size,
             translationPanelOpen = selectedPanel == "translate",
         ) && keyboardLayout.id in SUGGESTION_LAYOUT_IDS && (selectedPanel == null || selectedPanel == "translate")
 
@@ -1054,9 +1057,8 @@ private val specialColor get() = colors.special
             }
         }
         return middleSuggestionChildOrder(
-            splitSuggestionRows(suggestionsNow).expanded,
+            splitSuggestionRows(suggestionsNow, preserveEmptySlots = keyboardLayout.id == Lang.ZH.id).expanded,
             rightToLeft = keyboardLayout.id == "ar",
-            primaryLeft = keyboardLayout.id == Lang.ZH.id,
         )
     }
 
@@ -1176,14 +1178,15 @@ private val specialColor get() = colors.special
     private fun renderSuggestions() {
         val aiMode = !googleSearchMode && selectedPanel == "ai"
         val profanityReminderActive = suggestionsNow.firstOrNull() == SharedSuggestionPolicy.REMINDER_PHRASE
-        val showClipboardSuggestion = !profanityReminderActive && !googleSearchMode && !aiMode && selectedPanel == null && !clipboardSuggestionNow.isNullOrBlank()
+        val showClipboardSuggestion = !profanityReminderActive && !googleSearchMode && !aiMode &&
+            selectedPanel == null && keyboardLayout.id != Lang.ZH.id && !clipboardSuggestionNow.isNullOrBlank()
         val hasSearchSuggestions = suggestionsNow.any { it.isNotBlank() }
         suggestions.visibility = if (googleSearchMode) {
             if (hasSearchSuggestions) View.VISIBLE else View.GONE
         } else if (profanityReminderActive) View.GONE else if (aiMode) View.VISIBLE else if ((suggestionsNow.isEmpty() && !showClipboardSuggestion) || (keyboardLayout.id !in SUGGESTION_LAYOUT_IDS && !showClipboardSuggestion) || (selectedPanel != null && selectedPanel != "translate")) View.GONE else View.VISIBLE
         if (suggestions.visibility == View.GONE) {
             val expandedDisplayed = if (!googleSearchMode && !aiMode && isExpandedSuggestionToolbarVisible()) {
-                splitSuggestionRows(suggestionsNow).expanded
+                splitSuggestionRows(suggestionsNow, preserveEmptySlots = keyboardLayout.id == Lang.ZH.id).expanded
             } else emptyList()
             listener.onSuggestionsDisplayed(expandedDisplayed)
             return
@@ -1200,7 +1203,12 @@ private val specialColor get() = colors.special
         val compactSuggestions = when {
             googleSearchMode -> topSuggestionCandidates(suggestionsNow, sevenSuggestions = true, visibleSlots = suggestionCount)
             translationSuggestionsActive -> translationSuggestionCandidates(suggestionsNow)
-            else -> topSuggestionCandidates(suggestionsNow, lastPrefs.sevenSuggestions, suggestionCount)
+            else -> topSuggestionCandidates(
+                suggestionsNow,
+                lastPrefs.sevenSuggestions || keyboardLayout.id == Lang.ZH.id,
+                suggestionCount,
+                preserveEmptySlots = keyboardLayout.id == Lang.ZH.id,
+            )
         }
         val normalDisplaySuggestions = compactSuggestions.toMutableList()
         if (!translationSuggestionsActive && arabicSuggestions && (!lastPrefs.sevenSuggestions || suggestionsNow.size <= 4) && normalDisplaySuggestions.isNotEmpty()) {

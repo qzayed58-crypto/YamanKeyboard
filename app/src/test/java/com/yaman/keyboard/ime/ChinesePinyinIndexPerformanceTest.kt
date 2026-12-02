@@ -7,8 +7,12 @@ import org.junit.Test
 
 class ChinesePinyinIndexPerformanceTest {
     @Test fun repeatedFirstPageLookupsStayResponsiveForALargePinyinBucket() {
-        val records = (0 until 20_000).map { index ->
-            ChinesePinyinRecord(String(Character.toChars(0x4E00 + index)), "ni3")
+        val records = buildList {
+            add(ChinesePinyinRecord("你", "ni3"))
+            (0 until 20_000).forEach { index ->
+                val character = String(Character.toChars(0x4E00 + index))
+                if (character != "你") add(ChinesePinyinRecord(character, "ni3"))
+            }
         }
         val index = ChinesePinyinIndex(records)
 
@@ -17,7 +21,7 @@ class ChinesePinyinIndexPerformanceTest {
             val firstLetterPage = index.suggestPage("n", pageSize = 7, firstPageSize = 7)
             assertEquals(7, firstLetterPage.candidates.size)
             assertTrue(firstLetterPage.hasMore)
-            assertEquals("一", firstLetterPage.candidates.first())
+            assertEquals("你", firstLetterPage.candidates.first())
 
             val page = index.suggestPage("ni", pageSize = 7, firstPageSize = 7)
             assertEquals(7, page.candidates.size)

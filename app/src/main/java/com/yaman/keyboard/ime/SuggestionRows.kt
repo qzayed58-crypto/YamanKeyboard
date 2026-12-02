@@ -10,12 +10,28 @@ internal val SUGGESTION_LAYOUT_IDS = setOf(
 @Suppress("UNUSED_PARAMETER")
 internal fun defaultSuggestionCount(language: Lang): Int = 4
 
-fun splitSuggestionRows(candidates: List<String>): SuggestionRows {
-    val newestFirst = candidates.asSequence().filter { it.isNotBlank() }.distinct().take(7).toList()
+fun splitSuggestionRows(candidates: List<String>, preserveEmptySlots: Boolean = false): SuggestionRows {
+    val newestFirst = if (preserveEmptySlots) {
+        candidates.take(7)
+    } else {
+        candidates.asSequence().filter { it.isNotBlank() }.distinct().take(7).toList()
+    }
     return SuggestionRows(compact = newestFirst.drop(3).take(4), expanded = newestFirst.take(3))
 }
 
-internal fun topSuggestionCandidates(candidates: List<String>, sevenSuggestions: Boolean, visibleSlots: Int): List<String> {
+internal fun topSuggestionCandidates(
+    candidates: List<String>,
+    sevenSuggestions: Boolean,
+    visibleSlots: Int,
+    preserveEmptySlots: Boolean = false,
+): List<String> {
+    if (preserveEmptySlots) {
+        val slots = candidates.take(7)
+        val candidateCount = slots.count(String::isNotBlank)
+        return if (sevenSuggestions && candidateCount > 4) {
+            splitSuggestionRows(slots, preserveEmptySlots = true).compact
+        } else slots.filter(String::isNotBlank).distinct().take(visibleSlots.coerceAtLeast(0))
+    }
     val unique = candidates.asSequence().filter { it.isNotBlank() }.distinct().toList()
     return if (sevenSuggestions && unique.size > 4) splitSuggestionRows(unique).compact else unique.take(visibleSlots)
 }

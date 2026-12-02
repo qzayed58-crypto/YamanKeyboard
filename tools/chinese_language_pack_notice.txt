@@ -1,7 +1,14 @@
-Chinese optional language-pack data attribution
-This optional pack contains attested Simplified and Traditional Han lexical forms and numeric-Pinyin candidate keys. It contains no English glosses, definitions, quotations, or source passages.
+Chinese Pinyin single-Hanzi data attribution
 
-CC-CEDICT formatted release snapshot 2026-10-31: https://github.com/scillidan/share_cc-cedict/releases/download/20261031/_CC-CEDICT-20261031-formatted.txt
-The CC-CEDICT data is licensed under Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0). Wordfreq large_zh frequency data is from revision 912caf64b657478d1dff1138efdc078947d54bb1 and is CC BY-SA 4.0 data. See LICENSE-CC-BY-SA-4.0.txt and manifest.json for pinned checksums.
+This optional offline language pack contains single Hanzi characters only, with one tone-numbered Mandarin Pinyin reading per record. It does not contain multi-character words, definitions, English glosses, or source passages.
 
-Pinyin is normalized by removing tone marks and tone numbers, joining syllables, and mapping ü/u:/v consistently. Candidates are ranked common-first using Wordfreq buckets, then deterministic CEDICT order. Both Simplified and Traditional forms are retained where attested. Local whole-word and fragment exclusions are applied. No mechanical morphology is generated and no runtime morphology engine is shipped.
+Sources and licenses:
+- CC-CEDICT formatted release snapshot 2026-10-31: https://github.com/scillidan/share_cc-cedict/releases/download/20261031/_CC-CEDICT-20261031-formatted.txt — CC BY-SA 4.0.
+- Wordfreq large_zh data at commit 912caf64b657478d1dff1138efdc078947d54bb1: https://raw.githubusercontent.com/rspeer/wordfreq/912caf64b657478d1dff1138efdc078947d54bb1/wordfreq/data/large_zh.msgpack.gz — CC BY-SA 4.0 (data).
+- Unicode Unihan 18.0.0: https://www.unicode.org/Public/18.0.0/ucd/Unihan.zip — Unicode License V3.
+
+See LICENSE-CC-BY-SA-4.0.txt, LICENSE-UNICODE-3.0.txt, and manifest.json for license texts and pinned checksums. Character readings are derived from aligned CC-CEDICT headwords and Unicode Unihan Mandarin reading properties; distinct character-and-reading pairs are stored once. Pinyin is normalized to lowercase ASCII letters (ü represented as v) followed by tone 1–5. No arbitrary readings are generated.
+
+The character list prefers simplified forms. Traditional-only forms are omitted when a simplified counterpart is identified from the aligned CC-CEDICT forms or Unicode Unihan variant data. A code point explicitly used as a simplified form is retained even if Unicode documents shared or context-dependent script use. Character ranking sums approximate Wordfreq unigram weights for each Han character occurrence, using the cB bucket transform 10^(-bucket/100); Unicode kHanyuPinlu counts, then stable source order, provide fallback ranking.
+
+The current pinned build contains 11,267 unique Hanzi and 17,327 unique Hanzi-plus-reading records. It covers all 3,088 characters in the recognition tables of the official 2025-11 HSK examination syllabus (effective 2026-07), across all seven levels, with at least one Pinyin-tone record per character. The syllabus list is used only for local coverage testing and is not bundled. The pack also covers all of the 1,000 highest-ranked characters in the derived Wordfreq character-frequency list and 2,998 of its top 3,000. The two omitted high-frequency forms, 妳 and 牠, are traditional-script forms corresponding to 你 and 它.

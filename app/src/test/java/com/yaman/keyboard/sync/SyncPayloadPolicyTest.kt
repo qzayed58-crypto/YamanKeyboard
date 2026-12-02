@@ -9,11 +9,12 @@ import org.junit.Test
 class SyncPayloadPolicyTest {
     @Test fun payloadCoversThePersonalizationCategoriesRequestedForSync() {
         listOf("key_height", "theme", "font_size", "toolbar_order", "learned_words_ar",
-            "learned_next_words_en", "learned_chinese_pinyin", "suppressed_suggestions", "recent_emojis",
+            "learned_next_words_en", "suppressed_suggestions", "recent_emojis",
             "quran_history", SyncPayloadPolicy.SHORTCUTS_KEY).forEach {
             assertTrue("missing sync personalization key: $it", it in SyncPayloadPolicy.keys)
         }
         assertFalse("a user-editable Google Search URL must not be synced", "google_search_url" in SyncPayloadPolicy.keys)
+        assertFalse("Chinese Pinyin learning must remain on-device", "learned_chinese_pinyin" in SyncPayloadPolicy.keys)
     }
 
     @Test fun allowlistNeverIncludesClipboardOrCredentials() {
@@ -41,7 +42,7 @@ class SyncPayloadPolicyTest {
         assertEquals("ocean", payload.getString("theme"))
         assertEquals(true, payload.getBoolean("learn_words"))
         assertEquals("{\"مرحبا\":2}", payload.getString("learned_words_ar"))
-        assertTrue(payload.has("learned_chinese_pinyin"))
+        assertFalse(payload.has("learned_chinese_pinyin"))
         assertTrue(payload.has("toolbar_order"))
         assertEquals("candidate", payload.getJSONArray("suppressed_suggestions").getString(0))
         assertFalse(payload.has("clipboard_history"))
@@ -108,52 +109,16 @@ class SyncPayloadPolicyTest {
         assertEquals(5, JSONObject(JSONObject(result.getString("learned_next_words_ar")).getString("hi")).getInt("there"))
     }
 
-    @Test fun chinesePinyinPersonalChoicesMergeCountsWithoutLosingSyllableSequences() {
-        val local = "{\"words\":{\"ma\":{\"马上\":4}},\"next\":{\"ma\":{\"shang4|上\":2}}}"
-        val remote = "{\"words\":{\"ma\":{\"马\":3}},\"next\":{\"ma\":{\"shang4|上\":5}}}"
-        val result = SyncMerge.merge(
-            JSONObject().put("learned_chinese_pinyin", local),
-            JSONObject().put("learned_chinese_pinyin", remote),
-        )
-        val merged = JSONObject(result.getString("learned_chinese_pinyin"))
-        val words = merged.getJSONObject("words").getJSONObject("ma")
-        val next = merged.getJSONObject("next").getJSONObject("ma")
-        assertEquals(4, words.getInt("马上"))
-        assertEquals(3, words.getInt("马"))
-        assertEquals(5, next.getInt("shang4|上"))
-    }
+    @Test fun ChinesePinyinLearningRemainsDeviceLocalAndIsStrippedFromCloudPayloads() {
+        val local = JSONObject().put("learned_chinese_pinyin", "{\"words\":{\"ma\":{\"马\":2}}}")
+        val remote = JSONObject().put("learned_chinese_pinyin", "{\"words\":{\"ma\":{\"妈\":3}}}")
+        val captured = SyncPayloadPolicy.captureMap(mapOf("learned_chinese_pinyin" to local.getString("learned_chinese_pinyin")))
+        val sanitized = SyncPayloadPolicy.sanitize(remote)
+        val merged = SyncMerge.merge(local, remote)
 
-    @Test fun newerChinesePinyinClearTombstoneDoesNotResurrectRemoteChoices() {
-        val local = "{\"clearedAt\":20,\"words\":{},\"next\":{}}"
-        val remote = "{\"clearedAt\":10,\"words\":{\"ma\":{\"马上\":4}},\"next\":{}}"
-
-        val result = SyncMerge.merge(
-            JSONObject().put("learned_chinese_pinyin", local),
-            JSONObject().put("learned_chinese_pinyin", remote),
-        )
-        val merged = JSONObject(result.getString("learned_chinese_pinyin"))
-
-        assertEquals(20, merged.getLong("clearedAt"))
-        assertEquals(0, merged.getJSONObject("words").length())
-    }
-
-    @Test fun chinesePinyinMergeKeepsOnlySevenHighestRankedChoicesPerPinyin() {
-        val localChoices = JSONObject()
-        val remoteChoices = JSONObject()
-        repeat(5) { index -> localChoices.put(String(Character.toChars(0x4e00 + index)), index + 1) }
-        repeat(5) { index -> remoteChoices.put(String(Character.toChars(0x4e05 + index)), index + 6) }
-        val local = JSONObject().put("words", JSONObject().put("ma", localChoices)).put("next", JSONObject()).toString()
-        val remote = JSONObject().put("words", JSONObject().put("ma", remoteChoices)).put("next", JSONObject()).toString()
-
-        val result = SyncMerge.merge(
-            JSONObject().put("learned_chinese_pinyin", local),
-            JSONObject().put("learned_chinese_pinyin", remote),
-        )
-        val choices = JSONObject(result.getString("learned_chinese_pinyin")).getJSONObject("words").getJSONObject("ma")
-
-        assertEquals(7, choices.length())
-        assertFalse(choices.has(String(Character.toChars(0x4e00))))
-        assertTrue(choices.has(String(Character.toChars(0x4e09))))
+        assertFalse(captured.has("learned_chinese_pinyin"))
+        assertFalse(sanitized.has("learned_chinese_pinyin"))
+        assertFalse(merged.has("learned_chinese_pinyin"))
     }
 
     @Test fun settingConflictIsExplicitAndRemoteValueNotSilentlyReplaced() {

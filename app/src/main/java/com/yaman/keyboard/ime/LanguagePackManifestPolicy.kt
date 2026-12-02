@@ -22,6 +22,9 @@ internal object LanguagePackManifestPolicy {
     private const val MAX_PACK_FILE_BYTES = 20_000_000L
     private const val MAX_WORD_ENTRIES = 1_000_000
 
+    private fun isValidWordEntry(word: String, language: Lang): Boolean =
+        if (language == Lang.ZH) isSingleHanCharacter(word) else isLearnableSuggestionWord(word, language)
+
     fun parse(
         bytes: ByteArray,
         expectedLanguage: String,
@@ -61,7 +64,7 @@ internal object LanguagePackManifestPolicy {
         val words = text.dropLast(1).split('\n')
         require(words.size == spec.entries) { "Language-pack word count mismatch" }
         require(words.toSet().size == spec.entries) { "Language-pack word file contains duplicates" }
-        require(words.all { it.isNotBlank() && it == it.trim() && isLearnableSuggestionWord(it, language) }) {
+        require(words.all { it.isNotBlank() && it == it.trim() && isValidWordEntry(it, language) }) {
             "Language-pack word file contains an invalid entry"
         }
         return words
@@ -81,7 +84,7 @@ internal object LanguagePackManifestPolicy {
             val seen = if (requireUniqueEntries) hashSetOf<String>() else null
             var count = 0
             lines.forEach { word ->
-                require(word.isNotBlank() && word == word.trim() && isLearnableSuggestionWord(word, language)) {
+                require(word.isNotBlank() && word == word.trim() && isValidWordEntry(word, language)) {
                     "Language-pack word file contains an invalid entry"
                 }
                 require(seen == null || seen.add(word)) { "Language-pack word file contains duplicates" }

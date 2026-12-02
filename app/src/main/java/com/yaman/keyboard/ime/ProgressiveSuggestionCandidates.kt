@@ -21,6 +21,10 @@ internal class ProgressiveSuggestionCandidates {
             return candidates.take(maxSuggestions.coerceAtLeast(0))
         }
 
+        if (language == Lang.ZH) {
+            return applyChinese(prefix, context, candidates, maxSuggestions, matchesPrefix)
+        }
+
         if (prefix.isEmpty()) {
             previousLanguage = language
             previousContext = context
@@ -43,6 +47,56 @@ internal class ProgressiveSuggestionCandidates {
         val result = ordered.values.sortedBy { rank(it, prefix) }.take(maxSuggestions.coerceAtLeast(0))
 
         previousLanguage = language
+        previousContext = context
+        previousPrefix = normalizedPrefix
+        previousCandidates = result
+        return result
+    }
+
+    /** Chinese slots are stable: center, physical right, physical left, then the top row. */
+    private fun applyChinese(
+        prefix: String,
+        context: String,
+        candidates: List<String>,
+        maxSuggestions: Int,
+        matchesPrefix: (candidate: String, prefix: String) -> Boolean,
+    ): List<String> {
+        val limit = maxSuggestions.coerceIn(0, 7)
+        val normalizedPrefix = normalizeSuggestionText(prefix, Lang.ZH)
+        if (prefix.isEmpty() || limit == 0) {
+            previousLanguage = Lang.ZH
+            previousContext = context
+            previousPrefix = normalizedPrefix
+            previousCandidates = emptyList()
+            return emptyList()
+        }
+
+        val continuesPreviousInput = previousLanguage == Lang.ZH &&
+            previousContext == context && previousPrefix.isNotEmpty() &&
+            normalizedPrefix.startsWith(previousPrefix)
+        val slots = arrayOfNulls<String>(limit)
+        if (continuesPreviousInput) {
+            previousCandidates.take(limit).forEachIndexed { slot, candidate ->
+                if (candidate.isNotBlank() && matchesPrefix(candidate, prefix)) slots[slot] = candidate
+            }
+        }
+
+        val used = slots.filterNotNull().mapTo(hashSetOf()) { suggestionIdentityKey(it, Lang.ZH) }
+        for (candidate in candidates) {
+            if (slots.all { it != null }) break
+            if (!isSingleHanCharacter(candidate) || !isLearnableSuggestionWord(candidate, Lang.ZH) ||
+                SharedSuggestionPolicy.containsBlockedWord(candidate) || !matchesPrefix(candidate, prefix)
+            ) continue
+            val key = suggestionIdentityKey(candidate, Lang.ZH)
+            if (key in used) continue
+            val slot = slots.indexOfFirst { it == null }
+            if (slot < 0) break
+            slots[slot] = candidate
+            used += key
+        }
+
+        val result = if (slots.any { it != null }) slots.map { it.orEmpty() } else emptyList()
+        previousLanguage = Lang.ZH
         previousContext = context
         previousPrefix = normalizedPrefix
         previousCandidates = result
