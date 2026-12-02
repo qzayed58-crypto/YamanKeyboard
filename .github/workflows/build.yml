@@ -60,6 +60,8 @@ jobs:
           python3 -m pip install -r tools/requirements-romance-language-packs.txt
       - name: Install Indonesian vocabulary builder dependency
         run: python3 -m pip install -r tools/requirements-indonesian-vocabulary.txt
+      - name: Local exclusion normalization tests
+        run: python3 -m unittest tools.test_blocklist_utils -v
       - name: Arabic corpus builder tests
         run: python3 -m unittest tools.test_build_arabic_next_word_corpus -v
       - name: Novel Arabic vocabulary builder tests

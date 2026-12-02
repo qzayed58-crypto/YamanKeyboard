@@ -261,6 +261,7 @@ class SuggestionEngine private constructor(
         ): Boolean {
             val candidate = candidateText.trim()
             if (!isLearnableSuggestionWord(candidate, language)) return false
+            if (ArabicWordExclusionPolicyProvider.current().containsBlockedWord(candidate)) return false
             val identity = suggestionIdentityKey(candidate, language)
             if ((prefixKey.isNotEmpty() && !identity.startsWith(prefixKey)) || identity in suppressed) return false
             if (directContinuation && identity == previousContextKey) return false

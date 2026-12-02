@@ -20,14 +20,6 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.Worker
 import androidx.work.WorkerParameters
-import com.yaman.keyboard.ime.IndonesianLanguagePackManager
-import com.yaman.keyboard.ime.ChineseLanguagePackManager
-import com.yaman.keyboard.ime.JapaneseLanguagePackManager
-import com.yaman.keyboard.ime.KoreanLanguagePackManager
-import com.yaman.keyboard.ime.Lang
-import com.yaman.keyboard.ime.RomanceLanguagePackManager
-import com.yaman.keyboard.ime.TurkishLanguagePackManager
-import com.yaman.keyboard.ime.YamanIME
 import java.io.File
 import java.io.RandomAccessFile
 import java.net.HttpURLConnection
@@ -40,7 +32,6 @@ class UpdateWorker(context: Context, params: WorkerParameters) : Worker(context,
         val prefs = applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val manual = inputData.getBoolean(KEY_MANUAL, false)
         setStatus(applicationContext, if (manual) "checking" else "background_checking")
-        updateInstalledLanguagePacks()
         val lockFile = File(applicationContext.cacheDir, LOCK_FILE)
         try {
             RandomAccessFile(lockFile, "rw").use { raf ->
@@ -54,47 +45,6 @@ class UpdateWorker(context: Context, params: WorkerParameters) : Worker(context,
             setStatus(applicationContext, "error:${e.message ?: "check_failed"}")
             return if (runAttemptCount < 3) Result.retry() else Result.failure()
         }
-    }
-
-    private fun updateInstalledLanguagePacks() {
-        var changed = false
-        val turkish = TurkishLanguagePackManager(applicationContext) {}
-        try {
-            changed = runCatching { turkish.updateInstalledPackIfNeeded() }.getOrDefault(false) || changed
-        } finally {
-            turkish.close()
-        }
-        val indonesian = IndonesianLanguagePackManager(applicationContext) {}
-        try {
-            changed = runCatching { indonesian.updateInstalledPackIfNeeded() }.getOrDefault(false) || changed
-        } finally {
-            indonesian.close()
-        }
-        val chinese = ChineseLanguagePackManager(applicationContext) {}
-        try {
-            changed = runCatching { chinese.updateInstalledPackIfNeeded() }.getOrDefault(false) || changed
-        } finally {
-            chinese.close()
-        }
-        val korean = KoreanLanguagePackManager(applicationContext) {}
-        try {
-            changed = runCatching { korean.updateInstalledPackIfNeeded() }.getOrDefault(false) || changed
-        } finally {
-            korean.close()
-        }
-        val japanese = JapaneseLanguagePackManager(applicationContext) {}
-        try {
-            changed = runCatching { japanese.updateInstalledPackIfNeeded() }.getOrDefault(false) || changed
-        } finally {
-            japanese.close()
-        }
-        changed = runCatching {
-            RomanceLanguagePackManager.updateInstalledPackIfNeeded(applicationContext, Lang.FR)
-        }.getOrDefault(false) || changed
-        changed = runCatching {
-            RomanceLanguagePackManager.updateInstalledPackIfNeeded(applicationContext, Lang.ES)
-        }.getOrDefault(false) || changed
-        if (changed) YamanIME.onLanguagePackUpdated()
     }
 
     private fun checkForUpdate(prefs: android.content.SharedPreferences, manual: Boolean): Result {

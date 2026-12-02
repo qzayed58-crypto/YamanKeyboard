@@ -2,6 +2,7 @@ package com.yaman.keyboard.sync
 
 import android.content.Context
 import androidx.work.*
+import com.yaman.keyboard.ime.ArabicWordExclusionPolicyProvider
 import com.yaman.keyboard.ime.ChinesePinyinLearningData
 import org.json.JSONArray
 import org.json.JSONObject
@@ -31,6 +32,7 @@ internal object SyncPayloadPolicy {
     val keys = settingKeys + learningKeys + SHORTCUTS_KEY
 
     fun capture(context: Context): JSONObject {
+        ArabicWordExclusionPolicyProvider.ensureLoaded(context.applicationContext)
         val prefs = context.getSharedPreferences("yaman_prefs", Context.MODE_PRIVATE).all
         val output = JSONObject()
         keys.forEach { key -> prefs[key]?.let { value ->
@@ -44,7 +46,7 @@ internal object SyncPayloadPolicy {
         val shortcutJson = JSONObject()
         shortcuts.toSortedMap().forEach { (key, value) -> if (value is String) shortcutJson.put(key, value) }
         output.put(SHORTCUTS_KEY, shortcutJson)
-        return output
+        return sanitize(output)
     }
 
     internal fun captureMap(values: Map<String, *>): JSONObject {
@@ -53,31 +55,87 @@ internal object SyncPayloadPolicy {
             is String, is Boolean, is Int, is Long, is Float -> out.put(key, value)
             is Set<*> -> if (value.size <= 200 && value.all { it is String && it.length <= 512 }) out.put(key, JSONArray(value.filterIsInstance<String>().sorted()))
         } } }
-        return out
+        return sanitize(out)
+    }
+
+    /** Strip excluded terms from learning payloads without touching unrelated preferences. */
+    internal fun sanitize(payload: JSONObject): JSONObject {
+        val output = JSONObject(payload.toString())
+        learningKeys.forEach { key ->
+            if (!output.has(key)) return@forEach
+            val safeValue = sanitizeLearningValue(output.opt(key))
+            if (safeValue == null) output.remove(key) else output.put(key, safeValue)
+        }
+        return output
+    }
+
+    /** True when a fetched cloud snapshot contains excluded learning data; never implies deletion. */
+    internal fun hasExcludedLearningData(payload: JSONObject): Boolean =
+        !SyncMerge.equivalent(payload, sanitize(payload))
+
+    private fun sanitizeLearningValue(value: Any?): Any? = when (value) {
+        is JSONObject -> sanitizeLearningObject(value)
+        is JSONArray -> sanitizeLearningArray(value)
+        is String -> sanitizeLearningText(value)
+        else -> value
+    }
+
+    private fun sanitizeLearningText(text: String): Any? {
+        val trimmed = text.trim()
+        if (trimmed.startsWith("{")) {
+            runCatching { sanitizeLearningObject(JSONObject(trimmed)).toString() }.getOrNull()?.let { return it }
+        }
+        if (trimmed.startsWith("[")) {
+            runCatching { sanitizeLearningArray(JSONArray(trimmed)).toString() }.getOrNull()?.let { return it }
+        }
+        return text.takeUnless { ArabicWordExclusionPolicyProvider.current().containsBlockedWord(it) }
+    }
+
+    private fun sanitizeLearningObject(source: JSONObject): JSONObject {
+        val output = JSONObject()
+        val keys = source.keys()
+        while (keys.hasNext()) {
+            val key = keys.next()
+            if (ArabicWordExclusionPolicyProvider.current().containsBlockedWord(key)) continue
+            val safeValue = sanitizeLearningValue(source.opt(key)) ?: continue
+            output.put(key, safeValue)
+        }
+        return output
+    }
+
+    private fun sanitizeLearningArray(source: JSONArray): JSONArray {
+        val output = JSONArray()
+        for (index in 0 until source.length()) {
+            val safeValue = sanitizeLearningValue(source.opt(index)) ?: continue
+            output.put(safeValue)
+        }
+        return output
     }
 
     fun install(context: Context, json: JSONObject) {
+        ArabicWordExclusionPolicyProvider.ensureLoaded(context.applicationContext)
+        val safeJson = sanitize(json)
         val editor = context.getSharedPreferences("yaman_prefs", Context.MODE_PRIVATE).edit()
         // A cloud snapshot is authoritative: absent allowlisted keys represent deletions. Leave all
         // unrelated/private preferences untouched.
-        keys.filter { it != SHORTCUTS_KEY }.forEach { key -> if (!json.has(key)) editor.remove(key) }
+        keys.filter { it != SHORTCUTS_KEY }.forEach { key -> if (!safeJson.has(key)) editor.remove(key) }
         keys.forEach { key ->
-            if (!json.has(key)) return@forEach
+            if (!safeJson.has(key)) return@forEach
             when (key) {
-                "learn_words", "seven_suggestions" -> editor.putBoolean(key, json.optBoolean(key))
+                "learn_words", "seven_suggestions" -> editor.putBoolean(key, safeJson.optBoolean(key))
                 "key_height", "key_gap", "font_size", "font_weight",
                 "long_press_space_speed", "long_press_enter_speed", "long_press_backspace_speed" ->
-                    if (json.opt(key) is Number) editor.putInt(key, json.getInt(key))
+                    if (safeJson.opt(key) is Number) editor.putInt(key, safeJson.getInt(key))
                 "enabled_keyboard_languages", "toolbar_order", "recent_translate_targets", "suppressed_suggestions" -> {
-                    val arr = json.optJSONArray(key)
+                    val arr = safeJson.optJSONArray(key)
                     if (arr != null && arr.length() <= 200) editor.putStringSet(key, (0 until arr.length()).mapNotNull { arr.optString(it).takeIf { x -> x.length <= 512 } }.toSet())
-                    else if (json.opt(key) is String) editor.putString(key, json.getString(key))
+                    else if (safeJson.opt(key) is String) editor.putString(key, safeJson.getString(key))
                 }
-                else -> if (json.opt(key) is String) editor.putString(key, json.getString(key))
+                else -> if (safeJson.opt(key) is String) editor.putString(key, safeJson.getString(key))
             }
         }
         check(editor.commit()) { "Could not persist restored sync data" }
-        val src = json.optJSONObject(SHORTCUTS_KEY) ?: JSONObject()
+        val src = safeJson.optJSONObject(SHORTCUTS_KEY) ?: JSONObject()
         val target = context.getSharedPreferences("yaman_letter_shortcuts_local_v1", Context.MODE_PRIVATE).edit().clear()
         val it = src.keys(); while (it.hasNext()) { val k = it.next(); if (src.opt(k) is String) target.putString(k, src.getString(k)) }
         check(target.commit()) { "Could not persist restored shortcuts" }
@@ -97,18 +155,20 @@ internal object SyncMerge {
         else -> JSONObject().put("v", v).toString().let { it.substring(5, it.length - 1) }
     }
     fun merge(local: JSONObject, remote: JSONObject): JSONObject {
-        val result = JSONObject(remote.toString())
+        val safeLocal = SyncPayloadPolicy.sanitize(local)
+        val safeRemote = SyncPayloadPolicy.sanitize(remote)
+        val result = JSONObject(safeRemote.toString())
         val conflicts = JSONObject()
         SyncPayloadPolicy.settingKeys.forEach { key ->
-            if (local.has(key) && remote.has(key) && local.opt(key) != remote.opt(key))
-                conflicts.put(key, JSONObject().put("local", local.opt(key)).put("remote", remote.opt(key)))
+            if (safeLocal.has(key) && safeRemote.has(key) && safeLocal.opt(key) != safeRemote.opt(key))
+                conflicts.put(key, JSONObject().put("local", safeLocal.opt(key)).put("remote", safeRemote.opt(key)))
         }
-        val localShortcuts = local.optJSONObject(SyncPayloadPolicy.SHORTCUTS_KEY)
-        val remoteShortcuts = remote.optJSONObject(SyncPayloadPolicy.SHORTCUTS_KEY)
+        val localShortcuts = safeLocal.optJSONObject(SyncPayloadPolicy.SHORTCUTS_KEY)
+        val remoteShortcuts = safeRemote.optJSONObject(SyncPayloadPolicy.SHORTCUTS_KEY)
         if (localShortcuts != null && remoteShortcuts != null && !equivalent(localShortcuts, remoteShortcuts))
             conflicts.put(SyncPayloadPolicy.SHORTCUTS_KEY, JSONObject().put("local", localShortcuts).put("remote", remoteShortcuts))
         SyncPayloadPolicy.learningKeys.forEach { key ->
-            val l = local.optString(key, ""); val r = remote.optString(key, "")
+            val l = safeLocal.optString(key, ""); val r = safeRemote.optString(key, "")
             if (l.isNotEmpty() && r.isNotEmpty()) {
                 val left = runCatching { JSONObject(l) }.getOrNull(); val right = runCatching { JSONObject(r) }.getOrNull()
                 if (left != null && right != null) {
@@ -163,16 +223,18 @@ internal object SyncMerge {
 
     /** Apply cloud values while retaining allowlisted edits made after the worker's snapshot. */
     fun preserveChangesSince(snapshot: JSONObject, current: JSONObject, cloud: JSONObject): JSONObject {
-        val result = JSONObject(cloud.toString())
+        val safeSnapshot = SyncPayloadPolicy.sanitize(snapshot)
+        val safeCurrent = SyncPayloadPolicy.sanitize(current)
+        val result = SyncPayloadPolicy.sanitize(cloud)
         (SyncPayloadPolicy.keys - SyncPayloadPolicy.SHORTCUTS_KEY).forEach { key ->
-            if (snapshot.has(key) != current.has(key) || (snapshot.has(key) && !equivalentValue(snapshot.opt(key), current.opt(key)))) {
-                if (current.has(key)) result.put(key, current.opt(key)) else result.remove(key)
+            if (safeSnapshot.has(key) != safeCurrent.has(key) || (safeSnapshot.has(key) && !equivalentValue(safeSnapshot.opt(key), safeCurrent.opt(key)))) {
+                if (safeCurrent.has(key)) result.put(key, safeCurrent.opt(key)) else result.remove(key)
             }
         }
-        val oldShortcuts = snapshot.optJSONObject(SyncPayloadPolicy.SHORTCUTS_KEY) ?: JSONObject()
-        val nowShortcuts = current.optJSONObject(SyncPayloadPolicy.SHORTCUTS_KEY) ?: JSONObject()
+        val oldShortcuts = safeSnapshot.optJSONObject(SyncPayloadPolicy.SHORTCUTS_KEY) ?: JSONObject()
+        val nowShortcuts = safeCurrent.optJSONObject(SyncPayloadPolicy.SHORTCUTS_KEY) ?: JSONObject()
         if (!equivalent(oldShortcuts, nowShortcuts)) result.put(SyncPayloadPolicy.SHORTCUTS_KEY, nowShortcuts)
-        return result
+        return SyncPayloadPolicy.sanitize(result)
     }
     private fun equivalentValue(a: Any?, b: Any?): Boolean = canonicalValue(a) == canonicalValue(b)
 }
@@ -391,18 +453,20 @@ class YamanSyncWorker(context: Context, params: WorkerParameters) : CoroutineWor
                 SyncPayloadPolicy.capture(app)
             }
             if (remote == null) {
-                try { insert(refreshed, local) }
+                try { insert(refreshed, SyncPayloadPolicy.sanitize(local)) }
                 catch (e: HttpStatus) { if (e.code == 409) return Result.retry() else throw e }
                 val inserted = fetch(refreshed)
                 if (!isCurrent(store, refreshed)) return Result.success()
                 if (inserted == null) return Result.retry()
                 writeOwnedState(store, activeSession, state, uid) { it.putString("baseline_$uid", inserted.optString("updated_at"))
-                    .putString("baseline_payload_$uid", local.toString()).putString("status_$uid", "تم رفع بيانات هذا الحساب لأول مرة") }
+                    .putString("baseline_payload_$uid", SyncPayloadPolicy.sanitize(local).toString()).putString("status_$uid", "تم رفع بيانات هذا الحساب لأول مرة") }
                 markManualSyncVerified(store, activeSession, state, uid)
                 return Result.success()
             }
             if (remote.optInt("schema_version", -1) > SyncPayloadPolicy.VERSION) return Result.failure()
-            val remotePayload = remote.getJSONObject("payload")
+            val rawRemotePayload = remote.getJSONObject("payload")
+            val remoteHasExcludedData = SyncPayloadPolicy.hasExcludedLearningData(rawRemotePayload)
+            val remotePayload = SyncPayloadPolicy.sanitize(rawRemotePayload)
             val remoteVersion = remote.optString("updated_at")
             if (state.getBoolean("prefer_local_$uid", false)) {
                 val expectedVersion = state.getString("conflict_version_$uid", null) ?: return Result.retry()
@@ -422,7 +486,8 @@ class YamanSyncWorker(context: Context, params: WorkerParameters) : CoroutineWor
                 synchronized(YamanSync.identityLock) { if (!isCurrent(store, refreshed) || state.getString("local_owner_uid", null) != uid) return Result.success(); val now = SyncPayloadPolicy.capture(app); SyncPayloadPolicy.install(app, SyncMerge.preserveChangesSince(local, now, remotePayload)) }
                 YamanSync.notifyRestore(app)
                 writeOwnedState(store, activeSession, state, uid) { it.putString("baseline_$uid", remoteVersion)
-                    .putString("baseline_payload_$uid", remotePayload.toString()).putString("status_$uid", "تمت استعادة بيانات التخصيص") }
+                    .putString("baseline_payload_$uid", remotePayload.toString()).putString("status_$uid", if (remoteHasExcludedData)
+                        "استُعيدت البيانات المسموحة؛ توجد بيانات تعلّم قديمة في السحابة لم تُحذف ولم تُستورد" else "تمت استعادة بيانات التخصيص") }
                 markManualSyncVerified(store, activeSession, state, uid)
                 return Result.success()
             }
@@ -461,8 +526,12 @@ class YamanSyncWorker(context: Context, params: WorkerParameters) : CoroutineWor
                 }
             }
             writeOwnedState(store, activeSession, state, uid) { it.putString("baseline_$uid", remoteVersion)
-                .putString("baseline_payload_$uid", remotePayload.toString()).putString("status_$uid", "متزامن") }
+                .putString("baseline_payload_$uid", remotePayload.toString()).putString("status_$uid", if (remoteHasExcludedData)
+                    "توقفت الكتابة لحماية بيانات تعلّم قديمة في السحابة؛ لم تُحذف ولم تُستورد" else "متزامن") }
             markManualSyncVerified(store, activeSession, state, uid)
+            Result.success()
+        } catch (_: BlockedRemoteLearningData) {
+            writeOwnedState(store, activeSession, state, uid) { it.putString("status_$uid", "توقفت الكتابة لحماية بيانات تعلّم قديمة في السحابة؛ لم تُحذف ولم تُستورد") }
             Result.success()
         } catch (_: AuthExpired) {
             writeOwnedState(store, activeSession, state, uid) { it.putString("status_$uid", "انتهت الجلسة؛ أعد تسجيل الدخول") }; Result.failure()
@@ -514,17 +583,22 @@ class YamanSyncWorker(context: Context, params: WorkerParameters) : CoroutineWor
         val c = connection("/rest/v1/yaman_keyboard_sync", s, "POST"); c.doOutput = true
         c.setRequestProperty("Content-Type", "application/json"); c.setRequestProperty("Prefer", "return=minimal")
         try {
-            c.outputStream.use { it.write(JSONObject().put("user_id", s.userId).put("schema_version", SyncPayloadPolicy.VERSION).put("payload", payload).toString().toByteArray()) }
+            c.outputStream.use { it.write(JSONObject().put("user_id", s.userId).put("schema_version", SyncPayloadPolicy.VERSION)
+                .put("payload", SyncPayloadPolicy.sanitize(payload)).toString().toByteArray()) }
             if (c.responseCode !in 200..299) throw HttpStatus(c.responseCode)
         } finally { c.disconnect() }
     }
     private fun patchIfVersion(session: YamanSession, payload: JSONObject, version: String): JSONObject {
+        val current = fetch(session) ?: throw HttpStatus(409)
+        if (SyncPayloadPolicy.hasExcludedLearningData(current.optJSONObject("payload") ?: JSONObject()))
+            throw BlockedRemoteLearningData()
         val path = "/rest/v1/yaman_keyboard_sync?user_id=eq.${enc(session.userId)}&updated_at=eq.${enc(version)}"
         val conn = connection(path, session, "PATCH")
         try {
             conn.doOutput = true; conn.setRequestProperty("Content-Type", "application/json")
             conn.setRequestProperty("Prefer", "return=representation")
-            conn.outputStream.use { it.write(JSONObject().put("schema_version", SyncPayloadPolicy.VERSION).put("payload", payload).toString().toByteArray()) }
+            conn.outputStream.use { it.write(JSONObject().put("schema_version", SyncPayloadPolicy.VERSION)
+                .put("payload", SyncPayloadPolicy.sanitize(payload)).toString().toByteArray()) }
             val code = conn.responseCode; val body = response(conn)
             if (code !in 200..299) throw HttpStatus(code)
             if (body.isBlank() || runCatching { JSONArray(body).length() == 0 }.getOrDefault(true))
@@ -543,5 +617,6 @@ class YamanSyncWorker(context: Context, params: WorkerParameters) : CoroutineWor
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
     private class AuthExpired : Exception()
     private class IdentityChanged : Exception()
+    private class BlockedRemoteLearningData : Exception()
     private class HttpStatus(val code: Int) : Exception("HTTP $code")
 }

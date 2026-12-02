@@ -1,5 +1,7 @@
 package com.yaman.keyboard.sync
 
+import com.yaman.keyboard.ime.ArabicWordExclusionPolicy
+import com.yaman.keyboard.ime.ArabicWordExclusionPolicyProvider
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
@@ -49,6 +51,45 @@ class SyncPayloadPolicyTest {
         assertFalse(payload.has("gemini_api_key"))
         assertFalse(payload.has("unknown"))
         assertFalse(payload.has("key_gap"))
+    }
+
+    @Test fun captureScrubsExcludedLearningWordsAndContextsButKeepsOtherEntries() = withTestExclusions {
+        val payload = SyncPayloadPolicy.captureMap(mapOf(
+            "learned_words_ar" to "{\"fixture\":2,\"safe\":1}",
+            "learned_next_words_ar" to "{\"hello\":\"{\\\"fixture\\\":3,\\\"safe\\\":2}\",\"fixture context\":\"{\\\"safe\\\":1}\"}",
+            "learned_recent_next_words_ar" to "{\"hello\":[\"fixture\",\"safe\"],\"fixture context\":[\"safe\"]}",
+            "learned_emoji_contexts_en" to "{\"trigger|fixture\":{\"🙂\":2},\"trigger|safe\":{\"🙂\":1}}",
+            "favorite_arabic_dialect_phrases" to "{\"fixture phrase\":2,\"safe phrase\":1}",
+        ))
+
+        assertEquals("{\"safe\":1}", payload.getString("learned_words_ar"))
+        val transitions = JSONObject(payload.getString("learned_next_words_ar"))
+        assertFalse(transitions.has("fixture context"))
+        assertEquals("{\"safe\":2}", transitions.getString("hello"))
+        val recent = JSONObject(payload.getString("learned_recent_next_words_ar"))
+        assertEquals("[\"safe\"]", recent.getJSONArray("hello").toString())
+        assertFalse(recent.has("fixture context"))
+        val emojis = JSONObject(payload.getString("learned_emoji_contexts_en"))
+        assertFalse(emojis.has("trigger|fixture"))
+        assertTrue(emojis.has("trigger|safe"))
+        val favorites = JSONObject(payload.getString("favorite_arabic_dialect_phrases"))
+        assertFalse(favorites.has("fixture phrase"))
+        assertTrue(favorites.has("safe phrase"))
+    }
+
+    @Test fun mergeScrubsOldExcludedCloudEntriesAndFlagsThemWithoutReintroducingThem() = withTestExclusions {
+        val rawRemote = JSONObject().put("learned_words_ar", "{\"fixture\":4,\"safe\":3}")
+        val local = JSONObject().put("learned_words_ar", "{\"fixture\":2,\"local\":1}")
+
+        assertTrue(SyncPayloadPolicy.hasExcludedLearningData(rawRemote))
+        val cleanRemote = SyncPayloadPolicy.sanitize(rawRemote)
+        assertFalse(SyncPayloadPolicy.hasExcludedLearningData(cleanRemote))
+        val merged = SyncMerge.merge(local, rawRemote)
+        val words = JSONObject(merged.getString("learned_words_ar"))
+
+        assertFalse(words.has("fixture"))
+        assertEquals(3, words.getInt("safe"))
+        assertEquals(1, words.getInt("local"))
     }
 
     @Test fun stringSetsUseStablePayloadOrder() {
@@ -184,6 +225,16 @@ class SyncPayloadPolicyTest {
         assertEquals("dark", data.getString("theme"))
         listOf("clipboard_history", "access_token", "refresh_token", "api_key", "ai_api_keys", "gemini_api_key")
             .forEach { assertFalse(data.has(it)) }
+    }
+
+    private inline fun withTestExclusions(block: () -> Unit) {
+        val previous = ArabicWordExclusionPolicyProvider.current()
+        ArabicWordExclusionPolicyProvider.setForTests(ArabicWordExclusionPolicy.fromEntries(listOf("fixture")))
+        try {
+            block()
+        } finally {
+            ArabicWordExclusionPolicyProvider.setForTests(previous)
+        }
     }
 
 }

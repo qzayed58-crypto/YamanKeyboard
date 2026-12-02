@@ -48,7 +48,11 @@ internal object SharedSuggestionPolicy {
 
     /** True when any word in a candidate/phrase is unsuitable for shared suggestions. */
     fun containsBlockedWord(text: String): Boolean =
-        tokenPattern.findAll(text).any { isBlockedToken(it.value) }
+        tokenPattern.findAll(text).any { isBlockedToken(it.value) } ||
+            ArabicWordExclusionPolicyProvider.current().containsBlockedWord(text)
+
+    fun filterSuggestions(candidates: List<String>): List<String> =
+        candidates.filterNot(::containsBlockedWord)
 
     /** Mask every blocked word for display, without changing the source kept in personal learning. */
     fun maskText(text: String): String = tokenPattern.replace(text) { match ->
@@ -70,13 +74,14 @@ internal object SharedSuggestionPolicy {
                 Character.ENCLOSING_MARK.toInt(),
             )
         }
-        if (letters.length <= 2) return "*".repeat(letters.length)
-        return "${letters.first()}${"*".repeat(letters.length - 2)}${letters.last()}"
+        if (letters.isEmpty()) return ""
+        return letters.first() + "*".repeat((letters.length - 1).coerceAtLeast(0))
     }
 
     private fun isBlockedToken(raw: String): Boolean {
         val token = normalizeToken(raw)
         if (token in blockedWords) return true
+        if (ArabicWordExclusionPolicyProvider.current().isBlockedWord(raw)) return true
         if (!arabicLetterPattern.containsMatchIn(token)) return false
 
         // Recognize common Arabic conjunction/preposition and definite-article prefixes.
