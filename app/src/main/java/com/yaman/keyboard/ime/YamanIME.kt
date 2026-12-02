@@ -654,7 +654,11 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             resetKoreanTranslationComposition()
         }
         if (activePanel == "translate" && (root?.translationInputFocused == true || action == KeyAction.Enter)) {
+            val focusedTranslationTextEntry = root?.translationInputFocused == true &&
+                (action is KeyAction.Text || action == KeyAction.Space)
+            if (focusedTranslationTextEntry) autoCap()
             handleTranslationKey(action)
+            if (focusedTranslationTextEntry) autoCap()
             if (lang == Lang.KO && action is KeyAction.Text && KoreanHangulComposer.isInputJamo(action.text)) {
                 suggestionAttemptSuppression.noteManualInput(action.text, lang)
             } else if (lang == Lang.JA && action is KeyAction.Text && isJapaneseRomajiKey(action.text)) {
@@ -766,6 +770,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 handleEnter()
                 pendingChinesePinyinSelection = null
                 clipboardSuggestionState.onSent()
+                autoCap()
             }
             KeyAction.Shift -> {
                 val now = SystemClock.uptimeMillis()
@@ -1881,10 +1886,20 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     }
 
     private fun autoCap() {
-        if (lang.latin && !symbols && shift == ShiftState.OFF) {
-            val info = currentInputEditorInfo ?: return
-            val caps = currentInputConnection?.getCursorCapsMode(info.inputType) ?: 0
-            if (caps != 0) shift = ShiftState.ON
+        if (symbols || shift != ShiftState.OFF || lang.suggestionScript != Character.UnicodeScript.LATIN) return
+        val translationInputFocused = activePanel == "translate" && root?.translationInputFocused == true
+        val input = currentInputConnection
+        val textBeforeCursor = if (translationInputFocused) {
+            translationDraft.substring(0, translationSelectionStart.coerceIn(0, translationDraft.length))
+        } else {
+            input?.getTextBeforeCursor(256, 0)?.toString()
+        }
+        val editorCapsRequested = if (translationInputFocused) false else {
+            val info = currentInputEditorInfo
+            info != null && input?.getCursorCapsMode(info.inputType)?.let { it != 0 } == true
+        }
+        if (AutoCapitalizationPolicy.shouldCapitalize(lang, textBeforeCursor, editorCapsRequested)) {
+            shift = ShiftState.ON
         }
     }
 
