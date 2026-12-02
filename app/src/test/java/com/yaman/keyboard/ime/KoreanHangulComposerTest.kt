@@ -46,15 +46,9 @@ class KoreanHangulComposerTest {
         assertNull(KoreanHangulComposer.shiftedKey("ㅁ"))
     }
 
-    @Test fun koreanPackIsOptionalAndCarriesTheReviewedVocabularyCount() {
+    @Test fun koreanVocabularyIsBundledAndComposerRecognizesJamo() {
         assertEquals(79_358, KoreanLanguagePackPolicy.WORD_COUNT)
-        assertEquals(listOf("en", "ar"), KoreanLanguagePackPolicy.availableLanguageIds())
-        assertEquals(listOf("en", "ar", "tr", "id", "zh", "ko"), KoreanLanguagePackPolicy.availableLanguageIds(
-            turkishInstalled = true,
-            indonesianInstalled = true,
-            chineseInstalled = true,
-            koreanInstalled = true,
-        ))
+        assertTrue(Lang.KO.id in KeyboardLanguageAvailability.availableLanguageIds())
         assertTrue(KoreanHangulComposer.isInputJamo("ㄱ"))
         assertTrue(!KoreanHangulComposer.isInputJamo("x"))
     }

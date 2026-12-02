@@ -1,0 +1,22 @@
+{
+  "files": {
+    "suggestions.bin": {
+      "bytes": 8314883,
+      "entries": 420314,
+      "sha256": "626b0f66c6c56b8b0a7c94652d0a40e9e3b6e4700a655970c9362a48efea9908"
+    }
+  },
+  "generator": "tools/build_bundled_word_indexes.py",
+  "language": "Turkish",
+  "notes": [
+    "Bundled YKWPX1 prefix index preserves source order and is memory mapped at runtime."
+  ],
+  "source_assets": {
+    "suggestion_words_tr.txt": {
+      "bytes": 5184441,
+      "entries": 420314,
+      "sha256": "f203dda31aec89c0b253ea21f33aa529e41abec83bf2c978f9434fd4d294820b"
+    }
+  },
+  "sources": []
+}

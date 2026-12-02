@@ -10,9 +10,5 @@ class KeyboardLanguageAvailabilityTest {
 
         assertEquals(expectedLanguageIds, KeyboardLanguageAvailability.availableLanguageIds())
         assertEquals(expectedLanguageIds, Lang.builtInLanguageIds)
-
-        KeyboardLanguageAvailability.invalidate()
-
-        assertEquals(expectedLanguageIds, KeyboardLanguageAvailability.availableLanguageIds())
     }
 }

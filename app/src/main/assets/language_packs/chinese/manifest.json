@@ -1,5 +1,19 @@
 {
+  "binary_index": {
+    "byte_order": "big-endian",
+    "file": "chinese_pinyin.bin",
+    "format": "YCPX",
+    "postings": "precomputed 26 letters, 676 bigrams, first Han character, and first character+syllable+tone",
+    "record_layout": "absolute uint32 offset table; uint16 word/read lengths + UTF-8 payload",
+    "record_order": "TSV source order",
+    "version": 2
+  },
   "files": {
+    "chinese_pinyin.bin": {
+      "bytes": 14607116,
+      "entries": 154091,
+      "sha256": "be1559312042bba4df54fdefb37482c573838116c257bce981c8961ac5c6f5dd"
+    },
     "chinese_pinyin.tsv": {
       "bytes": 3641735,
       "entries": 154091,

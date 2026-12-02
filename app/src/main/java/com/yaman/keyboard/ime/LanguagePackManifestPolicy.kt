@@ -15,10 +15,11 @@ internal data class LanguagePackManifest(
     val files: Map<String, LanguagePackManifestFile>,
 )
 
-/** Validates self-describing pack manifests and their word files for safe forward updates. */
+/** Validates bundled language-data manifests and their source word files. */
 internal object LanguagePackManifestPolicy {
     private val SHA256 = Regex("[0-9a-f]{64}")
     private const val MAX_WORD_FILE_BYTES = 12_000_000L
+    private const val MAX_PACK_FILE_BYTES = 20_000_000L
     private const val MAX_WORD_ENTRIES = 1_000_000
 
     fun parse(
@@ -44,7 +45,7 @@ internal object LanguagePackManifestPolicy {
             val fileBytes = if (item.has("bytes") && !item.isNull("bytes")) item.getLong("bytes") else null
             require(count in 1..MAX_WORD_ENTRIES) { "Invalid language-pack entry count" }
             require(SHA256.matches(digest)) { "Invalid language-pack file checksum" }
-            require(fileBytes == null || fileBytes in 1..MAX_WORD_FILE_BYTES) { "Invalid language-pack file size" }
+            require(fileBytes == null || fileBytes in 1..MAX_PACK_FILE_BYTES) { "Invalid language-pack file size" }
             files[name] = LanguagePackManifestFile(count, fileBytes, digest)
         }
         require(acceptedWordFileSets.any { it == names }) { "Unexpected language-pack word files" }

@@ -1,5 +1,6 @@
 package com.yaman.keyboard.ime
 
+import android.content.Context
 import java.text.Normalizer
 
 internal data class JapaneseReadingRecord(val reading: String, val word: String)
@@ -75,7 +76,12 @@ internal object JapaneseScriptPolicy {
 }
 
 /** Offline reading-prefix index; record order is the source frequency order. */
-internal class JapaneseSuggestionIndex(records: List<JapaneseReadingRecord>) {
+internal class JapaneseSuggestionIndex private constructor(
+    private val mapped: JapaneseMappedSuggestionIndex?,
+    records: List<JapaneseReadingRecord>,
+) {
+    constructor(records: List<JapaneseReadingRecord>) : this(null, records)
+
     private data class Entry(val reading: String, val word: String, val sourceOrder: Int)
 
     private val entries = records.mapIndexedNotNull { index, record ->
@@ -88,7 +94,14 @@ internal class JapaneseSuggestionIndex(records: List<JapaneseReadingRecord>) {
     private val byWord = entries.groupBy(Entry::word)
     private val byInitial = entries.groupBy { it.reading.substring(0, Character.charCount(it.reading.codePointAt(0))) }
 
-    val isEmpty: Boolean get() = entries.isEmpty()
+    val isEmpty: Boolean get() = mapped?.isEmpty ?: entries.isEmpty()
+
+    fun topCandidates(maxSuggestions: Int): List<String> = mapped?.topCandidates(maxSuggestions) ?: entries.asSequence()
+        .filterNot { SharedSuggestionPolicy.containsBlockedWord(it.word) }
+        .distinctBy { suggestionIdentityKey(it.word, Lang.JA) }
+        .take(maxSuggestions.coerceIn(0, 7))
+        .map(Entry::word)
+        .toList()
 
     fun suggest(
         input: String,
@@ -96,6 +109,7 @@ internal class JapaneseSuggestionIndex(records: List<JapaneseReadingRecord>) {
         learned: Map<String, Int> = emptyMap(),
         suppressedCandidates: Set<String> = emptySet(),
     ): List<String> {
+        mapped?.let { return it.suggest(input, maxSuggestions, learned, suppressedCandidates) }
         val query = JapaneseScriptPolicy.normalizeReading(input)
         if (!JapaneseScriptPolicy.isHiraganaReading(query)) return emptyList()
         val limit = maxSuggestions.coerceIn(1, 7)
@@ -117,8 +131,17 @@ internal class JapaneseSuggestionIndex(records: List<JapaneseReadingRecord>) {
     }
 
     fun matchesInput(word: String, input: String): Boolean {
+        mapped?.let { return it.matchesInput(word, input) }
         val query = JapaneseScriptPolicy.normalizeReading(input)
         if (!JapaneseScriptPolicy.isHiraganaReading(query)) return false
         return byWord[word].orEmpty().any { it.reading.startsWith(query) }
+    }
+
+    companion object {
+        fun openBundled(context: Context): JapaneseSuggestionIndex =
+            JapaneseSuggestionIndex(JapaneseMappedSuggestionIndex.openBundled(context), emptyList())
+
+        internal fun fromMappedForTest(mapped: JapaneseMappedSuggestionIndex): JapaneseSuggestionIndex =
+            JapaneseSuggestionIndex(mapped, emptyList())
     }
 }

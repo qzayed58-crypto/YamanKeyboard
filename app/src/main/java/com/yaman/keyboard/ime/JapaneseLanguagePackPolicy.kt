@@ -1,20 +1,9 @@
 package com.yaman.keyboard.ime
 
-internal enum class JapaneseLanguagePackStatus {
-    NOT_DOWNLOADED,
-    DOWNLOADING,
-    DELETING,
-    INSTALLED,
-    FAILED,
-}
-
-/** Checksums, source files, and size limits for the optional Japanese Romaji pack. */
+/** Checksums, source files, and local data limits for bundled Japanese Romaji suggestions. */
 internal object JapaneseLanguagePackPolicy {
     const val PACK_ID = "japanese"
     const val ASSET_DIRECTORY = "language_packs/japanese"
-    const val ARCHIVE_URL = "https://raw.githubusercontent.com/qzayed58-crypto/YamanKeyboard-Releases/main/japanese-language-pack.zip"
-    const val ARCHIVE_SHA256 = "1452c12fe4833b2032652fd0ae53f6ba587699396c40a9e942e0a9790ea68823"
-    const val ARCHIVE_BYTES = 341_751L
     const val LANGUAGE_NAME = "Japanese (日本語, Romaji/Hiragana input)"
     const val WORD_FILE = "japanese_words.txt"
     const val WORD_COUNT = 23_036
@@ -39,8 +28,6 @@ internal object JapaneseLanguagePackPolicy {
     const val MANIFEST_FILE = "manifest.json"
     const val MANIFEST_BYTES = 2_630L
     const val MANIFEST_SHA256 = "d1e612f19569fcc23cf4f3da022cb020201e0eed34f1e1c17c2cb0573fcd1187"
-    const val MAX_ARCHIVE_BYTES = 600_000L
-    const val MAX_UNCOMPRESSED_BYTES = 1_200_000L
     const val MAX_READINGS_FILE_BYTES = 1_000_000L
     const val MAX_SUPPORT_FILE_BYTES = 256_000L
 

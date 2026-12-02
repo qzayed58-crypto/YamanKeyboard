@@ -565,7 +565,7 @@ private val specialColor get() = colors.special
         keyboard.shift = shift
         keyboard.enterLabel = enterLabel
         keyboard.spaceLabel = lang.displayName
-        val nextKeyboardLanguage = KeyboardLanguagePolicy.nextLanguage(lang.id, prefs.enabledKeyboardLanguages, prefs.installedKeyboardLanguages)
+        val nextKeyboardLanguage = KeyboardLanguagePolicy.nextLanguage(lang.id, prefs.enabledKeyboardLanguages, prefs.availableKeyboardLanguages)
         keyboard.nextSpaceLabel = Lang.values().firstOrNull { it.id == nextKeyboardLanguage }?.displayName.orEmpty()
         keyboard.languageSwitchEnabled = prefs.enabledKeyboardLanguages.size > 1
         updateTranslationBar()
@@ -2377,7 +2377,7 @@ private val specialColor get() = colors.special
         }, LayoutParams(dp(44), dp(34)))
         card.addView(heading, LayoutParams(LayoutParams.MATCH_PARENT, dp(36)))
 
-        val availableIds = lastPrefs.installedKeyboardLanguages
+        val availableIds = lastPrefs.availableKeyboardLanguages
         val enabledIds = lastPrefs.enabledKeyboardLanguages
         val orderedLanguages = KeyboardLanguagePolicy.enabledFirst(enabledIds, availableIds)
             .mapNotNull { id -> Lang.values().firstOrNull { it.id == id } }
@@ -2392,21 +2392,43 @@ private val specialColor get() = colors.special
                 background = roundedStroke(keyColor, 10, if (selected) withAlpha(accent, 110) else withAlpha(textColor, 18), dp(1))
             }
             lateinit var toggle: SettingsToggleView
+            val optionalLanguage = LanguagePackActivationPolicy.isOptionalLanguage(language)
+            fun changeSelection() {
+                val updated = KeyboardLanguagePolicy.toggleEnabled(
+                    enabledIds, language.id, lastPrefs.defaultLanguage, availableIds,
+                )
+                if (updated != enabledIds) {
+                    listener.onUiAction("setting", "enabled_keyboard_languages|${updated.joinToString(",")}")
+                } else {
+                    toggle.setCheckedSilently(selected)
+                }
+            }
             toggle = SettingsToggleView(
                 initialChecked = selected,
                 contentDescriptionText = label("لغة ${language.displayName}", "${language.displayName} language"),
-                onCheckedChange = { _ ->
-                    val updated = KeyboardLanguagePolicy.toggleEnabled(
-                        enabledIds, language.id, lastPrefs.defaultLanguage, availableIds,
-                    )
-                    if (updated != enabledIds) {
-                        listener.onUiAction("setting", "enabled_keyboard_languages|${updated.joinToString(",")}")
-                    } else {
-                        toggle.setCheckedSilently(selected)
-                    }
-                },
+                onCheckedChange = { _ -> changeSelection() },
             )
-            val actionView: View = toggle
+            val actionView: View = if (optionalLanguage) {
+                TextView(context).apply {
+                    text = if (selected) label("إزالة", "Remove") else label("إضافة", "Add")
+                    textSize = 12f
+                    gravity = Gravity.CENTER
+                    setTextColor(if (selected) accent else textColor)
+                    setPadding(dp(7), 0, dp(7), 0)
+                    background = roundedStroke(keyColor, 9, withAlpha(accent, if (selected) 150 else 85), dp(1))
+                    contentDescription = label(
+                        if (selected) "إزالة ${language.displayName}" else "إضافة ${language.displayName}",
+                        if (selected) "Remove ${language.displayName}" else "Add ${language.displayName}",
+                    )
+                    isEnabled = LanguagePackActivationPolicy.addControlEnabled(
+                        selected = selected,
+                        enabledLanguageCount = enabledIds.size,
+                        maximumEnabledLanguages = KeyboardLanguagePolicy.MAX_ENABLED_LANGUAGES,
+                    )
+                    alpha = if (isEnabled) 1f else 0.5f
+                    setOnClickListener { changeSelection() }
+                }
+            } else toggle
             row.addView(actionView, 0, LayoutParams(dp(72), dp(48)))
             val suffix = if (isDefault) label(" · افتراضية", " · default") else ""
             row.addView(title(language.displayName + suffix).apply {

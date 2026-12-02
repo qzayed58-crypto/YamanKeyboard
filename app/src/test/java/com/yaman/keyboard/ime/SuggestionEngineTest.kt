@@ -99,15 +99,10 @@ class SuggestionEngineTest {
         assertTrue(normalizeSuggestionText("안녕하세요", Lang.KO).startsWith(normalizeSuggestionText("ㅇ", Lang.KO)))
     }
 
-    @Test fun fourInitialSuggestionsRemainAvailableWithoutTreatingStarterWordsAsReady() {
-        listOf(Lang.TR, Lang.ID, Lang.ZH, Lang.KO, Lang.JA, Lang.FR, Lang.ES).forEach { language ->
-            assertEquals("${language.id} keeps four initial candidates", 4,
-                SuggestionEngine.initialOptionalSuggestions(language).size)
-        }
+    @Test fun optionalLanguageActivationRequiresARealSuggestionIndex() {
         val warmup = SuggestionEngine.defaultForTests()
         val enabled = setOf(Lang.FR.id)
 
-        // Starter suggestions are for the empty row only; they cannot make an empty dictionary ready.
         assertNull(SuggestionEngine.forLanguage(Lang.FR, enabled, warmup))
         assertNull(SuggestionEngine.forLanguage(Lang.FR, enabled, null))
         assertNull(SuggestionEngine.forLanguage(
@@ -214,65 +209,19 @@ class SuggestionEngineTest {
         )
     }
 
-    @Test fun optionalSuggestionsStayAvailableFromTheFirstTypedCharacterDuringEngineWarmup() {
+    @Test fun missingOptionalIndexesNeverProduceTemporaryFallbackSuggestions() {
+        val emptyEngine = SuggestionEngine.defaultForTests()
         val firstInputs = listOf(
             Lang.TR to "m", Lang.ID to "m", Lang.ZH to "ni", Lang.KO to "ㅇ",
             Lang.JA to "こ", Lang.FR to "b", Lang.ES to "h",
         )
         firstInputs.forEach { (language, prefix) ->
-            val progressive = ProgressiveSuggestionCandidates()
-            val pool = SuggestionEngine.initialOptionalCandidatePool(language)
-            val initial = progressive.apply(
-                language = language,
-                context = "",
-                prefix = "",
-                candidates = pool,
-                maxSuggestions = 4,
-                matchesPrefix = { candidate, typed ->
-                    SuggestionEngine.initialOptionalCandidateMatches(language, candidate, typed)
-                },
+            assertNull(SuggestionEngine.forLanguage(language, setOf(language.id), emptyEngine))
+            assertTrue(
+                "${language.id} must wait for its real bundled index instead of a fallback",
+                emptyEngine.suggest(prefix, "", enabled = false, language = language, maxSuggestions = 7).isEmpty(),
             )
-            assertEquals("${language.id} must keep four suggestions before typing", 4, initial.size)
-
-            val suggestions = progressive.apply(
-                language = language,
-                context = "",
-                prefix = prefix,
-                candidates = emptyList(), // Simulate the real pack index not being published yet.
-                maxSuggestions = 7,
-                matchesPrefix = { candidate, typed ->
-                    SuggestionEngine.initialOptionalCandidateMatches(language, candidate, typed)
-                },
-                rank = { candidate, typed ->
-                    if (language == Lang.ZH && SuggestionEngine.isExactInitialChineseSyllable(candidate, typed)) 0 else 1
-                },
-            )
-            assertTrue("${language.id} must not blank the strip at first input", suggestions.isNotEmpty())
-            assertTrue("${language.id} must stay within the 7-candidate limit", suggestions.size <= 7)
-            assertTrue("${language.id} fallback candidates must match the typed prefix", suggestions.all {
-                SuggestionEngine.initialOptionalCandidateMatches(language, it, prefix)
-            })
         }
-    }
-
-    @Test fun optionalWarmupPrefixSeedsCanFillFourOrSevenCandidatesImmediately() {
-        val firstInputs = listOf(
-            Lang.TR to "m", Lang.ID to "m", Lang.ZH to "n", Lang.KO to "ㅇ",
-            Lang.JA to "こ", Lang.FR to "b", Lang.ES to "h",
-        )
-        firstInputs.forEach { (language, prefix) ->
-            val seven = SuggestionEngine.initialOptionalSuggestionsForPrefix(language, prefix, 7)
-            assertEquals("${language.id} fallback should fill the seven-option row", 7, seven.size)
-            assertTrue("${language.id} fallback candidates must match the first character", seven.all {
-                SuggestionEngine.initialOptionalCandidateMatches(language, it, prefix)
-            })
-            assertEquals("${language.id} fallback should also support the four-option row", 4,
-                SuggestionEngine.initialOptionalSuggestionsForPrefix(language, prefix, 4).size)
-        }
-
-        val chineseNi = SuggestionEngine.initialOptionalSuggestionsForPrefix(Lang.ZH, "ni", 7)
-        assertEquals("Pinyin ni should offer seven candidates during warmup", 7, chineseNi.size)
-        assertTrue(chineseNi.all { SuggestionEngine.initialOptionalCandidateMatches(Lang.ZH, it, "ni") })
     }
 
     @Test fun englishContextSuggestsFollowingWord() {

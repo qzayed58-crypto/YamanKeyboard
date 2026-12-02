@@ -68,53 +68,20 @@ jobs:
         run: python3 -m unittest tools.test_build_yemeni_novel_suggestions -v
       - name: English suggestion corpus tests
         run: python3 -m unittest tools.test_english_suggestion_corpus -v
-      - name: Turkish language pack builder tests
+      - name: Turkish vocabulary builder tests
         run: python3 -m unittest tools.test_build_turkish_language_pack -v
-      - name: Build optional Turkish language pack
-        run: python3 tools/build_turkish_language_pack.py --output "$RUNNER_TEMP/turkish-language-pack.zip"
       - name: Indonesian vocabulary builder tests
         run: python3 -m unittest tools.test_build_indonesian_wordlist -v
-      - name: Indonesian language pack builder tests
+      - name: Indonesian bundled-source builder tests
         run: python3 -m unittest tools.test_build_indonesian_language_pack -v
-      - name: Build optional Indonesian language pack
-        run: python3 tools/build_indonesian_language_pack.py --output "$RUNNER_TEMP/indonesian-language-pack.zip"
-      - name: Chinese language pack builder tests
+      - name: Chinese bundled-source builder tests
         run: python3 -m unittest tools.test_build_chinese_language_pack -v
-      - name: Build optional Chinese language pack
-        run: python3 tools/build_chinese_language_pack.py --output "$RUNNER_TEMP/chinese-language-pack.zip"
-      - name: Korean language pack builder tests
+      - name: Korean bundled-source builder tests
         run: python3 -m unittest tools.test_build_korean_language_pack -v
-      - name: Build optional Korean language pack
-        run: python3 tools/build_korean_language_pack.py --output "$RUNNER_TEMP/korean-language-pack.zip"
-      - name: Japanese language pack builder tests
+      - name: Japanese bundled-source builder tests
         run: python3 -m unittest tools.test_build_japanese_language_pack -v
-      - name: Build optional Japanese language pack
-        run: python3 tools/build_japanese_language_pack.py --output "$RUNNER_TEMP/japanese-language-pack.zip"
       - name: French and Spanish language-pack builder tests
         run: python3 -m unittest tools.test_build_romance_language_packs -v
-      - name: Build optional French language pack
-        run: python3 tools/build_romance_language_packs.py french --output "$RUNNER_TEMP/french-language-pack.zip" --cache "$RUNNER_TEMP/romance-source-cache" --base-lemmas-output "$RUNNER_TEMP/french-base-lemmas.txt"
-      - name: Build optional Spanish language pack
-        run: python3 tools/build_romance_language_packs.py spanish --output "$RUNNER_TEMP/spanish-language-pack.zip" --cache "$RUNNER_TEMP/romance-source-cache" --base-lemmas-output "$RUNNER_TEMP/spanish-base-lemmas.txt"
-      - name: Verify checked-in Romance pack archives are reproducible
-        run: |
-          cmp packs/french-language-pack.zip "$RUNNER_TEMP/french-language-pack.zip"
-          cmp packs/spanish-language-pack.zip "$RUNNER_TEMP/spanish-language-pack.zip"
-          cmp tools/data/fr_base_lemmas.txt "$RUNNER_TEMP/french-base-lemmas.txt"
-          cmp tools/data/es_base_lemmas.txt "$RUNNER_TEMP/spanish-base-lemmas.txt"
-      - name: Language-pack update index tests
-        run: python3 -m unittest tools.test_build_language_pack_index -v
-      - name: Build language-pack update index
-        run: >-
-          python3 tools/build_language_pack_index.py
-          --turkish "$RUNNER_TEMP/turkish-language-pack.zip"
-          --indonesian "$RUNNER_TEMP/indonesian-language-pack.zip"
-          --chinese "$RUNNER_TEMP/chinese-language-pack.zip"
-          --korean "$RUNNER_TEMP/korean-language-pack.zip"
-          --japanese "$RUNNER_TEMP/japanese-language-pack.zip"
-          --french "$RUNNER_TEMP/french-language-pack.zip"
-          --spanish "$RUNNER_TEMP/spanish-language-pack.zip"
-          --output "$RUNNER_TEMP/language-packs.json"
       - name: API unit tests
         run: node --test api/suggestions.test.js
 
@@ -292,55 +259,6 @@ jobs:
           name: yaman-keyboard-debug
           path: app/build/outputs/apk/debug/*.apk
 
-      - uses: actions/upload-artifact@v4
-        continue-on-error: true
-        with:
-          name: yaman-keyboard-turkish-language-pack
-          path: ${{ runner.temp }}/turkish-language-pack.zip
-          retention-days: 3
-
-      - uses: actions/upload-artifact@v4
-        continue-on-error: true
-        with:
-          name: yaman-keyboard-indonesian-language-pack
-          path: ${{ runner.temp }}/indonesian-language-pack.zip
-          retention-days: 3
-
-      - uses: actions/upload-artifact@v4
-        continue-on-error: true
-        with:
-          name: yaman-keyboard-chinese-language-pack
-          path: ${{ runner.temp }}/chinese-language-pack.zip
-          retention-days: 3
-
-      - uses: actions/upload-artifact@v4
-        continue-on-error: true
-        with:
-          name: yaman-keyboard-korean-language-pack
-          path: ${{ runner.temp }}/korean-language-pack.zip
-          retention-days: 3
-
-      - uses: actions/upload-artifact@v4
-        continue-on-error: true
-        with:
-          name: yaman-keyboard-japanese-language-pack
-          path: ${{ runner.temp }}/japanese-language-pack.zip
-          retention-days: 3
-
-      - uses: actions/upload-artifact@v4
-        continue-on-error: true
-        with:
-          name: yaman-keyboard-french-language-pack
-          path: ${{ runner.temp }}/french-language-pack.zip
-          retention-days: 3
-
-      - uses: actions/upload-artifact@v4
-        continue-on-error: true
-        with:
-          name: yaman-keyboard-spanish-language-pack
-          path: ${{ runner.temp }}/spanish-language-pack.zip
-          retention-days: 3
-
       - name: Verify release is newer than the published APK
         if: env.HAS_SIGNING_SECRETS == 'true' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
         env:
@@ -456,28 +374,13 @@ jobs:
           git clone git@github.com:qzayed58-crypto/YamanKeyboard-Releases.git "$RUNNER_TEMP/releases"
           cp "$apk" "$RUNNER_TEMP/releases/YamanKeyboard-latest.apk"
           printf '%s\n' "$VERSION_NAME" > "$RUNNER_TEMP/releases/YamanKeyboard-version.txt"
-          cp "$RUNNER_TEMP/turkish-language-pack.zip" "$RUNNER_TEMP/releases/turkish-language-pack.zip"
-          cp "$RUNNER_TEMP/indonesian-language-pack.zip" "$RUNNER_TEMP/releases/indonesian-language-pack.zip"
-          cp "$RUNNER_TEMP/chinese-language-pack.zip" "$RUNNER_TEMP/releases/chinese-language-pack.zip"
-          cp "$RUNNER_TEMP/korean-language-pack.zip" "$RUNNER_TEMP/releases/korean-language-pack.zip"
-          cp "$RUNNER_TEMP/japanese-language-pack.zip" "$RUNNER_TEMP/releases/japanese-language-pack.zip"
-          cp "$RUNNER_TEMP/french-language-pack.zip" "$RUNNER_TEMP/releases/french-language-pack.zip"
-          cp "$RUNNER_TEMP/spanish-language-pack.zip" "$RUNNER_TEMP/releases/spanish-language-pack.zip"
-          cp "$RUNNER_TEMP/language-packs.json" "$RUNNER_TEMP/releases/language-packs.json"
-          cp tools/turkish_language_pack_notice.txt "$RUNNER_TEMP/releases/turkish-language-pack-NOTICE.txt"
-          cp tools/indonesian_language_pack_notice.txt "$RUNNER_TEMP/releases/indonesian-language-pack-NOTICE.txt"
-          cp tools/chinese_language_pack_notice.txt "$RUNNER_TEMP/releases/chinese-language-pack-NOTICE.txt"
-          cp tools/korean_language_pack_notice.txt "$RUNNER_TEMP/releases/korean-language-pack-NOTICE.txt"
-          cp tools/japanese_language_pack_notice.txt "$RUNNER_TEMP/releases/japanese-language-pack-NOTICE.txt"
-          cp tools/french_language_pack_notice.txt "$RUNNER_TEMP/releases/french-language-pack-NOTICE.txt"
-          cp tools/spanish_language_pack_notice.txt "$RUNNER_TEMP/releases/spanish-language-pack-NOTICE.txt"
           cp tools/data/CC-BY-SA-4.0.txt "$RUNNER_TEMP/releases/LICENSE-CC-BY-SA-4.0.txt"
           cp tools/data/CC-BY-4.0.txt "$RUNNER_TEMP/releases/LICENSE-CC-BY-4.0.txt"
-          cp tools/data/korean_frequency_2026_README.txt "$RUNNER_TEMP/releases/korean-language-pack-SOURCE-README.txt"
           cd "$RUNNER_TEMP/releases"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -- YamanKeyboard-latest.apk YamanKeyboard-version.txt turkish-language-pack.zip turkish-language-pack-NOTICE.txt indonesian-language-pack.zip indonesian-language-pack-NOTICE.txt chinese-language-pack.zip chinese-language-pack-NOTICE.txt korean-language-pack.zip korean-language-pack-NOTICE.txt korean-language-pack-SOURCE-README.txt japanese-language-pack.zip japanese-language-pack-NOTICE.txt french-language-pack.zip french-language-pack-NOTICE.txt spanish-language-pack.zip spanish-language-pack-NOTICE.txt language-packs.json LICENSE-CC-BY-SA-4.0.txt LICENSE-CC-BY-4.0.txt
+          git rm -f --ignore-unmatch turkish-language-pack.zip turkish-language-pack-NOTICE.txt indonesian-language-pack.zip indonesian-language-pack-NOTICE.txt chinese-language-pack.zip chinese-language-pack-NOTICE.txt korean-language-pack.zip korean-language-pack-NOTICE.txt korean-language-pack-SOURCE-README.txt japanese-language-pack.zip japanese-language-pack-NOTICE.txt french-language-pack.zip french-language-pack-NOTICE.txt spanish-language-pack.zip spanish-language-pack-NOTICE.txt language-packs.json
+          git add -- YamanKeyboard-latest.apk YamanKeyboard-version.txt LICENSE-CC-BY-SA-4.0.txt LICENSE-CC-BY-4.0.txt
           if ! git diff --cached --quiet; then
             git commit -m "Publish YamanKeyboard $VERSION_NAME ($VERSION_CODE)"
             git push origin HEAD:main

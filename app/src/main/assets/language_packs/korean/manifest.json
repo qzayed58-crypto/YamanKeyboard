@@ -4,6 +4,11 @@
       "bytes": 838583,
       "entries": 79358,
       "sha256": "dc90687fb1b1a9cbaf7ae50a286dbd10ecb2a94caa9451c71c93d5f6710c21b0"
+    },
+    "suggestions.bin": {
+      "bytes": 1559111,
+      "entries": 79358,
+      "sha256": "e20348b2fef1adcbef587f3a628ec8ad1183c9d7adce21c2936440665dea7166"
     }
   },
   "generator": "tools/build_korean_language_pack.py",
@@ -26,8 +31,16 @@
     "Only Hangul dictionary-form lemmas are retained; entries are ranked by the source frequency rank.",
     "No source sentences, glosses, or definitions are redistributed.",
     "Local complete-word and in-word sequence exclusions are applied before serialization.",
-    "The pack is an offline suggestion vocabulary, not a Korean morphological analyzer."
+    "The pack is an offline suggestion vocabulary, not a Korean morphological analyzer.",
+    "Bundled YKWPX1 prefix index preserves source order and is memory mapped at runtime."
   ],
+  "source_assets": {
+    "korean_suggestions.txt": {
+      "bytes": 838583,
+      "entries": 79358,
+      "sha256": "dc90687fb1b1a9cbaf7ae50a286dbd10ecb2a94caa9451c71c93d5f6710c21b0"
+    }
+  },
   "sources": [
     {
       "attribution": "Shiberu Korean Word Frequency List 2026 by Shiberu (https://shiberu.app/korean-frequency-list), licensed under CC BY 4.0.",

@@ -1,20 +1,9 @@
 package com.yaman.keyboard.ime
 
-/** Checksums and limits for the separately downloaded Korean Hangul suggestion pack. */
-internal enum class KoreanLanguagePackStatus {
-    NOT_DOWNLOADED,
-    DOWNLOADING,
-    DELETING,
-    INSTALLED,
-    FAILED,
-}
-
+/** Checksums and local data limits for the bundled Korean Hangul suggestions. */
 internal object KoreanLanguagePackPolicy {
     const val PACK_ID = "korean"
-    const val ARCHIVE_URL = "https://raw.githubusercontent.com/qzayed58-crypto/YamanKeyboard-Releases/main/korean-language-pack.zip"
     const val ASSET_DIRECTORY = "language_packs/korean"
-    const val ARCHIVE_SHA256 = "7d86507c650f5035cfa2f65f7621353b72d6599eac0925f9f6c76345d4bcbfa7"
-    const val ARCHIVE_BYTES = 403_408L
     const val LANGUAGE_NAME = "Korean (한국어, Hangul)"
     const val WORD_FILE = "korean_suggestions.txt"
     const val WORD_COUNT = 79_358
@@ -32,23 +21,7 @@ internal object KoreanLanguagePackPolicy {
     const val MANIFEST_FILE = "manifest.json"
     const val MANIFEST_BYTES = 1_640L
     const val MANIFEST_SHA256 = "c970f6d44a9a5892cddc961dd9c5ae7a0a8d8d83f097b20519255c6089010fff"
-    const val MAX_ARCHIVE_BYTES = 1_000_000L
-    const val MAX_UNCOMPRESSED_BYTES = 1_200_000L
     const val MAX_SUPPORT_FILE_BYTES = 256_000L
 
     val entryNames: Set<String> = setOf(WORD_FILE, NOTICE_FILE, SOURCE_README_FILE, LICENSE_FILE, MANIFEST_FILE)
-
-    fun availableLanguageIds(
-        turkishInstalled: Boolean = false,
-        indonesianInstalled: Boolean = false,
-        chineseInstalled: Boolean = false,
-        koreanInstalled: Boolean = false,
-        japaneseInstalled: Boolean = false,
-    ): List<String> = listOf(Lang.EN.id, Lang.AR.id) + buildList {
-        if (turkishInstalled) add(Lang.TR.id)
-        if (indonesianInstalled) add(Lang.ID.id)
-        if (chineseInstalled) add(Lang.ZH.id)
-        if (koreanInstalled) add(Lang.KO.id)
-        if (japaneseInstalled) add(Lang.JA.id)
-    }
 }

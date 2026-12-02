@@ -143,7 +143,7 @@ class LanguageSuggestionVisibilityInstrumentedTest {
     private fun preferences(language: Lang, sevenSuggestions: Boolean) = KeyboardPreferences(
         defaultLanguage = language.id,
         enabledKeyboardLanguages = listOf(Lang.EN.id, Lang.AR.id, language.id).distinct(),
-        installedKeyboardLanguages = listOf(Lang.EN.id, Lang.AR.id, language.id).distinct(),
+        availableKeyboardLanguages = listOf(Lang.EN.id, Lang.AR.id, language.id).distinct(),
         appLanguage = "en",
         sevenSuggestions = sevenSuggestions,
     )

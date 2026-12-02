@@ -1,0 +1,22 @@
+{
+  "files": {
+    "suggestions.bin": {
+      "bytes": 1480312,
+      "entries": 81024,
+      "sha256": "92a683e4bf704e90979402c5dffb827365882709f325e9c587a7a8d794c458d6"
+    }
+  },
+  "generator": "tools/build_bundled_word_indexes.py",
+  "language": "Indonesian",
+  "notes": [
+    "Bundled YKWPX1 prefix index preserves source order and is memory mapped at runtime."
+  ],
+  "source_assets": {
+    "suggestion_words_id.txt": {
+      "bytes": 821774,
+      "entries": 81024,
+      "sha256": "5b4d4b9b39d7bc0e1618f3990cfd3c8f9592efe7124e1a86b242e62f8184beaf"
+    }
+  },
+  "sources": []
+}

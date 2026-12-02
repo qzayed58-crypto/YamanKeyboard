@@ -115,7 +115,7 @@ class BundledOptionalLanguageIntegrationInstrumentedTest {
 
             assertEquals(Lang.FR.id, upgraded.defaultLanguage)
             assertEquals(listOf(Lang.EN.id, Lang.AR.id, Lang.FR.id), upgraded.enabledKeyboardLanguages)
-            assertEquals(Lang.builtInLanguageIds, upgraded.installedKeyboardLanguages)
+            assertEquals(Lang.builtInLanguageIds, upgraded.availableKeyboardLanguages)
         } finally {
             restore(store, original)
         }
@@ -150,7 +150,7 @@ class BundledOptionalLanguageIntegrationInstrumentedTest {
             assertEquals("en", afterArabicOff.defaultLanguage)
             assertFalse(Lang.AR.id in afterArabicOff.enabledKeyboardLanguages)
             assertEquals("مرحبا=2", store.getString("learned_words_ar", null))
-            assertEquals(Lang.builtInLanguageIds, afterArabicOff.installedKeyboardLanguages)
+            assertEquals(Lang.builtInLanguageIds, afterArabicOff.availableKeyboardLanguages)
         } finally {
             restore(store, original)
         }
