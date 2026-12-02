@@ -53,6 +53,28 @@ class SuggestionRowsTest {
         assertEquals(listOf("newest", "previous", "third"), middleSuggestionChildOrder(newestFirst, rightToLeft = false, primaryLeft = true))
     }
 
+    @Test fun chineseSlotsUseCenterThenRightThenLeftBeforeTheTopRowAndPreserveHoles() {
+        val priorityOrder = listOf("center", "right", "left", "top1", "top2", "top3", "top4")
+        val rows = splitSuggestionRows(priorityOrder, preserveEmptySlots = true)
+        assertEquals(listOf("left", "center", "right"), middleSuggestionChildOrder(rows.expanded, rightToLeft = false))
+        assertEquals(listOf("top1", "top2", "top3", "top4"), rows.compact)
+
+        val withHole = listOf("center", "right", "left", "", "top2", "top3", "top4")
+        assertEquals(
+            listOf("", "top2", "top3", "top4"),
+            topSuggestionCandidates(withHole, sevenSuggestions = true, visibleSlots = 4, preserveEmptySlots = true),
+        )
+        assertEquals(
+            listOf("center", "right", "left", "top1"),
+            topSuggestionCandidates(
+                listOf("center", "right", "left", "top1", "", "", ""),
+                sevenSuggestions = true,
+                visibleSlots = 4,
+                preserveEmptySlots = true,
+            ),
+        )
+    }
+
     @Test fun middleRowStaysToolbarUntilInputHasTextAndReturnsWhenItIsEmpty() {
         assertEquals(false, shouldShowExpandedSuggestionToolbar(true, hasInputText = false, candidateCount = 7))
         assertEquals(true, shouldShowExpandedSuggestionToolbar(true, hasInputText = true, candidateCount = 7))

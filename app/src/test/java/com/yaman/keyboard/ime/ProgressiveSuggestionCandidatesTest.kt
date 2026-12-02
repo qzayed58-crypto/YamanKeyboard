@@ -1,6 +1,7 @@
 package com.yaman.keyboard.ime
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Test
 
 class ProgressiveSuggestionCandidatesTest {
@@ -51,83 +52,44 @@ class ProgressiveSuggestionCandidatesTest {
     }
 
     @Test
-    fun chineseContinuityRetainsMatchingChoicesButKeepsExactSyllablesAheadOfLongerWords() {
+    fun chineseProgressionKeepsSingleHanziOnlyAndClearsResultsForIncompleteOrInvalidSyllables() {
         val index = ChinesePinyinIndex(
             listOf(
-                ChinesePinyinRecord("你好", "ni3 hao3"),
                 ChinesePinyinRecord("你", "ni3"),
                 ChinesePinyinRecord("泥", "ni2"),
+                ChinesePinyinRecord("你好", "ni3 hao3"),
             ),
         )
         val state = ProgressiveSuggestionCandidates()
-        val matchesPinyin: (String, String) -> Boolean = { candidate, prefix ->
-            index.readingForPrefix(candidate, prefix) != null
-        }
-        val exactSyllableFirst: (String, String) -> Int = { candidate, prefix ->
-            if (index.isExactSingleSyllableMatch(candidate, prefix)) 0 else 1
-        }
+        val matchesPinyin: (String, String) -> Boolean = index::matchesSuggestionInput
 
-        state.apply(
-            language = Lang.ZH,
-            context = "",
-            prefix = "n",
-            candidates = listOf("你好", "你", "泥"),
-            maxSuggestions = 7,
-            matchesPrefix = matchesPinyin,
-            rank = exactSyllableFirst,
-        )
-        val fullSyllable = state.apply(
-            language = Lang.ZH,
-            context = "",
-            prefix = "ni",
-            candidates = index.suggest("ni", maxSuggestions = 7),
-            maxSuggestions = 7,
-            matchesPrefix = matchesPinyin,
-            rank = exactSyllableFirst,
-        )
-        val toned = state.apply(
-            language = Lang.ZH,
-            context = "",
-            prefix = "nǐ",
-            candidates = index.suggest("nǐ", maxSuggestions = 7),
-            maxSuggestions = 7,
-            matchesPrefix = matchesPinyin,
-            rank = exactSyllableFirst,
-        )
+        val initial = state.apply(Lang.ZH, "", "n", index.suggest("n"), 7, matchesPinyin)
+        val complete = state.apply(Lang.ZH, "", "ni", index.suggest("ni"), 7, matchesPinyin)
+        val invalid = state.apply(Lang.ZH, "", "nix", index.suggest("nix"), 7, matchesPinyin)
 
-        assertEquals(listOf("你", "泥", "你好"), fullSyllable)
-        assertEquals(listOf("你", "你好"), toned)
+        assertEquals(listOf("你", "泥", "", "", "", "", ""), initial)
+        assertEquals(listOf("你", "泥", "", "", "", "", ""), complete)
+        assertEquals(emptyList<String>(), invalid)
+        assertFalse(complete.contains("你好"))
     }
 
     @Test
-    fun chineseContinuityKeepsCandidatesMatchingAnInternalPinyinOccurrence() {
-        val index = ChinesePinyinIndex(
-            listOf(
-                ChinesePinyinRecord("迷你", "mi2 ni3"),
-                ChinesePinyinRecord("你", "ni3"),
-            ),
-        )
+    fun chineseProgressionKeepsSurvivorsInPlaceAndFillsCenterBeforeTheTopRow() {
         val state = ProgressiveSuggestionCandidates()
-        val atN = state.apply(
-            language = Lang.ZH,
-            context = "",
-            prefix = "n",
-            candidates = listOf("迷你", "你"),
-            maxSuggestions = 7,
-            matchesPrefix = index::matchesSuggestionInput,
-        )
-        val atNi = state.apply(
-            language = Lang.ZH,
-            context = "",
-            prefix = "ni",
-            candidates = listOf("你"),
-            maxSuggestions = 7,
-            matchesPrefix = index::matchesSuggestionInput,
+        val initial = listOf("甲", "乙", "丙", "丁", "戊", "己", "庚")
+        val newCandidates = listOf("辛", "壬", "癸", "子", "丑", "寅", "卯")
+        state.apply(Lang.ZH, "", "n", initial, 7, matchesPrefix = { _, _ -> true })
+
+        val survivors = setOf("乙", "丙", "戊", "己", "庚")
+        val next = state.apply(
+            Lang.ZH,
+            "",
+            "ni",
+            newCandidates,
+            7,
+            matchesPrefix = { candidate, _ -> candidate in survivors || candidate in newCandidates },
         )
 
-        assertEquals(listOf("迷你", "你"), atN)
-        assertEquals(listOf("迷你", "你"), atNi)
-        assertEquals(true, index.matchesSuggestionInput("迷你", "nǐ"))
-        assertEquals(false, index.matchesSuggestionInput("迷你", "ní"))
+        assertEquals(listOf("辛", "乙", "丙", "壬", "戊", "己", "庚"), next)
     }
 }

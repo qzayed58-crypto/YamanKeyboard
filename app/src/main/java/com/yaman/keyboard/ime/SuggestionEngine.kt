@@ -207,13 +207,16 @@ class SuggestionEngine private constructor(
         suppressedCandidates: Set<String>,
         personalChinesePinyinWords: List<String>,
     ): List<String> {
-        if (language == Lang.ZH && prefix.isNotEmpty()) return chinesePinyinIndex?.suggest(
-            input = prefix,
-            maxSuggestions = limit,
-            learned = if (enabled) learned else emptyMap(),
-            suppressedCandidates = suppressedCandidates,
-            personalWords = if (enabled) personalChinesePinyinWords else emptyList(),
-        ).orEmpty()
+        if (language == Lang.ZH) {
+            if (prefix.isBlank()) return emptyList()
+            return chinesePinyinIndex?.suggest(
+                input = prefix,
+                maxSuggestions = limit,
+                learned = if (enabled) learned else emptyMap(),
+                suppressedCandidates = suppressedCandidates,
+                personalWords = if (enabled) personalChinesePinyinWords else emptyList(),
+            ).orEmpty()
+        }
         if (language == Lang.JA && prefix.isNotEmpty()) return japaneseSuggestionIndex?.suggest(
             input = prefix,
             maxSuggestions = limit,
@@ -758,14 +761,13 @@ internal fun isSuggestionLanguageText(text: String, language: Lang): Boolean {
     if (language == Lang.JA) return JapaneseScriptPolicy.isJapaneseWord(text)
     if (language == Lang.ZH) {
         var offset = 0
-        var hasHan = false
+        if (text.isEmpty()) return false
         while (offset < text.length) {
             val codePoint = text.codePointAt(offset)
-            if (!Character.isLetter(codePoint) || Character.UnicodeScript.of(codePoint) != Character.UnicodeScript.HAN) return false
-            hasHan = true
+            if (!isHanCodePoint(codePoint)) return false
             offset += Character.charCount(codePoint)
         }
-        return hasHan
+        return true
     }
     val script = language.suggestionScript
     var hasLetter = false
@@ -802,6 +804,10 @@ internal fun isLearnableSuggestionWord(text: String, language: Lang): Boolean {
     if (language == Lang.JA) {
         val word = text.trim()
         return word.codePointCount(0, word.length) in 1..40 && JapaneseScriptPolicy.isJapaneseWord(word)
+    }
+    if (language == Lang.ZH) {
+        val word = text.trim()
+        return word.codePointCount(0, word.length) in 1..40 && isSuggestionLanguageText(word, language)
     }
     val word = text.trim().lowercase(language.locale)
     return languageWordRegex(language).matches(word) &&

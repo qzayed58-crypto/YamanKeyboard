@@ -9,7 +9,7 @@ internal data class ChinesePinyinSelection(
     val syllable: ChinesePinyinSyllable,
 )
 
-/** On-device personal Pinyin choices; the compact JSON is allowlisted for normal settings sync. */
+/** On-device personal single-Hanzi Pinyin choices; this data is intentionally never synced. */
 internal class ChinesePinyinLearningData(
     private val maxKeys: Int = DEFAULT_MAX_KEYS,
     private val maxChoicesPerKey: Int = DEFAULT_MAX_CHOICES_PER_KEY,
@@ -184,7 +184,7 @@ internal class ChinesePinyinLearningData(
 
     private fun isSafeChineseWord(word: String): Boolean {
         val candidate = word.trim()
-        return isLearnableSuggestionWord(candidate, Lang.ZH) &&
+        return isSingleHanCharacter(candidate) && isLearnableSuggestionWord(candidate, Lang.ZH) &&
             !SharedSuggestionPolicy.containsBlockedWord(candidate) &&
             !wordExclusionPolicy().isBlockedWord(candidate)
     }

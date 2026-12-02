@@ -19,10 +19,19 @@ fun isSensitiveInputType(inputType: Int): Boolean {
 /** Local learning also stores only plain letter tokens; digits and punctuation are rejected. */
 fun isPlainLearningText(text: String, language: Lang): Boolean {
     if (text.isBlank()) return false
+    if (language == Lang.ZH) return text.split(Regex("\\s+")).all { token ->
+        if (token.isEmpty()) return@all false
+        var offset = 0
+        while (offset < token.length) {
+            val codePoint = token.codePointAt(offset)
+            if (!isHanCodePoint(codePoint)) return@all false
+            offset += Character.charCount(codePoint)
+        }
+        true
+    }
     val tokenPattern = when (language) {
         Lang.EN -> Regex("[A-Za-z]+")
         Lang.ID -> INDONESIAN_WORD_REGEX
-        Lang.ZH -> Regex("[\\p{L}]+")
         else -> Regex("[\\u0621-\\u063A\\u0641-\\u064A\\u066E-\\u06D3\\u06FA-\\u06FC\\u0750-\\u077F\\u08A0-\\u08FF][\\u0621-\\u063A\\u0641-\\u064A\\u066E-\\u06D3\\u06FA-\\u06FC\\u0750-\\u077F\\u08A0-\\u08FF\\u064B-\\u065F\\u0670\\u06D6-\\u06ED]*")
     }
     return text.split(Regex("\\s+")).all { token ->

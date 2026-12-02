@@ -3,44 +3,51 @@
     "byte_order": "big-endian",
     "file": "chinese_pinyin.bin",
     "format": "YCPX",
-    "postings": "precomputed 26 letters, 676 bigrams, first Han character, and first character+syllable+tone",
-    "record_layout": "absolute uint32 offset table; uint16 word/read lengths + UTF-8 payload",
+    "postings": "precomputed first Pinyin letter, first two Pinyin letters, Hanzi character, and character+exact syllable+tone",
+    "record_layout": "absolute uint32 offset table; uint16 Hanzi/read lengths + UTF-8 payload",
     "record_order": "TSV source order",
     "version": 2
   },
+  "data_model": "One Hanzi per candidate; each Pinyin reading and tone is a separate record.",
   "files": {
     "chinese_pinyin.bin": {
-      "bytes": 14607116,
-      "entries": 154091,
-      "sha256": "be1559312042bba4df54fdefb37482c573838116c257bce981c8961ac5c6f5dd"
+      "bytes": 904027,
+      "entries": 17327,
+      "sha256": "a02a304caa8088acc820ecd35b18cdaf8c60a83f1c4e7cda9167a01969d53bae"
     },
     "chinese_pinyin.tsv": {
-      "bytes": 3641735,
-      "entries": 154091,
-      "sha256": "82f88efc5a449f1f5df531512771982cc4a8afbfa6ebcf13447f262c0d6865e0"
+      "bytes": 157431,
+      "entries": 17327,
+      "sha256": "3130b3403f47587c5827de66d0a6930686a926b5fc75b234fba8c71b8d2f301f"
     },
     "chinese_words.txt": {
-      "bytes": 1435627,
-      "entries": 152237,
-      "sha256": "27d672640d7784b7bc54f8accd74f80e1e52f8f2970e3e1451dd704858928025"
+      "bytes": 45350,
+      "entries": 11267,
+      "sha256": "375ff5f2cd6776da55e9c29235b4d9f8fa6ca98b9910fa52a5db6684c0316025"
     }
   },
   "generator": "tools/build_chinese_language_pack.py",
-  "language": "Chinese (Simplified and Traditional)",
+  "language": "Chinese (Simplified)",
   "licenses": {
     "LICENSE-CC-BY-SA-4.0.txt": {
       "bytes": 20137,
       "sha256": "23ee78c8bae49cf08ea2f0c84945c66b987ebe4520881fb51b3dad4fb43d07c2"
     },
+    "LICENSE-UNICODE-3.0.txt": {
+      "bytes": 2033,
+      "sha256": "b4c0ae8ef04f7059f96ce5bbe0467f9fe6f6d81bbe13517701dfeb961fb4d0b6"
+    },
     "NOTICE.txt": {
-      "bytes": 1107,
-      "sha256": "462015a1a3acb494ec510b81dc9ba9f4a4032a30506166811a83dfe1716d1449"
+      "bytes": 2386,
+      "sha256": "155a27b8922aae95c5f601e55819eeea9dd150da3822063a83d7eb2d8bb841de"
     }
   },
   "notes": [
-    "Only attested Han lexical forms are included; glosses and definitions are never redistributed.",
-    "The TSV preserves tone-numbered source Pinyin for tone filtering; runtime lookup strips tones, joins syllables, and maps ü/u:/v consistently.",
-    "Candidates are ordered by Wordfreq rank, then deterministic CEDICT order; local blocklist filters apply."
+    "Each candidate is exactly one Hanzi character; multi-character words and predictive completions are not included.",
+    "Each TSV row contains one Hanzi and one tone-numbered Pinyin syllable. Distinct attested readings of the same Hanzi are separate rows; exact duplicate pairs are removed.",
+    "Traditional-only code points are omitted when a simplified counterpart is attested; CC-CEDICT simplified forms are retained when a character is also polysemous or used in more than one script context.",
+    "chinese_words.txt is the unique Hanzi list ordered by aggregate Wordfreq Chinese unigram frequency, with Unicode Hanyu Pinlu as a fallback ranking source.",
+    "Glosses, definitions, the HSK checklist, and source passages are not redistributed."
   ],
   "sources": [
     {
@@ -52,11 +59,28 @@
       "url": "https://github.com/scillidan/share_cc-cedict/releases/download/20261031/_CC-CEDICT-20261031-formatted.txt"
     },
     {
+      "bytes": 1773909,
       "commit": "912caf64b657478d1dff1138efdc078947d54bb1",
       "license": "CC BY-SA 4.0 (data)",
       "name": "Wordfreq large_zh",
       "sha256": "e079d7aaff1cfb92874850cb3ffbc7b611af939d9d671c1cbda932d968467cdd",
       "url": "https://raw.githubusercontent.com/rspeer/wordfreq/912caf64b657478d1dff1138efdc078947d54bb1/wordfreq/data/large_zh.msgpack.gz"
+    },
+    {
+      "bytes": 8340649,
+      "license": "Unicode-3.0",
+      "name": "Unicode Unihan 18.0.0",
+      "properties": [
+        "kMandarin",
+        "kHanyuPinyin",
+        "kXHC1983",
+        "kTGHZ2013",
+        "kHanyuPinlu",
+        "kSimplifiedVariant",
+        "kTraditionalVariant"
+      ],
+      "sha256": "4c93ea9c1f636451729a840978f1667a53886af37ba854fdcce109721c63d43e",
+      "url": "https://www.unicode.org/Public/18.0.0/ucd/Unihan.zip"
     }
   ]
 }
