@@ -14,7 +14,12 @@ FRAGMENT_BLOCKLIST_PATH = ROOT / "app/src/main/assets/arabic_word_exclusion_frag
 
 
 def _normalize(value: str) -> str:
-    return unicodedata.normalize("NFC", "".join(value.split())).casefold()
+    folded = unicodedata.normalize("NFC", "".join(value.split())).casefold()
+    replacements = str.maketrans({"أ": "ا", "إ": "ا", "آ": "ا", "ٱ": "ا", "ى": "ي"})
+    return "".join(
+        char for char in folded.translate(replacements)
+        if char != "ـ" and unicodedata.category(char) not in {"Mn", "Mc", "Me"}
+    )
 
 
 def load_blocked_word_keys(path: Path = BLOCKLIST_PATH) -> set[str]:

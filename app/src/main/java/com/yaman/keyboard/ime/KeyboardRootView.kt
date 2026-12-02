@@ -2395,25 +2395,48 @@ private val specialColor get() = colors.special
                 setPadding(dp(7), dp(2), dp(7), dp(2))
                 background = roundedStroke(keyColor, 10, if (selected) withAlpha(accent, 110) else withAlpha(textColor, 18), dp(1))
             }
-            lateinit var toggle: SettingsToggleView
-            toggle = SettingsToggleView(
-                initialChecked = selected,
-                contentDescriptionText = label("لغة ${language.displayName}", "${language.displayName} language"),
-                onCheckedChange = { _ ->
-                    val updated = KeyboardLanguagePolicy.toggleEnabled(
-                        enabledIds, language.id, lastPrefs.defaultLanguage, availableIds,
-                    )
-                    if (updated != enabledIds) {
-                        listener.onUiAction("setting", "enabled_keyboard_languages|${updated.joinToString(",")}")
-                    } else {
-                        toggle.setCheckedSilently(selected)
-                    }
-                },
-            ).apply {
-                isEnabled = !preparing && (selected || enabledIds.size < KeyboardLanguagePolicy.MAX_ENABLED_LANGUAGES)
-                if (!isEnabled) alpha = 0.55f
+            val updateEnabledLanguages = {
+                val updated = KeyboardLanguagePolicy.toggleEnabled(
+                    enabledIds, language.id, lastPrefs.defaultLanguage, availableIds,
+                )
+                if (updated != enabledIds) {
+                    listener.onUiAction("setting", "enabled_keyboard_languages|${updated.joinToString(",")}")
+                }
             }
-            row.addView(toggle, 0, LayoutParams(dp(72), dp(48)))
+            val actionView: View = if (selected) {
+                lateinit var toggle: SettingsToggleView
+                toggle = SettingsToggleView(
+                    initialChecked = true,
+                    contentDescriptionText = label("لغة ${language.displayName}", "${language.displayName} language"),
+                    onCheckedChange = { _ ->
+                        val updated = KeyboardLanguagePolicy.toggleEnabled(
+                            enabledIds, language.id, lastPrefs.defaultLanguage, availableIds,
+                        )
+                        if (updated != enabledIds) {
+                            listener.onUiAction("setting", "enabled_keyboard_languages|${updated.joinToString(",")}")
+                        } else {
+                            toggle.setCheckedSilently(true)
+                        }
+                    },
+                ).apply {
+                    isEnabled = !preparing
+                    if (!isEnabled) alpha = 0.55f
+                }
+                toggle
+            } else {
+                TextView(context).apply {
+                    text = label("إضافة", "Add")
+                    textSize = 12f
+                    gravity = Gravity.CENTER
+                    setTextColor(Color.WHITE)
+                    background = rounded(accent, 8)
+                    contentDescription = label("إضافة ${language.displayName}", "Add ${language.displayName}")
+                    isEnabled = !preparing && enabledIds.size < KeyboardLanguagePolicy.MAX_ENABLED_LANGUAGES
+                    if (!isEnabled) alpha = 0.55f
+                    setOnClickListener { if (isEnabled) updateEnabledLanguages() }
+                }
+            }
+            row.addView(actionView, 0, LayoutParams(dp(72), dp(48)))
             val suffix = buildString {
                 if (isDefault) append(label(" · افتراضية", " · default"))
                 if (preparing) append(label(" · جارٍ تجهيز الاقتراحات", " · preparing suggestions"))
@@ -2423,7 +2446,7 @@ private val specialColor get() = colors.special
                 gravity = Gravity.RIGHT or Gravity.CENTER_VERTICAL
                 textAlignment = View.TEXT_ALIGNMENT_GRAVITY
             }, LayoutParams(0, dp(42), 1f))
-            row.setOnClickListener { if (toggle.isEnabled) toggle.performClick() }
+            row.setOnClickListener { if (actionView.isEnabled) actionView.performClick() }
             card.addView(row, LayoutParams(LayoutParams.MATCH_PARENT, dp(56)).apply {
                 setMargins(0, dp(2), 0, dp(2))
             })

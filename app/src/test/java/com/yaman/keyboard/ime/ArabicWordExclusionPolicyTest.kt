@@ -13,6 +13,16 @@ class ArabicWordExclusionPolicyTest {
         assertTrue(policy.isBlockedWord("fixtureه"))
     }
 
+    @Test fun ArabicMarksAreIgnoredAndOnlyTheTaMarbutaHehVariantIsDerived() {
+        val policy = ArabicWordExclusionPolicy.fromEntries(listOf("كَلِمَة"))
+
+        assertTrue(policy.isBlockedWord("كلمة"))
+        assertTrue(policy.isBlockedWord("كَلِمَة"))
+        assertTrue(policy.isBlockedWord("كلمه"))
+        assertFalse(policy.isBlockedWord("كلمات"))
+        assertFalse(policy.isBlockedWord("مكلمة"))
+    }
+
     @Test fun onlyWholeTokensAreMatched() {
         val policy = ArabicWordExclusionPolicy.fromEntries(listOf("fixture"))
 

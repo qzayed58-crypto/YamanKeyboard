@@ -67,9 +67,24 @@ internal class ArabicWordExclusionPolicy private constructor(
 /** Loaded once before input learning starts; the word data never leaves this process. */
 internal object ArabicWordExclusionPolicyProvider {
     @Volatile private var policy: ArabicWordExclusionPolicy = ArabicWordExclusionPolicy.empty()
+    @Volatile private var loaded = false
+    private val lock = Any()
 
     fun load(context: Context) {
-        policy = ArabicWordExclusionPolicy.fromAsset(context)
+        synchronized(lock) {
+            policy = ArabicWordExclusionPolicy.fromAsset(context)
+            loaded = true
+        }
+    }
+
+    fun ensureLoaded(context: Context) {
+        if (loaded) return
+        load(context)
+    }
+
+    internal fun setForTests(value: ArabicWordExclusionPolicy) = synchronized(lock) {
+        policy = value
+        loaded = true
     }
 
     fun current(): ArabicWordExclusionPolicy = policy

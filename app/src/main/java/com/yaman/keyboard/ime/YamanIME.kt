@@ -721,6 +721,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 if (lang == Lang.ZH && boundary) pendingChinesePinyinSelection = null
                 if (lang == Lang.JA && boundary) resetJapaneseComposition()
                 if (lang == Lang.KO && boundary) resetKoreanComposition()
+                if (!boundary && !maskedBlockedWord) maskedBlockedWord = maskCompletedWordBeforeBoundary()
                 if (maskedBlockedWord) profanityReminderVisible = true
                 else if (!boundary) updateProfanityReminderForCurrentWord()
                 recordManualSuggestionKey(action, t)
@@ -2169,7 +2170,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 prefs.sevenSuggestions -> 7
                 else -> defaultSuggestionCount(lang)
             })
-        return ArabicWordExclusionPolicyProvider.current().filterSuggestions(candidates)
+        return SharedSuggestionPolicy.filterSuggestions(candidates)
     }
 
     private fun suggestionsForText(
