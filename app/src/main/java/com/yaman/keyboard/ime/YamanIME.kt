@@ -84,6 +84,9 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private var translationDraft = ""
     private var translationSelectionStart = 0
     private var translationSelectionEnd = 0
+    private data class DeletedTextCursorSnapshot(val context: String, val before: String, val after: String)
+    private val deletedTextUndoHistory = DeletedTextUndoHistory()
+    private var deletedTextUndoAnchor: DeletedTextCursorSnapshot? = null
     private var hostSelectionStart = -1
     private var hostSelectionEnd = -1
     private val translationSelectionFocusGuard = TranslationSelectionFocusGuard()
@@ -444,6 +447,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         hostSelectionEnd = info.initialSelEnd
         translationSelectionFocusGuard.clear()
         val editorIdentity = listOf(info.packageName.orEmpty(), info.fieldId.toString(), info.fieldName.orEmpty(), info.inputType.toString()).joinToString("|")
+        if (activeEditorIdentity != editorIdentity || isSensitiveInputType(info.inputType)) clearDeletedTextUndoHistory()
         if (spaceSpeechRecognizer != null && activeEditorIdentity != editorIdentity) cancelSpaceSpeechToText()
         val isGoogleSearchHost = GoogleSearchSession.active && googleSearchHostIdentity == editorIdentity
         if (voiceAudioRecorder != null && activeEditorIdentity != null && activeEditorIdentity != editorIdentity) {
@@ -646,6 +650,9 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     }
 
     override fun onKey(action: KeyAction) {
+        if (action != KeyAction.Backspace || currentDeletedTextUndoContext() == null) {
+            clearDeletedTextUndoHistory()
+        }
         if (action is KeyAction.Text && action.text in KeyboardLayouts.harakatMarks) {
             harakat = false
         }
@@ -664,15 +671,6 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             handleGoogleSearchKey(action)
             refresh()
             return
-        }
-        if (action == KeyAction.Enter && root?.aiApiKeyInputFocused != true && root?.translationKeyInputFocused != true) {
-            val enterPreferences = KeyboardPreferences.read(this)
-            if (KeyboardPreferences.longPressAction(LongPressKeyTarget.ENTER, enterPreferences) ==
-                KeyLongPressAction.INSERT_BLANK_LINES && canInsertConfiguredBlankLines()
-            ) {
-                insertConfiguredBlankLines(enterPreferences.enterBlankLineCount)
-                return
-            }
         }
         if (root?.aiApiKeyInputFocused == true) {
             root?.handleAiApiKeyInput(action)
@@ -816,6 +814,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 if (lang == Lang.KO && !symbols) {
                     recordManualSuggestionKey(action)
                     if (backspaceKoreanHostJamo(ic)) {
+                        clearDeletedTextUndoHistory()
                         refresh()
                         return
                     }
@@ -823,12 +822,18 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 if (lang == Lang.JA && !symbols) {
                     recordManualSuggestionKey(action)
                     if (backspaceJapaneseHostRomaji(ic)) {
+                        clearDeletedTextUndoHistory()
                         refresh()
                         return
                     }
                 }
+                val undoContext = currentDeletedTextUndoContext()
+                val undoBefore = undoContext?.let { captureDeletedTextCursorSnapshot(it) }
+                val deletedText = deletedTextBeforeHostBackspace(ic)
                 recordManualSuggestionKey(action)
                 sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
+                val undoAfter = undoContext?.let { captureDeletedTextCursorSnapshot(it) }
+                if (undoAfter != undoBefore) recordDeletedTextForUndo(deletedText, undoContext, undoBefore)
                 if (lang == Lang.ZH) {
                     val remaining = suggestionTextBeforeCursor(ic)
                     val pendingContext = pendingChineseContext
@@ -1206,6 +1211,10 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private fun performConfiguredLongPress(targetId: String) {
         val target = LongPressKeyTarget.fromId(targetId) ?: return
         val preferences = KeyboardPreferences.read(this)
+        if (KeyboardPreferences.undoDeletedTextOnLongPress(target, preferences)) {
+            restoreDeletedTextProgressively()
+            return
+        }
         when (KeyboardPreferences.longPressAction(target, preferences)) {
             KeyLongPressAction.NONE -> Unit
             KeyLongPressAction.DELETE_BEFORE_CURSOR -> deleteBeforeCursor()
@@ -1215,14 +1224,152 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             }
             KeyLongPressAction.SPEECH_TO_TEXT -> if (target == LongPressKeyTarget.SPACE) startSpaceSpeechToText()
             KeyLongPressAction.PROGRESSIVE_DELETE -> Unit // KeyboardView repeats Backspace at this key's saved rate.
+            KeyLongPressAction.OPEN_LANGUAGE_POPUP -> Unit // KeyboardView owns the enabled-language popup.
+            KeyLongPressAction.UNDO_DELETED_TEXT -> restoreDeletedTextProgressively()
         }
+    }
+
+    private fun selectKeyboardLanguageFromPopup(languageId: String) {
+        if (languageId !in prefs.enabledKeyboardLanguages) return
+        val selectedLanguage = Lang.values().firstOrNull { it.id == languageId } ?: return
+        if (selectedLanguage == lang) return
+        clearDeletedTextUndoHistory()
+        suggestionAttemptSuppression.resetAttempt()
+        when {
+            activePanel == "translate" && root?.translationInputFocused == true -> finishJapaneseTranslationComposition()
+            googleSearchUiActive || activePanel == "ai" -> Unit
+            else -> finishJapaneseHostComposition(currentInputConnection)
+        }
+        resetJapaneseComposition()
+        resetJapaneseTranslationComposition()
+        resetKoreanComposition()
+        resetKoreanTranslationComposition()
+        pendingChinesePinyinSelection = null
+        pendingChineseContext = null
+        lang = selectedLanguage
+        symbols = false
+        symbolPage = 0
+        symbolShifted = false
+        shift = ShiftState.OFF
+        autoCap()
+        refresh()
+    }
+
+    private fun currentDeletedTextUndoContext(): String? {
+        if (isSensitiveInput() || root?.voiceApiKeyInputFocused == true || root?.aiApiKeyInputFocused == true ||
+            root?.translationKeyInputFocused == true
+        ) return null
+        val editor = activeEditorIdentity.orEmpty()
+        return when {
+            googleSearchUiActive -> "google:$editor"
+            activePanel == "ai" -> if (root?.aiPromptInputFocused == true) "ai:$editor" else null
+            activePanel == "translate" -> if (root?.translationInputFocused == true) "translate:$editor" else null
+            activePanel != null && activePanel != "clip" -> null
+            activePanel == "clip" -> null
+            currentInputConnection != null -> "host:$editor"
+            else -> null
+        }
+    }
+
+    private fun captureDeletedTextCursorSnapshot(context: String): DeletedTextCursorSnapshot? {
+        val text = when {
+            context.startsWith("google:") -> root?.googleSearchUndoCursorText()
+            context.startsWith("ai:") -> root?.aiPromptUndoCursorText()
+            context.startsWith("translate:") -> {
+                if (translationSelectionStart != translationSelectionEnd) null
+                else {
+                    val cursor = translationSelectionStart.coerceIn(0, translationDraft.length)
+                    translationDraft.substring(0, cursor) to translationDraft.substring(cursor)
+                }
+            }
+            context.startsWith("host:") -> {
+                val input = currentInputConnection ?: return null
+                val selected = runCatching { input.getSelectedText(0)?.toString().orEmpty() }.getOrNull() ?: return null
+                if (selected.isNotEmpty()) return null
+                val before = runCatching { input.getTextBeforeCursor(128, 0)?.toString() }.getOrNull() ?: return null
+                val after = runCatching { input.getTextAfterCursor(128, 0)?.toString() }.getOrNull() ?: return null
+                before to after
+            }
+            else -> null
+        } ?: return null
+        return DeletedTextCursorSnapshot(context, text.first, text.second)
+    }
+
+    private fun recordDeletedTextForUndo(
+        deletedText: String?,
+        context: String?,
+        beforeSnapshot: DeletedTextCursorSnapshot?,
+    ) {
+        if (deletedText.isNullOrEmpty() || context == null) return
+        val afterSnapshot = captureDeletedTextCursorSnapshot(context)
+        if (afterSnapshot == null || (beforeSnapshot != null && beforeSnapshot.context != context)) {
+            clearDeletedTextUndoHistory()
+            return
+        }
+        if (deletedTextUndoAnchor != beforeSnapshot) deletedTextUndoHistory.clear()
+        deletedTextUndoHistory.recordDeletedText(deletedText, SystemClock.uptimeMillis())
+        deletedTextUndoAnchor = afterSnapshot
+    }
+
+    private fun restoreDeletedTextProgressively() {
+        val context = currentDeletedTextUndoContext()
+        val expectedSnapshot = deletedTextUndoAnchor
+        if (context == null || expectedSnapshot == null || expectedSnapshot.context != context ||
+            captureDeletedTextCursorSnapshot(context) != expectedSnapshot
+        ) {
+            clearDeletedTextUndoHistory()
+            return
+        }
+        val now = SystemClock.uptimeMillis()
+        val text = deletedTextUndoHistory.peekNext(now) ?: run {
+            clearDeletedTextUndoHistory()
+            return
+        }
+        val inserted = when {
+            context.startsWith("google:") -> root?.let { it.appendGoogleSearchText(text); true } == true
+            context.startsWith("ai:") -> root?.let { it.appendAiPromptText(text); true } == true
+            context.startsWith("translate:") -> {
+                replaceTranslationSelection(text)
+                true
+            }
+            context.startsWith("host:") -> currentInputConnection?.commitText(text, 1) == true
+            else -> false
+        }
+        if (!inserted || deletedTextUndoHistory.consumeNext(now) == null) {
+            clearDeletedTextUndoHistory()
+            return
+        }
+        deletedTextUndoAnchor = captureDeletedTextCursorSnapshot(context)
+        if (deletedTextUndoAnchor == null) clearDeletedTextUndoHistory()
+        refresh()
+    }
+
+    private fun clearDeletedTextUndoHistory() {
+        deletedTextUndoHistory.clear()
+        deletedTextUndoAnchor = null
+    }
+
+    private fun deletedTextBeforeHostBackspace(input: android.view.inputmethod.InputConnection): String? {
+        val selected = runCatching { input.getSelectedText(0)?.toString() }.getOrNull()
+        if (!selected.isNullOrEmpty()) return selected
+        val before = runCatching { input.getTextBeforeCursor(64, 0)?.toString() }.getOrNull().orEmpty()
+        if (before.isEmpty()) return null
+        val codePoint = Character.codePointBefore(before, before.length)
+        return String(Character.toChars(codePoint))
     }
 
     private fun deleteBeforeCursor() {
         if (acceptedArabicPhrasePrefixes.isNotEmpty()) clearAcceptedDialectSuggestions()
         suggestionToolbarDismissed = false
         recordManualSuggestionKey(KeyAction.Backspace)
-        if (root?.deleteFocusedInputBeforeCursor() != true) {
+        val undoContext = currentDeletedTextUndoContext()
+        if (undoContext == null) clearDeletedTextUndoHistory()
+        val undoBefore = undoContext?.let { captureDeletedTextCursorSnapshot(it) }
+        var panelDeletedText: String? = null
+        val panelHandled = root?.deleteFocusedInputBeforeCursor { deleted ->
+            if (undoContext != null) panelDeletedText = deleted
+        } == true
+        if (!panelHandled) {
             val input = currentInputConnection ?: return
             val textBeforeCursor = runCatching { input.getTextBeforeCursor(Int.MAX_VALUE, 0) }.getOrNull() ?: return
             if (textBeforeCursor.isNotEmpty()) {
@@ -1233,6 +1380,9 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                     input.endBatchEdit()
                 }
             }
+            recordDeletedTextForUndo(textBeforeCursor.toString(), undoContext, undoBefore)
+        } else {
+            recordDeletedTextForUndo(panelDeletedText, undoContext, undoBefore)
         }
         refresh()
     }
@@ -1288,21 +1438,41 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     }
 
     private fun clearActiveInput() {
+        val undoContext = currentDeletedTextUndoContext()
+        val undoBefore = undoContext?.let { captureDeletedTextCursorSnapshot(it) }
+        if (undoContext == null) clearDeletedTextUndoHistory()
         if (activePanel == "translate") {
+            val deletedDraft = translationDraft
             cancelTranslation()
             translationDraft = ""
             translationSelectionStart = 0
             translationSelectionEnd = 0
             translationStatus = ""
             lastTranslationOutput = ""
+            recordDeletedTextForUndo(deletedDraft, undoContext, undoBefore)
             refresh()
             return
+        }
+        val panelTextForUndo = when {
+            undoContext?.startsWith("google:") == true -> root?.googleSearchDraftForUndo()
+            undoContext?.startsWith("ai:") == true -> root?.aiPromptDraftForUndo()
+            else -> null
         }
         if (root?.clearFocusedInput() == true) {
+            recordDeletedTextForUndo(panelTextForUndo, undoContext, undoBefore)
             refresh()
             return
         }
-        val input = currentInputConnection ?: return
+        val input = currentInputConnection ?: run {
+            clearDeletedTextUndoHistory()
+            return
+        }
+        val hostTextForUndo = if (undoContext?.startsWith("host:") == true) {
+            val before = runCatching { input.getTextBeforeCursor(Int.MAX_VALUE, 0)?.toString() }.getOrNull()
+            val selected = runCatching { input.getSelectedText(0)?.toString().orEmpty() }.getOrNull()
+            val after = runCatching { input.getTextAfterCursor(Int.MAX_VALUE, 0)?.toString() }.getOrNull()
+            if (before != null && selected != null && after != null) before + selected + after else null
+        } else null
         input.beginBatchEdit()
         try {
             input.performContextMenuAction(android.R.id.selectAll)
@@ -1310,6 +1480,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         } finally {
             input.endBatchEdit()
         }
+        recordDeletedTextForUndo(hostTextForUndo, undoContext, undoBefore)
         suggestionAttemptSuppression.resetAttempt()
         suggestionSuppression.resetManualProgress()
         refresh()
@@ -1512,7 +1683,12 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 if (shift == ShiftState.ON) shift = ShiftState.OFF
             }
             KeyAction.Space -> root?.appendGoogleSearchText(" ")
-            KeyAction.Backspace -> root?.deleteGoogleSearchBackward()
+            KeyAction.Backspace -> {
+                val context = currentDeletedTextUndoContext()
+                val before = context?.let { captureDeletedTextCursorSnapshot(it) }
+                val deleted = root?.deleteGoogleSearchBackward()
+                recordDeletedTextForUndo(deleted, context, before)
+            }
             KeyAction.Enter -> root?.submitGoogleSearch()
             KeyAction.Shift -> {
                 val now = SystemClock.uptimeMillis()
@@ -1550,7 +1726,10 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 root?.appendAiPromptText(" ")
             }
             KeyAction.Backspace -> {
-                root?.deleteAiPromptBackward()
+                val context = currentDeletedTextUndoContext()
+                val before = context?.let { captureDeletedTextCursorSnapshot(it) }
+                val deleted = root?.deleteAiPromptBackward()
+                recordDeletedTextForUndo(deleted, context, before)
             }
             KeyAction.Enter -> root?.submitAiPrompt()
             KeyAction.Shift -> {
@@ -1587,6 +1766,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             if (voiceTranscriptionInFlight) cancelVoiceTranscription()
         }
         when (action) {
+            "keyboard_language_selected" -> selectKeyboardLanguageFromPopup(value)
             "translation_input_changed" -> runCatching { JSONObject(value) }.getOrNull()?.let { payload ->
                 translationDraft = payload.optString("text")
                 translationSelectionStart = payload.optInt("selectionStart", translationDraft.length)
@@ -1662,6 +1842,12 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 ).show()
             }
             "keyboard_background_clear" -> KeyboardBackgroundImageStore.clear(this)
+            "appearance_reset" -> {
+                KeyboardBackgroundImageStore.clear(this)
+                val editor = localPrefs.edit()
+                KeyboardAppearancePreferences.resetPreferences { key -> editor.remove(key) }
+                editor.apply()
+            }
             "google_search_changed" -> runCatching { JSONObject(value) }.getOrNull()?.let { payload ->
                 val searchPrefs = prefs.copy(sevenSuggestions = true)
                 googleSearchSuggestions = GoogleSearchSuggestionsPolicy.suggestionsForQuery(
@@ -3093,21 +3279,33 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 replaceTranslationSelection(" ")
             }
             KeyAction.Backspace -> {
-                if (lang == Lang.KO && backspaceKoreanTranslationJamo()) return
-                if (lang == Lang.JA && backspaceJapaneseTranslationRomaji()) return
+                if (lang == Lang.KO && backspaceKoreanTranslationJamo()) {
+                    clearDeletedTextUndoHistory()
+                    return
+                }
+                if (lang == Lang.JA && backspaceJapaneseTranslationRomaji()) {
+                    clearDeletedTextUndoHistory()
+                    return
+                }
                 resetJapaneseTranslationComposition()
                 resetKoreanTranslationComposition()
+                val undoContext = currentDeletedTextUndoContext()
+                val undoBefore = undoContext?.let { captureDeletedTextCursorSnapshot(it) }
                 val start = minOf(translationSelectionStart, translationSelectionEnd).coerceIn(0, translationDraft.length)
                 val end = maxOf(translationSelectionStart, translationSelectionEnd).coerceIn(0, translationDraft.length)
+                var deletedText: String? = null
                 if (start != end) {
+                    deletedText = translationDraft.substring(start, end)
                     replaceTranslationSelection("")
                 } else if (start > 0) {
                     val previous = translationDraft.offsetByCodePoints(start, -1)
+                    deletedText = translationDraft.substring(previous, start)
                     translationDraft = translationDraft.removeRange(previous, start)
                     translationSelectionStart = previous
                     translationSelectionEnd = previous
                     translationDraftChanged()
                 }
+                recordDeletedTextForUndo(deletedText, undoContext, undoBefore)
             }
             KeyAction.Enter -> {
                 finishJapaneseTranslationComposition()
@@ -4628,6 +4826,7 @@ internal object ImeSyncPolicy {
         "enabled_keyboard_languages", "app_language", "learn_words", "seven_suggestions", "toolbar_order",
         "long_press_space_action", "long_press_enter_action", "long_press_backspace_action",
         "long_press_space_speed", "long_press_enter_speed", "long_press_backspace_speed",
+        "long_press_space_undo_enabled", "long_press_enter_undo_enabled",
         "enter_blank_line_count",
         "translate_target", "recent_translate_targets", "recent_emojis", "quran_history", "suppressed_suggestions")
     fun isSyncablePreference(key: String): Boolean = key in settings ||

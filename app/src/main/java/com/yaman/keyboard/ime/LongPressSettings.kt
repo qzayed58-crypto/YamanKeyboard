@@ -7,7 +7,9 @@ enum class KeyLongPressAction(val storedValue: String) {
     CLEAR_INPUT("clear_input"),
     INSERT_BLANK_LINES("insert_blank_lines"),
     SPEECH_TO_TEXT("speech_to_text"),
-    PROGRESSIVE_DELETE("progressive_delete");
+    PROGRESSIVE_DELETE("progressive_delete"),
+    OPEN_LANGUAGE_POPUP("open_language_popup"),
+    UNDO_DELETED_TEXT("undo_deleted_text");
 
     companion object {
         fun fromStored(value: String?, fallback: KeyLongPressAction = NONE): KeyLongPressAction =
@@ -28,6 +30,10 @@ enum class LongPressKeyTarget(
 
     val actionPreferenceKey: String get() = "long_press_${id}_action"
     val speedPreferenceKey: String get() = "long_press_${id}_speed"
+    val undoPreferenceKey: String? get() = when (this) {
+        SPACE, ENTER -> "long_press_${id}_undo_enabled"
+        BACKSPACE -> null
+    }
 
     companion object {
         fun fromId(value: String?): LongPressKeyTarget? = values().firstOrNull { it.id == value }
@@ -43,6 +49,9 @@ object KeyLongPressSettings {
     const val MIN_BLANK_LINE_COUNT = 1
     const val MAX_BLANK_LINE_COUNT = 1000
     const val BLANK_LINE_REPEAT_INTERVAL_MS = 1000L
+    const val UNDO_LONG_PRESS_START_DELAY_MS = 1000L
+    const val UNDO_REPEAT_INTERVAL_MS = 1000L
+    const val UNDO_HISTORY_RETENTION_MS = 60_000L
     const val STANDARD_LONG_PRESS_DELAY_MS = 400L
     const val DELETE_BEFORE_CURSOR_LONG_PRESS_DELAY_MS = 300L
     val speedOptions = listOf(10, 50, 100)
@@ -53,13 +62,24 @@ object KeyLongPressSettings {
 
     fun blankLineInsertion(count: Int): String = "\n".repeat(normalizeBlankLineCount(count))
 
-    fun longPressStartDelayMs(target: LongPressKeyTarget, action: KeyLongPressAction): Long = when {
+    fun longPressStartDelayMs(
+        target: LongPressKeyTarget,
+        action: KeyLongPressAction,
+        undoDeletedTextEnabled: Boolean = false,
+    ): Long = when {
+        undoDeletedTextEnabled && target.undoPreferenceKey != null -> UNDO_LONG_PRESS_START_DELAY_MS
         action == KeyLongPressAction.DELETE_BEFORE_CURSOR -> DELETE_BEFORE_CURSOR_LONG_PRESS_DELAY_MS
         target == LongPressKeyTarget.ENTER && action == KeyLongPressAction.INSERT_BLANK_LINES -> BLANK_LINE_REPEAT_INTERVAL_MS
         else -> STANDARD_LONG_PRESS_DELAY_MS
     }
 
-    fun repeatIntervalMs(target: LongPressKeyTarget, action: KeyLongPressAction, speed: Int): Long? = when {
+    fun repeatIntervalMs(
+        target: LongPressKeyTarget,
+        action: KeyLongPressAction,
+        speed: Int,
+        undoDeletedTextEnabled: Boolean = false,
+    ): Long? = when {
+        undoDeletedTextEnabled && target.undoPreferenceKey != null -> UNDO_REPEAT_INTERVAL_MS
         action == KeyLongPressAction.PROGRESSIVE_DELETE -> (1000L / normalizeSpeed(speed)).coerceAtLeast(1L)
         target == LongPressKeyTarget.ENTER && action == KeyLongPressAction.INSERT_BLANK_LINES -> BLANK_LINE_REPEAT_INTERVAL_MS
         else -> null
@@ -75,6 +95,8 @@ object KeyLongPressSettings {
         return when {
             action == KeyLongPressAction.SPEECH_TO_TEXT && target != LongPressKeyTarget.SPACE -> defaultAction(target)
             action == KeyLongPressAction.INSERT_BLANK_LINES && target != LongPressKeyTarget.ENTER -> defaultAction(target)
+            action == KeyLongPressAction.OPEN_LANGUAGE_POPUP && target != LongPressKeyTarget.SPACE -> defaultAction(target)
+            action == KeyLongPressAction.UNDO_DELETED_TEXT && target == LongPressKeyTarget.BACKSPACE -> defaultAction(target)
             else -> action
         }
     }

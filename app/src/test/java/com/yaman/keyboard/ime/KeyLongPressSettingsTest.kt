@@ -3,6 +3,7 @@ package com.yaman.keyboard.ime
 import com.yaman.keyboard.sync.SyncPayloadPolicy
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -28,6 +29,77 @@ class KeyLongPressSettingsTest {
         assertEquals(10L, KeyLongPressSettings.repeatIntervalMs(
             LongPressKeyTarget.BACKSPACE, KeyLongPressAction.PROGRESSIVE_DELETE, 100,
         ))
+    }
+
+    @Test fun configuredEnterBatchesStartAtOneSecondAndRepeatEachSecondUntilRelease() {
+        val firstBatchAtMs = KeyLongPressSettings.longPressStartDelayMs(
+            LongPressKeyTarget.ENTER, KeyLongPressAction.INSERT_BLANK_LINES,
+        )
+        val repeatIntervalMs = checkNotNull(KeyLongPressSettings.repeatIntervalMs(
+            LongPressKeyTarget.ENTER, KeyLongPressAction.INSERT_BLANK_LINES, 10,
+        ))
+        fun batchTimesWhileHeld(heldDurationMs: Long): List<Long> {
+            if (heldDurationMs < firstBatchAtMs) return emptyList()
+            return generateSequence(firstBatchAtMs) { it + repeatIntervalMs }
+                .takeWhile { it <= heldDurationMs }
+                .toList()
+        }
+
+        assertEquals(emptyList<Long>(), batchTimesWhileHeld(999L))
+        assertEquals(listOf(1000L), batchTimesWhileHeld(1000L))
+        assertEquals(listOf(1000L, 2000L), batchTimesWhileHeld(2500L))
+        assertEquals(listOf(1000L, 2000L, 3000L), batchTimesWhileHeld(3000L))
+    }
+
+    @Test fun optionalUndoUsesOneSecondDelayAndOneRestorationPerSecond() {
+        assertFalse(KeyboardPreferences.undoDeletedTextOnLongPress(LongPressKeyTarget.SPACE, KeyboardPreferences()))
+        assertFalse(KeyboardPreferences.undoDeletedTextOnLongPress(LongPressKeyTarget.ENTER, KeyboardPreferences()))
+        assertTrue(KeyboardPreferences.undoDeletedTextOnLongPress(
+            LongPressKeyTarget.SPACE, KeyboardPreferences(spaceLongPressAction = KeyLongPressAction.UNDO_DELETED_TEXT),
+        ))
+        assertTrue(KeyboardPreferences.undoDeletedTextOnLongPress(
+            LongPressKeyTarget.ENTER, KeyboardPreferences(enterLongPressAction = KeyLongPressAction.UNDO_DELETED_TEXT),
+        ))
+        assertEquals(1000L, KeyLongPressSettings.longPressStartDelayMs(
+            LongPressKeyTarget.SPACE, KeyLongPressAction.SPEECH_TO_TEXT, undoDeletedTextEnabled = true,
+        ))
+        assertEquals(1000L, KeyLongPressSettings.longPressStartDelayMs(
+            LongPressKeyTarget.ENTER, KeyLongPressAction.INSERT_BLANK_LINES, undoDeletedTextEnabled = true,
+        ))
+        assertEquals(1000L, KeyLongPressSettings.repeatIntervalMs(
+            LongPressKeyTarget.SPACE, KeyLongPressAction.NONE, 10, undoDeletedTextEnabled = true,
+        ))
+        assertEquals(60_000L, KeyLongPressSettings.UNDO_HISTORY_RETENTION_MS)
+        assertNull(LongPressKeyTarget.BACKSPACE.undoPreferenceKey)
+    }
+
+    @Test fun languagePopupAndUndoAreOnlyAvailableOnTheirApplicableKeys() {
+        assertEquals(
+            KeyLongPressAction.OPEN_LANGUAGE_POPUP,
+            KeyLongPressSettings.normalizeAction(LongPressKeyTarget.SPACE, "open_language_popup"),
+        )
+        assertEquals(KeyLongPressSettings.STANDARD_LONG_PRESS_DELAY_MS, KeyLongPressSettings.longPressStartDelayMs(
+            LongPressKeyTarget.SPACE, KeyLongPressAction.OPEN_LANGUAGE_POPUP,
+        ))
+        assertNull(KeyLongPressSettings.repeatIntervalMs(
+            LongPressKeyTarget.SPACE, KeyLongPressAction.OPEN_LANGUAGE_POPUP, 10,
+        ))
+        assertEquals(
+            KeyLongPressSettings.defaultAction(LongPressKeyTarget.ENTER),
+            KeyLongPressSettings.normalizeAction(LongPressKeyTarget.ENTER, "open_language_popup"),
+        )
+        assertEquals(
+            KeyLongPressAction.UNDO_DELETED_TEXT,
+            KeyLongPressSettings.normalizeAction(LongPressKeyTarget.SPACE, "undo_deleted_text"),
+        )
+        assertEquals(
+            KeyLongPressAction.UNDO_DELETED_TEXT,
+            KeyLongPressSettings.normalizeAction(LongPressKeyTarget.ENTER, "undo_deleted_text"),
+        )
+        assertEquals(
+            KeyLongPressSettings.defaultAction(LongPressKeyTarget.BACKSPACE),
+            KeyLongPressSettings.normalizeAction(LongPressKeyTarget.BACKSPACE, "undo_deleted_text"),
+        )
     }
 
     @Test fun unknownStoredActionsFallBackToTheProvidedKeyDefault() {
@@ -77,6 +149,10 @@ class KeyLongPressSettingsTest {
             assertTrue(ImeSyncPolicy.isSyncablePreference(it))
             assertTrue("missing from payload: $it", it in SyncPayloadPolicy.keys)
         }
+        listOf("long_press_space_undo_enabled", "long_press_enter_undo_enabled").forEach {
+            assertTrue(ImeSyncPolicy.isSyncablePreference(it))
+            assertTrue(it in SyncPayloadPolicy.keys)
+        }
         assertFalse("API keys must remain private", "api_key" in SyncPayloadPolicy.keys)
     }
 
@@ -95,5 +171,14 @@ class KeyLongPressSettingsTest {
         assertEquals(25, payload.getInt(KeyLongPressSettings.BLANK_LINE_INCREMENT_PREFERENCE_KEY))
         assertEquals("progressive_delete", payload.getString(LongPressKeyTarget.BACKSPACE.actionPreferenceKey))
         assertEquals(100, payload.getInt(LongPressKeyTarget.BACKSPACE.speedPreferenceKey))
+    }
+
+    @Test fun payloadRetainsPerKeyUndoSwitchesAsBooleans() {
+        val payload = SyncPayloadPolicy.captureMap(mapOf(
+            "long_press_space_undo_enabled" to true,
+            "long_press_enter_undo_enabled" to false,
+        ))
+        assertTrue(payload.getBoolean("long_press_space_undo_enabled"))
+        assertFalse(payload.getBoolean("long_press_enter_undo_enabled"))
     }
 }

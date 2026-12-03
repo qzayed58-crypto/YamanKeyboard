@@ -24,6 +24,8 @@ data class KeyboardPreferences(
     val spaceLongPressAction: KeyLongPressAction = KeyLongPressSettings.defaultAction(LongPressKeyTarget.SPACE),
     val enterLongPressAction: KeyLongPressAction = KeyLongPressSettings.defaultAction(LongPressKeyTarget.ENTER),
     val backspaceLongPressAction: KeyLongPressAction = KeyLongPressSettings.defaultAction(LongPressKeyTarget.BACKSPACE),
+    val spaceUndoDeletedTextOnLongPress: Boolean = false,
+    val enterUndoDeletedTextOnLongPress: Boolean = false,
     val spaceLongPressSpeed: Int = 10,
     val enterLongPressSpeed: Int = 10,
     val backspaceLongPressSpeed: Int = 10,
@@ -85,6 +87,12 @@ data class KeyboardPreferences(
                 backspaceLongPressAction = KeyLongPressSettings.normalizeAction(
                     LongPressKeyTarget.BACKSPACE, p.getString(LongPressKeyTarget.BACKSPACE.actionPreferenceKey, null),
                 ),
+                spaceUndoDeletedTextOnLongPress = p.getBoolean(
+                    checkNotNull(LongPressKeyTarget.SPACE.undoPreferenceKey), false,
+                ),
+                enterUndoDeletedTextOnLongPress = p.getBoolean(
+                    checkNotNull(LongPressKeyTarget.ENTER.undoPreferenceKey), false,
+                ),
                 spaceLongPressSpeed = KeyLongPressSettings.normalizeSpeed(p.getInt(LongPressKeyTarget.SPACE.speedPreferenceKey, 10)),
                 enterLongPressSpeed = KeyLongPressSettings.normalizeSpeed(p.getInt(LongPressKeyTarget.ENTER.speedPreferenceKey, 10)),
                 backspaceLongPressSpeed = KeyLongPressSettings.normalizeSpeed(p.getInt(LongPressKeyTarget.BACKSPACE.speedPreferenceKey, 10)),
@@ -119,6 +127,14 @@ data class KeyboardPreferences(
             LongPressKeyTarget.BACKSPACE -> preferences.backspaceLongPressSpeed
         }
 
+        fun undoDeletedTextOnLongPress(target: LongPressKeyTarget, preferences: KeyboardPreferences): Boolean = when (target) {
+            LongPressKeyTarget.SPACE -> preferences.spaceUndoDeletedTextOnLongPress ||
+                preferences.spaceLongPressAction == KeyLongPressAction.UNDO_DELETED_TEXT
+            LongPressKeyTarget.ENTER -> preferences.enterUndoDeletedTextOnLongPress ||
+                preferences.enterLongPressAction == KeyLongPressAction.UNDO_DELETED_TEXT
+            LongPressKeyTarget.BACKSPACE -> false
+        }
+
         fun set(context: Context, key: String, value: String) {
             val write = { setUnlocked(context, key, value) }
             if (key in SYNCABLE_KEYS) synchronized(YamanSync.identityLock) { write() } else write()
@@ -129,6 +145,8 @@ data class KeyboardPreferences(
             LongPressKeyTarget.SPACE.actionPreferenceKey, LongPressKeyTarget.ENTER.actionPreferenceKey,
             LongPressKeyTarget.BACKSPACE.actionPreferenceKey, LongPressKeyTarget.SPACE.speedPreferenceKey,
             LongPressKeyTarget.ENTER.speedPreferenceKey, LongPressKeyTarget.BACKSPACE.speedPreferenceKey,
+            checkNotNull(LongPressKeyTarget.SPACE.undoPreferenceKey),
+            checkNotNull(LongPressKeyTarget.ENTER.undoPreferenceKey),
             KeyLongPressSettings.BLANK_LINE_INCREMENT_PREFERENCE_KEY)
 
         private fun setUnlocked(context: Context, key: String, value: String) {
@@ -143,14 +161,18 @@ data class KeyboardPreferences(
                 "community_sharing" -> e.putBoolean(key, false)
                 "community_notice_shown" -> e.putBoolean(key, value == "true")
                 "seven_suggestions" -> e.putBoolean(key, value == "true")
-                LongPressKeyTarget.SPACE.actionPreferenceKey -> e.putString(
-                    key,
-                    KeyLongPressSettings.normalizeAction(LongPressKeyTarget.SPACE, value).storedValue,
-                )
-                LongPressKeyTarget.ENTER.actionPreferenceKey -> e.putString(
-                    key,
-                    KeyLongPressSettings.normalizeAction(LongPressKeyTarget.ENTER, value).storedValue,
-                )
+                checkNotNull(LongPressKeyTarget.SPACE.undoPreferenceKey),
+                checkNotNull(LongPressKeyTarget.ENTER.undoPreferenceKey) -> e.putBoolean(key, value == "true")
+                LongPressKeyTarget.SPACE.actionPreferenceKey -> {
+                    val action = KeyLongPressSettings.normalizeAction(LongPressKeyTarget.SPACE, value)
+                    e.putString(key, action.storedValue)
+                    e.putBoolean(checkNotNull(LongPressKeyTarget.SPACE.undoPreferenceKey), action == KeyLongPressAction.UNDO_DELETED_TEXT)
+                }
+                LongPressKeyTarget.ENTER.actionPreferenceKey -> {
+                    val action = KeyLongPressSettings.normalizeAction(LongPressKeyTarget.ENTER, value)
+                    e.putString(key, action.storedValue)
+                    e.putBoolean(checkNotNull(LongPressKeyTarget.ENTER.undoPreferenceKey), action == KeyLongPressAction.UNDO_DELETED_TEXT)
+                }
                 LongPressKeyTarget.BACKSPACE.actionPreferenceKey -> e.putString(
                     key,
                     KeyLongPressSettings.normalizeAction(LongPressKeyTarget.BACKSPACE, value).storedValue,

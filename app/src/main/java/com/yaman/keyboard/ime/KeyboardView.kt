@@ -30,6 +30,7 @@ class KeyboardView(context: android.content.Context) : View(context) {
         fun onPinyinToneSelected(index: Int) {}
         fun onKeyLongPress(action: KeyAction, behavior: KeyLongPressAction)
         fun onKeyLongPressEnded(action: KeyAction, behavior: KeyLongPressAction, cancelled: Boolean) {}
+        fun onLanguageSelected(languageId: String) {}
         fun onLetterLongPress(letter: String, variants: List<String>, centerXInWindow: Int, topInWindow: Int)
         fun onHarakatDismissed() { onKey(KeyAction.SwitchHarakat) }
     }
@@ -77,11 +78,13 @@ class KeyboardView(context: android.content.Context) : View(context) {
     private var pressed: KeyRect? = null
     private var repeating = false
     private var popupItems: List<String> = emptyList()
+    private var languagePopupIds: List<String> = emptyList()
     private var popupIndex = 0
     private var popupLeft = 0f
     private var popupTop = 0f
     private var activeLongPressAction: KeyAction? = null
     private var activeLongPressBehavior: KeyLongPressAction? = null
+    private var activeLongPressUndo = false
     private var pinyinTonePopupItems: List<String> = emptyList()
     private var pinyinTonePressedIndex: Int? = null
     private var pinyinToneTouchActive = false
@@ -101,7 +104,7 @@ class KeyboardView(context: android.content.Context) : View(context) {
     private val keyH get() = dp(preferences.keyHeight.toFloat())
     private val pad get() = dp(4f)
     private val gap get() = dp(preferences.keyGap.toFloat())
-    private val popupItemW get() = dp(44f)
+    private val popupItemW get() = dp(if (languagePopupIds.isNotEmpty()) 64f else 44f)
 
     private fun displayCase(text: String): String = uppercaseForLanguage(text, Lang.fromId(layout.id))
 
@@ -110,6 +113,19 @@ class KeyboardView(context: android.content.Context) : View(context) {
         val display: (String) -> String = { if (uppercase) displayCase(it) else it }
         val baseCharacter = display((key.action as? KeyAction.Text)?.text ?: key.label)
         return key.popup.map(display).filterNot { it == baseCharacter }.distinct()
+    }
+
+    private fun showEnabledLanguagesPopup(keyRect: RectF) {
+        val languages = preferences.enabledKeyboardLanguages.mapNotNull { id ->
+            Lang.values().firstOrNull { it.id == id }
+        }
+        if (languages.size < 2) return
+        languagePopupIds = languages.map { it.id }
+        popupItems = languages.map { it.displayName }
+        popupIndex = languages.indexOfFirst { it.id == layout.id }.coerceAtLeast(0)
+        val total = popupItems.size * popupItemW
+        popupLeft = (keyRect.centerX() - total / 2).coerceIn(0f, (width - total).coerceAtLeast(0f))
+        popupTop = (keyRect.top - keyH - dp(6f)).coerceAtLeast(0f)
     }
 
     private val longPress = Runnable {
@@ -134,7 +150,13 @@ class KeyboardView(context: android.content.Context) : View(context) {
             longPressHandled = true
             performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
             val behavior = KeyboardPreferences.longPressAction(target, preferences)
-            if (behavior != KeyLongPressAction.NONE) {
+            if (target == LongPressKeyTarget.SPACE && behavior == KeyLongPressAction.OPEN_LANGUAGE_POPUP) {
+                showEnabledLanguagesPopup(p.rect)
+                invalidate()
+                return@Runnable
+            }
+            activeLongPressUndo = KeyboardPreferences.undoDeletedTextOnLongPress(target, preferences)
+            if (activeLongPressUndo || behavior != KeyLongPressAction.NONE) {
                 activeLongPressAction = p.key.action
                 activeLongPressBehavior = behavior
                 listener?.onKeyLongPress(p.key.action, behavior)
@@ -143,6 +165,7 @@ class KeyboardView(context: android.content.Context) : View(context) {
                 target,
                 behavior,
                 KeyboardPreferences.longPressSpeed(target, preferences),
+                activeLongPressUndo,
             )
             if (repeatInterval != null) {
                 repeatIntervalMs = repeatInterval
@@ -154,6 +177,7 @@ class KeyboardView(context: android.content.Context) : View(context) {
         }
         if (p.key.popup.isEmpty()) return@Runnable
         popupItems = popupOptions(p.key)
+        languagePopupIds = emptyList()
         if (popupItems.isEmpty()) return@Runnable
         popupIndex = 0
         val total = popupItems.size * popupItemW
@@ -168,7 +192,9 @@ class KeyboardView(context: android.content.Context) : View(context) {
             if (!repeating) return
             val action = pressed?.key?.action ?: return
             val target = LongPressKeyTarget.fromKeyAction(action) ?: return
-            if (target == LongPressKeyTarget.ENTER && activeLongPressBehavior == KeyLongPressAction.INSERT_BLANK_LINES) {
+            if (activeLongPressUndo) {
+                activeLongPressBehavior?.let { listener?.onKeyLongPress(action, it) }
+            } else if (target == LongPressKeyTarget.ENTER && activeLongPressBehavior == KeyLongPressAction.INSERT_BLANK_LINES) {
                 listener?.onKeyLongPress(action, KeyLongPressAction.INSERT_BLANK_LINES)
             } else {
                 listener?.onKey(KeyAction.Backspace)
@@ -495,14 +521,18 @@ class KeyboardView(context: android.content.Context) : View(context) {
         val behavior = activeLongPressBehavior ?: return
         activeLongPressAction = null
         activeLongPressBehavior = null
+        activeLongPressUndo = false
+        h.removeCallbacks(repeat)
+        repeating = false
         listener?.onKeyLongPressEnded(action, behavior, cancelled)
     }
 
     private fun cancelPress(notifyLongPressEnd: Boolean = true) {
         if (notifyLongPressEnd) finishActiveLongPress(cancelled = true)
         h.removeCallbacks(longPress); h.removeCallbacks(repeat)
-        pressed = null; repeating = false; popupItems = emptyList(); longPressHandled = false
+        pressed = null; repeating = false; popupItems = emptyList(); languagePopupIds = emptyList(); longPressHandled = false
         activeLongPressAction = null; activeLongPressBehavior = null
+        activeLongPressUndo = false
         harakatTouchActive = false; dismissingHarakatTouch = false; pressedHarakatIndex = null
         spaceStartX = null; spaceSwitched = false
         invalidate()
@@ -544,6 +574,9 @@ class KeyboardView(context: android.content.Context) : View(context) {
                 performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                 val longPressTarget = LongPressKeyTarget.fromKeyAction(kr.key.action)
                 val longPressAction = longPressTarget?.let { KeyboardPreferences.longPressAction(it, preferences) }
+                val undoDeletedTextEnabled = longPressTarget?.let {
+                    KeyboardPreferences.undoDeletedTextOnLongPress(it, preferences)
+                } == true
                 if (kr.key.action == KeyAction.Backspace) {
                     if (longPressAction != KeyLongPressAction.DELETE_BEFORE_CURSOR) {
                         listener?.onKey(KeyAction.Backspace)
@@ -553,7 +586,11 @@ class KeyboardView(context: android.content.Context) : View(context) {
                 }
                 if (longPressTarget != null || kr.key.popup.isNotEmpty() || isLetterKey(kr.key)) {
                     val delay = if (longPressTarget != null && longPressAction != null) {
-                        KeyLongPressSettings.longPressStartDelayMs(longPressTarget, longPressAction)
+                        KeyLongPressSettings.longPressStartDelayMs(
+                            longPressTarget,
+                            longPressAction,
+                            undoDeletedTextEnabled,
+                        )
                     } else KeyLongPressSettings.STANDARD_LONG_PRESS_DELAY_MS
                     h.postDelayed(longPress, delay)
                 }
@@ -614,7 +651,11 @@ class KeyboardView(context: android.content.Context) : View(context) {
                 val p = pressed
                 val switchLanguage = spaceStartX != null &&
                     KeyboardLanguagePolicy.shouldSwitchOnSpaceSwipe(e.x - spaceStartX!!, dp(40f), languageSwitchEnabled)
-                if (popupItems.isNotEmpty()) listener?.onKey(KeyAction.Text(popupItems[popupIndex]))
+                if (popupItems.isNotEmpty()) {
+                    val languageId = languagePopupIds.getOrNull(popupIndex)
+                    if (languageId != null) listener?.onLanguageSelected(languageId)
+                    else listener?.onKey(KeyAction.Text(popupItems[popupIndex]))
+                }
                 else if (switchLanguage) listener?.onKey(KeyAction.SwitchLanguage)
                 else if (
                     p?.key?.action == KeyAction.Backspace &&
