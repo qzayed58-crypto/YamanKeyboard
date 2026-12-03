@@ -2542,6 +2542,42 @@ private val specialColor get() = colors.special
             settingsParentSubpanel = null
             renderBody()
         }
+        val appearance = appearanceColors
+        val groups = listOf(
+            Triple(
+                label("الاقتراحات", "Suggestions"),
+                AppearanceColorControl(KeyboardAppearancePreferences.SUGGESTION_BACKGROUND, label("خلفية الاقتراحات", "Suggestion background"), lastPrefs.suggestionBackgroundColor, appearance.suggestionBackground),
+                AppearanceColorControl(KeyboardAppearancePreferences.SUGGESTION_TEXT, label("لون الاقتراحات", "Suggestion color"), lastPrefs.suggestionTextColor, appearance.suggestionText),
+            ),
+            Triple(
+                label("الأدوات", "Tools"),
+                AppearanceColorControl(KeyboardAppearancePreferences.TOOLBAR_BACKGROUND, label("خلفية الأدوات", "Tools background"), lastPrefs.toolbarBackgroundColor, appearance.toolbarBackground),
+                AppearanceColorControl(KeyboardAppearancePreferences.TOOL_GLYPH, label("لون الأدوات", "Tool icon color"), lastPrefs.toolGlyphColor, appearance.toolGlyph),
+            ),
+            Triple(
+                label("الأرقام", "Numbers"),
+                AppearanceColorControl(KeyboardAppearancePreferences.NUMBER_KEY_BACKGROUND, label("خلفية الأرقام", "Number background"), lastPrefs.numberKeyBackgroundColor, appearance.numberKeyBackground),
+                AppearanceColorControl(KeyboardAppearancePreferences.NUMBER_KEY_GLYPH, label("لون الأرقام", "Number color"), lastPrefs.numberKeyGlyphColor, appearance.numberKeyGlyph),
+            ),
+            Triple(
+                label("الحروف", "Letters"),
+                AppearanceColorControl(KeyboardAppearancePreferences.LETTER_SYMBOL_KEY_BACKGROUND, label("خلفية الحروف", "Letter background"), lastPrefs.letterSymbolKeyBackgroundColor, appearance.letterSymbolKeyBackground),
+                AppearanceColorControl(KeyboardAppearancePreferences.LETTER_SYMBOL_GLYPH, label("لون الحروف", "Letter color"), lastPrefs.letterSymbolGlyphColor, appearance.letterSymbolGlyph),
+            ),
+            Triple(
+                label("الأزرار السفلية", "Bottom buttons"),
+                AppearanceColorControl(KeyboardAppearancePreferences.BOTTOM_BUTTON_BACKGROUND, label("خلفية الأزرار السفلية", "Bottom-button background"), lastPrefs.bottomButtonBackgroundColor, appearance.bottomButtonBackground),
+                AppearanceColorControl(KeyboardAppearancePreferences.BOTTOM_BUTTON_GLYPH, label("لون الأزرار السفلية وأيقوناتها", "Bottom-button and icon color"), lastPrefs.bottomButtonGlyphColor, appearance.bottomButtonGlyph),
+            ),
+        )
+        groups.forEach { (heading, backgroundControl, colorControl) ->
+            panel.addView(
+                appearanceColorGroup(heading, backgroundControl, colorControl),
+                LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                    setMargins(dp(4), dp(4), dp(4), dp(4))
+                },
+            )
+        }
         panel.addView(
             settingCard(SettingCard(
                 "keyboard_background_pick",
@@ -2567,24 +2603,6 @@ private val specialColor get() = colors.special
                     label("إزالة صورة الخلفية", "Remove background photo"),
                     label("العودة إلى خلفية النمط", "Return to the theme background"),
                 )),
-                LayoutParams(LayoutParams.MATCH_PARENT, dp(62)).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) },
-            )
-        }
-
-        val appearance = appearanceColors
-        listOf(
-            AppearanceColorControl(KeyboardAppearancePreferences.SUGGESTION_TEXT, label("لون نص الاقتراحات", "Suggestion text color"), lastPrefs.suggestionTextColor, appearance.suggestionText),
-            AppearanceColorControl(KeyboardAppearancePreferences.SUGGESTION_BACKGROUND, label("خلفية الاقتراحات", "Suggestion background"), lastPrefs.suggestionBackgroundColor, appearance.suggestionBackground),
-            AppearanceColorControl(KeyboardAppearancePreferences.TOOL_GLYPH, label("لون رموز الأدوات", "Tool and icon glyph color"), lastPrefs.toolGlyphColor, appearance.toolGlyph),
-            AppearanceColorControl(KeyboardAppearancePreferences.TOOLBAR_BACKGROUND, label("خلفية شريط الأدوات", "Toolbar background"), lastPrefs.toolbarBackgroundColor, appearance.toolbarBackground),
-            AppearanceColorControl(KeyboardAppearancePreferences.NUMBER_KEY_BACKGROUND, label("خلفية مفاتيح الأرقام", "Number-row key background"), lastPrefs.numberKeyBackgroundColor, appearance.numberKeyBackground),
-            AppearanceColorControl(KeyboardAppearancePreferences.LETTER_SYMBOL_KEY_BACKGROUND, label("خلفية مفاتيح الحروف والرموز", "Letter and symbol key background"), lastPrefs.letterSymbolKeyBackgroundColor, appearance.letterSymbolKeyBackground),
-            AppearanceColorControl(KeyboardAppearancePreferences.LETTER_SYMBOL_GLYPH, label("لون حروف ورموز المفاتيح", "Letter and symbol glyph color"), lastPrefs.letterSymbolGlyphColor, appearance.letterSymbolGlyph),
-            AppearanceColorControl(KeyboardAppearancePreferences.BOTTOM_BUTTON_BACKGROUND, label("خلفية الأزرار السفلية", "Bottom-button background"), lastPrefs.bottomButtonBackgroundColor, appearance.bottomButtonBackground),
-            AppearanceColorControl(KeyboardAppearancePreferences.BOTTOM_BUTTON_GLYPH, label("لون رموز الأزرار السفلية", "Bottom-button glyph color"), lastPrefs.bottomButtonGlyphColor, appearance.bottomButtonGlyph),
-        ).forEach { control ->
-            panel.addView(
-                appearanceColorCard(control),
                 LayoutParams(LayoutParams.MATCH_PARENT, dp(62)).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) },
             )
         }
@@ -2649,20 +2667,44 @@ private val specialColor get() = colors.special
         return card
     }
 
-    private fun appearanceColorCard(control: AppearanceColorControl): View {
-        val card = LinearLayout(context).apply {
+    private fun appearanceColorGroup(
+        heading: String,
+        backgroundControl: AppearanceColorControl,
+        colorControl: AppearanceColorControl,
+    ): View = LinearLayout(context).apply {
+        orientation = VERTICAL
+        layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+        setPadding(dp(9), dp(5), dp(9), dp(6))
+        background = roundedStroke(keyColor, 12, withAlpha(textColor, 26), dp(1))
+        addView(title(heading).apply {
+            textSize = 16f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = if (isArabic) Gravity.RIGHT or Gravity.CENTER_VERTICAL else Gravity.LEFT or Gravity.CENTER_VERTICAL
+            layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+            setPadding(dp(3), 0, dp(3), 0)
+        }, LayoutParams(LayoutParams.MATCH_PARENT, dp(32)))
+        addView(appearanceColorRow(backgroundControl), LayoutParams(LayoutParams.MATCH_PARENT, dp(48)))
+        addView(View(context).apply {
+            setBackgroundColor(withAlpha(textColor, 28))
+        }, LayoutParams(LayoutParams.MATCH_PARENT, dp(1)).apply {
+            setMargins(dp(4), 0, dp(4), 0)
+        })
+        addView(appearanceColorRow(colorControl), LayoutParams(LayoutParams.MATCH_PARENT, dp(48)))
+    }
+
+    private fun appearanceColorRow(control: AppearanceColorControl): View {
+        val row = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
-            setPadding(dp(8), dp(6), dp(8), dp(6))
-            background = roundedStroke(keyColor, 14, withAlpha(textColor, 20), dp(1))
+            setPadding(dp(3), dp(3), dp(3), dp(3))
             isClickable = true
             isFocusable = true
             contentDescription = label("تغيير ${control.title}", "Change ${control.title}")
         }
         val swatch = TextView(context).apply {
             text = if (control.storedColor == Color.TRANSPARENT) "×" else ""
-            textSize = 20f
+            textSize = 18f
             gravity = Gravity.CENTER
             setTextColor(if (control.storedColor == Color.TRANSPARENT) textColor else if (isLightColor(control.resolvedColor)) Color.BLACK else Color.WHITE)
             background = roundedStroke(
@@ -2674,35 +2716,32 @@ private val specialColor get() = colors.special
             contentDescription = control.storedColor?.let(KeyboardAppearancePreferences::describeColor)
                 ?: label("لون النمط الافتراضي", "Theme default color")
         }
-        card.addView(swatch, LayoutParams(dp(42), dp(42)).apply { setMargins(dp(3), 0, dp(3), 0) })
-        val info = LinearLayout(context).apply {
-            orientation = VERTICAL
+        val controlLabel = title(control.title).apply {
+            textSize = 14f
+            typeface = Typeface.create("sans-serif", Typeface.BOLD)
             gravity = if (isArabic) Gravity.RIGHT or Gravity.CENTER_VERTICAL else Gravity.LEFT or Gravity.CENTER_VERTICAL
             layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
-        }
-        info.addView(title(control.title).apply {
-            textSize = 13f
-            typeface = Typeface.create("sans-serif", Typeface.BOLD)
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
-        }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-        val colorDescription = control.storedColor?.let(KeyboardAppearancePreferences::describeColor)
-            ?: label("افتراضي النمط", "Theme default")
-        info.addView(title(colorDescription).apply {
-            textSize = 11f
-            setTextColor(mutedColor)
-            maxLines = 1
-        }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-        card.addView(info, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(5), 0, dp(5), 0) })
-        card.setOnClickListener {
-            appearancePaletteControl = control
-            appearancePaletteSelectedColor = control.storedColor
-            appearancePaletteReturnSubpanel = settingsSubpanel
-            settingsSubpanel = "appearance_color_palette"
-            settingsParentSubpanel = null
-            renderBody()
         }
-        return card
+        if (isArabic) {
+            row.addView(swatch, LayoutParams(dp(36), dp(36)).apply { setMargins(dp(3), 0, dp(3), 0) })
+            row.addView(controlLabel, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f).apply { setMargins(dp(7), 0, dp(5), 0) })
+        } else {
+            row.addView(controlLabel, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f).apply { setMargins(dp(5), 0, dp(7), 0) })
+            row.addView(swatch, LayoutParams(dp(36), dp(36)).apply { setMargins(dp(3), 0, dp(3), 0) })
+        }
+        row.setOnClickListener { openAppearanceColorPalette(control) }
+        return row
+    }
+
+    private fun openAppearanceColorPalette(control: AppearanceColorControl) {
+        appearancePaletteControl = control
+        appearancePaletteSelectedColor = control.storedColor
+        appearancePaletteReturnSubpanel = settingsSubpanel
+        settingsSubpanel = "appearance_color_palette"
+        settingsParentSubpanel = null
+        renderBody()
     }
 
     private fun appearanceColorPalettePanel(panel: LinearLayout) {

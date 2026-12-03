@@ -252,11 +252,14 @@ class KeyboardView(context: android.content.Context) : View(context) {
             val fillColor = when {
                 kr === pressed -> colors.accent
                 kr.key.action == KeyAction.Shift && shift != ShiftState.OFF -> colors.accent
-                kr.key.action == KeyAction.ToggleSymbolShift && layout.id.endsWith("-shifted") -> colors.accent
-                kr.rowIndex == 0 -> appearance.keyBackground(kr.rowIndex, layout.rows.lastIndex)
-                kr.rowIndex == layout.rows.lastIndex -> appearance.keyBackground(kr.rowIndex, layout.rows.lastIndex)
+                kr.key.action == KeyAction.ToggleSymbolShift && layout.id.endsWith("-shifted") ->
+                    appearance.keyBackground(kr.rowIndex, layout.rows.lastIndex, kr.key)
+                appearance.keyUsesBottomColors(kr.key.action) ->
+                    appearance.keyBackground(kr.rowIndex, layout.rows.lastIndex, kr.key)
+                kr.rowIndex == 0 -> appearance.keyBackground(kr.rowIndex, layout.rows.lastIndex, kr.key)
+                kr.rowIndex == layout.rows.lastIndex -> appearance.keyBackground(kr.rowIndex, layout.rows.lastIndex, kr.key)
                 kr.key.special -> colors.special
-                else -> appearance.keyBackground(kr.rowIndex, layout.rows.lastIndex)
+                else -> appearance.keyBackground(kr.rowIndex, layout.rows.lastIndex, kr.key)
             }
             keyPaint.color = if (photoBackgroundVisible) {
                 val alpha = when {
@@ -272,13 +275,13 @@ class KeyboardView(context: android.content.Context) : View(context) {
                 drawShiftGlyph(
                     canvas,
                     kr.rect,
-                    appearance.keyGlyph(kr.rowIndex, layout.rows.lastIndex, colors.text),
+                    appearance.keyGlyph(kr.rowIndex, layout.rows.lastIndex, kr.key),
                     kr.key.action == KeyAction.Shift && shift == ShiftState.CAPS,
                 )
                 continue
             }
             val label = labelFor(kr.key)
-            textPaint.color = appearance.keyGlyph(kr.rowIndex, layout.rows.lastIndex, colors.text)
+            textPaint.color = appearance.keyGlyph(kr.rowIndex, layout.rows.lastIndex, kr.key)
             val diacriticLabel = isHarakatLabel(label)
             val fontSize = when {
                 diacriticLabel -> (preferences.fontSize * 1.45f).coerceAtLeast(27f)

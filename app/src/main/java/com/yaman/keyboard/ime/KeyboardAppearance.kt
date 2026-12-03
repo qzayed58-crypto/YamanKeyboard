@@ -10,20 +10,29 @@ internal data class KeyboardAppearanceColors(
     val toolGlyph: Int,
     val toolbarBackground: Int,
     val numberKeyBackground: Int,
+    val numberKeyGlyph: Int,
     val letterSymbolGlyph: Int,
     val letterSymbolKeyBackground: Int,
     val bottomButtonBackground: Int,
     val bottomButtonGlyph: Int,
 ) {
-    fun keyBackground(rowIndex: Int, lastRowIndex: Int): Int = when (rowIndex) {
-        0 -> numberKeyBackground
-        lastRowIndex -> bottomButtonBackground
+    fun keyUsesBottomColors(action: KeyAction?): Boolean = action == KeyAction.Backspace ||
+        action == KeyAction.ToggleSymbolPage || action == KeyAction.ToggleSymbolShift
+
+    private fun isNumberKey(key: Key?): Boolean = key?.action is KeyAction.Text &&
+        key.label.isNotEmpty() && key.label.all { it.isDigit() }
+
+    fun keyBackground(rowIndex: Int, lastRowIndex: Int, key: Key? = null): Int = when {
+        keyUsesBottomColors(key?.action) -> bottomButtonBackground
+        isNumberKey(key) || rowIndex == 0 -> numberKeyBackground
+        rowIndex == lastRowIndex -> bottomButtonBackground
         else -> letterSymbolKeyBackground
     }
 
-    fun keyGlyph(rowIndex: Int, lastRowIndex: Int, themeTextColor: Int): Int = when (rowIndex) {
-        0 -> themeTextColor
-        lastRowIndex -> bottomButtonGlyph
+    fun keyGlyph(rowIndex: Int, lastRowIndex: Int, key: Key? = null): Int = when {
+        keyUsesBottomColors(key?.action) -> bottomButtonGlyph
+        isNumberKey(key) || rowIndex == 0 -> numberKeyGlyph
+        rowIndex == lastRowIndex -> bottomButtonGlyph
         else -> letterSymbolGlyph
     }
 
@@ -34,6 +43,7 @@ internal data class KeyboardAppearanceColors(
             toolGlyph = preferences.toolGlyphColor ?: theme.text,
             toolbarBackground = preferences.toolbarBackgroundColor ?: theme.background,
             numberKeyBackground = preferences.numberKeyBackgroundColor ?: theme.key,
+            numberKeyGlyph = preferences.numberKeyGlyphColor ?: theme.text,
             letterSymbolGlyph = preferences.letterSymbolGlyphColor ?: theme.text,
             letterSymbolKeyBackground = preferences.letterSymbolKeyBackgroundColor ?: theme.key,
             bottomButtonBackground = preferences.bottomButtonBackgroundColor ?: theme.special,
@@ -50,6 +60,7 @@ internal object KeyboardAppearancePreferences {
     const val TOOL_GLYPH = "appearance_tool_glyph_color"
     const val TOOLBAR_BACKGROUND = "appearance_toolbar_background_color"
     const val NUMBER_KEY_BACKGROUND = "appearance_number_key_background_color"
+    const val NUMBER_KEY_GLYPH = "appearance_number_key_glyph_color"
     const val LETTER_SYMBOL_GLYPH = "appearance_letter_symbol_glyph_color"
     const val LETTER_SYMBOL_KEY_BACKGROUND = "appearance_letter_symbol_key_background_color"
     const val BOTTOM_BUTTON_BACKGROUND = "appearance_bottom_button_background_color"
@@ -61,6 +72,7 @@ internal object KeyboardAppearancePreferences {
         TOOL_GLYPH,
         TOOLBAR_BACKGROUND,
         NUMBER_KEY_BACKGROUND,
+        NUMBER_KEY_GLYPH,
         LETTER_SYMBOL_GLYPH,
         LETTER_SYMBOL_KEY_BACKGROUND,
         BOTTOM_BUTTON_BACKGROUND,

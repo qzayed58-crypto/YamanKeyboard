@@ -22,6 +22,7 @@ class KeyboardAppearanceColorsTest {
         assertEquals(theme.text, appearance.toolGlyph)
         assertEquals(theme.background, appearance.toolbarBackground)
         assertEquals(theme.key, appearance.numberKeyBackground)
+        assertEquals(theme.text, appearance.numberKeyGlyph)
         assertEquals(theme.text, appearance.letterSymbolGlyph)
         assertEquals(theme.key, appearance.letterSymbolKeyBackground)
         assertEquals(theme.special, appearance.bottomButtonBackground)
@@ -49,9 +50,9 @@ class KeyboardAppearanceColorsTest {
         assertEquals(numberBackground, appearance.keyBackground(rowIndex = 0, lastRowIndex = 3))
         assertEquals(letterBackground, appearance.keyBackground(rowIndex = 1, lastRowIndex = 3))
         assertEquals(bottomBackground, appearance.keyBackground(rowIndex = 3, lastRowIndex = 3))
-        assertEquals(theme.text, appearance.keyGlyph(rowIndex = 0, lastRowIndex = 3, themeTextColor = theme.text))
-        assertEquals(letterGlyph, appearance.keyGlyph(rowIndex = 1, lastRowIndex = 3, themeTextColor = theme.text))
-        assertEquals(bottomGlyph, appearance.keyGlyph(rowIndex = 3, lastRowIndex = 3, themeTextColor = theme.text))
+        assertEquals(theme.text, appearance.keyGlyph(rowIndex = 0, lastRowIndex = 3))
+        assertEquals(letterGlyph, appearance.keyGlyph(rowIndex = 1, lastRowIndex = 3))
+        assertEquals(bottomGlyph, appearance.keyGlyph(rowIndex = 3, lastRowIndex = 3))
     }
 
     @Test
@@ -59,6 +60,42 @@ class KeyboardAppearanceColorsTest {
         assertEquals(Color.TRANSPARENT, KeyboardAppearancePreferences.overImage(Color.TRANSPARENT, 138))
         assertEquals(Color.TRANSPARENT, KeyboardAppearancePreferences.overImage(0xFFFF0000.toInt(), 0))
         assertEquals(0x60A1B2C3, KeyboardAppearancePreferences.overImage(0xC0A1B2C3.toInt(), 128))
+    }
+
+    @Test
+    fun numberGlyphsAndSymbolControlsUseTheirOwnColorGroups() {
+        val numberBackground = 0xFFFF0000.toInt()
+        val numberGlyph = 0xFFFFFF00.toInt()
+        val bottomBackground = 0xFF0000FF.toInt()
+        val bottomGlyph = 0xFFFF00FF.toInt()
+        val appearance = KeyboardAppearanceColors.resolve(
+            theme,
+            KeyboardPreferences(
+                numberKeyBackgroundColor = numberBackground,
+                numberKeyGlyphColor = numberGlyph,
+                bottomButtonBackgroundColor = bottomBackground,
+                bottomButtonGlyphColor = bottomGlyph,
+            ),
+        )
+
+        val arabicDigit = Key("٤", KeyAction.Text("٤"))
+        assertEquals(numberBackground, appearance.keyBackground(rowIndex = 1, lastRowIndex = 4, key = arabicDigit))
+        assertEquals(numberGlyph, appearance.keyGlyph(rowIndex = 1, lastRowIndex = 4, key = arabicDigit))
+
+        listOf(KeyAction.ToggleSymbolPage, KeyAction.ToggleSymbolShift, KeyAction.Backspace).forEach { action ->
+            val key = Key("symbol", action, special = true)
+            assertEquals(bottomBackground, appearance.keyBackground(rowIndex = 3, lastRowIndex = 4, key = key))
+            assertEquals(bottomGlyph, appearance.keyGlyph(rowIndex = 3, lastRowIndex = 4, key = key))
+        }
+    }
+
+    @Test
+    fun activeSymbolShiftStillUsesBottomButtonColors() {
+        assertEquals(
+            true,
+            KeyboardAppearanceColors.resolve(theme, KeyboardPreferences())
+                .keyUsesBottomColors(KeyAction.ToggleSymbolShift),
+        )
     }
 
     @Test

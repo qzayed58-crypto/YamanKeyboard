@@ -20,6 +20,7 @@ class KeyboardPreferencesTest {
         assertEquals("", defaults.keyboardBackgroundImagePath)
         assertFalse(defaults.keyboardBackgroundImageAllSurfaces)
         assertEquals(null, defaults.suggestionTextColor)
+        assertEquals(null, defaults.numberKeyGlyphColor)
         assertEquals(null, defaults.bottomButtonGlyphColor)
     }
 

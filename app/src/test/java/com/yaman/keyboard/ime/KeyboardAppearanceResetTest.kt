@@ -50,6 +50,7 @@ class KeyboardAppearanceResetTest {
         assertEquals(theme.text, defaults.toolGlyph)
         assertEquals(theme.background, defaults.toolbarBackground)
         assertEquals(theme.key, defaults.numberKeyBackground)
+        assertEquals(theme.text, defaults.numberKeyGlyph)
         assertEquals(theme.key, defaults.letterSymbolKeyBackground)
         assertEquals(theme.special, defaults.bottomButtonBackground)
         assertTrue(KeyboardPreferences().keyboardBackgroundImagePath.isEmpty())
