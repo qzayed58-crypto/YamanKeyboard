@@ -146,6 +146,8 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
             val cursor = if (start < 0 || end < 0) text.length else minOf(start, end).coerceIn(0, text.length)
             return text.substring(0, cursor)
         }
+    fun aiPromptUndoCursorText(): Pair<String, String>? = aiAssistantPanel?.undoCursorText()
+    fun aiPromptDraftForUndo(): String = aiAssistantPanel?.promptInputForTesting?.text?.toString().orEmpty()
     val aiApiKeyInputFocused: Boolean get() = aiApiKeySettingsPopup?.isKeyInputFocused == true
     val voiceApiKeyInputFocused: Boolean get() = voiceSettingsPopup?.isKeyInputFocused == true
     internal val aiApiKeyInputForTesting: EditText? get() = aiApiKeySettingsPopup?.keyInputForTesting
@@ -172,6 +174,9 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
                 if (letterShortcutEditorOpen) handleLetterShortcutEditorKey(action)
                 else if (quranSearchFocused) handleQuranSearchKey(action)
                 else this@KeyboardRootView.listener.onKey(action)
+            }
+            override fun onLanguageSelected(languageId: String) {
+                this@KeyboardRootView.listener.onUiAction("keyboard_language_selected", languageId)
             }
             override fun pinyinToneVariantsFor(base: String): List<String> =
                 this@KeyboardRootView.listener.pinyinToneVariantsFor(base)
@@ -249,7 +254,10 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
     private var appliedWallpaperAllSurfaces: Boolean? = null
     private var appliedSuggestionBackground: Int? = null
     private var appliedToolbarBackground: Int? = null
-    private var appearanceColorPopup: PopupWindow? = null
+    private var appearancePaletteControl: AppearanceColorControl? = null
+    private var appearancePaletteSelectedColor: Int? = null
+    private var appearancePaletteReturnSubpanel: String? = null
+    private var appearancePaletteDoneButton: View? = null
     private var isArabic = true
     private var lastClipRows: List<Pair<String, Boolean>> = emptyList()
     private var lastRecents: List<String> = emptyList()
@@ -774,8 +782,12 @@ private val specialColor get() = colors.special
         if (panel != "translate") targetPickerOpen = false
         if (panel != null) heightMode = false
         if (panel != "set") {
+            clearAppearancePaletteDoneButton()
             settingsSubpanel = null
             settingsParentSubpanel = null
+            appearancePaletteControl = null
+            appearancePaletteSelectedColor = null
+            appearancePaletteReturnSubpanel = null
         }
         updateTranslationBar()
         renderToolbar()
@@ -810,7 +822,7 @@ private val specialColor get() = colors.special
     }
 
     fun appendAiPromptText(text: String) { aiAssistantPanel?.appendText(text) }
-    fun deleteAiPromptBackward() { aiAssistantPanel?.deleteBackward() }
+    fun deleteAiPromptBackward(): String? = aiAssistantPanel?.deleteBackward()
     fun clearAiPromptInput() { aiAssistantPanel?.clearPrompt() }
     fun setAiPrompt(text: String) { aiAssistantPanel?.setPrompt(text) }
     fun applyAiSuggestion(suggestion: String) { aiAssistantPanel?.replaceSuggestionAtCursor(suggestion) }
@@ -958,7 +970,7 @@ private val specialColor get() = colors.special
     }
 
     /** Deletes all text before the selection start in a focused keyboard-owned editor. */
-    fun deleteFocusedInputBeforeCursor(): Boolean {
+    fun deleteFocusedInputBeforeCursor(onDeletedText: (String?) -> Unit = {}): Boolean {
         val input = (findFocus() as? EditText)
             ?: quranSearchInput?.takeIf { quranSearchFocused && it.hasFocus() }
             ?: aiAssistantPanel?.promptInputForTesting?.takeIf { it.hasFocus() }
@@ -972,7 +984,9 @@ private val specialColor get() = colors.special
         val selectionEnd = input.selectionEnd
         if (selectionStart < 0 || selectionEnd < 0) return false
         val deleteEnd = minOf(selectionStart, selectionEnd).coerceIn(0, editable.length)
+        val deletedText = editable.substring(0, deleteEnd).takeIf { it.isNotEmpty() }
         if (deleteEnd > 0) editable.delete(0, deleteEnd)
+        onDeletedText(deletedText)
         return true
     }
 
@@ -1013,12 +1027,12 @@ private val specialColor get() = colors.special
     }
 
     fun googleSearchTextBeforeCursor(): String? = googleSearchPanel?.textBeforeCursor()
+    fun googleSearchUndoCursorText(): Pair<String, String>? = googleSearchPanel?.undoCursorText()
+    fun googleSearchDraftForUndo(): String = googleSearchPanel?.queryTextForTesting.orEmpty()
 
     fun replaceGoogleSearchPinyinTone(tone: String): Boolean = googleSearchPanel?.replacePinyinToneAtCursor(tone) == true
 
-    fun deleteGoogleSearchBackward() {
-        googleSearchPanel?.deleteBackward()
-    }
+    fun deleteGoogleSearchBackward(): String? = googleSearchPanel?.deleteBackward()
 
     fun setGoogleSearchQuery(query: String) {
         googleSearchPanel?.setQuery(query)
@@ -1941,6 +1955,7 @@ private val specialColor get() = colors.special
         settingsScrollView = null
         settingsPanelContent = null
         renderedSettingsPage = null
+        clearAppearancePaletteDoneButton()
         body.removeAllViews()
         when {
             heightMode -> renderHeightMode()
@@ -2364,10 +2379,53 @@ private val specialColor get() = colors.special
             val restoreY = settingsScrollPositions.scrollY(pageKey!!)
             scroll.doOnNextLayout { scroll.scrollTo(0, restoreY) }
         }
+        if (isSettings) updateAppearancePaletteDoneButton()
         if (!reuseSettingsPanel) addFloatingKeyboardButton()
     }
 
-    private fun settingsPageKey(): String = settingsSubpanel?.let { "$it|${settingsParentSubpanel.orEmpty()}" } ?: "root"
+    private fun settingsPageKey(): String = when {
+        settingsSubpanel == "appearance_color_palette" -> "$settingsSubpanel|${appearancePaletteControl?.key.orEmpty()}"
+        else -> settingsSubpanel?.let { "$it|${settingsParentSubpanel.orEmpty()}" } ?: "root"
+    }
+
+    private fun updateAppearancePaletteDoneButton() {
+        val shouldShow = selectedPanel == "set" && settingsSubpanel == "appearance_color_palette" &&
+            appearancePaletteControl != null
+        val existing = appearancePaletteDoneButton
+        if (!shouldShow) {
+            (existing?.parent as? ViewGroup)?.removeView(existing)
+            appearancePaletteDoneButton = null
+            return
+        }
+        if (existing?.parent === body) return
+
+        val doneButton = actionButton(label("تم", "Done"), accent, Color.WHITE) {
+            finishAppearanceColorPalette()
+        }.apply {
+            contentDescription = label("تأكيد اللون المختار", "Apply selected color")
+            elevation = dp(6).toFloat()
+        }
+        appearancePaletteDoneButton = doneButton
+        body.addView(doneButton, FrameLayout.LayoutParams(dp(132), dp(46), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
+            bottomMargin = dp(10)
+        })
+    }
+
+    private fun clearAppearancePaletteDoneButton() {
+        (appearancePaletteDoneButton?.parent as? ViewGroup)?.removeView(appearancePaletteDoneButton)
+        appearancePaletteDoneButton = null
+    }
+
+    private fun finishAppearanceColorPalette() {
+        val control = appearancePaletteControl ?: return
+        val value = appearancePaletteSelectedColor?.let(KeyboardAppearancePreferences::encodeColor).orEmpty()
+        settingsSubpanel = appearancePaletteReturnSubpanel ?: "appearance"
+        settingsParentSubpanel = null
+        appearancePaletteControl = null
+        appearancePaletteSelectedColor = null
+        appearancePaletteReturnSubpanel = null
+        listener.onUiAction("setting", "${control.key}|$value")
+    }
 
     private fun rememberSettingsScrollPosition() {
         val scroll = settingsScrollView ?: return
@@ -2389,6 +2447,7 @@ private val specialColor get() = colors.special
             "languages" -> { languagesSettingsPanel(panel); return }
             "properties" -> { propertiesSettingsPanel(panel); return }
             "appearance" -> { appearanceSettingsPanel(panel); return }
+            "appearance_color_palette" -> { appearanceColorPalettePanel(panel); return }
             null -> Unit
             else -> { settingsChoices(panel, settingsSubpanel!!); return }
         }
@@ -2529,6 +2588,24 @@ private val specialColor get() = colors.special
                 LayoutParams(LayoutParams.MATCH_PARENT, dp(62)).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) },
             )
         }
+        val resetAppearanceButton = actionButton(
+            label("العودة إلى الإعدادات الافتراضية", "Reset appearance to defaults"),
+            specialColor,
+            textColor,
+        ) {
+            listener.onUiAction("appearance_reset")
+        }.apply {
+            contentDescription = label(
+                "إعادة ألوان لوحة المفاتيح وخلفيتها إلى الإعدادات الافتراضية",
+                "Reset keyboard colors and background to defaults",
+            )
+        }
+        panel.addView(
+            resetAppearanceButton,
+            LayoutParams(LayoutParams.MATCH_PARENT, dp(46)).apply {
+                setMargins(dp(4), dp(9), dp(4), dp(6))
+            },
+        )
     }
 
     private fun appearanceBackgroundAllToggleCard(): View {
@@ -2617,12 +2694,31 @@ private val specialColor get() = colors.special
             maxLines = 1
         }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         card.addView(info, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(5), 0, dp(5), 0) })
-        card.setOnClickListener { showAppearanceColorPicker(card, control) }
+        card.setOnClickListener {
+            appearancePaletteControl = control
+            appearancePaletteSelectedColor = control.storedColor
+            appearancePaletteReturnSubpanel = settingsSubpanel
+            settingsSubpanel = "appearance_color_palette"
+            settingsParentSubpanel = null
+            renderBody()
+        }
         return card
     }
 
-    private fun showAppearanceColorPicker(anchor: View, control: AppearanceColorControl) {
-        appearanceColorPopup?.dismiss()
+    private fun appearanceColorPalettePanel(panel: LinearLayout) {
+        val control = appearancePaletteControl ?: run {
+            settingsSubpanel = "appearance"
+            renderBody()
+            return
+        }
+        settingsSubpanelHeader(panel, control.title) {
+            settingsSubpanel = appearancePaletteReturnSubpanel ?: "appearance"
+            settingsParentSubpanel = null
+            appearancePaletteControl = null
+            appearancePaletteSelectedColor = null
+            appearancePaletteReturnSubpanel = null
+            renderBody()
+        }
         data class Choice(val label: String, val value: Int?, val swatch: Int)
         val choices = buildList {
             add(Choice(label("افتراضي", "Default"), null, control.resolvedColor))
@@ -2645,28 +2741,17 @@ private val specialColor get() = colors.special
                 add(Choice(label(names[index], englishNames[index]), intColor, intColor))
             }
         }
-        var selectedColor = control.storedColor
-        val popupContent = LinearLayout(context).apply {
-            orientation = VERTICAL
-            layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
-            setPadding(dp(10), dp(8), dp(10), dp(8))
-            background = rounded(panelColor, 14)
-        }
-        popupContent.addView(title(control.title).apply {
-            textSize = 14f
-            typeface = Typeface.DEFAULT_BOLD
-            setPadding(dp(4), dp(2), dp(4), dp(7))
-        }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         val grid = GridLayout(context).apply {
             columnCount = 6
             layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
             alignmentMode = GridLayout.ALIGN_BOUNDS
             useDefaultMargins = false
+            setPadding(dp(2), dp(4), dp(2), dp(4))
         }
         val choiceViews = mutableListOf<Pair<TextView, Choice>>()
         fun refreshChoices() {
             choiceViews.forEach { (view, choice) ->
-                val selected = selectedColor == choice.value
+                val selected = appearancePaletteSelectedColor == choice.value
                 view.background = roundedStroke(
                     choice.swatch,
                     9,
@@ -2679,6 +2764,7 @@ private val specialColor get() = colors.special
                     selected -> "✓"
                     else -> ""
                 }
+                view.contentDescription = choice.label + if (selected) label("، محدد", ", selected") else ""
                 view.setTextColor(
                     if (choice.value == Color.TRANSPARENT) textColor
                     else if (isLightColor(choice.swatch)) Color.BLACK else Color.WHITE,
@@ -2693,7 +2779,7 @@ private val specialColor get() = colors.special
                 isFocusable = true
                 contentDescription = choice.label
                 setOnClickListener {
-                    selectedColor = choice.value
+                    appearancePaletteSelectedColor = choice.value
                     refreshChoices()
                 }
             }
@@ -2711,42 +2797,10 @@ private val specialColor get() = colors.special
             )
         }
         refreshChoices()
-        popupContent.addView(grid, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-        val footer = LinearLayout(context).apply {
-            orientation = HORIZONTAL
-            gravity = Gravity.CENTER
-            layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
-            setPadding(0, dp(6), 0, 0)
-        }
-        lateinit var popup: PopupWindow
-        footer.addView(
-            actionButton(label("إلغاء", "Cancel"), specialColor, textColor) { popup.dismiss() },
-            LayoutParams(0, dp(38), 1f).apply { setMargins(dp(3), 0, dp(3), 0) },
-        )
-        footer.addView(
-            actionButton(label("تم", "Done"), accent, Color.WHITE) {
-                popup.dismiss()
-                listener.onUiAction(
-                    "setting",
-                    "${control.key}|${selectedColor?.let(KeyboardAppearancePreferences::encodeColor).orEmpty()}",
-                )
-            },
-            LayoutParams(0, dp(38), 1f).apply { setMargins(dp(3), 0, dp(3), 0) },
-        )
-        popupContent.addView(footer, LayoutParams(LayoutParams.MATCH_PARENT, dp(44)))
-        popup = PopupWindow(
-            popupContent,
-            minOf(dp(300), resources.displayMetrics.widthPixels - dp(24)),
-            LayoutParams.WRAP_CONTENT,
-            true,
-        ).apply {
-            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-            isOutsideTouchable = true
-            elevation = dp(16).toFloat()
-            setOnDismissListener { if (appearanceColorPopup === this) appearanceColorPopup = null }
-        }
-        appearanceColorPopup = popup
-        popup.showAsDropDown(anchor, 0, 0, Gravity.END)
+        panel.addView(grid, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+            setMargins(dp(3), dp(5), dp(3), 0)
+        })
+        panel.addView(View(context), LayoutParams(LayoutParams.MATCH_PARENT, dp(82)))
     }
 
     private fun propertiesSettingsPanel(panel: LinearLayout) {
@@ -2774,7 +2828,9 @@ private val specialColor get() = colors.special
     }
 
     private fun longPressKeySettingsCard(target: LongPressKeyTarget): View {
-        val currentAction = KeyboardPreferences.longPressAction(target, lastPrefs)
+        val currentAction = if (KeyboardPreferences.undoDeletedTextOnLongPress(target, lastPrefs)) {
+            KeyLongPressAction.UNDO_DELETED_TEXT
+        } else KeyboardPreferences.longPressAction(target, lastPrefs)
         val currentSpeed = KeyboardPreferences.longPressSpeed(target, lastPrefs)
         val card = LinearLayout(context).apply {
             orientation = VERTICAL
@@ -2821,7 +2877,9 @@ private val specialColor get() = colors.special
 
         KeyLongPressAction.values().filter {
             (it != KeyLongPressAction.SPEECH_TO_TEXT || target == LongPressKeyTarget.SPACE) &&
-                (it != KeyLongPressAction.INSERT_BLANK_LINES || target == LongPressKeyTarget.ENTER)
+                (it != KeyLongPressAction.INSERT_BLANK_LINES || target == LongPressKeyTarget.ENTER) &&
+                (it != KeyLongPressAction.OPEN_LANGUAGE_POPUP || target == LongPressKeyTarget.SPACE) &&
+                (it != KeyLongPressAction.UNDO_DELETED_TEXT || target.undoPreferenceKey != null)
         }.forEach { action ->
             val selected = action == currentAction
             val caption = when (action) {
@@ -2831,6 +2889,8 @@ private val specialColor get() = colors.special
                 KeyLongPressAction.INSERT_BLANK_LINES -> label("إدراج أسطر فارغة", "Insert blank lines")
                 KeyLongPressAction.SPEECH_TO_TEXT -> label("إملاء الصوت إلى نص (النظام)", "System speech-to-text")
                 KeyLongPressAction.PROGRESSIVE_DELETE -> label("حذف تدريجي", "Progressive delete")
+                KeyLongPressAction.OPEN_LANGUAGE_POPUP -> label("اختيار لغة لوحة المفاتيح", "Choose keyboard language")
+                KeyLongPressAction.UNDO_DELETED_TEXT -> label("تراجع تدريجي عن المحذوف", "Undo deleted text progressively")
             }
             card.addView(TextView(context).apply {
                 text = if (selected) "✓  $caption" else caption
@@ -2849,6 +2909,28 @@ private val specialColor get() = colors.special
                     listener.onUiAction("setting", "${target.actionPreferenceKey}|${action.storedValue}")
                 }
             }, LayoutParams(LayoutParams.MATCH_PARENT, dp(42)).apply { setMargins(dp(3), dp(3), dp(3), dp(3)) })
+        }
+
+        if (currentAction == KeyLongPressAction.UNDO_DELETED_TEXT) {
+            card.addView(title(label(
+                "يبدأ بعد ثانية، ويستعيد حرفًا كل ثانية ما دام الزر مضغوطًا. يبقى الحذف متاحًا لدقيقة.",
+                "Starts after one second, then restores one character per second while held. Deletions remain available for one minute.",
+            )).apply {
+                textSize = 11f
+                setTextColor(mutedColor)
+                gravity = Gravity.CENTER
+                setPadding(dp(3), dp(2), dp(3), dp(4))
+            }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        } else if (currentAction == KeyLongPressAction.OPEN_LANGUAGE_POPUP) {
+            card.addView(title(label(
+                "اسحب إلى اللغة المطلوبة ثم ارفع إصبعك. تبقى حركة السحب القصيرة على المسافة للتبديل السريع.",
+                "Slide to a language and release. A short Space swipe still switches languages quickly.",
+            )).apply {
+                textSize = 11f
+                setTextColor(mutedColor)
+                gravity = Gravity.CENTER
+                setPadding(dp(3), dp(2), dp(3), dp(4))
+            }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         }
 
         if (currentAction == KeyLongPressAction.PROGRESSIVE_DELETE) {
@@ -2901,8 +2983,8 @@ private val specialColor get() = colors.special
             }
             card.addView(countText, LayoutParams(LayoutParams.MATCH_PARENT, dp(28)))
             card.addView(title(label(
-                "ضغطة Enter تُدرج هذه الكمية؛ مع الاستمرار تبدأ الإضافة بعد ثانية ثم تتكرر كل ثانية.",
-                "An Enter tap inserts this amount; holding starts after one second and adds another batch each second.",
+                "الضغط المطوّل على Enter يُدرج هذه الكمية بعد ثانية؛ ومع الاستمرار تُضاف دفعة أخرى كل ثانية.",
+                "Long-press Enter to insert this amount after one second; continued holding adds another batch every second.",
             )).apply {
                 textSize = 11f
                 gravity = Gravity.CENTER
@@ -5328,6 +5410,7 @@ private val specialColor get() = colors.special
         keyboard.visibility = View.VISIBLE
         if (body.childCount == 1 && body.getChildAt(0) === keyboard) return
         detachKeyboardFromParent()
+        clearAppearancePaletteDoneButton()
         body.removeAllViews()
         body.addView(keyboard, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
     }
@@ -5338,8 +5421,10 @@ private val specialColor get() = colors.special
 
     override fun onDetachedFromWindow() {
         dismissLetterShortcutPopup()
-        appearanceColorPopup?.dismiss()
-        appearanceColorPopup = null
+        clearAppearancePaletteDoneButton()
+        appearancePaletteControl = null
+        appearancePaletteSelectedColor = null
+        appearancePaletteReturnSubpanel = null
         japaneseSourcePopup?.dismiss()
         japaneseSourcePopup = null
         googleSearchPanel?.destroy()

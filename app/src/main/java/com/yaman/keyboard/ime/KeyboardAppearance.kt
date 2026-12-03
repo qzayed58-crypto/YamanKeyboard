@@ -67,6 +67,16 @@ internal object KeyboardAppearancePreferences {
         BOTTOM_BUTTON_GLYPH,
     )
 
+    val resetPreferenceKeys: Set<String>
+        get() = colorKeys + setOf(
+            KeyboardPreferences.KEYBOARD_BACKGROUND_IMAGE_PATH,
+            BACKGROUND_IMAGE_ALL_SURFACES,
+        )
+
+    fun resetPreferences(removePreference: (String) -> Unit) {
+        resetPreferenceKeys.forEach(removePreference)
+    }
+
     fun parseColor(value: String?): Int? = value?.let { stored ->
         runCatching { Color.parseColor(stored) }.getOrNull()
     }

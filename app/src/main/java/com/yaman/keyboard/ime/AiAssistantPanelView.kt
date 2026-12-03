@@ -519,6 +519,15 @@ internal class AiAssistantPanelView(
         onPromptInputActivated()
     }
 
+    fun undoCursorText(): Pair<String, String>? {
+        val text = promptInput.text?.toString().orEmpty()
+        val start = promptInput.selectionStart
+        val end = promptInput.selectionEnd
+        if (start < 0 || end < 0 || start != end) return null
+        val cursor = start.coerceIn(0, text.length)
+        return text.substring(0, cursor) to text.substring(cursor)
+    }
+
     /** Yaman suggestions represent a whole search/request phrase, so selecting one replaces the draft. */
     fun setPrompt(value: String) {
         promptInput.setText(value)
@@ -548,22 +557,26 @@ internal class AiAssistantPanelView(
         onPromptInputActivated()
     }
 
-    fun deleteBackward() {
+    fun deleteBackward(): String? {
         val editable = promptInput.text
         val start = promptInput.selectionStart
         val end = promptInput.selectionEnd
         val safeStart = if (start < 0 || end < 0) editable.length else minOf(start, end).coerceIn(0, editable.length)
         val safeEnd = if (start < 0 || end < 0) editable.length else maxOf(start, end).coerceIn(0, editable.length)
+        var deletedText: String? = null
         if (safeStart != safeEnd) {
+            deletedText = editable.substring(safeStart, safeEnd)
             editable.delete(safeStart, safeEnd)
             promptInput.setSelection(safeStart)
         } else if (safeStart > 0) {
             val previous = Character.offsetByCodePoints(editable, safeStart, -1)
+            deletedText = editable.substring(previous, safeStart)
             editable.delete(previous, safeStart)
             promptInput.setSelection(previous)
         }
         promptInput.requestFocus()
         onPromptInputActivated()
+        return deletedText
     }
 
     fun submit() = submitCurrentPrompt()

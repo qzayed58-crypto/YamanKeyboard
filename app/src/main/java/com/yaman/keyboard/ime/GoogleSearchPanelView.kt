@@ -470,6 +470,15 @@ internal class GoogleSearchPanelView(
         return text.substring(0, start.coerceIn(0, text.length))
     }
 
+    fun undoCursorText(): Pair<String, String>? {
+        val text = queryInput.text?.toString().orEmpty()
+        val start = queryInput.selectionStart
+        val end = queryInput.selectionEnd
+        if (start < 0 || end < 0 || start != end) return null
+        val cursor = start.coerceIn(0, text.length)
+        return text.substring(0, cursor) to text.substring(cursor)
+    }
+
     fun replacePinyinToneAtCursor(tone: String): Boolean {
         if (destroyed) return false
         val editable = queryInput.text
@@ -484,8 +493,9 @@ internal class GoogleSearchPanelView(
         return true
     }
 
-    fun deleteBackward() {
-        if (destroyed) return
+    fun deleteBackward(): String? {
+        if (destroyed) return null
+        var deletedText: String? = null
         updateQuery {
             val editable = queryInput.text
             val selectionStart = queryInput.selectionStart
@@ -495,15 +505,18 @@ internal class GoogleSearchPanelView(
             val end = if (selectionStart < 0 || selectionEnd < 0) editable.length
                 else maxOf(selectionStart, selectionEnd).coerceIn(0, editable.length)
             if (start != end) {
+                deletedText = editable.substring(start, end)
                 editable.delete(start, end)
                 queryInput.setSelection(start)
             } else if (start > 0) {
                 val previous = Character.offsetByCodePoints(editable, start, -1)
+                deletedText = editable.substring(previous, start)
                 editable.delete(previous, start)
                 queryInput.setSelection(previous)
             }
         }
         queryInput.requestFocus()
+        return deletedText
     }
 
     fun clearQuery() {
