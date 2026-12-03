@@ -246,6 +246,10 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
     private var keyboardBackgroundGeneration = 0
     private var appliedWallpaperVisible: Boolean? = null
     private var appliedWallpaperPanelColor: Int? = null
+    private var appliedWallpaperAllSurfaces: Boolean? = null
+    private var appliedSuggestionBackground: Int? = null
+    private var appliedToolbarBackground: Int? = null
+    private var appearanceColorPopup: PopupWindow? = null
     private var isArabic = true
     private var lastClipRows: List<Pair<String, Boolean>> = emptyList()
     private var lastRecents: List<String> = emptyList()
@@ -284,6 +288,7 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
     private var hasActiveInputText = false
     private val toolbarRenderCache = KeyboardToolbarRenderCache()
     private var expandedSuggestionViews: List<TextView> = emptyList()
+    private var expandedSuggestionMiddle: LinearLayout? = null
     private var expandedSuggestionMoreArrow: TextView? = null
     private var expandedSuggestionMode = false
     private var keyboardLayout: KeyboardLayout = KeyboardLayouts.english
@@ -349,6 +354,7 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
     }
 
     private val colors get() = KeyboardThemes.resolve(context, lastPrefs.theme)
+    private val appearanceColors get() = KeyboardAppearanceColors.resolve(colors, lastPrefs)
 private val accent get() = colors.accent
 private val textColor get() = colors.text
 private val mutedColor get() = if (isLightColor(textColor)) Color.parseColor("#A6AAB8") else Color.parseColor("#5B6070")
@@ -628,6 +634,9 @@ private val specialColor get() = colors.special
         keyboardBackgroundBitmap = null
         appliedWallpaperVisible = null
         appliedWallpaperPanelColor = null
+        appliedWallpaperAllSurfaces = null
+        appliedSuggestionBackground = null
+        appliedToolbarBackground = null
         applyKeyboardBackgroundSurface()
         if (normalizedPath.isBlank()) return
 
@@ -642,6 +651,9 @@ private val specialColor get() = colors.special
                 keyboardBackgroundBitmap = bitmap
                 appliedWallpaperVisible = null
                 appliedWallpaperPanelColor = null
+                appliedWallpaperAllSurfaces = null
+                appliedSuggestionBackground = null
+                appliedToolbarBackground = null
                 applyKeyboardBackgroundSurface()
             }
         }, "yaman-keyboard-background").apply {
@@ -650,20 +662,49 @@ private val specialColor get() = colors.special
         }.start()
     }
 
+    private fun suggestionRowSurfaceColor(): Int =
+        if (keyboardBackgroundBitmap != null) {
+            KeyboardAppearancePreferences.overImage(
+                appearanceColors.suggestionBackground,
+                if (lastPrefs.keyboardBackgroundImageAllSurfaces) 112 else 204,
+            )
+        } else appearanceColors.suggestionBackground
+
+    private fun toolbarSurfaceColor(): Int =
+        if (keyboardBackgroundBitmap != null) {
+            KeyboardAppearancePreferences.overImage(
+                appearanceColors.toolbarBackground,
+                if (lastPrefs.keyboardBackgroundImageAllSurfaces) 112 else 204,
+            )
+        } else appearanceColors.toolbarBackground
+
     private fun applyKeyboardBackgroundSurface() {
         val currentPanelColor = panelColor
         val image = keyboardBackgroundBitmap
         val imageVisible = image != null
-        if (appliedWallpaperVisible == imageVisible && appliedWallpaperPanelColor == currentPanelColor) return
+        val suggestionSurface = suggestionRowSurfaceColor()
+        val toolbarSurface = toolbarSurfaceColor()
+        val allSurfaces = lastPrefs.keyboardBackgroundImageAllSurfaces
+        if (appliedWallpaperVisible == imageVisible && appliedWallpaperPanelColor == currentPanelColor &&
+            appliedWallpaperAllSurfaces == allSurfaces && appliedSuggestionBackground == suggestionSurface &&
+            appliedToolbarBackground == toolbarSurface
+        ) return
 
         appliedWallpaperVisible = imageVisible
         appliedWallpaperPanelColor = currentPanelColor
+        appliedWallpaperAllSurfaces = allSurfaces
+        appliedSuggestionBackground = suggestionSurface
+        appliedToolbarBackground = toolbarSurface
         keyboard.photoBackgroundVisible = imageVisible
-        val rowSurface = if (imageVisible) withAlpha(currentPanelColor, 204) else Color.TRANSPARENT
-        suggestions.setBackgroundColor(rowSurface)
-        toolbar.setBackgroundColor(rowSurface)
-        translationBar.setBackgroundColor(rowSurface)
+        suggestions.setBackgroundColor(suggestionSurface)
+        toolbar.setBackgroundColor(toolbarSurface)
+        expandedSuggestionMiddle?.setBackgroundColor(suggestionSurface)
+        translationBar.setBackgroundColor(
+            if (imageVisible) withAlpha(currentPanelColor, if (allSurfaces) 32 else 204) else Color.TRANSPARENT,
+        )
         val panelSurface = keyboardAreaPanelBackgroundColor()
+        settingsScrollView?.setBackgroundColor(panelSurface)
+        settingsPanelContent?.setBackgroundColor(panelSurface)
         googleSearchBody?.setBackgroundColor(panelSurface)
         googleClipboardBody?.setBackgroundColor(panelSurface)
         aiAssistantBody?.setBackgroundColor(panelSurface)
@@ -672,12 +713,16 @@ private val specialColor get() = colors.special
             setBackgroundColor(currentPanelColor)
         } else {
             val photo = KeyboardWallpaperDrawable(image)
-            background = LayerDrawable(arrayOf(photo, ColorDrawable(withAlpha(currentPanelColor, 48))))
+            background = LayerDrawable(
+                arrayOf(photo, ColorDrawable(withAlpha(currentPanelColor, if (allSurfaces) 20 else 48))),
+            )
         }
     }
 
     private fun keyboardAreaPanelBackgroundColor(): Int =
-        if (keyboardBackgroundBitmap != null) withAlpha(panelColor, 48) else panelColor
+        if (keyboardBackgroundBitmap != null) {
+            withAlpha(panelColor, if (lastPrefs.keyboardBackgroundImageAllSurfaces) 24 else 48)
+        } else panelColor
 
     fun setPanel(panel: String?) {
         if (panel == selectedPanel) return
@@ -1030,13 +1075,14 @@ private val specialColor get() = colors.special
         translationInput.isCursorVisible = translationFieldFocused
         translationInput.setTextColor(if (translationDraft.isEmpty()) mutedColor else textColor)
         translationInput.background = roundedStroke(panelColor, 8, if (translationFieldFocused) accent else specialColor, dp(if (translationFieldFocused) 2 else 1))
-        translationClearButton.setTextColor(if (translationDraft.isEmpty()) mutedColor else textColor)
+        translationClearButton.setTextColor(lastPrefs.toolGlyphColor ?: if (translationDraft.isEmpty()) mutedColor else textColor)
         translationClearButton.contentDescription = label("مسح نص الترجمة", "Clear translation text")
         targetButton.text = targetChip(currentTarget) + if (targetPickerOpen) " ▴" else " ▾"
         translationStatusView.text = translationStatus
         translationStatusView.setTextColor(mutedColor)
         translationStatusView.gravity = if (isArabic) Gravity.RIGHT or Gravity.CENTER_VERTICAL else Gravity.LEFT or Gravity.CENTER_VERTICAL
         translationMicButton.background = rounded(if (micListening && dictationTarget == "translation") Color.parseColor("#E5484D") else accent, 8)
+        translationMicIcon.imageTintList = ColorStateList.valueOf(lastPrefs.toolGlyphColor ?: Color.WHITE)
     }
 
     private fun renderToolbar() {
@@ -1050,7 +1096,7 @@ private val specialColor get() = colors.special
                 resources.configuration.locales[0]?.language ?: Locale.getDefault().language,
             ),
             isArabic = isArabic,
-            theme = lastPrefs.theme,
+            theme = "${lastPrefs.theme}:${appearanceColors.toolGlyph}:${appearanceColors.suggestionBackground}:${lastPrefs.keyboardBackgroundImageAllSurfaces}:${keyboardBackgroundBitmap != null}",
             micListening = micListening,
             keyboardLayoutId = keyboardLayout.id,
             expandedSuggestionsVisible = expandedSuggestionsVisible,
@@ -1061,6 +1107,7 @@ private val specialColor get() = colors.special
             return
         }
         expandedSuggestionViews = emptyList()
+        expandedSuggestionMiddle = null
         expandedSuggestionMoreArrow = null
         toolbar.removeAllViews()
         toolbar.visibility = if (selectedPanel == "ai") View.GONE else View.VISIBLE
@@ -1107,7 +1154,7 @@ private val specialColor get() = colors.special
             }
             val icon: View = ImageView(context).apply {
                 setImageResource(icons[id] ?: com.yaman.keyboard.R.drawable.ic_tool_settings)
-                val tint = if (selected || recording) Color.WHITE else textColor
+                val tint = lastPrefs.toolGlyphColor ?: if (selected || recording) Color.WHITE else textColor
                 imageTintList = ColorStateList.valueOf(tint)
                 contentDescription = null
                 if (id == "mic") {
@@ -1172,7 +1219,7 @@ private val specialColor get() = colors.special
         view.text = word
         view.textSize = if (isProfanityReminder) 12f else 17f
         view.gravity = Gravity.CENTER
-        view.setTextColor(textColor)
+        view.setTextColor(appearanceColors.suggestionText)
         view.isClickable = word.isNotEmpty() && !isProfanityReminder
         view.isFocusable = word.isNotEmpty() && !isProfanityReminder
         view.maxLines = 1
@@ -1217,7 +1264,7 @@ private val specialColor get() = colors.special
         }
         val toggleIcon = ImageView(context).apply {
             setImageResource(com.yaman.keyboard.R.drawable.ic_tool_three_squares)
-            imageTintList = ColorStateList.valueOf(Color.WHITE)
+            imageTintList = ColorStateList.valueOf(lastPrefs.toolGlyphColor ?: Color.WHITE)
             contentDescription = null
         }
         toggle.addView(toggleIcon, FrameLayout.LayoutParams(dp(23), dp(23), Gravity.CENTER))
@@ -1228,7 +1275,9 @@ private val specialColor get() = colors.special
             orientation = HORIZONTAL
             gravity = Gravity.CENTER
             layoutDirection = if (keyboardLayout.id == "ar") View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+            setBackgroundColor(suggestionRowSurfaceColor())
         }
+        expandedSuggestionMiddle = middle
         val textViews = mutableListOf<TextView>()
         repeat(3) { index ->
             if (index > 0) {
@@ -1247,7 +1296,7 @@ private val specialColor get() = colors.special
             textSize = 22f
             typeface = android.graphics.Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
-            setTextColor(Color.WHITE)
+            setTextColor(lastPrefs.toolGlyphColor ?: Color.WHITE)
             includeFontPadding = false
             contentDescription = label("اقتراحات صينية إضافية", "More Chinese suggestions")
             isClickable = true
@@ -1269,7 +1318,7 @@ private val specialColor get() = colors.special
         }
         val micIcon = ImageView(context).apply {
             setImageResource(com.yaman.keyboard.R.drawable.ic_tool_microphone)
-            imageTintList = ColorStateList.valueOf(Color.WHITE)
+            imageTintList = ColorStateList.valueOf(lastPrefs.toolGlyphColor ?: Color.WHITE)
             contentDescription = null
         }
         mic.addView(micIcon, FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER))
@@ -1305,6 +1354,7 @@ private val specialColor get() = colors.special
             else -> defaultSuggestionCount(Lang.fromId(keyboardLayout.id))
         }
         suggestions.layoutDirection = if (arabicSuggestions || lastPrefs.sevenSuggestions) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_INHERIT
+        suggestions.setBackgroundColor(suggestionRowSurfaceColor())
         val compactSuggestions = when {
             googleSearchMode -> topSuggestionCandidates(suggestionsNow, sevenSuggestions = true, visibleSlots = suggestionCount)
             translationSuggestionsActive -> translationSuggestionCandidates(suggestionsNow)
@@ -1340,7 +1390,7 @@ private val specialColor get() = colors.special
             v.text = word
             v.textSize = if (arabicSuggestions) 14f else 16f
             v.gravity = Gravity.CENTER
-            v.setTextColor(textColor)
+            v.setTextColor(appearanceColors.suggestionText)
             v.isClickable = word.isNotEmpty()
             v.contentDescription = if (isClipboardSuggestion) label("لصق النص المنسوخ", "Paste copied text") else null
             v.maxLines = 1
@@ -2307,6 +2357,7 @@ private val specialColor get() = colors.special
             settingsScrollView = scroll
             settingsPanelContent = panel
             renderedSettingsPage = pageKey
+            panel.setBackgroundColor(keyboardAreaPanelBackgroundColor())
         }
         populate(panel)
         if (isSettings) {
@@ -2325,12 +2376,19 @@ private val specialColor get() = colors.special
     }
 
     private data class SettingCard(val key: String, val icon: String, val title: String, val value: String)
+    private data class AppearanceColorControl(
+        val key: String,
+        val title: String,
+        val storedColor: Int?,
+        val resolvedColor: Int,
+    )
 
     private fun settingsPanel(panel: LinearLayout) {
         when (settingsSubpanel) {
             "letters" -> { lettersSettingsPanel(panel); return }
             "languages" -> { languagesSettingsPanel(panel); return }
             "properties" -> { propertiesSettingsPanel(panel); return }
+            "appearance" -> { appearanceSettingsPanel(panel); return }
             null -> Unit
             else -> { settingsChoices(panel, settingsSubpanel!!); return }
         }
@@ -2379,28 +2437,13 @@ private val specialColor get() = colors.special
         )
         panel.addView(
             settingCard(SettingCard(
-                "keyboard_background_pick",
-                "▧",
-                label("خلفية لوحة المفاتيح", "Keyboard background"),
-                if (lastPrefs.keyboardBackgroundImagePath.isBlank()) {
-                    label("اختر صورة من الهاتف", "Choose a photo from this phone")
-                } else {
-                    label("تم اختيار صورة — اضغط لتغييرها", "Photo selected — tap to change")
-                },
+                "appearance",
+                "✦",
+                label("ألوان لوحة المفاتيح", "Keyboard colors"),
+                label("الصورة والألوان المستقلة", "Photo and independent colors"),
             )),
             LayoutParams(LayoutParams.MATCH_PARENT, dp(82)).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) },
         )
-        if (lastPrefs.keyboardBackgroundImagePath.isNotBlank()) {
-            panel.addView(
-                settingCard(SettingCard(
-                    "keyboard_background_clear",
-                    "×",
-                    label("إزالة صورة الخلفية", "Remove background photo"),
-                    label("العودة إلى خلفية النمط", "Return to the theme background"),
-                )),
-                LayoutParams(LayoutParams.MATCH_PARENT, dp(82)).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) },
-            )
-        }
 
         panel.addView(settingsSectionHeading(label("اللغات", "Languages")), LayoutParams(LayoutParams.MATCH_PARENT, dp(34)))
         panel.addView(keyboardLanguagesEntryCard(), LayoutParams(LayoutParams.MATCH_PARENT, dp(82)).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) })
@@ -2432,6 +2475,278 @@ private val specialColor get() = colors.special
         textSize = 15f
         typeface = Typeface.DEFAULT_BOLD
         setPadding(dp(6), dp(4), dp(6), 0)
+    }
+
+    private fun appearanceSettingsPanel(panel: LinearLayout) {
+        settingsSubpanelHeader(panel, label("ألوان لوحة المفاتيح", "Keyboard colors")) {
+            settingsSubpanel = null
+            settingsParentSubpanel = null
+            renderBody()
+        }
+        panel.addView(
+            settingCard(SettingCard(
+                "keyboard_background_pick",
+                "▧",
+                label("اختيار صورة من الهاتف", "Choose a photo from this phone"),
+                if (lastPrefs.keyboardBackgroundImagePath.isBlank()) {
+                    label("صورة خلفية للوحة المفاتيح", "Keyboard background photo")
+                } else {
+                    label("تم اختيار صورة — اضغط لتغييرها", "Photo selected — tap to change")
+                },
+            )),
+            LayoutParams(LayoutParams.MATCH_PARENT, dp(62)).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) },
+        )
+        panel.addView(
+            appearanceBackgroundAllToggleCard(),
+            LayoutParams(LayoutParams.MATCH_PARENT, dp(62)).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) },
+        )
+        if (lastPrefs.keyboardBackgroundImagePath.isNotBlank()) {
+            panel.addView(
+                settingCard(SettingCard(
+                    "keyboard_background_clear",
+                    "×",
+                    label("إزالة صورة الخلفية", "Remove background photo"),
+                    label("العودة إلى خلفية النمط", "Return to the theme background"),
+                )),
+                LayoutParams(LayoutParams.MATCH_PARENT, dp(62)).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) },
+            )
+        }
+
+        val appearance = appearanceColors
+        listOf(
+            AppearanceColorControl(KeyboardAppearancePreferences.SUGGESTION_TEXT, label("لون نص الاقتراحات", "Suggestion text color"), lastPrefs.suggestionTextColor, appearance.suggestionText),
+            AppearanceColorControl(KeyboardAppearancePreferences.SUGGESTION_BACKGROUND, label("خلفية الاقتراحات", "Suggestion background"), lastPrefs.suggestionBackgroundColor, appearance.suggestionBackground),
+            AppearanceColorControl(KeyboardAppearancePreferences.TOOL_GLYPH, label("لون رموز الأدوات", "Tool and icon glyph color"), lastPrefs.toolGlyphColor, appearance.toolGlyph),
+            AppearanceColorControl(KeyboardAppearancePreferences.TOOLBAR_BACKGROUND, label("خلفية شريط الأدوات", "Toolbar background"), lastPrefs.toolbarBackgroundColor, appearance.toolbarBackground),
+            AppearanceColorControl(KeyboardAppearancePreferences.NUMBER_KEY_BACKGROUND, label("خلفية مفاتيح الأرقام", "Number-row key background"), lastPrefs.numberKeyBackgroundColor, appearance.numberKeyBackground),
+            AppearanceColorControl(KeyboardAppearancePreferences.LETTER_SYMBOL_KEY_BACKGROUND, label("خلفية مفاتيح الحروف والرموز", "Letter and symbol key background"), lastPrefs.letterSymbolKeyBackgroundColor, appearance.letterSymbolKeyBackground),
+            AppearanceColorControl(KeyboardAppearancePreferences.LETTER_SYMBOL_GLYPH, label("لون حروف ورموز المفاتيح", "Letter and symbol glyph color"), lastPrefs.letterSymbolGlyphColor, appearance.letterSymbolGlyph),
+            AppearanceColorControl(KeyboardAppearancePreferences.BOTTOM_BUTTON_BACKGROUND, label("خلفية الأزرار السفلية", "Bottom-button background"), lastPrefs.bottomButtonBackgroundColor, appearance.bottomButtonBackground),
+            AppearanceColorControl(KeyboardAppearancePreferences.BOTTOM_BUTTON_GLYPH, label("لون رموز الأزرار السفلية", "Bottom-button glyph color"), lastPrefs.bottomButtonGlyphColor, appearance.bottomButtonGlyph),
+        ).forEach { control ->
+            panel.addView(
+                appearanceColorCard(control),
+                LayoutParams(LayoutParams.MATCH_PARENT, dp(62)).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) },
+            )
+        }
+    }
+
+    private fun appearanceBackgroundAllToggleCard(): View {
+        val card = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+            setPadding(dp(10), dp(5), dp(10), dp(5))
+            background = roundedStroke(keyColor, 14, withAlpha(textColor, 20), dp(1))
+            isClickable = true
+            isFocusable = true
+            contentDescription = label("خلفية لكل شيء", "Background for everything")
+        }
+        val text = LinearLayout(context).apply {
+            orientation = VERTICAL
+            gravity = if (isArabic) Gravity.RIGHT or Gravity.CENTER_VERTICAL else Gravity.LEFT or Gravity.CENTER_VERTICAL
+            layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+        }
+        text.addView(title(label("خلفية لكل شيء", "Background for everything")).apply {
+            textSize = 14f
+            typeface = Typeface.create("sans-serif", Typeface.BOLD)
+        }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        text.addView(title(label("إظهار الصورة خلف أسطح اللوحة مع إبقاء الألوان والنقوش واضحة", "Show the photo across keyboard surfaces while keeping glyph colors visible")).apply {
+            textSize = 11f
+            setTextColor(mutedColor)
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        card.addView(text, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+        val toggle = SettingsToggleView(
+            lastPrefs.keyboardBackgroundImageAllSurfaces,
+            label("خلفية لكل شيء", "Background for everything"),
+        ) { enabled ->
+            listener.onUiAction(
+                "setting",
+                "${KeyboardAppearancePreferences.BACKGROUND_IMAGE_ALL_SURFACES}|$enabled",
+            )
+        }
+        card.addView(toggle, LayoutParams(dp(68), dp(52)))
+        card.setOnClickListener { toggle.performClick() }
+        return card
+    }
+
+    private fun appearanceColorCard(control: AppearanceColorControl): View {
+        val card = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+            setPadding(dp(8), dp(6), dp(8), dp(6))
+            background = roundedStroke(keyColor, 14, withAlpha(textColor, 20), dp(1))
+            isClickable = true
+            isFocusable = true
+            contentDescription = label("تغيير ${control.title}", "Change ${control.title}")
+        }
+        val swatch = TextView(context).apply {
+            text = if (control.storedColor == Color.TRANSPARENT) "×" else ""
+            textSize = 20f
+            gravity = Gravity.CENTER
+            setTextColor(if (control.storedColor == Color.TRANSPARENT) textColor else if (isLightColor(control.resolvedColor)) Color.BLACK else Color.WHITE)
+            background = roundedStroke(
+                if (control.storedColor == Color.TRANSPARENT) Color.TRANSPARENT else control.resolvedColor,
+                11,
+                if (control.storedColor == Color.TRANSPARENT) mutedColor else withAlpha(textColor, 40),
+                dp(1),
+            )
+            contentDescription = control.storedColor?.let(KeyboardAppearancePreferences::describeColor)
+                ?: label("لون النمط الافتراضي", "Theme default color")
+        }
+        card.addView(swatch, LayoutParams(dp(42), dp(42)).apply { setMargins(dp(3), 0, dp(3), 0) })
+        val info = LinearLayout(context).apply {
+            orientation = VERTICAL
+            gravity = if (isArabic) Gravity.RIGHT or Gravity.CENTER_VERTICAL else Gravity.LEFT or Gravity.CENTER_VERTICAL
+            layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+        }
+        info.addView(title(control.title).apply {
+            textSize = 13f
+            typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        val colorDescription = control.storedColor?.let(KeyboardAppearancePreferences::describeColor)
+            ?: label("افتراضي النمط", "Theme default")
+        info.addView(title(colorDescription).apply {
+            textSize = 11f
+            setTextColor(mutedColor)
+            maxLines = 1
+        }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        card.addView(info, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(5), 0, dp(5), 0) })
+        card.setOnClickListener { showAppearanceColorPicker(card, control) }
+        return card
+    }
+
+    private fun showAppearanceColorPicker(anchor: View, control: AppearanceColorControl) {
+        appearanceColorPopup?.dismiss()
+        data class Choice(val label: String, val value: Int?, val swatch: Int)
+        val choices = buildList {
+            add(Choice(label("افتراضي", "Default"), null, control.resolvedColor))
+            add(Choice(label("شفاف", "Transparent"), Color.TRANSPARENT, Color.TRANSPARENT))
+            listOf(
+                "#FF111827", "#FFFFFFFF", "#FFEF4444", "#FFF97316", "#FFFACC15",
+                "#FF84CC16", "#FF22C55E", "#FF14B8A6", "#FF06B6D4", "#FF3B82F6",
+                "#FF4F46E5", "#FF8B5CF6", "#FFEC4899", "#FFDB2777", "#FFA16207",
+                "#FF64748B", "#FF0F172A", "#FFBAE6FD", "#FFBBF7D0", "#FFFDE68A",
+            ).forEachIndexed { index, color ->
+                val names = listOf(
+                    "فحمي", "أبيض", "أحمر", "برتقالي", "أصفر", "ليموني", "أخضر", "تركوازي", "سماوي", "أزرق",
+                    "نيلي", "بنفسجي", "وردي", "فوشيا", "بني", "رمادي", "كحلي", "أزرق فاتح", "نعناعي", "ذهبي",
+                )
+                val englishNames = listOf(
+                    "Charcoal", "White", "Red", "Orange", "Yellow", "Lime", "Green", "Teal", "Cyan", "Blue",
+                    "Indigo", "Purple", "Pink", "Magenta", "Brown", "Gray", "Navy", "Light blue", "Mint", "Gold",
+                )
+                val intColor = Color.parseColor(color)
+                add(Choice(label(names[index], englishNames[index]), intColor, intColor))
+            }
+        }
+        var selectedColor = control.storedColor
+        val popupContent = LinearLayout(context).apply {
+            orientation = VERTICAL
+            layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            background = rounded(panelColor, 14)
+        }
+        popupContent.addView(title(control.title).apply {
+            textSize = 14f
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(4), dp(2), dp(4), dp(7))
+        }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        val grid = GridLayout(context).apply {
+            columnCount = 6
+            layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+            alignmentMode = GridLayout.ALIGN_BOUNDS
+            useDefaultMargins = false
+        }
+        val choiceViews = mutableListOf<Pair<TextView, Choice>>()
+        fun refreshChoices() {
+            choiceViews.forEach { (view, choice) ->
+                val selected = selectedColor == choice.value
+                view.background = roundedStroke(
+                    choice.swatch,
+                    9,
+                    if (selected) accent else withAlpha(textColor, 45),
+                    dp(if (selected) 3 else 1),
+                )
+                view.text = when {
+                    choice.value == Color.TRANSPARENT -> "×"
+                    choice.value == null -> label("ثيم", "Theme")
+                    selected -> "✓"
+                    else -> ""
+                }
+                view.setTextColor(
+                    if (choice.value == Color.TRANSPARENT) textColor
+                    else if (isLightColor(choice.swatch)) Color.BLACK else Color.WHITE,
+                )
+            }
+        }
+        choices.forEach { choice ->
+            val chip = TextView(context).apply {
+                textSize = if (choice.value == null) 9f else 18f
+                gravity = Gravity.CENTER
+                isClickable = true
+                isFocusable = true
+                contentDescription = choice.label
+                setOnClickListener {
+                    selectedColor = choice.value
+                    refreshChoices()
+                }
+            }
+            choiceViews += chip to choice
+            grid.addView(
+                chip,
+                GridLayout.LayoutParams(
+                    GridLayout.spec(GridLayout.UNDEFINED),
+                    GridLayout.spec(GridLayout.UNDEFINED),
+                ).apply {
+                    width = dp(36)
+                    height = dp(36)
+                    setMargins(dp(2), dp(2), dp(2), dp(2))
+                },
+            )
+        }
+        refreshChoices()
+        popupContent.addView(grid, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        val footer = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER
+            layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+            setPadding(0, dp(6), 0, 0)
+        }
+        lateinit var popup: PopupWindow
+        footer.addView(
+            actionButton(label("إلغاء", "Cancel"), specialColor, textColor) { popup.dismiss() },
+            LayoutParams(0, dp(38), 1f).apply { setMargins(dp(3), 0, dp(3), 0) },
+        )
+        footer.addView(
+            actionButton(label("تم", "Done"), accent, Color.WHITE) {
+                popup.dismiss()
+                listener.onUiAction(
+                    "setting",
+                    "${control.key}|${selectedColor?.let(KeyboardAppearancePreferences::encodeColor).orEmpty()}",
+                )
+            },
+            LayoutParams(0, dp(38), 1f).apply { setMargins(dp(3), 0, dp(3), 0) },
+        )
+        popupContent.addView(footer, LayoutParams(LayoutParams.MATCH_PARENT, dp(44)))
+        popup = PopupWindow(
+            popupContent,
+            minOf(dp(300), resources.displayMetrics.widthPixels - dp(24)),
+            LayoutParams.WRAP_CONTENT,
+            true,
+        ).apply {
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            isOutsideTouchable = true
+            elevation = dp(16).toFloat()
+            setOnDismissListener { if (appearanceColorPopup === this) appearanceColorPopup = null }
+        }
+        appearanceColorPopup = popup
+        popup.showAsDropDown(anchor, 0, 0, Gravity.END)
     }
 
     private fun propertiesSettingsPanel(panel: LinearLayout) {
@@ -5023,6 +5338,8 @@ private val specialColor get() = colors.special
 
     override fun onDetachedFromWindow() {
         dismissLetterShortcutPopup()
+        appearanceColorPopup?.dismiss()
+        appearanceColorPopup = null
         japaneseSourcePopup?.dismiss()
         japaneseSourcePopup = null
         googleSearchPanel?.destroy()
