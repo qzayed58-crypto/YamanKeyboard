@@ -163,6 +163,11 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private var pendingSpaceDictationSetting = false
     private var speechRestartRunnable: Runnable? = null
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val backgroundImagePreferenceListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == KeyboardPreferences.KEYBOARD_BACKGROUND_IMAGE_PATH && !imeDestroyed) {
+            mainHandler.post { if (!imeDestroyed) refresh() }
+        }
+    }
     private lateinit var clipboard: ClipboardManager
     private val clipboardSuggestionState = ClipboardSuggestionState()
     private var clipboardSuggestionExpiry: Runnable? = null
@@ -297,6 +302,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
         clipboard.addPrimaryClipChangedListener(clipboardChangedListener)
         CommunitySuggestions.disable(this)
+        localPrefs.registerOnSharedPreferenceChangeListener(backgroundImagePreferenceListener)
         synchronized(YamanSync.identityLock) {
             // Register the listener and load the initial account profile under the same gate. This
             // prevents an owner switch between the initial read and listener registration from
@@ -594,6 +600,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
 
     override fun onDestroy() {
         imeDestroyed = true
+        runCatching { localPrefs.unregisterOnSharedPreferenceChangeListener(backgroundImagePreferenceListener) }
         clearClipboardSuggestionExpiry()
         runCatching { clipboard.removePrimaryClipChangedListener(clipboardChangedListener) }
         YamanSync.onRestoreApplied(null)
@@ -1350,6 +1357,33 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         }
     }
 
+    private fun insertSelectedSearchTextIntoHost(text: String) {
+        if (text.isEmpty()) return
+        val input = currentInputConnection
+        val sameHostEditor = googleSearchHostIdentity != null && googleSearchHostIdentity == activeEditorIdentity
+        if (!GoogleSearchSession.active || activePanel != "google" || !sameHostEditor || input == null || isSensitiveInput()) {
+            Toast.makeText(
+                this,
+                if (uiLanguage == "ar") "تعذّر الإدراج في حقل الكتابة الحالي." else "The current host field is unavailable for insertion.",
+                Toast.LENGTH_SHORT,
+            ).show()
+            return
+        }
+        finishJapaneseHostComposition(input)
+        resetKoreanComposition()
+        val inserted = runCatching { input.commitText(text, 1) }.getOrDefault(false)
+        if (inserted) {
+            resetJapaneseComposition()
+            resetKoreanComposition()
+        } else {
+            Toast.makeText(
+                this,
+                if (uiLanguage == "ar") "تعذّر إدراج النص المحدد." else "Could not insert the selected text.",
+                Toast.LENGTH_SHORT,
+            ).show()
+        }
+    }
+
     private fun startAiRequest(prompt: String, style: AiAnswerStyle, targetWordCount: Int?) {
         val cleanPrompt = prompt.trim()
         if (cleanPrompt.isBlank()) {
@@ -1611,6 +1645,23 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 }
             }
             "google_search_close" -> closeGoogleSearch(refreshUi = false)
+            "google_search_insert_selected_text" -> insertSelectedSearchTextIntoHost(value)
+            "keyboard_background_pick" -> runCatching {
+                startActivity(
+                    Intent(this, KeyboardBackgroundPickerActivity::class.java)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                )
+            }.onFailure {
+                val appLanguage = localPrefs.getString("app_language", "system") ?: "system"
+                val arabic = appLanguage == "ar" || (appLanguage == "system" &&
+                    resources.configuration.locales[0]?.language.orEmpty().startsWith("ar"))
+                Toast.makeText(
+                    this,
+                    if (arabic) "تعذّر فتح معرض الصور." else "Could not open the photo picker.",
+                    Toast.LENGTH_LONG,
+                ).show()
+            }
+            "keyboard_background_clear" -> KeyboardBackgroundImageStore.clear(this)
             "google_search_changed" -> runCatching { JSONObject(value) }.getOrNull()?.let { payload ->
                 val searchPrefs = prefs.copy(sevenSuggestions = true)
                 googleSearchSuggestions = GoogleSearchSuggestionsPolicy.suggestionsForQuery(

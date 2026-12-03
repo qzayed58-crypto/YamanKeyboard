@@ -32,11 +32,16 @@ class GoogleSearchSettingsInstrumentedTest {
                 lateinit var root: KeyboardRootView
                 var voiceRequests = 0
                 var toolbarMicRequests = 0
+                var searchExitRequests = 0
                 root = KeyboardRootView(activity, object : KeyboardRootView.Listener {
                     override fun onKey(action: KeyAction) = Unit
                     override fun onUiAction(action: String, value: String) {
                         if (action == "google_search_voice") voiceRequests++
                         if (action == "tool" && value == "mic") toolbarMicRequests++
+                        if (action == "google_search_close") {
+                            searchExitRequests++
+                            root.setGoogleSearchMode(false)
+                        }
                     }
                 })
                 activity.setContentView(root)
@@ -83,8 +88,9 @@ class GoogleSearchSettingsInstrumentedTest {
                 root.submitGoogleSearch()
                 assertFalse("Search submission should hide the embedded key grid", root.googleSearchKeyboardVisibleForTesting)
                 assertEquals(View.GONE, root.keyboardForTesting.visibility)
-                assertEquals("Show keyboard", panel.returnButtonForTesting.contentDescription.toString())
-                assertTrue("The restore arrow should have no background", panel.returnButtonForTesting.background == null)
+                assertEquals("Return to the regular keyboard", panel.returnButtonForTesting.contentDescription.toString())
+                assertTrue("The Search exit control should have a circular themed background", panel.returnButtonForTesting.background is GradientDrawable)
+                assertEquals(Color.WHITE, panel.returnButtonForTesting.imageTintList?.defaultColor)
                 assertEquals("The fixed search bar should expand into the original keyboard-region height", keyboardRegionHeight, panel.layoutParams.height)
                 assertEquals("The result view must replace, not shrink or add to, the original keyboard area", keyboardRegionHeight, bodyContainer.layoutParams.height)
                 assertEquals("Search should hide suggestions below the persistent search row", View.GONE, root.suggestionRowForTesting.visibility)
@@ -104,9 +110,10 @@ class GoogleSearchSettingsInstrumentedTest {
                 assertFalse(root.googleSearchKeyboardVisibleForTesting)
                 assertEquals(View.GONE, root.toolbarForTesting.visibility)
                 panel.returnButtonForTesting.performClick()
-                assertTrue("The keyboard icon in the search row should also reopen the keyboard", root.googleSearchKeyboardVisibleForTesting)
+                assertEquals("The keyboard icon in the search row exits Search", 1, searchExitRequests)
+                assertFalse("Search mode should end", root.googleSearchKeyboardVisibleForTesting)
+                assertTrue("The ordinary keyboard should be restored", root.yamanKeyboardVisibleForTesting)
                 assertEquals("The regular toolbar microphone remains part of the normal layout", 0, toolbarMicRequests)
-                root.setGoogleSearchMode(false)
                 assertSame("The normal suggestions row must return to the root when search closes", root, root.suggestionRowForTesting.parent)
                 assertSame("The normal toolbar must return to its original root row", root, root.toolbarForTesting.parent)
                 assertEquals(1, root.indexOfChild(root.toolbarForTesting))

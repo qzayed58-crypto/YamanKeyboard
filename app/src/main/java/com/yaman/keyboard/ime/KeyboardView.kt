@@ -70,6 +70,8 @@ class KeyboardView(context: android.content.Context) : View(context) {
             requestLayout()
             invalidate()
         }
+    internal var photoBackgroundVisible: Boolean = false
+        set(value) { field = value; invalidate() }
 
     private var rects: List<KeyRect> = emptyList()
     private var pressed: KeyRect? = null
@@ -215,18 +217,22 @@ class KeyboardView(context: android.content.Context) : View(context) {
 
     override fun onDraw(canvas: Canvas) {
         val colors = KeyboardThemes.resolve(context, preferences.theme)
-        canvas.drawColor(colors.background)
+        if (!photoBackgroundVisible) canvas.drawColor(colors.background)
         if (rects.isEmpty() && width > 0) computeRects()
         val radius = dp(8f)
 
         for (kr in rects) {
-            keyPaint.color = when {
+            val fillColor = when {
                 kr === pressed -> colors.accent
                 kr.key.action == KeyAction.Shift && shift != ShiftState.OFF -> colors.accent
                 kr.key.action == KeyAction.ToggleSymbolShift && layout.id.endsWith("-shifted") -> colors.accent
                 kr.key.special -> colors.special
                 else -> colors.key
             }
+            keyPaint.color = if (photoBackgroundVisible) {
+                val alpha = if (kr === pressed || kr.key.special) 238 else 218
+                (fillColor and 0x00FFFFFF) or (alpha shl 24)
+            } else fillColor
             canvas.drawRoundRect(kr.rect, radius, radius, keyPaint)
             if (kr.key.action == KeyAction.Shift || kr.key.action == KeyAction.ToggleSymbolShift) {
                 drawShiftGlyph(canvas, kr.rect, colors.text, kr.key.action == KeyAction.Shift && shift == ShiftState.CAPS)
