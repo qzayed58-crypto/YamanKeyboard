@@ -1,5 +1,6 @@
 package com.yaman.keyboard.ime
 
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
@@ -71,6 +72,15 @@ class KeyboardView(context: android.content.Context) : View(context) {
             requestLayout()
             invalidate()
         }
+    private var backgroundWallpaper: KeyboardWallpaperDrawable? = null
+    internal var backgroundImage: Bitmap? = null
+        set(value) {
+            field = value
+            backgroundWallpaper = value?.let(::KeyboardWallpaperDrawable)
+            photoBackgroundVisible = value != null
+        }
+    internal var backgroundColor: Int? = null
+        set(value) { field = value; invalidate() }
     internal var photoBackgroundVisible: Boolean = false
         set(value) { field = value; invalidate() }
 
@@ -244,14 +254,24 @@ class KeyboardView(context: android.content.Context) : View(context) {
     override fun onDraw(canvas: Canvas) {
         val colors = KeyboardThemes.resolve(context, preferences.theme)
         val appearance = KeyboardAppearanceColors.resolve(colors, preferences)
-        if (!photoBackgroundVisible) canvas.drawColor(colors.background)
+        val wallpaper = backgroundWallpaper
+        if (wallpaper != null) {
+            wallpaper.setBounds(0, 0, width, height)
+            wallpaper.draw(canvas)
+        } else {
+            canvas.drawColor(backgroundColor ?: colors.background)
+        }
         if (rects.isEmpty() && width > 0) computeRects()
         val radius = dp(8f)
+        val allSurfaceColor = preferences.keyboardBackgroundColor?.takeIf {
+            preferences.keyboardBackgroundImageAllSurfaces && preferences.keyboardBackgroundImagePath.isBlank()
+        }
 
         for (kr in rects) {
             val fillColor = when {
                 kr === pressed -> colors.accent
                 kr.key.action == KeyAction.Shift && shift != ShiftState.OFF -> colors.accent
+                allSurfaceColor != null -> allSurfaceColor
                 kr.key.action == KeyAction.ToggleSymbolShift && layout.id.endsWith("-shifted") ->
                     appearance.keyBackground(kr.rowIndex, layout.rows.lastIndex, kr.key)
                 appearance.keyUsesBottomColors(kr.key.action) ->

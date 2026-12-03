@@ -18,6 +18,7 @@ class KeyboardPreferencesTest {
         assertEquals(Lang.builtInLanguageIds, defaults.availableKeyboardLanguages)
         assertEquals(9, defaults.availableKeyboardLanguages.size)
         assertEquals("", defaults.keyboardBackgroundImagePath)
+        assertEquals(null, defaults.keyboardBackgroundColor)
         assertFalse(defaults.keyboardBackgroundImageAllSurfaces)
         assertEquals(null, defaults.suggestionTextColor)
         assertEquals(null, defaults.numberKeyGlyphColor)
@@ -76,6 +77,7 @@ class KeyboardPreferencesTest {
     @Test fun keyboardBackgroundImagePreferenceIsDeviceLocal() {
         assertFalse(ImeSyncPolicy.isSyncablePreference(KeyboardPreferences.KEYBOARD_BACKGROUND_IMAGE_PATH))
         assertFalse(ImeSyncPolicy.isSyncablePreference(KeyboardAppearancePreferences.BACKGROUND_IMAGE_ALL_SURFACES))
+        assertFalse(ImeSyncPolicy.isSyncablePreference(KeyboardAppearancePreferences.KEYBOARD_BACKGROUND_COLOR))
         KeyboardAppearancePreferences.colorKeys.forEach { key ->
             assertFalse("$key must remain on this device", ImeSyncPolicy.isSyncablePreference(key))
         }

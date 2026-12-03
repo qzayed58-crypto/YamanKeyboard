@@ -2,6 +2,7 @@ package com.yaman.keyboard.ime
 
 import android.graphics.Color
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class KeyboardAppearanceColorsTest {
@@ -53,6 +54,51 @@ class KeyboardAppearanceColorsTest {
         assertEquals(theme.text, appearance.keyGlyph(rowIndex = 0, lastRowIndex = 3))
         assertEquals(letterGlyph, appearance.keyGlyph(rowIndex = 1, lastRowIndex = 3))
         assertEquals(bottomGlyph, appearance.keyGlyph(rowIndex = 3, lastRowIndex = 3))
+    }
+
+    @Test
+    fun backgroundColorOverridesSurfaceBackgroundsOnlyWhenAllSurfacesIsEnabled() {
+        val background = 0xFF14B8A6.toInt()
+        val localOnly = KeyboardAppearanceColors.resolve(
+            theme,
+            KeyboardPreferences(keyboardBackgroundColor = background),
+        )
+        assertEquals(theme.background, localOnly.suggestionBackground)
+        assertEquals(theme.background, localOnly.toolbarBackground)
+        assertEquals(theme.key, localOnly.numberKeyBackground)
+        assertEquals(theme.key, localOnly.letterSymbolKeyBackground)
+        assertEquals(theme.special, localOnly.bottomButtonBackground)
+
+        val allSurfaces = KeyboardAppearanceColors.resolve(
+            theme,
+            KeyboardPreferences(
+                keyboardBackgroundColor = background,
+                keyboardBackgroundImageAllSurfaces = true,
+                suggestionTextColor = Color.YELLOW,
+                toolGlyphColor = Color.CYAN,
+                numberKeyGlyphColor = Color.RED,
+                letterSymbolGlyphColor = Color.GREEN,
+                bottomButtonGlyphColor = Color.BLUE,
+            ),
+        )
+        assertEquals(background, allSurfaces.suggestionBackground)
+        assertEquals(background, allSurfaces.toolbarBackground)
+        assertEquals(background, allSurfaces.numberKeyBackground)
+        assertEquals(background, allSurfaces.letterSymbolKeyBackground)
+        assertEquals(background, allSurfaces.bottomButtonBackground)
+        assertEquals(Color.YELLOW, allSurfaces.suggestionText)
+        assertEquals(Color.CYAN, allSurfaces.toolGlyph)
+        assertEquals(Color.RED, allSurfaces.numberKeyGlyph)
+        assertEquals(Color.GREEN, allSurfaces.letterSymbolGlyph)
+        assertEquals(Color.BLUE, allSurfaces.bottomButtonGlyph)
+    }
+
+    @Test
+    fun backgroundPaletteHasFiftyDistinctOpaqueColors() {
+        val palette = KeyboardAppearancePreferences.keyboardBackgroundPalette
+        assertEquals(50, palette.size)
+        assertEquals(50, palette.distinct().size)
+        assertTrue(palette.all { it ushr 24 == 0xFF })
     }
 
     @Test

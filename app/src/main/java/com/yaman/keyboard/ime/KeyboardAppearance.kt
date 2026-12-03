@@ -37,24 +37,30 @@ internal data class KeyboardAppearanceColors(
     }
 
     companion object {
-        fun resolve(theme: KeyboardColors, preferences: KeyboardPreferences) = KeyboardAppearanceColors(
-            suggestionText = preferences.suggestionTextColor ?: theme.text,
-            suggestionBackground = preferences.suggestionBackgroundColor ?: theme.background,
-            toolGlyph = preferences.toolGlyphColor ?: theme.text,
-            toolbarBackground = preferences.toolbarBackgroundColor ?: theme.background,
-            numberKeyBackground = preferences.numberKeyBackgroundColor ?: theme.key,
-            numberKeyGlyph = preferences.numberKeyGlyphColor ?: theme.text,
-            letterSymbolGlyph = preferences.letterSymbolGlyphColor ?: theme.text,
-            letterSymbolKeyBackground = preferences.letterSymbolKeyBackgroundColor ?: theme.key,
-            bottomButtonBackground = preferences.bottomButtonBackgroundColor ?: theme.special,
-            bottomButtonGlyph = preferences.bottomButtonGlyphColor ?: theme.text,
-        )
+        fun resolve(theme: KeyboardColors, preferences: KeyboardPreferences): KeyboardAppearanceColors {
+            val backgroundOverride = preferences.keyboardBackgroundColor?.takeIf {
+                preferences.keyboardBackgroundImageAllSurfaces && preferences.keyboardBackgroundImagePath.isBlank()
+            }
+            return KeyboardAppearanceColors(
+                suggestionText = preferences.suggestionTextColor ?: theme.text,
+                suggestionBackground = backgroundOverride ?: preferences.suggestionBackgroundColor ?: theme.background,
+                toolGlyph = preferences.toolGlyphColor ?: theme.text,
+                toolbarBackground = backgroundOverride ?: preferences.toolbarBackgroundColor ?: theme.background,
+                numberKeyBackground = backgroundOverride ?: preferences.numberKeyBackgroundColor ?: theme.key,
+                numberKeyGlyph = preferences.numberKeyGlyphColor ?: theme.text,
+                letterSymbolGlyph = preferences.letterSymbolGlyphColor ?: theme.text,
+                letterSymbolKeyBackground = backgroundOverride ?: preferences.letterSymbolKeyBackgroundColor ?: theme.key,
+                bottomButtonBackground = backgroundOverride ?: preferences.bottomButtonBackgroundColor ?: theme.special,
+                bottomButtonGlyph = preferences.bottomButtonGlyphColor ?: theme.text,
+            )
+        }
     }
 }
 
 /** Device-local preference keys and color serialization for keyboard appearance controls. */
 internal object KeyboardAppearancePreferences {
     const val BACKGROUND_IMAGE_ALL_SURFACES = "keyboard_background_image_all_surfaces"
+    const val KEYBOARD_BACKGROUND_COLOR = "keyboard_background_color"
     const val SUGGESTION_TEXT = "appearance_suggestion_text_color"
     const val SUGGESTION_BACKGROUND = "appearance_suggestion_background_color"
     const val TOOL_GLYPH = "appearance_tool_glyph_color"
@@ -66,7 +72,22 @@ internal object KeyboardAppearancePreferences {
     const val BOTTOM_BUTTON_BACKGROUND = "appearance_bottom_button_background_color"
     const val BOTTOM_BUTTON_GLYPH = "appearance_bottom_button_glyph_color"
 
+    /** Fifty opaque choices covering warm, cool, saturated, pastel, and neutral colors. */
+    val keyboardBackgroundPalette: List<Int> = listOf(
+        0xFFB91C1C.toInt(), 0xFFDC2626.toInt(), 0xFFEF4444.toInt(), 0xFFF87171.toInt(), 0xFFFB7185.toInt(),
+        0xFFE11D48.toInt(), 0xFFBE123C.toInt(), 0xFFF97316.toInt(), 0xFFEA580C.toInt(), 0xFFC2410C.toInt(),
+        0xFFF59E0B.toInt(), 0xFFD97706.toInt(), 0xFFFBBF24.toInt(), 0xFFFDE047.toInt(), 0xFFFACC15.toInt(),
+        0xFFA3E635.toInt(), 0xFF84CC16.toInt(), 0xFF65A30D.toInt(), 0xFF22C55E.toInt(), 0xFF16A34A.toInt(),
+        0xFF15803D.toInt(), 0xFF059669.toInt(), 0xFF10B981.toInt(), 0xFF34D399.toInt(), 0xFF14B8A6.toInt(),
+        0xFF0D9488.toInt(), 0xFF06B6D4.toInt(), 0xFF0891B2.toInt(), 0xFF22D3EE.toInt(), 0xFF67E8F9.toInt(),
+        0xFF38BDF8.toInt(), 0xFF0EA5E9.toInt(), 0xFF0284C7.toInt(), 0xFF3B82F6.toInt(), 0xFF2563EB.toInt(),
+        0xFF1D4ED8.toInt(), 0xFF4F46E5.toInt(), 0xFF4338CA.toInt(), 0xFF312E81.toInt(), 0xFF1E3A8A.toInt(),
+        0xFF6D28D9.toInt(), 0xFF7C3AED.toInt(), 0xFF8B5CF6.toInt(), 0xFFA855F7.toInt(), 0xFFC026D3.toInt(),
+        0xFFD946EF.toInt(), 0xFFEC4899.toInt(), 0xFF8B5E3C.toInt(), 0xFF78716C.toInt(), 0xFFFFFFFF.toInt(),
+    )
+
     val colorKeys = setOf(
+        KEYBOARD_BACKGROUND_COLOR,
         SUGGESTION_TEXT,
         SUGGESTION_BACKGROUND,
         TOOL_GLYPH,

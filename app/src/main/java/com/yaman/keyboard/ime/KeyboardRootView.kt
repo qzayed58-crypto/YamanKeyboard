@@ -254,6 +254,7 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
     private var appliedWallpaperAllSurfaces: Boolean? = null
     private var appliedSuggestionBackground: Int? = null
     private var appliedToolbarBackground: Int? = null
+    private var appliedKeyboardBackgroundColor: Int? = null
     private var appearancePaletteControl: AppearanceColorControl? = null
     private var appearancePaletteSelectedColor: Int? = null
     private var appearancePaletteReturnSubpanel: String? = null
@@ -671,31 +672,36 @@ private val specialColor get() = colors.special
     }
 
     private fun suggestionRowSurfaceColor(): Int =
-        if (keyboardBackgroundBitmap != null) {
+        if (lastPrefs.keyboardBackgroundImageAllSurfaces && keyboardBackgroundBitmap != null) {
             KeyboardAppearancePreferences.overImage(
                 appearanceColors.suggestionBackground,
-                if (lastPrefs.keyboardBackgroundImageAllSurfaces) 112 else 204,
+                112,
             )
+        } else if (lastPrefs.keyboardBackgroundImageAllSurfaces && keyboardBackgroundBitmap == null) {
+            lastPrefs.keyboardBackgroundColor ?: appearanceColors.suggestionBackground
         } else appearanceColors.suggestionBackground
 
     private fun toolbarSurfaceColor(): Int =
-        if (keyboardBackgroundBitmap != null) {
+        if (lastPrefs.keyboardBackgroundImageAllSurfaces && keyboardBackgroundBitmap != null) {
             KeyboardAppearancePreferences.overImage(
                 appearanceColors.toolbarBackground,
-                if (lastPrefs.keyboardBackgroundImageAllSurfaces) 112 else 204,
+                112,
             )
+        } else if (lastPrefs.keyboardBackgroundImageAllSurfaces && keyboardBackgroundBitmap == null) {
+            lastPrefs.keyboardBackgroundColor ?: appearanceColors.toolbarBackground
         } else appearanceColors.toolbarBackground
 
     private fun applyKeyboardBackgroundSurface() {
         val currentPanelColor = panelColor
         val image = keyboardBackgroundBitmap
         val imageVisible = image != null
+        val keyboardBackgroundColor = lastPrefs.keyboardBackgroundColor.takeIf { image == null }
         val suggestionSurface = suggestionRowSurfaceColor()
         val toolbarSurface = toolbarSurfaceColor()
         val allSurfaces = lastPrefs.keyboardBackgroundImageAllSurfaces
         if (appliedWallpaperVisible == imageVisible && appliedWallpaperPanelColor == currentPanelColor &&
             appliedWallpaperAllSurfaces == allSurfaces && appliedSuggestionBackground == suggestionSurface &&
-            appliedToolbarBackground == toolbarSurface
+            appliedToolbarBackground == toolbarSurface && appliedKeyboardBackgroundColor == keyboardBackgroundColor
         ) return
 
         appliedWallpaperVisible = imageVisible
@@ -703,12 +709,19 @@ private val specialColor get() = colors.special
         appliedWallpaperAllSurfaces = allSurfaces
         appliedSuggestionBackground = suggestionSurface
         appliedToolbarBackground = toolbarSurface
-        keyboard.photoBackgroundVisible = imageVisible
+        appliedKeyboardBackgroundColor = keyboardBackgroundColor
+        keyboard.backgroundImage = image
+        keyboard.backgroundColor = keyboardBackgroundColor
         suggestions.setBackgroundColor(suggestionSurface)
         toolbar.setBackgroundColor(toolbarSurface)
         expandedSuggestionMiddle?.setBackgroundColor(suggestionSurface)
         translationBar.setBackgroundColor(
-            if (imageVisible) withAlpha(currentPanelColor, if (allSurfaces) 32 else 204) else Color.TRANSPARENT,
+            when {
+                imageVisible && allSurfaces -> withAlpha(currentPanelColor, 32)
+                imageVisible -> withAlpha(currentPanelColor, 204)
+                keyboardBackgroundColor != null && allSurfaces -> keyboardBackgroundColor
+                else -> Color.TRANSPARENT
+            },
         )
         val panelSurface = keyboardAreaPanelBackgroundColor()
         settingsScrollView?.setBackgroundColor(panelSurface)
@@ -717,20 +730,25 @@ private val specialColor get() = colors.special
         googleClipboardBody?.setBackgroundColor(panelSurface)
         aiAssistantBody?.setBackgroundColor(panelSurface)
 
-        if (image == null) {
-            setBackgroundColor(currentPanelColor)
-        } else {
+        if (image != null && allSurfaces) {
             val photo = KeyboardWallpaperDrawable(image)
             background = LayerDrawable(
-                arrayOf(photo, ColorDrawable(withAlpha(currentPanelColor, if (allSurfaces) 20 else 48))),
+                arrayOf(photo, ColorDrawable(withAlpha(currentPanelColor, 20))),
             )
+        } else if (keyboardBackgroundColor != null && allSurfaces) {
+            setBackgroundColor(keyboardBackgroundColor)
+        } else {
+            setBackgroundColor(currentPanelColor)
         }
     }
 
     private fun keyboardAreaPanelBackgroundColor(): Int =
-        if (keyboardBackgroundBitmap != null) {
-            withAlpha(panelColor, if (lastPrefs.keyboardBackgroundImageAllSurfaces) 24 else 48)
-        } else panelColor
+        when {
+            keyboardBackgroundBitmap != null && lastPrefs.keyboardBackgroundImageAllSurfaces -> withAlpha(panelColor, 24)
+            keyboardBackgroundBitmap == null && lastPrefs.keyboardBackgroundColor != null &&
+                lastPrefs.keyboardBackgroundImageAllSurfaces -> lastPrefs.keyboardBackgroundColor!!
+            else -> panelColor
+        }
 
     fun setPanel(panel: String?) {
         if (panel == selectedPanel) return
@@ -2384,12 +2402,14 @@ private val specialColor get() = colors.special
     }
 
     private fun settingsPageKey(): String = when {
-        settingsSubpanel == "appearance_color_palette" -> "$settingsSubpanel|${appearancePaletteControl?.key.orEmpty()}"
+        settingsSubpanel == "appearance_color_palette" || settingsSubpanel == "appearance_background_palette" ->
+            "$settingsSubpanel|${appearancePaletteControl?.key.orEmpty()}"
         else -> settingsSubpanel?.let { "$it|${settingsParentSubpanel.orEmpty()}" } ?: "root"
     }
 
     private fun updateAppearancePaletteDoneButton() {
-        val shouldShow = selectedPanel == "set" && settingsSubpanel == "appearance_color_palette" &&
+        val shouldShow = selectedPanel == "set" &&
+            settingsSubpanel in setOf("appearance_color_palette", "appearance_background_palette") &&
             appearancePaletteControl != null
         val existing = appearancePaletteDoneButton
         if (!shouldShow) {
@@ -2448,6 +2468,7 @@ private val specialColor get() = colors.special
             "properties" -> { propertiesSettingsPanel(panel); return }
             "appearance" -> { appearanceSettingsPanel(panel); return }
             "appearance_color_palette" -> { appearanceColorPalettePanel(panel); return }
+            "appearance_background_palette" -> { appearanceColorPalettePanel(panel); return }
             null -> Unit
             else -> { settingsChoices(panel, settingsSubpanel!!); return }
         }
@@ -2543,6 +2564,30 @@ private val specialColor get() = colors.special
             renderBody()
         }
         val appearance = appearanceColors
+        panel.addView(
+            settingCard(SettingCard(
+                "keyboard_background_pick",
+                "▧",
+                label("خلفية من الهاتف", "Photo background"),
+                when {
+                    lastPrefs.keyboardBackgroundImagePath.isNotBlank() -> label("تم اختيار صورة — اضغط لتغييرها", "Photo selected — tap to change")
+                    lastPrefs.keyboardBackgroundColor != null -> label("اختر صورة لاستبدال اللون الحالي", "Choose a photo to replace the selected color")
+                    else -> label("اختيار صورة من الهاتف", "Choose a photo from this phone")
+                },
+            )),
+            LayoutParams(LayoutParams.MATCH_PARENT, dp(62)).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) },
+        )
+        panel.addView(
+            settingCard(SettingCard(
+                "keyboard_background_color",
+                "●",
+                label("اختيار لون للخلفية", "Choose a background color"),
+                lastPrefs.keyboardBackgroundColor?.let {
+                    label("اللون المحدد ${KeyboardAppearancePreferences.describeColor(it)}", "Selected color ${KeyboardAppearancePreferences.describeColor(it)}")
+                } ?: label("لوحة تضم 50 لونًا", "Palette with 50 colors"),
+            )),
+            LayoutParams(LayoutParams.MATCH_PARENT, dp(62)).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) },
+        )
         val groups = listOf(
             Triple(
                 label("الاقتراحات", "Suggestions"),
@@ -2579,28 +2624,15 @@ private val specialColor get() = colors.special
             )
         }
         panel.addView(
-            settingCard(SettingCard(
-                "keyboard_background_pick",
-                "▧",
-                label("اختيار صورة من الهاتف", "Choose a photo from this phone"),
-                if (lastPrefs.keyboardBackgroundImagePath.isBlank()) {
-                    label("صورة خلفية للوحة المفاتيح", "Keyboard background photo")
-                } else {
-                    label("تم اختيار صورة — اضغط لتغييرها", "Photo selected — tap to change")
-                },
-            )),
-            LayoutParams(LayoutParams.MATCH_PARENT, dp(62)).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) },
-        )
-        panel.addView(
             appearanceBackgroundAllToggleCard(),
             LayoutParams(LayoutParams.MATCH_PARENT, dp(62)).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) },
         )
-        if (lastPrefs.keyboardBackgroundImagePath.isNotBlank()) {
+        if (lastPrefs.keyboardBackgroundImagePath.isNotBlank() || lastPrefs.keyboardBackgroundColor != null) {
             panel.addView(
                 settingCard(SettingCard(
                     "keyboard_background_clear",
                     "×",
-                    label("إزالة صورة الخلفية", "Remove background photo"),
+                    label("إزالة الخلفية المخصصة", "Remove custom background"),
                     label("العودة إلى خلفية النمط", "Return to the theme background"),
                 )),
                 LayoutParams(LayoutParams.MATCH_PARENT, dp(62)).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) },
@@ -2646,7 +2678,10 @@ private val specialColor get() = colors.special
             textSize = 14f
             typeface = Typeface.create("sans-serif", Typeface.BOLD)
         }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-        text.addView(title(label("إظهار الصورة خلف أسطح اللوحة مع إبقاء الألوان والنقوش واضحة", "Show the photo across keyboard surfaces while keeping glyph colors visible")).apply {
+        text.addView(title(label(
+            "تطبيق الخلفية على الاقتراحات والأدوات والمفاتيح والأزرار السفلية",
+            "Apply this background to suggestions, tools, keys, and bottom buttons",
+        )).apply {
             textSize = 11f
             setTextColor(mutedColor)
             maxLines = 1
@@ -2739,7 +2774,9 @@ private val specialColor get() = colors.special
         appearancePaletteControl = control
         appearancePaletteSelectedColor = control.storedColor
         appearancePaletteReturnSubpanel = settingsSubpanel
-        settingsSubpanel = "appearance_color_palette"
+        settingsSubpanel = if (control.key == KeyboardAppearancePreferences.KEYBOARD_BACKGROUND_COLOR) {
+            "appearance_background_palette"
+        } else "appearance_color_palette"
         settingsParentSubpanel = null
         renderBody()
     }
@@ -2758,11 +2795,16 @@ private val specialColor get() = colors.special
             appearancePaletteReturnSubpanel = null
             renderBody()
         }
+        val isBackgroundPalette = control.key == KeyboardAppearancePreferences.KEYBOARD_BACKGROUND_COLOR
         data class Choice(val label: String, val value: Int?, val swatch: Int)
         val choices = buildList {
             add(Choice(label("افتراضي", "Default"), null, control.resolvedColor))
-            add(Choice(label("شفاف", "Transparent"), Color.TRANSPARENT, Color.TRANSPARENT))
-            listOf(
+            if (!isBackgroundPalette) add(Choice(label("شفاف", "Transparent"), Color.TRANSPARENT, Color.TRANSPARENT))
+            if (isBackgroundPalette) {
+                KeyboardAppearancePreferences.keyboardBackgroundPalette.forEach { color ->
+                    add(Choice(KeyboardAppearancePreferences.describeColor(color), color, color))
+                }
+            } else listOf(
                 "#FF111827", "#FFFFFFFF", "#FFEF4444", "#FFF97316", "#FFFACC15",
                 "#FF84CC16", "#FF22C55E", "#FF14B8A6", "#FF06B6D4", "#FF3B82F6",
                 "#FF4F46E5", "#FF8B5CF6", "#FFEC4899", "#FFDB2777", "#FFA16207",
@@ -2781,7 +2823,7 @@ private val specialColor get() = colors.special
             }
         }
         val grid = GridLayout(context).apply {
-            columnCount = 6
+            columnCount = if (isBackgroundPalette) 8 else 6
             layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
             alignmentMode = GridLayout.ALIGN_BOUNDS
             useDefaultMargins = false
@@ -2829,8 +2871,8 @@ private val specialColor get() = colors.special
                     GridLayout.spec(GridLayout.UNDEFINED),
                     GridLayout.spec(GridLayout.UNDEFINED),
                 ).apply {
-                    width = dp(36)
-                    height = dp(36)
+                    width = dp(if (isBackgroundPalette) 34 else 36)
+                    height = dp(if (isBackgroundPalette) 34 else 36)
                     setMargins(dp(2), dp(2), dp(2), dp(2))
                 },
             )
@@ -3457,6 +3499,14 @@ private val specialColor get() = colors.special
                     listener.onUiAction("height_mode")
                 }
                 "keyboard_background_pick" -> listener.onUiAction("keyboard_background_pick")
+                "keyboard_background_color" -> openAppearanceColorPalette(
+                    AppearanceColorControl(
+                        KeyboardAppearancePreferences.KEYBOARD_BACKGROUND_COLOR,
+                        label("لون الخلفية", "Background color"),
+                        lastPrefs.keyboardBackgroundColor,
+                        lastPrefs.keyboardBackgroundColor ?: colors.background,
+                    ),
+                )
                 "keyboard_background_clear" -> listener.onUiAction("keyboard_background_clear")
                 "calculator" -> listener.onUiAction("tool", "calculator")
                 "yaman_account" -> listener.onUiAction("yaman_account_open")

@@ -2090,6 +2090,14 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 ) {
                     requestSpaceDictationPermission()
                 } else {
+                    if (key == "theme" || key == KeyboardAppearancePreferences.KEYBOARD_BACKGROUND_COLOR) {
+                        KeyboardBackgroundImageStore.clear(this)
+                    }
+                    if (key == "theme") {
+                        val appearanceEditor = localPrefs.edit()
+                        KeyboardAppearancePreferences.resetPreferences { appearanceEditor.remove(it) }
+                        appearanceEditor.apply()
+                    }
                     KeyboardPreferences.set(this, key, v)
                     if (ImeSyncPolicy.isSyncablePreference(key)) notifySyncDataChanged(key)
                     if (key == "seven_suggestions" && v == "true") suggestionToolbarDismissed = false

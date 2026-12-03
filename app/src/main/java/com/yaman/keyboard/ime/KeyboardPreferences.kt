@@ -31,6 +31,7 @@ data class KeyboardPreferences(
     val backspaceLongPressSpeed: Int = 10,
     val enterBlankLineCount: Int = KeyLongPressSettings.DEFAULT_BLANK_LINE_COUNT,
     val keyboardBackgroundImagePath: String = "",
+    val keyboardBackgroundColor: Int? = null,
     val keyboardBackgroundImageAllSurfaces: Boolean = false,
     val suggestionTextColor: Int? = null,
     val suggestionBackgroundColor: Int? = null,
@@ -101,6 +102,7 @@ data class KeyboardPreferences(
                     p.getInt(KeyLongPressSettings.BLANK_LINE_INCREMENT_PREFERENCE_KEY, KeyLongPressSettings.DEFAULT_BLANK_LINE_COUNT),
                 ),
                 keyboardBackgroundImagePath = p.getString(KEYBOARD_BACKGROUND_IMAGE_PATH, "") ?: "",
+                keyboardBackgroundColor = color(KeyboardAppearancePreferences.KEYBOARD_BACKGROUND_COLOR),
                 keyboardBackgroundImageAllSurfaces = p.getBoolean(
                     KeyboardAppearancePreferences.BACKGROUND_IMAGE_ALL_SURFACES, false,
                 ),
@@ -205,7 +207,21 @@ data class KeyboardPreferences(
                     e.putString(key, enabled.joinToString(","))
                     e.putString("default_language", normalizedDefault)
                 }
-                "theme", "app_language", KEYBOARD_BACKGROUND_IMAGE_PATH -> e.putString(key, value)
+                "theme", "app_language" -> e.putString(key, value)
+                KEYBOARD_BACKGROUND_IMAGE_PATH -> {
+                    e.putString(key, value)
+                    e.remove(KeyboardAppearancePreferences.KEYBOARD_BACKGROUND_COLOR)
+                }
+                KeyboardAppearancePreferences.KEYBOARD_BACKGROUND_COLOR -> {
+                    val parsed = KeyboardAppearancePreferences.parseColor(value)
+                    if (value.isBlank() || parsed == null) {
+                        e.remove(key)
+                        e.remove(KEYBOARD_BACKGROUND_IMAGE_PATH)
+                    } else {
+                        e.putString(key, KeyboardAppearancePreferences.encodeColor(parsed))
+                        e.remove(KEYBOARD_BACKGROUND_IMAGE_PATH)
+                    }
+                }
                 KeyboardAppearancePreferences.BACKGROUND_IMAGE_ALL_SURFACES -> e.putBoolean(key, value == "true")
                 in KeyboardAppearancePreferences.colorKeys -> {
                     val parsed = KeyboardAppearancePreferences.parseColor(value)
