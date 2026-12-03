@@ -5,11 +5,13 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Rect
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -239,6 +241,11 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
     private var googleClipboardBody: LinearLayout? = null
     private var currentTarget = "en"
     private var lastPrefs = KeyboardPreferences()
+    private var keyboardBackgroundImagePath = ""
+    private var keyboardBackgroundBitmap: Bitmap? = null
+    private var keyboardBackgroundGeneration = 0
+    private var appliedWallpaperVisible: Boolean? = null
+    private var appliedWallpaperPanelColor: Int? = null
     private var isArabic = true
     private var lastClipRows: List<Pair<String, Boolean>> = emptyList()
     private var lastRecents: List<String> = emptyList()
@@ -329,6 +336,9 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
     internal val suggestionRowForTesting: View get() = suggestions
     internal val toolbarForTesting: ViewGroup get() = toolbar
     internal val keyboardForTesting: KeyboardView get() = keyboard
+    internal val keyboardBackgroundImageLoadedForTesting: Boolean get() = keyboardBackgroundBitmap != null
+    internal val keyboardBackgroundBitmapForTesting: Bitmap? get() = keyboardBackgroundBitmap
+    internal val photoBackgroundVisibleForTesting: Boolean get() = keyboard.photoBackgroundVisible
     internal val suggestionDeletePopupFocusableForTesting: Boolean?
         get() = suggestionDeletePopup?.isFocusable
     internal val suggestionDeletePopupContentForTesting: View? get() = suggestionDeletePopup?.contentView
@@ -587,7 +597,7 @@ private val specialColor get() = colors.special
         currentTarget = context.getSharedPreferences(KeyboardPreferences.FILE, Context.MODE_PRIVATE)
             .getString("translate_target", currentTarget) ?: currentTarget
         body.layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
-        setBackgroundColor(panelColor)
+        applyKeyboardBackground(prefs.keyboardBackgroundImagePath)
         keyboard.preferences = prefs.copy(keyHeight = if (heightMode) heightPreview else prefs.keyHeight)
         keyboard.layout = layout
         keyboard.harakatPopupVisible = harakatPopupOpen
@@ -604,6 +614,70 @@ private val specialColor get() = colors.special
         if (selectedPanel == "translation_keys" && !translationKeyEntryMode) renderTranslationKeysPage()
         repositionShortcutEditorPopup()
     }
+
+    private fun applyKeyboardBackground(path: String) {
+        val normalizedPath = path.trim()
+        if (normalizedPath == keyboardBackgroundImagePath) {
+            applyKeyboardBackgroundSurface()
+            return
+        }
+
+        keyboardBackgroundImagePath = normalizedPath
+        keyboardBackgroundGeneration++
+        keyboardBackgroundBitmap?.recycle()
+        keyboardBackgroundBitmap = null
+        appliedWallpaperVisible = null
+        appliedWallpaperPanelColor = null
+        applyKeyboardBackgroundSurface()
+        if (normalizedPath.isBlank()) return
+
+        val requestGeneration = keyboardBackgroundGeneration
+        Thread({
+            val bitmap = KeyboardBackgroundImageStore.decodeForDisplay(normalizedPath)
+            post {
+                if (requestGeneration != keyboardBackgroundGeneration || normalizedPath != keyboardBackgroundImagePath) {
+                    bitmap?.recycle()
+                    return@post
+                }
+                keyboardBackgroundBitmap = bitmap
+                appliedWallpaperVisible = null
+                appliedWallpaperPanelColor = null
+                applyKeyboardBackgroundSurface()
+            }
+        }, "yaman-keyboard-background").apply {
+            isDaemon = true
+            priority = (Thread.NORM_PRIORITY - 1).coerceAtLeast(Thread.MIN_PRIORITY)
+        }.start()
+    }
+
+    private fun applyKeyboardBackgroundSurface() {
+        val currentPanelColor = panelColor
+        val image = keyboardBackgroundBitmap
+        val imageVisible = image != null
+        if (appliedWallpaperVisible == imageVisible && appliedWallpaperPanelColor == currentPanelColor) return
+
+        appliedWallpaperVisible = imageVisible
+        appliedWallpaperPanelColor = currentPanelColor
+        keyboard.photoBackgroundVisible = imageVisible
+        val rowSurface = if (imageVisible) withAlpha(currentPanelColor, 204) else Color.TRANSPARENT
+        suggestions.setBackgroundColor(rowSurface)
+        toolbar.setBackgroundColor(rowSurface)
+        translationBar.setBackgroundColor(rowSurface)
+        val panelSurface = keyboardAreaPanelBackgroundColor()
+        googleSearchBody?.setBackgroundColor(panelSurface)
+        googleClipboardBody?.setBackgroundColor(panelSurface)
+        aiAssistantBody?.setBackgroundColor(panelSurface)
+
+        if (image == null) {
+            setBackgroundColor(currentPanelColor)
+        } else {
+            val photo = KeyboardWallpaperDrawable(image)
+            background = LayerDrawable(arrayOf(photo, ColorDrawable(withAlpha(currentPanelColor, 48))))
+        }
+    }
+
+    private fun keyboardAreaPanelBackgroundColor(): Int =
+        if (keyboardBackgroundBitmap != null) withAlpha(panelColor, 48) else panelColor
 
     fun setPanel(panel: String?) {
         if (panel == selectedPanel) return
@@ -1470,7 +1544,7 @@ private val specialColor get() = colors.special
     private fun ensureGoogleSearchPanel(): GoogleSearchPanelView {
         return googleSearchPanel ?: GoogleSearchPanelView(context, onReturnToKeyboard = {
             listener.onUiAction("google_search_close")
-        }, initialUrl = GoogleSearchUrlPolicy.DEFAULT_URL,
+        }, initialUrl = GoogleSearchUrlPolicy.DEFAULT_URL, themeAccentColor = { accent },
             onDictateSearch = { listener.onUiAction("google_search_voice") },
             onSearchSubmitted = { setGoogleSearchKeyboardVisible(false) },
             onKeyboardVisibilityToggle = { setGoogleSearchKeyboardVisible(it) },
@@ -1483,7 +1557,11 @@ private val specialColor get() = colors.special
                         .put("selectionEnd", selectionEnd)
                         .toString(),
                 )
-            })
+            },
+            onInsertSelectedText = { text ->
+                listener.onUiAction("google_search_insert_selected_text", text)
+            },
+        )
             .also { googleSearchPanel = it }
     }
 
@@ -1513,7 +1591,7 @@ private val specialColor get() = colors.special
         body.removeAllViews()
         val column = LinearLayout(context).apply {
             orientation = VERTICAL
-            setBackgroundColor(panelColor)
+            setBackgroundColor(keyboardAreaPanelBackgroundColor())
         }
         column.addView(panel, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, panelHeight))
         if (!googleSearchKeyboardVisible) suggestions.visibility = View.GONE
@@ -1557,7 +1635,7 @@ private val specialColor get() = colors.special
         body.removeAllViews()
         val column = LinearLayout(context).apply {
             orientation = VERTICAL
-            setBackgroundColor(panelColor)
+            setBackgroundColor(keyboardAreaPanelBackgroundColor())
         }
         column.addView(panel, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, panelHeight))
         suggestions.visibility = if (suggestionHeight > 0) View.VISIBLE else View.GONE
@@ -1688,7 +1766,7 @@ private val specialColor get() = colors.special
         body.removeAllViews()
         val column = LinearLayout(context).apply {
             orientation = VERTICAL
-            setBackgroundColor(panelColor)
+            setBackgroundColor(keyboardAreaPanelBackgroundColor())
         }
         val panelHeight = if (aiKeyboardVisible) dp(194).coerceAtMost(baseHeight) else baseHeight
         column.addView(panel, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, panelHeight))
@@ -2299,6 +2377,30 @@ private val specialColor get() = colors.special
             settingCard(SettingCard("theme", "◐", label("المظهر", "Appearance"), themeLabel(lastPrefs.theme))),
             LayoutParams(LayoutParams.MATCH_PARENT, dp(82)).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) },
         )
+        panel.addView(
+            settingCard(SettingCard(
+                "keyboard_background_pick",
+                "▧",
+                label("خلفية لوحة المفاتيح", "Keyboard background"),
+                if (lastPrefs.keyboardBackgroundImagePath.isBlank()) {
+                    label("اختر صورة من الهاتف", "Choose a photo from this phone")
+                } else {
+                    label("تم اختيار صورة — اضغط لتغييرها", "Photo selected — tap to change")
+                },
+            )),
+            LayoutParams(LayoutParams.MATCH_PARENT, dp(82)).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) },
+        )
+        if (lastPrefs.keyboardBackgroundImagePath.isNotBlank()) {
+            panel.addView(
+                settingCard(SettingCard(
+                    "keyboard_background_clear",
+                    "×",
+                    label("إزالة صورة الخلفية", "Remove background photo"),
+                    label("العودة إلى خلفية النمط", "Return to the theme background"),
+                )),
+                LayoutParams(LayoutParams.MATCH_PARENT, dp(82)).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) },
+            )
+        }
 
         panel.addView(settingsSectionHeading(label("اللغات", "Languages")), LayoutParams(LayoutParams.MATCH_PARENT, dp(34)))
         panel.addView(keyboardLanguagesEntryCard(), LayoutParams(LayoutParams.MATCH_PARENT, dp(82)).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) })
@@ -2918,6 +3020,8 @@ private val specialColor get() = colors.special
                     heightPreview = lastPrefs.keyHeight
                     listener.onUiAction("height_mode")
                 }
+                "keyboard_background_pick" -> listener.onUiAction("keyboard_background_pick")
+                "keyboard_background_clear" -> listener.onUiAction("keyboard_background_clear")
                 "calculator" -> listener.onUiAction("tool", "calculator")
                 "yaman_account" -> listener.onUiAction("yaman_account_open")
                 "translation_keys" -> listener.onUiAction("translation_keys_open")

@@ -1,6 +1,5 @@
 package com.yaman.keyboard.ime
 
-import android.content.ClipboardManager
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Color
@@ -21,6 +20,8 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
+import org.json.JSONArray
 import java.util.Locale
 
 /** Active state for the in-keyboard search panel. */
@@ -42,10 +43,12 @@ internal class GoogleSearchPanelView(
     context: Context,
     private val onReturnToKeyboard: () -> Unit,
     private val initialUrl: String = GoogleSearchUrlPolicy.DEFAULT_URL,
+    private val themeAccentColor: () -> Int = { KeyboardThemes.resolve(context, KeyboardPreferences.read(context).theme).accent },
     private val onDictateSearch: () -> Unit = {},
     private val onSearchSubmitted: () -> Unit = {},
     private val onKeyboardVisibilityToggle: (Boolean) -> Unit = {},
     private val onQueryChanged: (String, Int, Int) -> Unit = { _, _, _ -> },
+    private val onInsertSelectedText: (String) -> Unit = {},
 ) : FrameLayout(context) {
     private var destroyed = false
     private var voiceInputListening = false
@@ -61,8 +64,8 @@ internal class GoogleSearchPanelView(
     private val resultsArea: FrameLayout
     private val infoNote: TextView
     private val returnButton: ImageView
-    private val resultsReturnButton: TextView
-    private val resultsPasteButton: TextView
+    private val resultsReturnButton: ImageView
+    private val resultsInsertButton: TextView
     private val searchButton: TextView
     private val voiceSearchButton: FrameLayout
     private val voiceSearchIcon: ImageView
@@ -75,11 +78,13 @@ internal class GoogleSearchPanelView(
     internal val infoNoteForTesting: TextView get() = infoNote
     internal val searchButtonForTesting: TextView get() = searchButton
     internal val returnButtonForTesting: ImageView get() = returnButton
+    internal val returnButtonBackgroundColorForTesting: Int
+        get() = KeyboardAccentContrast.forWhiteGlyph(themeAccentColor())
     internal val voiceSearchButtonForTesting: FrameLayout get() = voiceSearchButton
     internal val topBarForTesting: LinearLayout get() = topBarLayout
     internal val resultsAreaForTesting: FrameLayout get() = resultsArea
-    internal val resultsReturnButtonForTesting: TextView get() = resultsReturnButton
-    internal val resultsPasteButtonForTesting: TextView get() = resultsPasteButton
+    internal val resultsReturnButtonForTesting: ImageView get() = resultsReturnButton
+    internal val resultsInsertButtonForTesting: TextView get() = resultsInsertButton
 
     private val isArabic: Boolean
         get() {
@@ -90,6 +95,11 @@ internal class GoogleSearchPanelView(
         }
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density + 0.5f).toInt()
+
+    private fun themedKeyboardButtonBackground(): GradientDrawable = GradientDrawable().apply {
+        shape = GradientDrawable.OVAL
+        setColor(KeyboardAccentContrast.forWhiteGlyph(themeAccentColor()))
+    }
 
     private val hideGoogleChromeScript = """
         (() => {
@@ -116,22 +126,21 @@ internal class GoogleSearchPanelView(
         topBarLayout = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
         }
 
         returnButton = ImageView(context).apply {
-            setImageResource(com.yaman.keyboard.R.drawable.ic_keyboard_restore_up)
-            imageTintList = ColorStateList.valueOf(Color.rgb(220, 53, 69))
+            setImageResource(com.yaman.keyboard.R.drawable.ic_keyboard_white)
+            imageTintList = ColorStateList.valueOf(Color.WHITE)
             scaleType = ImageView.ScaleType.CENTER_INSIDE
-            contentDescription = if (isArabic) "العودة إلى الكتابة" else "Return to typing"
+            setPadding(dp(7), dp(7), dp(7), dp(7))
+            contentDescription = if (isArabic) "العودة إلى لوحة المفاتيح العادية" else "Return to the regular keyboard"
             isClickable = true
             isFocusable = true
-            background = null
-            setOnClickListener {
-                if (keyboardVisible) onReturnToKeyboard() else onKeyboardVisibilityToggle(true)
-            }
+            background = themedKeyboardButtonBackground()
+            setOnClickListener { onReturnToKeyboard() }
         }
-        topBarLayout.addView(returnButton, LinearLayout.LayoutParams(dp(42), dp(40)))
+        topBarLayout.addView(returnButton, LinearLayout.LayoutParams(dp(40), dp(40)))
 
         queryInput = EditText(context).apply {
             textSize = 15f
@@ -262,32 +271,31 @@ internal class GoogleSearchPanelView(
                 }
             }
         }
-        resultsReturnButton = TextView(context).apply {
-            text = "⌄"
-            textSize = 17f
-            includeFontPadding = false
-            gravity = Gravity.CENTER
-            contentDescription = if (isArabic) "إظهار لوحة المفاتيح" else "Show keyboard"
+        resultsReturnButton = ImageView(context).apply {
+            setImageResource(com.yaman.keyboard.R.drawable.ic_keyboard_restore_up)
+            imageTintList = ColorStateList.valueOf(Color.rgb(220, 53, 69))
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            contentDescription = if (isArabic) "إظهار لوحة المفاتيح مع البحث" else "Show keyboard in Search"
             isClickable = true
             isFocusable = true
-            setTextColor(Color.rgb(32, 33, 36))
-            background = outlinedBackground()
+            background = null
             visibility = View.GONE
             setOnClickListener { onKeyboardVisibilityToggle(true) }
         }
-        resultsPasteButton = TextView(context).apply {
+        resultsInsertButton = TextView(context).apply {
             text = if (isArabic) "لصق" else "Paste"
-            textSize = 12f
+            textSize = 13f
             includeFontPadding = false
             maxLines = 1
             gravity = Gravity.CENTER
-            contentDescription = if (isArabic) "لصق نص الحافظة في البحث" else "Paste clipboard text into Search"
+            contentDescription = if (isArabic) "لصق النص المحدد في حقل الكتابة" else "Paste selected page text at the host cursor"
             isClickable = true
             isFocusable = false
-            setTextColor(Color.rgb(32, 33, 36))
-            background = outlinedBackground()
+            setTextColor(Color.WHITE)
+            setPadding(dp(14), 0, dp(14), 0)
+            background = roundedBackground(KeyboardAccentContrast.forWhiteGlyph(themeAccentColor()), dp(8))
             visibility = View.GONE
-            setOnClickListener { pasteClipboardText() }
+            setOnClickListener { insertSelectedWebText() }
         }
         resultsArea = FrameLayout(context).apply {
             setBackgroundColor(Color.WHITE)
@@ -300,8 +308,8 @@ internal class GoogleSearchPanelView(
                 },
             )
             addView(
-                resultsPasteButton,
-                FrameLayout.LayoutParams(dp(48), dp(32), Gravity.BOTTOM or Gravity.RIGHT).apply {
+                resultsInsertButton,
+                FrameLayout.LayoutParams(dp(104), dp(42), Gravity.BOTTOM or Gravity.RIGHT).apply {
                     rightMargin = dp(8)
                     bottomMargin = dp(8)
                 },
@@ -329,16 +337,14 @@ internal class GoogleSearchPanelView(
     }
 
     private fun updateReturnButtonState() {
-        returnButton.contentDescription = if (keyboardVisible) {
-            if (isArabic) "العودة إلى الكتابة" else "Return to typing"
-        } else {
-            if (isArabic) "إظهار لوحة المفاتيح" else "Show keyboard"
-        }
-        resultsReturnButton.contentDescription = if (isArabic) "إظهار لوحة المفاتيح" else "Show keyboard"
+        returnButton.contentDescription = if (isArabic) "العودة إلى لوحة المفاتيح العادية" else "Return to the regular keyboard"
+        returnButton.background = themedKeyboardButtonBackground()
+        resultsReturnButton.contentDescription = if (isArabic) "إظهار لوحة المفاتيح مع البحث" else "Show keyboard in Search"
         resultsReturnButton.visibility = if (!keyboardVisible && hasSubmittedSearch) View.VISIBLE else View.GONE
-        resultsPasteButton.text = if (isArabic) "لصق" else "Paste"
-        resultsPasteButton.contentDescription = if (isArabic) "لصق نص الحافظة في البحث" else "Paste clipboard text into Search"
-        resultsPasteButton.visibility = if (!keyboardVisible && hasSubmittedSearch) View.VISIBLE else View.GONE
+        resultsInsertButton.text = if (isArabic) "لصق" else "Paste"
+        resultsInsertButton.contentDescription = if (isArabic) "لصق النص المحدد في حقل الكتابة" else "Paste selected page text at the host cursor"
+        resultsInsertButton.background = roundedBackground(KeyboardAccentContrast.forWhiteGlyph(themeAccentColor()), dp(8))
+        resultsInsertButton.visibility = if (!keyboardVisible && hasSubmittedSearch) View.VISIBLE else View.GONE
     }
 
     fun setKeyboardVisible(visible: Boolean) {
@@ -435,17 +441,25 @@ internal class GoogleSearchPanelView(
         queryInput.requestFocus()
     }
 
-    private fun pasteClipboardText() {
+    private fun insertSelectedWebText() {
         if (destroyed) return
-        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
-        val clip = runCatching { clipboard.primaryClip }.getOrNull() ?: return
-        if (clip.itemCount == 0) return
-        val text = runCatching { clip.getItemAt(0).coerceToText(context)?.toString() }
-            .getOrNull()
-            ?.replace(Regex("[\\r\\n]+"), " ")
-            ?.takeIf(String::isNotEmpty)
-            ?: return
-        appendText(text)
+        searchWebView.evaluateJavascript(
+            "window.getSelection ? window.getSelection().toString() : ''",
+        ) { encodedResult ->
+            if (destroyed) return@evaluateJavascript
+            val selectedText = runCatching {
+                encodedResult?.let { JSONArray("[$it]").getString(0) }
+            }.getOrNull()
+            if (selectedText.isNullOrBlank()) {
+                Toast.makeText(
+                    context,
+                    if (isArabic) "حدّد نصًا من نتائج البحث أولًا." else "Select text in the results first.",
+                    Toast.LENGTH_SHORT,
+                ).show()
+                return@evaluateJavascript
+            }
+            onInsertSelectedText(selectedText)
+        }
     }
 
     fun textBeforeCursor(): String {

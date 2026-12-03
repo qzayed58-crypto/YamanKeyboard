@@ -28,9 +28,11 @@ data class KeyboardPreferences(
     val enterLongPressSpeed: Int = 10,
     val backspaceLongPressSpeed: Int = 10,
     val enterBlankLineCount: Int = KeyLongPressSettings.DEFAULT_BLANK_LINE_COUNT,
+    val keyboardBackgroundImagePath: String = "",
 ) {
     companion object {
         const val FILE = "yaman_prefs"
+        const val KEYBOARD_BACKGROUND_IMAGE_PATH = "keyboard_background_image_path"
         val DEFAULT_TOOLBAR = listOf("set", "quran", "clip", "emo", "calculator", "google", "tr", "mic")
 
         fun read(context: Context): KeyboardPreferences {
@@ -78,6 +80,7 @@ data class KeyboardPreferences(
                 enterBlankLineCount = KeyLongPressSettings.normalizeBlankLineCount(
                     p.getInt(KeyLongPressSettings.BLANK_LINE_INCREMENT_PREFERENCE_KEY, KeyLongPressSettings.DEFAULT_BLANK_LINE_COUNT),
                 ),
+                keyboardBackgroundImagePath = p.getString(KEYBOARD_BACKGROUND_IMAGE_PATH, "") ?: "",
             )
         }
 
@@ -155,7 +158,7 @@ data class KeyboardPreferences(
                     e.putString(key, enabled.joinToString(","))
                     e.putString("default_language", normalizedDefault)
                 }
-                "theme", "app_language" -> e.putString(key, value)
+                "theme", "app_language", KEYBOARD_BACKGROUND_IMAGE_PATH -> e.putString(key, value)
                 "toolbar_order" -> {
                     val order = normalizeToolbarOrder(value.split(','))
                     if (order.size == DEFAULT_TOOLBAR.size) e.putString(key, order.joinToString(","))

@@ -17,6 +17,7 @@ class KeyboardPreferencesTest {
         assertEquals("system", defaults.appLanguage)
         assertEquals(Lang.builtInLanguageIds, defaults.availableKeyboardLanguages)
         assertEquals(9, defaults.availableKeyboardLanguages.size)
+        assertEquals("", defaults.keyboardBackgroundImagePath)
     }
 
     @Test fun appUiLanguageFollowsAndroidUnlessTheUserChoosesAnOverride() {
@@ -66,5 +67,9 @@ class KeyboardPreferencesTest {
         val toolbar = KeyboardPreferences.DEFAULT_TOOLBAR
         assertTrue(toolbar.indexOf("calculator") < toolbar.indexOf("google"))
         assertTrue(toolbar.indexOf("google") < toolbar.indexOf("tr"))
+    }
+
+    @Test fun keyboardBackgroundImagePreferenceIsDeviceLocal() {
+        assertFalse(ImeSyncPolicy.isSyncablePreference(KeyboardPreferences.KEYBOARD_BACKGROUND_IMAGE_PATH))
     }
 }
