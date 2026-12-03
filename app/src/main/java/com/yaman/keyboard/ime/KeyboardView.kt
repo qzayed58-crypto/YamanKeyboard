@@ -33,7 +33,7 @@ class KeyboardView(context: android.content.Context) : View(context) {
         fun onLetterLongPress(letter: String, variants: List<String>, centerXInWindow: Int, topInWindow: Int)
         fun onHarakatDismissed() { onKey(KeyAction.SwitchHarakat) }
     }
-    private class KeyRect(val key: Key, val rect: RectF)
+    private class KeyRect(val key: Key, val rowIndex: Int, val rect: RectF)
     private data class HarakatCell(val mark: String, val row: Int, val bounds: RectF)
     private data class HarakatPalette(val bounds: RectF, val cells: List<HarakatCell>) {
         fun itemAt(x: Float, y: Float): Int? {
@@ -196,7 +196,7 @@ class KeyboardView(context: android.content.Context) : View(context) {
             row.forEach { k ->
                 val w = avail * k.weight / total
                 val top = pad + r * (keyH + gap)
-                out += KeyRect(k, RectF(x, top, x + w, top + keyH))
+                out += KeyRect(k, r, RectF(x, top, x + w, top + keyH))
                 x += w + gap
             }
         }
@@ -217,6 +217,7 @@ class KeyboardView(context: android.content.Context) : View(context) {
 
     override fun onDraw(canvas: Canvas) {
         val colors = KeyboardThemes.resolve(context, preferences.theme)
+        val appearance = KeyboardAppearanceColors.resolve(colors, preferences)
         if (!photoBackgroundVisible) canvas.drawColor(colors.background)
         if (rects.isEmpty() && width > 0) computeRects()
         val radius = dp(8f)
@@ -226,20 +227,32 @@ class KeyboardView(context: android.content.Context) : View(context) {
                 kr === pressed -> colors.accent
                 kr.key.action == KeyAction.Shift && shift != ShiftState.OFF -> colors.accent
                 kr.key.action == KeyAction.ToggleSymbolShift && layout.id.endsWith("-shifted") -> colors.accent
+                kr.rowIndex == 0 -> appearance.keyBackground(kr.rowIndex, layout.rows.lastIndex)
+                kr.rowIndex == layout.rows.lastIndex -> appearance.keyBackground(kr.rowIndex, layout.rows.lastIndex)
                 kr.key.special -> colors.special
-                else -> colors.key
+                else -> appearance.keyBackground(kr.rowIndex, layout.rows.lastIndex)
             }
             keyPaint.color = if (photoBackgroundVisible) {
-                val alpha = if (kr === pressed || kr.key.special) 238 else 218
-                (fillColor and 0x00FFFFFF) or (alpha shl 24)
+                val alpha = when {
+                    kr === pressed -> 238
+                    preferences.keyboardBackgroundImageAllSurfaces -> if (kr.key.special) 154 else 138
+                    kr.key.special -> 238
+                    else -> 218
+                }
+                KeyboardAppearancePreferences.overImage(fillColor, alpha)
             } else fillColor
             canvas.drawRoundRect(kr.rect, radius, radius, keyPaint)
             if (kr.key.action == KeyAction.Shift || kr.key.action == KeyAction.ToggleSymbolShift) {
-                drawShiftGlyph(canvas, kr.rect, colors.text, kr.key.action == KeyAction.Shift && shift == ShiftState.CAPS)
+                drawShiftGlyph(
+                    canvas,
+                    kr.rect,
+                    appearance.keyGlyph(kr.rowIndex, layout.rows.lastIndex, colors.text),
+                    kr.key.action == KeyAction.Shift && shift == ShiftState.CAPS,
+                )
                 continue
             }
             val label = labelFor(kr.key)
-            textPaint.color = colors.text
+            textPaint.color = appearance.keyGlyph(kr.rowIndex, layout.rows.lastIndex, colors.text)
             val diacriticLabel = isHarakatLabel(label)
             val fontSize = when {
                 diacriticLabel -> (preferences.fontSize * 1.45f).coerceAtLeast(27f)

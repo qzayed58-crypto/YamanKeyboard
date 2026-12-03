@@ -29,6 +29,16 @@ data class KeyboardPreferences(
     val backspaceLongPressSpeed: Int = 10,
     val enterBlankLineCount: Int = KeyLongPressSettings.DEFAULT_BLANK_LINE_COUNT,
     val keyboardBackgroundImagePath: String = "",
+    val keyboardBackgroundImageAllSurfaces: Boolean = false,
+    val suggestionTextColor: Int? = null,
+    val suggestionBackgroundColor: Int? = null,
+    val toolGlyphColor: Int? = null,
+    val toolbarBackgroundColor: Int? = null,
+    val numberKeyBackgroundColor: Int? = null,
+    val letterSymbolGlyphColor: Int? = null,
+    val letterSymbolKeyBackgroundColor: Int? = null,
+    val bottomButtonBackgroundColor: Int? = null,
+    val bottomButtonGlyphColor: Int? = null,
 ) {
     companion object {
         const val FILE = "yaman_prefs"
@@ -48,6 +58,7 @@ data class KeyboardPreferences(
                 p.getString("enabled_keyboard_languages", null)?.split(','), storedDefaultLanguage,
                 availableKeyboardLanguages,
             )
+            fun color(key: String) = KeyboardAppearancePreferences.parseColor(p.getString(key, null))
             return KeyboardPreferences(
                 keyHeight = p.getInt("key_height", 54).coerceIn(34, 66),
                 keyGap = p.getInt("key_gap", 6).coerceIn(2, 8),
@@ -81,6 +92,18 @@ data class KeyboardPreferences(
                     p.getInt(KeyLongPressSettings.BLANK_LINE_INCREMENT_PREFERENCE_KEY, KeyLongPressSettings.DEFAULT_BLANK_LINE_COUNT),
                 ),
                 keyboardBackgroundImagePath = p.getString(KEYBOARD_BACKGROUND_IMAGE_PATH, "") ?: "",
+                keyboardBackgroundImageAllSurfaces = p.getBoolean(
+                    KeyboardAppearancePreferences.BACKGROUND_IMAGE_ALL_SURFACES, false,
+                ),
+                suggestionTextColor = color(KeyboardAppearancePreferences.SUGGESTION_TEXT),
+                suggestionBackgroundColor = color(KeyboardAppearancePreferences.SUGGESTION_BACKGROUND),
+                toolGlyphColor = color(KeyboardAppearancePreferences.TOOL_GLYPH),
+                toolbarBackgroundColor = color(KeyboardAppearancePreferences.TOOLBAR_BACKGROUND),
+                numberKeyBackgroundColor = color(KeyboardAppearancePreferences.NUMBER_KEY_BACKGROUND),
+                letterSymbolGlyphColor = color(KeyboardAppearancePreferences.LETTER_SYMBOL_GLYPH),
+                letterSymbolKeyBackgroundColor = color(KeyboardAppearancePreferences.LETTER_SYMBOL_KEY_BACKGROUND),
+                bottomButtonBackgroundColor = color(KeyboardAppearancePreferences.BOTTOM_BUTTON_BACKGROUND),
+                bottomButtonGlyphColor = color(KeyboardAppearancePreferences.BOTTOM_BUTTON_GLYPH),
             )
         }
 
@@ -159,6 +182,12 @@ data class KeyboardPreferences(
                     e.putString("default_language", normalizedDefault)
                 }
                 "theme", "app_language", KEYBOARD_BACKGROUND_IMAGE_PATH -> e.putString(key, value)
+                KeyboardAppearancePreferences.BACKGROUND_IMAGE_ALL_SURFACES -> e.putBoolean(key, value == "true")
+                in KeyboardAppearancePreferences.colorKeys -> {
+                    val parsed = KeyboardAppearancePreferences.parseColor(value)
+                    if (value.isBlank() || parsed == null) e.remove(key)
+                    else e.putString(key, KeyboardAppearancePreferences.encodeColor(parsed))
+                }
                 "toolbar_order" -> {
                     val order = normalizeToolbarOrder(value.split(','))
                     if (order.size == DEFAULT_TOOLBAR.size) e.putString(key, order.joinToString(","))
