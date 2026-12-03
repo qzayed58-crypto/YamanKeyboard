@@ -653,6 +653,11 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             refresh()
             return
         }
+        if (googleSearchUiActive) {
+            handleGoogleSearchKey(action)
+            refresh()
+            return
+        }
         if (action == KeyAction.Enter && root?.aiApiKeyInputFocused != true && root?.translationKeyInputFocused != true) {
             val enterPreferences = KeyboardPreferences.read(this)
             if (KeyboardPreferences.longPressAction(LongPressKeyTarget.ENTER, enterPreferences) ==
@@ -661,11 +666,6 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 insertConfiguredBlankLines(enterPreferences.enterBlankLineCount)
                 return
             }
-        }
-        if (googleSearchUiActive) {
-            handleGoogleSearchKey(action)
-            refresh()
-            return
         }
         if (root?.aiApiKeyInputFocused == true) {
             root?.handleAiApiKeyInput(action)
@@ -1274,9 +1274,9 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         refresh()
     }
     private fun canInsertConfiguredBlankLines(): Boolean = when {
-        googleSearchUiActive -> activePanel == "google" || (activePanel == "clip" && clipboardReturnPanel == "google")
-        activePanel == "clip" -> clipboardReturnPanel == "ai" || clipboardReturnPanel == "translate"
-        activePanel == null || activePanel == "ai" || activePanel == "translate" -> true
+        googleSearchUiActive || activePanel == "translate" -> false
+        activePanel == "clip" -> clipboardReturnPanel == "ai"
+        activePanel == null || activePanel == "ai" -> true
         else -> false
     }
 
