@@ -429,7 +429,8 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private fun isSuggestionEngineLoadCurrent(generation: Long, enabledLanguageIds: Set<String>): Boolean =
         generation == suggestionEngineGeneration && prefs.enabledKeyboardLanguages.toSet() == enabledLanguageIds
 
-    override fun onCreateInputView(): View = KeyboardRootView(this, this).also { root = it; refresh() }
+    // onStartInputView refreshes after the editor is known; rendering here too duplicates first-show work.
+    override fun onCreateInputView(): View = KeyboardRootView(this, this).also { root = it }
 
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
         super.onStartInputView(info, restarting)
@@ -1903,7 +1904,6 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             }
             "delete_suggestion" -> synchronized(YamanSync.identityLock) {
                 if (suggestionSuppression.suppress(value)) persistSuggestionSuppression()
-                refresh()
             }
             "repeat_suggestion" -> runCatching { JSONObject(value) }.getOrNull()?.let { payload ->
                 val suggestion = payload.optString("text")

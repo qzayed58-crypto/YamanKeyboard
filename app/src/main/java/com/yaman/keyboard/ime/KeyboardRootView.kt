@@ -315,6 +315,7 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
     private var shortcutEditorInputFocused = false
     private var pendingShortcutDelete: ShortcutEntry? = null
     private var japaneseSourcePopup: PopupWindow? = null
+    private var suggestionDeletePopup: PopupWindow? = null
     private var activeShortcutLanguage = "en"
     private var activeShortcutLetter = ""
     private var activeShortcutVariants = emptyList<String>()
@@ -328,6 +329,9 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
     internal val suggestionRowForTesting: View get() = suggestions
     internal val toolbarForTesting: ViewGroup get() = toolbar
     internal val keyboardForTesting: KeyboardView get() = keyboard
+    internal val suggestionDeletePopupFocusableForTesting: Boolean?
+        get() = suggestionDeletePopup?.isFocusable
+    internal val suggestionDeletePopupContentForTesting: View? get() = suggestionDeletePopup?.contentView
     internal fun showLetterShortcutPopupForTesting() {
         val origin = IntArray(2)
         getLocationInWindow(origin)
@@ -1396,11 +1400,14 @@ private val specialColor get() = colors.special
         }
         popupContent.addView(deleteButton, LayoutParams(LayoutParams.MATCH_PARENT, dp(50)))
         popupContent.addView(row, LayoutParams(LayoutParams.MATCH_PARENT, dp(36)).apply { topMargin = dp(2) })
-        val popup = PopupWindow(popupContent, dp(164), dp(88), true).apply {
+        // This menu overlays the IME; taking window focus can dismiss the system keyboard when it closes.
+        val popup = PopupWindow(popupContent, dp(164), dp(88), false).apply {
             isOutsideTouchable = true
             setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
             elevation = dp(8).toFloat()
         }
+        suggestionDeletePopup?.dismiss()
+        suggestionDeletePopup = popup
         countSelector.setOnClickListener {
             val countList = object : android.widget.BaseAdapter() {
                 override fun getCount(): Int = SuggestionRepeatPolicy.MAX_COUNT
@@ -4927,6 +4934,8 @@ private val specialColor get() = colors.special
         quranSurahPopup?.dismiss()
         quranSurahPopup = null
         translationApiKeyInput?.text?.clear()
+        suggestionDeletePopup?.dismiss()
+        suggestionDeletePopup = null
         aiApiKeySettingsPopup?.destroy()
         aiApiKeySettingsPopup = null
         translationKeyEntryPopup?.dismiss()
