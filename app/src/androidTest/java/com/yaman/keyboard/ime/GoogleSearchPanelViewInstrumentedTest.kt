@@ -148,6 +148,82 @@ class GoogleSearchPanelViewInstrumentedTest {
     }
 
     @Test(timeout = 30_000L)
+    fun tappingSearchInputAfterResultsRestoresKeyboardWithoutChangingQueryOrCaret() {
+        val scenario = ActivityScenario.launch(GoogleSearchTestHostActivity::class.java)
+        var panel: GoogleSearchPanelView? = null
+        var visibilityRequests = 0
+        try {
+            scenario.onActivity { activity ->
+                lateinit var view: GoogleSearchPanelView
+                view = GoogleSearchPanelView(
+                    context = activity,
+                    onReturnToKeyboard = {},
+                    initialUrl = "http://localhost:8080/search?q={query}",
+                    onKeyboardVisibilityToggle = { visible ->
+                        visibilityRequests++
+                        view.setKeyboardVisible(visible)
+                    },
+                )
+                panel = view
+                activity.setContentView(view)
+                view.setQuery("search query")
+                view.queryInputForTesting.setSelection(6)
+                view.submitSearch()
+                assertEquals(android.view.View.VISIBLE, view.resultsReturnButtonForTesting.visibility)
+
+                view.queryInputForTesting.performClick()
+
+                assertEquals("The tap should request keyboard restoration", 1, visibilityRequests)
+                assertEquals("search query", view.queryTextForTesting)
+                assertEquals(6, view.queryInputForTesting.selectionStart)
+                assertEquals("Return to typing", view.returnButtonForTesting.contentDescription.toString())
+                assertEquals(android.view.View.GONE, view.resultsReturnButtonForTesting.visibility)
+                assertEquals(android.view.View.GONE, view.webViewForTesting.visibility)
+            }
+        } finally {
+            panel?.let { view -> runCatching { scenario.onActivity { view.destroy() } } }
+            runCatching { scenario.close() }
+        }
+    }
+
+    @Test(timeout = 30_000L)
+    fun pasteButtonInBottomRightInsertsClipboardTextAtSearchCaret() {
+        val scenario = ActivityScenario.launch(GoogleSearchTestHostActivity::class.java)
+        var panel: GoogleSearchPanelView? = null
+        try {
+            scenario.onActivity { activity ->
+                val clipboard = activity.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
+                    as android.content.ClipboardManager
+                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("selected", "copied text"))
+                val view = GoogleSearchPanelView(
+                    context = activity,
+                    onReturnToKeyboard = {},
+                    initialUrl = "http://localhost:8080/search?q={query}",
+                )
+                panel = view
+                activity.setContentView(view)
+                view.setQuery("query here")
+                view.queryInputForTesting.setSelection(6)
+                view.submitSearch()
+
+                val pasteButton = view.resultsPasteButtonForTesting
+                assertEquals(android.view.View.VISIBLE, pasteButton.visibility)
+                val pasteLayout = pasteButton.layoutParams as android.widget.FrameLayout.LayoutParams
+                assertTrue("Paste should be positioned at the results area's bottom-right", pasteLayout.gravity and android.view.Gravity.RIGHT != 0)
+                pasteButton.performClick()
+
+                assertEquals("query copied text here", view.queryTextForTesting)
+                assertEquals("query copied text".length, view.queryInputForTesting.selectionStart)
+                assertTrue("Pasting should return focus to the Search input", view.queryInputForTesting.hasFocus())
+                assertEquals(android.view.View.VISIBLE, view.resultsReturnButtonForTesting.visibility)
+            }
+        } finally {
+            panel?.let { view -> runCatching { scenario.onActivity { view.destroy() } } }
+            runCatching { scenario.close() }
+        }
+    }
+
+    @Test(timeout = 30_000L)
     fun submittingQueryLoadsTheUrlInsideWebViewAndLeavesSearchFieldVisible() {
         val scenario = ActivityScenario.launch(GoogleSearchTestHostActivity::class.java)
         var panel: GoogleSearchPanelView? = null
@@ -186,7 +262,7 @@ class GoogleSearchPanelViewInstrumentedTest {
     }
 
     @Test(timeout = 30_000L)
-    fun searchKeepsKeyboardIconAndFloatingChevronBothRestoreTheKeyboard() {
+    fun searchKeepsTransparentUpArrowAndFloatingChevronBothRestoreTheKeyboard() {
         val scenario = ActivityScenario.launch(GoogleSearchTestHostActivity::class.java)
         var panel: GoogleSearchPanelView? = null
         var visibilityRequests = 0
@@ -206,21 +282,21 @@ class GoogleSearchPanelViewInstrumentedTest {
                 activity.setContentView(view)
                 view.setQuery("show keyboard")
                 view.submitSearch()
-                assertEquals("⌨", view.returnButtonForTesting.text.toString())
+                assertEquals(android.graphics.Color.rgb(220, 53, 69), view.returnButtonForTesting.imageTintList?.defaultColor)
+                assertNull("The restore arrow should have no background", view.returnButtonForTesting.background)
                 assertEquals("Show keyboard", view.returnButtonForTesting.contentDescription.toString())
                 assertEquals(android.view.View.VISIBLE, view.resultsReturnButtonForTesting.visibility)
                 assertEquals(android.view.View.INVISIBLE, view.webViewForTesting.visibility)
                 view.resultsReturnButtonForTesting.performClick()
                 assertEquals(1, visibilityRequests)
-                assertEquals("⌨", view.returnButtonForTesting.text.toString())
+                assertEquals(android.graphics.Color.rgb(220, 53, 69), view.returnButtonForTesting.imageTintList?.defaultColor)
                 assertEquals("Return to typing", view.returnButtonForTesting.contentDescription.toString())
                 assertEquals(android.view.View.GONE, view.webViewForTesting.visibility)
                 assertEquals(android.view.View.GONE, view.resultsReturnButtonForTesting.visibility)
                 view.submitSearch()
-                assertEquals("⌨", view.returnButtonForTesting.text.toString())
                 view.returnButtonForTesting.performClick()
                 assertEquals(2, visibilityRequests)
-                assertEquals("The left keyboard icon must remain a keyboard icon", "⌨", view.returnButtonForTesting.text.toString())
+                assertNull("The up arrow should remain transparent", view.returnButtonForTesting.background)
                 assertEquals("Return to typing", view.returnButtonForTesting.contentDescription.toString())
             }
         } finally {

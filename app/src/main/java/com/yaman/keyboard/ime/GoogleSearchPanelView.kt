@@ -1,5 +1,6 @@
 package com.yaman.keyboard.ime
 
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Color
@@ -59,8 +60,9 @@ internal class GoogleSearchPanelView(
     private val searchWebView: WebView
     private val resultsArea: FrameLayout
     private val infoNote: TextView
-    private val returnButton: TextView
+    private val returnButton: ImageView
     private val resultsReturnButton: TextView
+    private val resultsPasteButton: TextView
     private val searchButton: TextView
     private val voiceSearchButton: FrameLayout
     private val voiceSearchIcon: ImageView
@@ -72,11 +74,12 @@ internal class GoogleSearchPanelView(
     internal val webViewForTesting: WebView get() = searchWebView
     internal val infoNoteForTesting: TextView get() = infoNote
     internal val searchButtonForTesting: TextView get() = searchButton
-    internal val returnButtonForTesting: TextView get() = returnButton
+    internal val returnButtonForTesting: ImageView get() = returnButton
     internal val voiceSearchButtonForTesting: FrameLayout get() = voiceSearchButton
     internal val topBarForTesting: LinearLayout get() = topBarLayout
     internal val resultsAreaForTesting: FrameLayout get() = resultsArea
     internal val resultsReturnButtonForTesting: TextView get() = resultsReturnButton
+    internal val resultsPasteButtonForTesting: TextView get() = resultsPasteButton
 
     private val isArabic: Boolean
         get() {
@@ -116,15 +119,14 @@ internal class GoogleSearchPanelView(
             layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
         }
 
-        returnButton = TextView(context).apply {
-            text = "⌨"
-            textSize = 22f
-            gravity = Gravity.CENTER
+        returnButton = ImageView(context).apply {
+            setImageResource(com.yaman.keyboard.R.drawable.ic_keyboard_restore_up)
+            imageTintList = ColorStateList.valueOf(Color.rgb(220, 53, 69))
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
             contentDescription = if (isArabic) "العودة إلى الكتابة" else "Return to typing"
             isClickable = true
             isFocusable = true
-            setTextColor(Color.rgb(32, 33, 36))
-            background = outlinedBackground()
+            background = null
             setOnClickListener {
                 if (keyboardVisible) onReturnToKeyboard() else onKeyboardVisibilityToggle(true)
             }
@@ -153,6 +155,9 @@ internal class GoogleSearchPanelView(
                     submitSearch()
                     true
                 } else false
+            }
+            setOnClickListener {
+                if (!keyboardVisible) onKeyboardVisibilityToggle(true)
             }
         }
         queryInput.addTextChangedListener(object : android.text.TextWatcher {
@@ -270,6 +275,20 @@ internal class GoogleSearchPanelView(
             visibility = View.GONE
             setOnClickListener { onKeyboardVisibilityToggle(true) }
         }
+        resultsPasteButton = TextView(context).apply {
+            text = if (isArabic) "لصق" else "Paste"
+            textSize = 12f
+            includeFontPadding = false
+            maxLines = 1
+            gravity = Gravity.CENTER
+            contentDescription = if (isArabic) "لصق نص الحافظة في البحث" else "Paste clipboard text into Search"
+            isClickable = true
+            isFocusable = false
+            setTextColor(Color.rgb(32, 33, 36))
+            background = outlinedBackground()
+            visibility = View.GONE
+            setOnClickListener { pasteClipboardText() }
+        }
         resultsArea = FrameLayout(context).apply {
             setBackgroundColor(Color.WHITE)
             addView(searchWebView, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
@@ -277,6 +296,13 @@ internal class GoogleSearchPanelView(
                 resultsReturnButton,
                 FrameLayout.LayoutParams(dp(32), dp(32), Gravity.BOTTOM or Gravity.LEFT).apply {
                     leftMargin = dp(8)
+                    bottomMargin = dp(8)
+                },
+            )
+            addView(
+                resultsPasteButton,
+                FrameLayout.LayoutParams(dp(48), dp(32), Gravity.BOTTOM or Gravity.RIGHT).apply {
+                    rightMargin = dp(8)
                     bottomMargin = dp(8)
                 },
             )
@@ -303,7 +329,6 @@ internal class GoogleSearchPanelView(
     }
 
     private fun updateReturnButtonState() {
-        returnButton.text = "⌨"
         returnButton.contentDescription = if (keyboardVisible) {
             if (isArabic) "العودة إلى الكتابة" else "Return to typing"
         } else {
@@ -311,6 +336,9 @@ internal class GoogleSearchPanelView(
         }
         resultsReturnButton.contentDescription = if (isArabic) "إظهار لوحة المفاتيح" else "Show keyboard"
         resultsReturnButton.visibility = if (!keyboardVisible && hasSubmittedSearch) View.VISIBLE else View.GONE
+        resultsPasteButton.text = if (isArabic) "لصق" else "Paste"
+        resultsPasteButton.contentDescription = if (isArabic) "لصق نص الحافظة في البحث" else "Paste clipboard text into Search"
+        resultsPasteButton.visibility = if (!keyboardVisible && hasSubmittedSearch) View.VISIBLE else View.GONE
     }
 
     fun setKeyboardVisible(visible: Boolean) {
@@ -405,6 +433,19 @@ internal class GoogleSearchPanelView(
             queryInput.setSelection((start + value.length).coerceAtMost(editable.length))
         }
         queryInput.requestFocus()
+    }
+
+    private fun pasteClipboardText() {
+        if (destroyed) return
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
+        val clip = runCatching { clipboard.primaryClip }.getOrNull() ?: return
+        if (clip.itemCount == 0) return
+        val text = runCatching { clip.getItemAt(0).coerceToText(context)?.toString() }
+            .getOrNull()
+            ?.replace(Regex("[\\r\\n]+"), " ")
+            ?.takeIf(String::isNotEmpty)
+            ?: return
+        appendText(text)
     }
 
     fun textBeforeCursor(): String {
