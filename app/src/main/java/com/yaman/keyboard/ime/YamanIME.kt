@@ -129,6 +129,13 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             priority = (Thread.NORM_PRIORITY - 1).coerceAtLeast(Thread.MIN_PRIORITY)
         }
     }
+    private val startupTaskExecutor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "yaman-ime-startup").apply {
+            isDaemon = true
+            priority = (Thread.NORM_PRIORITY - 1).coerceAtLeast(Thread.MIN_PRIORITY)
+        }
+    }
+    private var inputViewRefreshGeneration = 0L
     private var speechRecognizer: SpeechRecognizer? = null
     private var dictationActive = false
     private var spaceSpeechRecognizer: SpeechRecognizer? = null
@@ -277,13 +284,48 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
 
     private fun aiKeyStore(provider: AiAnswerProvider = selectedAiProvider()): AiApiKeyStore = AiApiKeyStore(this, provider)
 
+    private data class AiApiKeySummaries(
+        val selected: List<AiApiKeySummary>,
+        val gemini: List<AiApiKeySummary>,
+        val groq: List<AiApiKeySummary>,
+    )
+
+    private fun loadAiApiKeySummaries(): AiApiKeySummaries {
+        val gemini = runCatching { aiKeyStore(AiAnswerProvider.GEMINI).summaries() }.getOrDefault(emptyList())
+        val groq = runCatching { aiKeyStore(AiAnswerProvider.GROQ).summaries() }.getOrDefault(emptyList())
+        return AiApiKeySummaries(
+            selected = if (selectedAiProvider() == AiAnswerProvider.GROQ) groq else gemini,
+            gemini = gemini,
+            groq = groq,
+        )
+    }
+
+    private fun applyAiApiKeySummaries(summaries: AiApiKeySummaries) {
+        cachedAiApiKeySummaries = summaries.selected
+        cachedGeminiAiApiKeySummaries = summaries.gemini
+        cachedGroqAiApiKeySummaries = summaries.groq
+    }
+
     private fun reloadAiApiKeySummaries() {
-        cachedGeminiAiApiKeySummaries = runCatching { aiKeyStore(AiAnswerProvider.GEMINI).summaries() }.getOrDefault(emptyList())
-        cachedGroqAiApiKeySummaries = runCatching { aiKeyStore(AiAnswerProvider.GROQ).summaries() }.getOrDefault(emptyList())
-        cachedAiApiKeySummaries = if (selectedAiProvider() == AiAnswerProvider.GROQ) {
-            cachedGroqAiApiKeySummaries
-        } else {
-            cachedGeminiAiApiKeySummaries
+        applyAiApiKeySummaries(loadAiApiKeySummaries())
+    }
+
+    private fun scheduleBackgroundStartupWork() {
+        startupTaskExecutor.execute {
+            runCatching {
+                aiKeyStore(AiAnswerProvider.GROQ).importKeysIfEmpty(
+                    rawKeys = groqVoiceApiKeyStore.allKeysForMigration(),
+                    preferredSelectedKey = groqVoiceApiKeyStore.selectedKey(),
+                )
+            }
+            val summaries = loadAiApiKeySummaries()
+            runCatching { CommunitySuggestions.disable(applicationContext) }
+            mainHandler.post {
+                if (imeDestroyed) return@post
+                applyAiApiKeySummaries(summaries)
+                updateAiApiKeySettingsView()
+                if (activePanel == "ai_api_keys") refresh()
+            }
         }
     }
 
@@ -304,7 +346,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         ArabicWordExclusionPolicyProvider.load(this)
         clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
         clipboard.addPrimaryClipChangedListener(clipboardChangedListener)
-        CommunitySuggestions.disable(this)
+        scheduleBackgroundStartupWork()
         localPrefs.registerOnSharedPreferenceChangeListener(backgroundImagePreferenceListener)
         synchronized(YamanSync.identityLock) {
             // Register the listener and load the initial account profile under the same gate. This
@@ -336,13 +378,6 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 localPrefs.edit().putString("recent_translate_targets", targetLanguage).apply()
             }
         }
-        runCatching {
-            aiKeyStore(AiAnswerProvider.GROQ).importKeysIfEmpty(
-                rawKeys = groqVoiceApiKeyStore.allKeysForMigration(),
-                preferredSelectedKey = groqVoiceApiKeyStore.selectedKey(),
-            )
-        }
-        reloadAiApiKeySummaries()
         loadSuggestionEngineInBackground()
         active = WeakReference(this)
     }
@@ -443,6 +478,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
 
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
         super.onStartInputView(info, restarting)
+        val refreshGeneration = ++inputViewRefreshGeneration
         hostSelectionStart = info.initialSelStart
         hostSelectionEnd = info.initialSelEnd
         translationSelectionFocusGuard.clear()
@@ -518,10 +554,34 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         activeEditorIdentity = editorIdentity
         autoCap()
         val sensitiveEditor = isSensitiveInputType(info.inputType)
-        capturePrimaryClip(updateSuggestion = false, inputIsSensitive = sensitiveEditor)
-        clipboardSuggestionState.onKeyboardAppeared(allowSuggestion = !sensitiveEditor)
-        if (clipboardSuggestionState.visibleText == null) clearClipboardSuggestionExpiry()
-        refresh()
+        val showBaseKeyboardImmediately = !permissionRequestInProgress && !dictationActive &&
+            !googleSearchUiActive && activePanel == null && root?.isBaseKeyboardPanel == true
+        if (showBaseKeyboardImmediately) {
+            root?.showKeyboardImmediately(
+                prefs = prefs,
+                layout = if (symbols) KeyboardLayouts.symbolsFor(lang, symbolPage, symbolShifted) else lang.layout,
+                shift = shift,
+                enterLabel = enterLabel(),
+                lang = lang,
+                harakatPopupOpen = harakat,
+            )
+            scheduleFirstShowRefresh(refreshGeneration, editorIdentity, sensitiveEditor)
+        } else {
+            capturePrimaryClip(updateSuggestion = false, inputIsSensitive = sensitiveEditor)
+            clipboardSuggestionState.onKeyboardAppeared(allowSuggestion = !sensitiveEditor)
+            if (clipboardSuggestionState.visibleText == null) clearClipboardSuggestionExpiry()
+            refresh()
+        }
+    }
+
+    private fun scheduleFirstShowRefresh(generation: Long, editorIdentity: String, sensitiveEditor: Boolean) {
+        mainHandler.postDelayed({
+            if (imeDestroyed || generation != inputViewRefreshGeneration || activeEditorIdentity != editorIdentity) return@postDelayed
+            capturePrimaryClip(updateSuggestion = false, inputIsSensitive = sensitiveEditor)
+            clipboardSuggestionState.onKeyboardAppeared(allowSuggestion = !sensitiveEditor)
+            if (clipboardSuggestionState.visibleText == null) clearClipboardSuggestionExpiry()
+            refresh()
+        }, FIRST_SHOW_REFRESH_DELAY_MS)
     }
 
     override fun onUpdateSelection(
@@ -563,6 +623,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
+        inputViewRefreshGeneration++
         cancelSpaceSpeechToText()
         harakat = false
         finishJapaneseHostComposition(currentInputConnection)
@@ -604,6 +665,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
 
     override fun onDestroy() {
         imeDestroyed = true
+        inputViewRefreshGeneration++
         runCatching { localPrefs.unregisterOnSharedPreferenceChangeListener(backgroundImagePreferenceListener) }
         clearClipboardSuggestionExpiry()
         runCatching { clipboard.removePrimaryClipChangedListener(clipboardChangedListener) }
@@ -622,6 +684,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         voiceTranscriptionTask = null
         voiceTranscriptionInFlight = false
         voiceTranscriptionExecutor.shutdownNow()
+        startupTaskExecutor.shutdownNow()
         translationKeyManagerGeneration++
         cancelTranslation()
         translationKeyLookupExecutor.shutdownNow()
@@ -4807,6 +4870,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         private const val TARGET_SEARCH = "search"
         private val AI_WORD_LIMITS = setOf(30, 50, 75, 100, 150)
         private const val TARGET_TRANSLATION = "translation"
+        private const val FIRST_SHOW_REFRESH_DELAY_MS = 16L
         private const val OFFLINE_NOTICE_DURATION_MS = 2_000L
         private const val MAX_LEARNED_WORDS = 1000
         private const val MAX_LEARNED_TRANSITIONS = 10_000

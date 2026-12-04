@@ -208,6 +208,7 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
     private var selectedPanel: String? = null
     private var settingsSubpanel: String? = null
     private var settingsParentSubpanel: String? = null
+    internal val isBaseKeyboardPanel: Boolean get() = selectedPanel == null && !googleSearchMode
     private val settingsScrollPositions = SettingsPanelScrollPositionState()
     private var settingsScrollView: ScrollView? = null
     private var settingsPanelContent: LinearLayout? = null
@@ -387,6 +388,54 @@ private val specialColor get() = colors.special
         }
         addView(translationStatusView, LayoutParams(LayoutParams.MATCH_PARENT, dp(22)))
         addView(body, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        showKeyboard()
+    }
+
+    /** Applies only the state needed to draw the keys; suggestions and panels refresh after the first frame. */
+    internal fun showKeyboardImmediately(
+        prefs: KeyboardPreferences,
+        layout: KeyboardLayout,
+        shift: ShiftState,
+        enterLabel: String,
+        lang: Lang,
+        harakatPopupOpen: Boolean = false,
+    ) {
+        lastPrefs = prefs
+        isArabic = AppLanguageResolver.resolve(
+            prefs.appLanguage,
+            resources.configuration.locales[0]?.language ?: Locale.getDefault().language,
+        ) == "ar"
+        keyboardLayout = layout
+        shiftState = shift
+        enterText = enterLabel
+        spaceText = displayLanguageName(lang)
+        body.layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+        suggestionsNow = emptyList()
+        clipboardSuggestionNow = null
+        listener.onSuggestionsDisplayed(emptyList())
+        suggestions.visibility = GONE
+        toolbar.visibility = VISIBLE
+        translationBar.visibility = GONE
+        translationStatusView.visibility = GONE
+        setBackgroundColor(panelColor)
+        applyKeyboardBackground(prefs.keyboardBackgroundImagePath)
+        keyboard.preferences = prefs
+        keyboard.layout = layout
+        keyboard.harakatPopupVisible = harakatPopupOpen
+        keyboard.shift = shift
+        keyboard.enterLabel = enterLabel
+        keyboard.spaceLabel = displayLanguageName(lang)
+        val nextLanguage = KeyboardLanguagePolicy.nextLanguage(
+            lang.id,
+            prefs.enabledKeyboardLanguages,
+            prefs.availableKeyboardLanguages,
+        )
+        keyboard.nextSpaceLabel = Lang.values().firstOrNull { it.id == nextLanguage }
+            ?.let(::displayLanguageName).orEmpty()
+        keyboard.languageSwitchEnabled = prefs.enabledKeyboardLanguages.size > 1
+        val baseHeight = dp(prefs.keyHeight * layout.rows.size + prefs.keyGap * (layout.rows.size - 1) + 8)
+        body.layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, baseHeight)
+        renderToolbar()
         showKeyboard()
     }
 
