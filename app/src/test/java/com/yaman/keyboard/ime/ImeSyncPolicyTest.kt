@@ -18,7 +18,7 @@ class ImeSyncPolicyTest {
     }
 
     @Test fun privateAndTransientStoresAreNeverSyncTriggers() {
-        listOf("clipboard_history", "keyboard_background_image_path", "translation_api_keys", "translation_api_key", "api_key",
+        listOf("clipboard_history", ClipboardHistoryCapacity.PREFERENCE_KEY, "keyboard_background_image_path", "translation_api_keys", "translation_api_key", "api_key",
             "access_token", "refresh_token", "community_sharing",
             "community_notice_shown", "unknown_preference", "learned_words_fr", "learned_chinese_pinyin").forEach {
             assertFalse("must remain outside sync scope: $it", ImeSyncPolicy.isSyncablePreference(it))

@@ -30,6 +30,7 @@ data class KeyboardPreferences(
     val enterLongPressSpeed: Int = 10,
     val backspaceLongPressSpeed: Int = 10,
     val enterBlankLineCount: Int = KeyLongPressSettings.DEFAULT_BLANK_LINE_COUNT,
+    val clipboardHistoryLimit: Int = ClipboardHistoryCapacity.DEFAULT_LIMIT,
     val keyboardBackgroundImagePath: String = "",
     val keyboardBackgroundColor: Int? = null,
     val keyboardBackgroundImageAllSurfaces: Boolean = false,
@@ -100,6 +101,9 @@ data class KeyboardPreferences(
                 backspaceLongPressSpeed = KeyLongPressSettings.normalizeSpeed(p.getInt(LongPressKeyTarget.BACKSPACE.speedPreferenceKey, 10)),
                 enterBlankLineCount = KeyLongPressSettings.normalizeBlankLineCount(
                     p.getInt(KeyLongPressSettings.BLANK_LINE_INCREMENT_PREFERENCE_KEY, KeyLongPressSettings.DEFAULT_BLANK_LINE_COUNT),
+                ),
+                clipboardHistoryLimit = ClipboardHistoryCapacity.normalize(
+                    p.getInt(ClipboardHistoryCapacity.PREFERENCE_KEY, ClipboardHistoryCapacity.DEFAULT_LIMIT),
                 ),
                 keyboardBackgroundImagePath = p.getString(KEYBOARD_BACKGROUND_IMAGE_PATH, "") ?: "",
                 keyboardBackgroundColor = color(KeyboardAppearancePreferences.KEYBOARD_BACKGROUND_COLOR),
@@ -190,6 +194,10 @@ data class KeyboardPreferences(
                     KeyLongPressSettings.normalizeBlankLineCount(
                         value.toIntOrNull() ?: KeyLongPressSettings.DEFAULT_BLANK_LINE_COUNT,
                     ),
+                )
+                ClipboardHistoryCapacity.PREFERENCE_KEY -> e.putInt(
+                    key,
+                    ClipboardHistoryCapacity.normalize(value.toIntOrNull() ?: ClipboardHistoryCapacity.DEFAULT_LIMIT),
                 )
                 "default_language" -> {
                     val available = KeyboardLanguageAvailability.availableLanguageIds()

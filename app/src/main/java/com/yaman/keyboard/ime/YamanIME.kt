@@ -1,6 +1,7 @@
 package com.yaman.keyboard.ime
 
 import android.Manifest
+import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
@@ -186,6 +187,8 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         handlePrimaryClipboardChanged()
     }
     private val clips = mutableListOf<ClipEntry>()
+    private val clipboardDeleteUndoState = ClipboardDeleteUndoState()
+    private var clipboardDeleteUndoExpiry: Runnable? = null
     private val recentEmojis = mutableListOf<String>()
     private val quranHistory = mutableListOf<String>()
     private val learnedWordsByLanguage = Lang.values().associateWith { linkedMapOf<String, Int>() }.toMutableMap()
@@ -651,6 +654,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         if (keyCode == KeyEvent.KEYCODE_BACK && activePanel == "clip") {
+            if (root?.dismissClipboardDeleteConfirmation() == true) return true
             activePanel = clipboardReturnPanel
             clipboardReturnPanel = null
             refresh()
@@ -668,6 +672,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         inputViewRefreshGeneration++
         runCatching { localPrefs.unregisterOnSharedPreferenceChangeListener(backgroundImagePreferenceListener) }
         clearClipboardSuggestionExpiry()
+        clearClipboardDeleteUndoExpiry()
         runCatching { clipboard.removePrimaryClipChangedListener(clipboardChangedListener) }
         YamanSync.onRestoreApplied(null)
         cancelSpaceSpeechToText()
@@ -1876,6 +1881,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                         clipboardReturnPanel = if (googleSearchUiActive && activePanel == "google") "google" else activePanel
                         activePanel = "clip"
                         savePrimaryClip()
+                        scheduleClipboardDeleteUndoExpiry()
                     }
                 } else if (value != "ai") {
                     clipboardReturnPanel = null
@@ -2163,6 +2169,10 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                         appearanceEditor.apply()
                     }
                     KeyboardPreferences.set(this, key, v)
+                    if (key == ClipboardHistoryCapacity.PREFERENCE_KEY) {
+                        trimClipboardHistoryToCapacity()
+                        saveClips()
+                    }
                     if (ImeSyncPolicy.isSyncablePreference(key)) notifySyncDataChanged(key)
                     if (key == "seven_suggestions" && v == "true") suggestionToolbarDismissed = false
                     if (key == "default_language") {
@@ -2299,6 +2309,10 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 saveClips(); activePanel = "clip"
             }
             "clip_delete" -> { clipAt(value.toIntOrNull())?.let { clips.remove(it) }; saveClips(); activePanel = "clip" }
+            "clip_delete_all" -> root?.showClipboardDeleteConfirmation()
+            "clip_delete_all_confirmed" -> beginClipboardDelete()
+            "clip_undo_delete" -> undoClipboardDelete()
+            "clip_delete_now" -> permanentlyDeleteClipboardSnapshot()
             "quran_insert" -> {
                 if (!isSensitiveInput()) {
                     val verse = runCatching { QuranCatalog.load(this).verse(value) }.getOrNull()
@@ -2462,6 +2476,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     )
 
     private fun refresh() {
+        if (clipboardDeleteUndoState.expireIfNeeded(System.currentTimeMillis())) clearClipboardDeleteUndoPersistence()
         val v = root ?: return
         val current = prefs
         if (lang.id !in current.availableKeyboardLanguages) {
@@ -2503,7 +2518,9 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             voiceTranscriptionStatus = voiceSettingsStatus,
             clipboardSuggestion = clipboardSuggestionState.visibleText?.takeUnless(exclusionPolicy::containsBlockedWord),
             hasActiveInputText = hasInputText,
-            clipboardReturnPanel = clipboardReturnPanel)
+            clipboardReturnPanel = clipboardReturnPanel,
+            clipboardUndoPending = clipboardDeleteUndoState.isPending,
+            clipboardUndoRemainingMillis = clipboardDeleteUndoState.remainingMillis(System.currentTimeMillis()))
         v.setGoogleSearchMode(googleSearchUiActive)
         v.setPanel(activePanel)
         v.setExpandedSuggestionMode(
@@ -4473,11 +4490,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 if (clips.lastOrNull()?.text == text) return@forEach
                 clips.add(ClipEntry(text))
                 historyChanged = true
-                while (clips.size > 100) {
-                    val removeAt = clips.indexOfFirst { !it.pinned }
-                    if (removeAt < 0) break
-                    clips.removeAt(removeAt)
-                }
+                trimClipboardHistoryToCapacity()
             }
             if (historyChanged) saveClips()
 
@@ -4513,9 +4526,127 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     }
 
     private fun saveClips() {
+        localPrefs.edit().putString("clipboard_history", serializeClipboardEntries(clips)).apply()
+    }
+
+    private fun trimClipboardHistoryToCapacity() {
+        ClipboardHistoryCapacity.trimToLimit(clips, prefs.clipboardHistoryLimit) { it.pinned }
+    }
+
+    private fun serializeClipboardEntries(entries: List<ClipEntry>): String {
         val array = JSONArray()
-        clips.forEach { array.put(JSONObject().put("text", it.text).put("pin", it.pinned).put("time", it.time)) }
-        localPrefs.edit().putString("clipboard_history", array.toString()).apply()
+        entries.forEach { array.put(JSONObject().put("text", it.text).put("pin", it.pinned).put("time", it.time)) }
+        return array.toString()
+    }
+
+    private fun parseClipboardEntries(serialized: String?): List<ClipEntry> = runCatching {
+        val array = JSONArray(serialized ?: "[]")
+        (0 until array.length()).map { index ->
+            val item = array.getJSONObject(index)
+            ClipEntry(item.optString("text"), item.optBoolean("pin"), item.optLong("time"))
+        }
+    }.getOrDefault(emptyList())
+
+    private fun mergeClipboardEntries(entries: List<ClipEntry>) {
+        val currentByText = clips.associateBy { it.text }
+        entries.forEach { entry ->
+            val current = currentByText[entry.text]
+            if (current == null) {
+                clips += entry
+            } else if (entry.pinned) {
+                current.pinned = true
+            }
+        }
+    }
+
+    private fun beginClipboardDelete() {
+        if (clips.isEmpty()) return
+        val pendingEntries = clipboardDeleteUndoState.snapshotJson?.let(::parseClipboardEntries).orEmpty()
+        val snapshotEntries = (pendingEntries + clips).distinctBy { it.text }
+        clipboardDeleteUndoState.begin(serializeClipboardEntries(snapshotEntries), System.currentTimeMillis())
+        saveClipboardDeleteUndoPersistence()
+        clips.clear()
+        saveClips()
+        lastClipboardFingerprint = null
+        clipboardSuggestionState.onClipboardUnavailable()
+        clearClipboardSuggestionExpiry()
+        clearPrimaryClipboard()
+        activePanel = "clip"
+        scheduleClipboardDeleteUndoExpiry()
+        refresh()
+    }
+
+    private fun undoClipboardDelete() {
+        val snapshot = clipboardDeleteUndoState.restore(System.currentTimeMillis())
+        clearClipboardDeleteUndoPersistence()
+        if (snapshot != null) {
+            mergeClipboardEntries(parseClipboardEntries(snapshot))
+            trimClipboardHistoryToCapacity()
+            saveClips()
+        }
+        scheduleClipboardDeleteUndoExpiry()
+        refresh()
+    }
+
+    private fun permanentlyDeleteClipboardSnapshot() {
+        clipboardDeleteUndoState.clear()
+        clearClipboardDeleteUndoPersistence()
+        scheduleClipboardDeleteUndoExpiry()
+        refresh()
+    }
+
+    private fun clearPrimaryClipboard() {
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                clipboard.clearPrimaryClip()
+            } else {
+                clipboard.setPrimaryClip(ClipData.newPlainText("", ""))
+            }
+        }
+    }
+
+    private fun saveClipboardDeleteUndoPersistence() {
+        val snapshot = clipboardDeleteUndoState.snapshotJson ?: return clearClipboardDeleteUndoPersistence()
+        localPrefs.edit()
+            .putString(CLIPBOARD_DELETE_UNDO_SNAPSHOT_KEY, snapshot)
+            .putLong(CLIPBOARD_DELETE_UNDO_EXPIRES_AT_KEY, clipboardDeleteUndoState.expiresAtMillis)
+            .apply()
+    }
+
+    private fun clearClipboardDeleteUndoPersistence() {
+        localPrefs.edit()
+            .remove(CLIPBOARD_DELETE_UNDO_SNAPSHOT_KEY)
+            .remove(CLIPBOARD_DELETE_UNDO_EXPIRES_AT_KEY)
+            .apply()
+    }
+
+    private fun clearClipboardDeleteUndoExpiry() {
+        clipboardDeleteUndoExpiry?.let(mainHandler::removeCallbacks)
+        clipboardDeleteUndoExpiry = null
+    }
+
+    private fun scheduleClipboardDeleteUndoExpiry() {
+        clearClipboardDeleteUndoExpiry()
+        if (!clipboardDeleteUndoState.isPending) return
+        val now = System.currentTimeMillis()
+        val remaining = clipboardDeleteUndoState.remainingMillis(now)
+        if (remaining <= 0L) {
+            if (clipboardDeleteUndoState.expireIfNeeded(now)) clearClipboardDeleteUndoPersistence()
+            if (activePanel == "clip" && !imeDestroyed) refresh()
+            return
+        }
+        val delay = if (activePanel == "clip") minOf(remaining, 1_000L) else remaining
+        val expiry = Runnable {
+            clipboardDeleteUndoExpiry = null
+            if (clipboardDeleteUndoState.expireIfNeeded(System.currentTimeMillis())) {
+                clearClipboardDeleteUndoPersistence()
+            }
+            if (imeDestroyed) return@Runnable
+            if (activePanel == "clip") refresh()
+            if (clipboardDeleteUndoState.isPending) scheduleClipboardDeleteUndoExpiry()
+        }
+        clipboardDeleteUndoExpiry = expiry
+        mainHandler.postDelayed(expiry, delay.coerceAtLeast(1L))
     }
 
     private fun loadLocalData() {
@@ -4523,12 +4654,16 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             runCatching { localPrefs.getStringSet("suppressed_suggestions", emptySet()).orEmpty() }
                 .getOrDefault(emptySet()),
         )
-        runCatching {
-            val a = JSONArray(localPrefs.getString("clipboard_history", "[]"))
-            for (i in 0 until a.length()) {
-                val o = a.getJSONObject(i)
-                clips += ClipEntry(o.optString("text"), o.optBoolean("pin"), o.optLong("time"))
-            }
+        clips.addAll(parseClipboardEntries(localPrefs.getString("clipboard_history", "[]")))
+        val loadedClipboardCount = clips.size
+        trimClipboardHistoryToCapacity()
+        if (clips.size != loadedClipboardCount) saveClips()
+        val undoSnapshot = localPrefs.getString(CLIPBOARD_DELETE_UNDO_SNAPSHOT_KEY, null)
+        val undoExpiresAt = localPrefs.getLong(CLIPBOARD_DELETE_UNDO_EXPIRES_AT_KEY, 0L)
+        if (clipboardDeleteUndoState.restorePersisted(undoSnapshot, undoExpiresAt, System.currentTimeMillis())) {
+            scheduleClipboardDeleteUndoExpiry()
+        } else {
+            clearClipboardDeleteUndoPersistence()
         }
         runCatching {
             val a = JSONArray(localPrefs.getString("recent_emojis", "[]"))
@@ -4873,6 +5008,8 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         private const val TARGET_TRANSLATION = "translation"
         private const val FIRST_SHOW_REFRESH_DELAY_MS = 16L
         private const val OFFLINE_NOTICE_DURATION_MS = 2_000L
+        private const val CLIPBOARD_DELETE_UNDO_SNAPSHOT_KEY = "clipboard_delete_undo_snapshot"
+        private const val CLIPBOARD_DELETE_UNDO_EXPIRES_AT_KEY = "clipboard_delete_undo_expires_at"
         private const val MAX_LEARNED_WORDS = 1000
         private const val MAX_LEARNED_TRANSITIONS = 10_000
         private const val MAX_LEARNED_EMOJI_CONTEXTS = 400

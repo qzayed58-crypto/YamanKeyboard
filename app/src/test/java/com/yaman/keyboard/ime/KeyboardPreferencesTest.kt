@@ -12,6 +12,7 @@ class KeyboardPreferencesTest {
         assertEquals(6, defaults.keyGap)
         assertEquals(17, defaults.fontSize)
         assertEquals(300, defaults.fontWeight)
+        assertEquals(ClipboardHistoryCapacity.DEFAULT_LIMIT, defaults.clipboardHistoryLimit)
         assertTrue(defaults.sevenSuggestions)
         assertEquals(listOf(Lang.EN.id, Lang.AR.id), defaults.enabledKeyboardLanguages)
         assertEquals("system", defaults.appLanguage)

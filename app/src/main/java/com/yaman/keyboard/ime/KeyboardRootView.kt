@@ -244,6 +244,11 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
     private var clipboardPanelContent: LinearLayout? = null
     private var renderedClipboardRows: List<Pair<String, Boolean>>? = null
     private var renderedExpandedClipIndex: Int? = null
+    private var renderedClipboardUndoPending: Boolean? = null
+    private var renderedClipboardUndoSecondsRemaining: Long = -1L
+    private var clipboardUndoPending = false
+    private var clipboardUndoRemainingMillis = 0L
+    private var clipboardDeleteConfirmationOverlay: FrameLayout? = null
     private var googleClipboardBody: LinearLayout? = null
     private var currentTarget = "en"
     private var lastPrefs = KeyboardPreferences()
@@ -604,6 +609,8 @@ private val specialColor get() = colors.special
         chineseSuggestionsHasMore: Boolean = false,
         hasActiveInputText: Boolean = false,
         clipboardReturnPanel: String? = null,
+        clipboardUndoPending: Boolean = false,
+        clipboardUndoRemainingMillis: Long = 0L,
     ) {
         lastPrefs = prefs
         isArabic = AppLanguageResolver.resolve(
@@ -620,6 +627,8 @@ private val specialColor get() = colors.special
         clipboardSuggestionNow = clipboardSuggestion
         lastClipRows = clipItems
         this.clipboardReturnPanel = clipboardReturnPanel
+        this.clipboardUndoPending = clipboardUndoPending
+        this.clipboardUndoRemainingMillis = clipboardUndoRemainingMillis.coerceAtLeast(0L)
         lastRecents = recentItems
         quranHistory = quranHistoryItems.take(QuranSearch.HISTORY_LIMIT)
         translationDraft = draft
@@ -810,6 +819,7 @@ private val specialColor get() = colors.special
 
     fun setPanel(panel: String?) {
         if (panel == selectedPanel) return
+        if (panel != "clip") dismissClipboardDeleteConfirmation()
         if (panel != "translation_keys" && !translationKeyEntryMode) {
             translationKeyEntryMode = false
             translationKeyEntryPopup?.dismiss()
@@ -1832,12 +1842,18 @@ private val specialColor get() = colors.special
     private fun updateClipboardPanelContent(force: Boolean = false) {
         val content = clipboardPanelContent ?: return
         val scroll = clipboardPanelScroll ?: return
-        if (!force && renderedClipboardRows == lastClipRows && renderedExpandedClipIndex == expandedClipIndex) return
+        val undoSecondsRemaining = (clipboardUndoRemainingMillis + 999L) / 1000L
+        if (!force && renderedClipboardRows == lastClipRows && renderedExpandedClipIndex == expandedClipIndex &&
+            renderedClipboardUndoPending == clipboardUndoPending &&
+            renderedClipboardUndoSecondsRemaining == undoSecondsRemaining
+        ) return
         val previousScrollY = scroll.scrollY
         content.removeAllViews()
         clipboardPanel(content)
         renderedClipboardRows = lastClipRows.toList()
         renderedExpandedClipIndex = expandedClipIndex
+        renderedClipboardUndoPending = clipboardUndoPending
+        renderedClipboardUndoSecondsRemaining = undoSecondsRemaining
         scroll.post {
             val maxScrollY = (content.height - scroll.height).coerceAtLeast(0)
             scroll.scrollTo(0, previousScrollY.coerceAtMost(maxScrollY))
@@ -2565,6 +2581,17 @@ private val specialColor get() = colors.special
         panel.addView(lettersSectionCard(), LayoutParams(LayoutParams.MATCH_PARENT, dp(74)).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) })
         panel.addView(
             settingCard(SettingCard("properties", "⌨", label("خصائص", "Properties"), label("تخصيص الضغط المطوّل على الأزرار", "Customize key long-press actions"))),
+            LayoutParams(LayoutParams.MATCH_PARENT, dp(82)).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) },
+        )
+
+        panel.addView(settingsSectionHeading(label("الحافظة", "Clipboard")), LayoutParams(LayoutParams.MATCH_PARENT, dp(34)))
+        panel.addView(
+            settingCard(SettingCard(
+                ClipboardHistoryCapacity.PREFERENCE_KEY,
+                "▤",
+                label("مساحة الحافظة", "Clipboard capacity"),
+                clipboardCapacityLabel(lastPrefs.clipboardHistoryLimit),
+            )),
             LayoutParams(LayoutParams.MATCH_PARENT, dp(82)).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) },
         )
 
@@ -3700,6 +3727,7 @@ private val specialColor get() = colors.special
     private fun settingHeading(key: String): String = when (key) {
         "default_language" -> label("اللغة الافتراضية", "Default language")
         "app_language" -> label("لغة التطبيق", "App language")
+        ClipboardHistoryCapacity.PREFERENCE_KEY -> label("مساحة الحافظة", "Clipboard capacity")
         "font_size" -> label("حجم الأحرف", "Letter size")
         "font_weight" -> label("سمك الأحرف", "Letter weight")
         "key_gap" -> label("تباعد المفاتيح", "Key spacing")
@@ -3708,6 +3736,12 @@ private val specialColor get() = colors.special
     }
 
     private fun settingOptions(key: String): List<Pair<String, String>> = when (key) {
+        ClipboardHistoryCapacity.PREFERENCE_KEY -> listOf(
+            "10" to label("10 عناصر", "10 items"),
+            "100" to label("100 عنصر", "100 items"),
+            "1000" to label("1000 عنصر", "1000 items"),
+            ClipboardHistoryCapacity.UNLIMITED.toString() to label("بلا حدود", "Unlimited"),
+        )
         "default_language" -> lastPrefs.enabledKeyboardLanguages.mapNotNull { id ->
             Lang.values().firstOrNull { it.id == id }?.let { it.id to displayLanguageName(it) }
         }
@@ -3731,6 +3765,7 @@ private val specialColor get() = colors.special
     }
 
     private fun settingCurrent(key: String): String = when (key) {
+        ClipboardHistoryCapacity.PREFERENCE_KEY -> lastPrefs.clipboardHistoryLimit.toString()
         "default_language" -> lastPrefs.defaultLanguage
         "app_language" -> lastPrefs.appLanguage
         "font_size" -> lastPrefs.fontSize.toString()
@@ -3738,6 +3773,12 @@ private val specialColor get() = colors.special
         "key_gap" -> lastPrefs.keyGap.toString()
         "theme" -> lastPrefs.theme
         else -> ""
+    }
+
+    private fun clipboardCapacityLabel(limit: Int): String = if (limit == ClipboardHistoryCapacity.UNLIMITED) {
+        label("بلا حدود", "Unlimited")
+    } else {
+        label("$limit عناصر", "$limit items")
     }
 
     private fun sizeLabel(size: Int) = when (size) {
@@ -4249,9 +4290,83 @@ private val specialColor get() = colors.special
         body.addView(content, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
     }
 
+    internal fun showClipboardDeleteConfirmation() {
+        if (selectedPanel != "clip") return
+        dismissClipboardDeleteConfirmation()
+        val overlay = FrameLayout(context).apply {
+            setBackgroundColor(withAlpha(Color.BLACK, 112))
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { }
+        }
+        val dialog = LinearLayout(context).apply {
+            orientation = VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(18), dp(16), dp(18), dp(16))
+            background = rounded(panelColor, 16)
+            elevation = dp(8).toFloat()
+        }
+        dialog.addView(TextView(context).apply {
+            text = label("هل تريد حذف جميع العناصر؟", "Delete all clipboard items?")
+            textSize = 17f
+            gravity = Gravity.CENTER
+            setTextColor(textColor)
+        }, LayoutParams(LayoutParams.MATCH_PARENT, dp(48)))
+        val buttons = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+        }
+        buttons.addView(actionButton(label("تراجع", "Cancel"), Color.rgb(43, 145, 75), Color.WHITE) {
+            dismissClipboardDeleteConfirmation()
+        }, LayoutParams(0, dp(42), 1f).apply { setMargins(dp(2), dp(4), dp(4), 0) })
+        buttons.addView(actionButton(label("نعم", "Yes"), Color.rgb(202, 49, 55), Color.WHITE) {
+            dismissClipboardDeleteConfirmation()
+            listener.onUiAction("clip_delete_all_confirmed")
+        }, LayoutParams(0, dp(42), 1f).apply { setMargins(dp(4), dp(4), dp(2), 0) })
+        dialog.addView(buttons, LayoutParams(LayoutParams.MATCH_PARENT, dp(48)))
+        overlay.addView(dialog, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER).apply {
+            setMargins(dp(28), 0, dp(28), 0)
+        })
+        body.addView(overlay, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        clipboardDeleteConfirmationOverlay = overlay
+    }
+
+    internal fun dismissClipboardDeleteConfirmation(): Boolean {
+        val overlay = clipboardDeleteConfirmationOverlay ?: return false
+        (overlay.parent as? ViewGroup)?.removeView(overlay)
+        clipboardDeleteConfirmationOverlay = null
+        return true
+    }
+
     private fun clipboardPanel(panel: LinearLayout) {
+        val headerActions = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+        }
+        headerActions.addView(actionButton(label("حذف الكل", "Delete all"), Color.rgb(202, 49, 55), Color.WHITE) {
+            listener.onUiAction("clip_delete_all")
+        }, LayoutParams(0, dp(42), 1f).apply { setMargins(dp(2), dp(2), dp(4), dp(6)) })
+        headerActions.addView(actionButton(label("بحث  ⌕", "Search  ⌕"), specialColor, textColor) {
+            listener.onUiAction("tool", "google")
+        }, LayoutParams(0, dp(42), 1f).apply { setMargins(dp(4), dp(2), dp(2), dp(6)) })
+        panel.addView(headerActions, LayoutParams(LayoutParams.MATCH_PARENT, dp(50)))
+
         if (lastClipRows.isEmpty()) {
-            panel.addView(title(label("تُحفظ النصوص المنسوخة تلقائيًا عندما يسمح Android. الصور والمحتوى غير النصي لا يظهران هنا.", "Copied text is saved automatically when Android allows it. Images and non-text items are not shown here.")), LayoutParams(LayoutParams.MATCH_PARENT, dp(72)))
+            val emptyText = if (clipboardUndoPending) {
+                label(
+                    "يمكنك التراجع خلال ساعة. إذا ضغطت «حذف الآن» أو انتهت المهلة، فسيُحذف المحتوى ولن تتمكن من استعادته نهائيًا.",
+                    "You can undo this deletion for one hour. If you choose Delete now or the time runs out, the items will be deleted permanently and cannot be restored.",
+                )
+            } else {
+                label("تُحفظ النصوص المنسوخة تلقائيًا عندما يسمح Android. الصور والمحتوى غير النصي لا يظهران هنا.", "Copied text is saved automatically when Android allows it. Images and non-text items are not shown here.")
+            }
+            panel.addView(TextView(context).apply {
+                text = emptyText
+                textSize = if (clipboardUndoPending) 14f else 13f
+                gravity = Gravity.CENTER
+                setTextColor(if (clipboardUndoPending) textColor else mutedColor)
+            }, LayoutParams(LayoutParams.MATCH_PARENT, dp(if (clipboardUndoPending) 124 else 72)))
+            if (clipboardUndoPending) addClipboardUndoActions(panel)
             return
         }
         lastClipRows.forEachIndexed { index, (text, pinned) ->
@@ -4287,6 +4402,34 @@ private val specialColor get() = colors.special
             }
             panel.addView(card, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { setMargins(0, 0, 0, dp(5)) })
         }
+        if (clipboardUndoPending) {
+            panel.addView(TextView(context).apply {
+                text = label(
+                    "يمكنك التراجع خلال ساعة. إذا ضغطت «حذف الآن» أو انتهت المهلة، فسيُحذف المحتوى ولن تتمكن من استعادته نهائيًا.",
+                    "You can undo this deletion for one hour. If you choose Delete now or the time runs out, the items will be deleted permanently and cannot be restored.",
+                )
+                textSize = 14f
+                gravity = Gravity.CENTER
+                setTextColor(textColor)
+            }, LayoutParams(LayoutParams.MATCH_PARENT, dp(92)))
+            addClipboardUndoActions(panel)
+        }
+    }
+
+    private fun addClipboardUndoActions(panel: LinearLayout) {
+        val seconds = ((clipboardUndoRemainingMillis + 999L) / 1000L).coerceAtLeast(0L)
+        val countdown = String.format(Locale.ROOT, "%02d:%02d", seconds / 60L, seconds % 60L)
+        val actions = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+        }
+        actions.addView(actionButton(label("حذف الآن", "Delete now"), Color.rgb(202, 49, 55), Color.WHITE) {
+            listener.onUiAction("clip_delete_now")
+        }, LayoutParams(0, dp(42), 1f).apply { setMargins(dp(2), dp(2), dp(4), dp(4)) })
+        actions.addView(actionButton(label("تراجع  $countdown", "Undo  $countdown"), Color.rgb(43, 145, 75), Color.WHITE) {
+            listener.onUiAction("clip_undo_delete")
+        }, LayoutParams(0, dp(42), 1f).apply { setMargins(dp(4), dp(2), dp(2), dp(4)) })
+        panel.addView(actions, LayoutParams(LayoutParams.MATCH_PARENT, dp(48)))
     }
 
     /** Category tabs remain fixed while only the reference-style emoji content scrolls. */
