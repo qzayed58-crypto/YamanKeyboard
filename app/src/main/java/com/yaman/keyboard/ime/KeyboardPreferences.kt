@@ -13,6 +13,7 @@ data class KeyboardPreferences(
     val fontWeight: Int = 300,
     val theme: String = "",
     val quranDisplayStyle: String = QuranDisplayStyles.DEFAULT_STYLE,
+    val quranTextStyle: String = QuranTextStyles.DEFAULT_STYLE,
     val defaultLanguage: String = "en",
     val enabledKeyboardLanguages: List<String> = listOf(Lang.EN.id, Lang.AR.id),
     val availableKeyboardLanguages: List<String> = Lang.builtInLanguageIds,
@@ -72,6 +73,7 @@ data class KeyboardPreferences(
                 fontWeight = p.getInt("font_weight", 300).coerceIn(300, 700),
                 theme = p.getString("theme", "") ?: "",
                 quranDisplayStyle = QuranDisplayStyles.normalize(p.getString(QuranDisplayStyles.PREFERENCE_KEY, null)),
+                quranTextStyle = QuranTextStyles.normalize(p.getString(QuranTextStyles.PREFERENCE_KEY, null)),
                 defaultLanguage = KeyboardLanguagePolicy.normalizeDefault(
                     storedDefaultLanguage, enabledKeyboardLanguages, availableKeyboardLanguages,
                 ),
@@ -219,6 +221,7 @@ data class KeyboardPreferences(
                     e.putString("default_language", normalizedDefault)
                 }
                 QuranDisplayStyles.PREFERENCE_KEY -> e.putString(key, QuranDisplayStyles.normalize(value))
+                QuranTextStyles.PREFERENCE_KEY -> e.putString(key, QuranTextStyles.normalize(value))
                 "theme", "app_language" -> e.putString(key, value)
                 KEYBOARD_BACKGROUND_IMAGE_PATH -> {
                     e.putString(key, value)

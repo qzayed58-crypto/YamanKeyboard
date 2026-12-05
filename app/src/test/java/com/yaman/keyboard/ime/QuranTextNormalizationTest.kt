@@ -24,6 +24,12 @@ class QuranTextNormalizationTest {
         assertEquals(allahumma, QuranTextNormalization.normalizeDivineName(allahumma))
     }
 
+    @Test fun preservesRequestedAllahAndAllahummaInSimpleOrthography() {
+        val text = "اللَّهُ اللهم"
+
+        assertEquals(text, QuranTextNormalization.normalizeDivineName(text))
+    }
+
     @Test fun preservesEachQuranicHaaVowelAndRemovesOnlyHaaShadda() {
         val input = listOf('\u064F', '\u064E', '\u0650').joinToString(" ") { vowel ->
             "\u0671\u0644\u0644\u0651\u064E\u0647${vowel}\u0651"

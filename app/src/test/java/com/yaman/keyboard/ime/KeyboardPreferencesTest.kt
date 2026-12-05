@@ -13,6 +13,7 @@ class KeyboardPreferencesTest {
         assertEquals(17, defaults.fontSize)
         assertEquals(300, defaults.fontWeight)
         assertEquals(QuranDisplayStyles.CREAM, defaults.quranDisplayStyle)
+        assertEquals(QuranTextStyles.UTHMANI, defaults.quranTextStyle)
         assertEquals(ClipboardHistoryCapacity.DEFAULT_LIMIT, defaults.clipboardHistoryLimit)
         assertTrue(defaults.sevenSuggestions)
         assertEquals(listOf(Lang.EN.id, Lang.AR.id), defaults.enabledKeyboardLanguages)
@@ -83,5 +84,9 @@ class KeyboardPreferencesTest {
         KeyboardAppearancePreferences.colorKeys.forEach { key ->
             assertFalse("$key must remain on this device", ImeSyncPolicy.isSyncablePreference(key))
         }
+    }
+
+    @Test fun quranTextStylePreferenceIsDeviceLocal() {
+        assertFalse(ImeSyncPolicy.isSyncablePreference(QuranTextStyles.PREFERENCE_KEY))
     }
 }

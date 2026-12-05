@@ -5,11 +5,12 @@ import android.util.Xml
 import org.xmlpull.v1.XmlPullParser
 import java.util.Locale
 
-/** Quran text is read from the Tanzil Uthmani XML; only divine-name spelling is normalized for use. */
+/** Uthmani text remains authoritative for search and insertion; Simple text is display-only. */
 data class QuranSurah(
     val number: Int,
     val name: String,
     val verseCount: Int,
+    val displayName: String = name,
 )
 
 data class QuranVerse(
@@ -17,6 +18,7 @@ data class QuranVerse(
     val surahName: String,
     val ayahNumber: Int,
     val text: String,
+    val displayText: String = text,
 ) {
     val referenceKey: String get() = "$surahNumber:$ayahNumber"
     val insertionText: String get() = "{ $text } 【$surahName/الآية«$ayahNumber»】"
@@ -43,6 +45,7 @@ class QuranCatalog private constructor(
         }
 
         private fun parse(context: Context): QuranCatalog {
+            val simpleDisplayText = parseSimpleDisplayText(context)
             val parser = Xml.newPullParser()
             parser.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, false)
             val surahs = mutableListOf<QuranSurah>()
@@ -58,7 +61,9 @@ class QuranCatalog private constructor(
                                 currentSurahNumber = parser.getAttributeValue(null, "index")?.toIntOrNull() ?: 0
                                 currentSurahName = parser.getAttributeValue(null, "name").orEmpty()
                                 if (currentSurahNumber > 0 && currentSurahName.isNotBlank()) {
-                                    surahs += QuranSurah(currentSurahNumber, currentSurahName, 0)
+                                    val displayName = simpleDisplayText.surahNames[currentSurahNumber]
+                                        ?: error("Missing Simple Tanzil surah $currentSurahNumber")
+                                    surahs += QuranSurah(currentSurahNumber, currentSurahName, 0, displayName)
                                 }
                             }
                             "aya" -> {
@@ -67,7 +72,16 @@ class QuranCatalog private constructor(
                                     parser.getAttributeValue(null, "text").orEmpty(),
                                 )
                                 if (currentSurahNumber > 0 && ayahNumber > 0 && text.isNotBlank()) {
-                                    verses += QuranVerse(currentSurahNumber, currentSurahName, ayahNumber, text)
+                                    val referenceKey = "$currentSurahNumber:$ayahNumber"
+                                    val displayText = simpleDisplayText.verses[referenceKey]
+                                        ?: error("Missing Simple Tanzil verse $referenceKey")
+                                    verses += QuranVerse(
+                                        currentSurahNumber,
+                                        currentSurahName,
+                                        ayahNumber,
+                                        text,
+                                        QuranTextNormalization.normalizeDivineName(displayText),
+                                    )
                                 }
                             }
                         }
@@ -78,7 +92,54 @@ class QuranCatalog private constructor(
             val counts = verses.groupingBy { it.surahNumber }.eachCount()
             val completedSurahs = surahs.map { it.copy(verseCount = counts[it.number] ?: 0) }
             require(completedSurahs.size == 114 && verses.size == 6236) { "Unexpected Tanzil Quran asset" }
+            require(verses.mapTo(mutableSetOf()) { it.referenceKey } == simpleDisplayText.verses.keys) {
+                "Tanzil Uthmani and Simple verse references do not match"
+            }
             return QuranCatalog(completedSurahs, verses)
+        }
+
+        private data class SimpleDisplayText(
+            val surahNames: Map<Int, String>,
+            val verses: Map<String, String>,
+        )
+
+        private fun parseSimpleDisplayText(context: Context): SimpleDisplayText {
+            val parser = Xml.newPullParser()
+            parser.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, false)
+            val surahNames = mutableMapOf<Int, String>()
+            val verses = mutableMapOf<String, String>()
+            var currentSurahNumber = 0
+            context.assets.open("tanzil_quran_simple.xml").use { input ->
+                parser.setInput(input, "UTF-8")
+                while (parser.eventType != XmlPullParser.END_DOCUMENT) {
+                    if (parser.eventType == XmlPullParser.START_TAG) {
+                        when (parser.name) {
+                            "sura" -> {
+                                currentSurahNumber = parser.getAttributeValue(null, "index")?.toIntOrNull() ?: 0
+                                val name = parser.getAttributeValue(null, "name").orEmpty()
+                                if (currentSurahNumber > 0 && name.isNotBlank()) {
+                                    require(surahNames.put(currentSurahNumber, name) == null) {
+                                        "Duplicate Simple Tanzil surah $currentSurahNumber"
+                                    }
+                                }
+                            }
+                            "aya" -> {
+                                val ayahNumber = parser.getAttributeValue(null, "index")?.toIntOrNull() ?: 0
+                                val text = parser.getAttributeValue(null, "text").orEmpty()
+                                if (currentSurahNumber > 0 && ayahNumber > 0 && text.isNotBlank()) {
+                                    val referenceKey = "$currentSurahNumber:$ayahNumber"
+                                    require(verses.put(referenceKey, text) == null) {
+                                        "Duplicate Simple Tanzil verse $referenceKey"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    parser.next()
+                }
+            }
+            require(surahNames.size == 114 && verses.size == 6236) { "Unexpected Tanzil Simple Quran asset" }
+            return SimpleDisplayText(surahNames, verses)
         }
     }
 }

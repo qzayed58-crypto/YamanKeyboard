@@ -63,6 +63,17 @@ class QuranSearchTest {
         assertEquals("{ الحمد لله رب العالمين } 【الفاتحة/الآية«1»】", verse.insertionText)
     }
 
+    @Test fun orthographicDisplayDoesNotChangeSearchOrInsertedSourceText() {
+        val uthmaniText = "ٱلسَّمَٰوَٰتِ"
+        val simpleText = "السَّمَاوَاتِ"
+        val verse = QuranVerse(2, "البقرة", 29, uthmaniText, simpleText)
+
+        assertEquals(simpleText, verse.displayText)
+        assertEquals(uthmaniText, verse.text)
+        assertEquals("{ $uthmaniText } 【البقرة/الآية«29»】", verse.insertionText)
+        assertEquals(QuranSearch.normalizeArabic(uthmaniText), verse.searchableText)
+    }
+
     @Test fun historyMovesDuplicatesToFrontAndKeepsOnlyTwenty() {
         val old = (1..20).map { "$it:1" }
         val moved = QuranSearch.addToHistory(old, "3:9")

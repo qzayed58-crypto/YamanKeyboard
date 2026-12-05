@@ -2433,7 +2433,8 @@ private val specialColor get() = colors.special
     }
 
     private fun quranSurahHeading(surah: QuranSurah, style: QuranDisplayStyle): View = FrameLayout(context).apply {
-        val title = label("سورة ${surah.name}", "Surah ${surah.name}")
+        val surahName = if (QuranTextStyles.isSimple(lastPrefs.quranTextStyle)) surah.displayName else surah.name
+        val title = label("سورة $surahName", "Surah $surahName")
         contentDescription = title
         addView(ImageView(context).apply {
             scaleType = ImageView.ScaleType.FIT_CENTER
@@ -2481,7 +2482,7 @@ private val specialColor get() = colors.special
         setOnClickListener { listener.onUiAction("quran_insert", verse.referenceKey) }
 
         addView(TextView(context).apply {
-            text = verse.text
+            text = if (QuranTextStyles.isSimple(lastPrefs.quranTextStyle)) verse.displayText else verse.text
             textSize = 19f
             typeface = quranTextTypeface
             gravity = Gravity.CENTER
@@ -2543,7 +2544,8 @@ private val specialColor get() = colors.special
         }
         catalog.surahs.forEach { surah ->
             val option = TextView(context).apply {
-                text = "${surah.number}. ${surah.name}"
+                val surahName = if (QuranTextStyles.isSimple(lastPrefs.quranTextStyle)) surah.displayName else surah.name
+                text = "${surah.number}. $surahName"
                 textSize = 15f
                 gravity = Gravity.RIGHT or Gravity.CENTER_VERTICAL
                 layoutDirection = View.LAYOUT_DIRECTION_RTL
@@ -2692,6 +2694,7 @@ private val specialColor get() = colors.special
             "appearance_color_palette" -> { appearanceColorPalettePanel(panel); return }
             "appearance_background_palette" -> { appearanceColorPalettePanel(panel); return }
             QuranDisplayStyles.PREFERENCE_KEY -> { quranDisplayStylesPanel(panel); return }
+            QuranTextStyles.PREFERENCE_KEY -> { quranTextStylesPanel(panel); return }
             null -> Unit
             else -> { settingsChoices(panel, settingsSubpanel!!); return }
         }
@@ -2734,6 +2737,16 @@ private val specialColor get() = colors.special
         )
 
         panel.addView(settingsSectionHeading(label("القرآن الكريم", "Qur'an")), LayoutParams(LayoutParams.MATCH_PARENT, dp(34)))
+        panel.addView(
+            settingCard(SettingCard(
+                QuranTextStyles.PREFERENCE_KEY,
+                "ا",
+                label("طريقة كتابة القرآن", "Qur'an script"),
+                if (QuranTextStyles.isSimple(lastPrefs.quranTextStyle)) label("الرسم الإملائي الحديث", "Modern spelling")
+                else label("الرسم العثماني", "Uthmani script"),
+            )),
+            LayoutParams(LayoutParams.MATCH_PARENT, dp(82)).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) },
+        )
         panel.addView(
             settingCard(SettingCard(
                 QuranDisplayStyles.PREFERENCE_KEY,
@@ -2850,6 +2863,85 @@ private val specialColor get() = colors.special
             if (pair.size == 1) row.addView(View(context), LayoutParams(0, dp(146), 1f))
             panel.addView(row, LayoutParams(LayoutParams.MATCH_PARENT, dp(154)))
         }
+    }
+
+    private fun quranTextStylesPanel(panel: LinearLayout) {
+        settingsSubpanelHeader(panel, label("طريقة كتابة القرآن", "Qur'an script")) {
+            settingsSubpanel = null
+            settingsParentSubpanel = null
+            renderBody()
+        }
+        panel.addView(title(label(
+            "الرسم العثماني هو الافتراضي، كما في الإصدار المنشور 0.1.171. يمكنك اختيار الرسم الإملائي الحديث بدلًا منه.",
+            "Uthmani is the default, matching published version 0.1.171. You can switch to modern spelling instead.",
+        )).apply {
+            textSize = 12f
+            gravity = Gravity.CENTER
+            setTextColor(mutedColor)
+            setPadding(dp(8), dp(4), dp(8), dp(8))
+        }, LayoutParams(LayoutParams.MATCH_PARENT, dp(58)))
+
+        val row = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+        }
+        listOf(QuranTextStyles.UTHMANI, QuranTextStyles.SIMPLE).forEach { textStyle ->
+            val selected = textStyle == QuranTextStyles.normalize(lastPrefs.quranTextStyle)
+            val isSimple = textStyle == QuranTextStyles.SIMPLE
+            val optionName = if (isSimple) label("الرسم الإملائي الحديث", "Modern spelling")
+                else label("الرسم العثماني", "Uthmani script")
+            val previewText = if (isSimple) "السَّمَاوَاتِ" else "ٱلسَّمَٰوَٰتِ"
+            val supportingText = if (isSimple) label("إملائي حديث", "Modern")
+                else label("الحالي · 0.1.171", "Current · 0.1.171")
+            val tile = LinearLayout(context).apply {
+                orientation = VERTICAL
+                gravity = Gravity.CENTER
+                setPadding(dp(8), dp(8), dp(8), dp(8))
+                background = roundedStroke(
+                    keyColor,
+                    14,
+                    if (selected) accent else withAlpha(textColor, 26),
+                    dp(if (selected) 3 else 1),
+                )
+                isClickable = true
+                isFocusable = true
+                contentDescription = optionName
+                setOnClickListener {
+                    if (!selected) {
+                        settingsSubpanel = null
+                        settingsParentSubpanel = null
+                        listener.onUiAction("setting", "${QuranTextStyles.PREFERENCE_KEY}|$textStyle")
+                    }
+                }
+            }
+            tile.addView(TextView(context).apply {
+                text = previewText
+                textSize = 24f
+                typeface = quranTextTypeface
+                gravity = Gravity.CENTER
+                textAlignment = View.TEXT_ALIGNMENT_CENTER
+                layoutDirection = View.LAYOUT_DIRECTION_RTL
+                setTextColor(textColor)
+            }, LayoutParams(LayoutParams.MATCH_PARENT, dp(48)))
+            tile.addView(title(optionName + if (selected) "  ✓" else "").apply {
+                textSize = 12f
+                typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
+                setTextColor(if (selected) accent else textColor)
+                maxLines = 2
+                ellipsize = android.text.TextUtils.TruncateAt.END
+            }, LayoutParams(LayoutParams.MATCH_PARENT, dp(38)))
+            tile.addView(title(supportingText).apply {
+                textSize = 11f
+                gravity = Gravity.CENTER
+                setTextColor(mutedColor)
+                maxLines = 1
+            }, LayoutParams(LayoutParams.MATCH_PARENT, dp(24)))
+            row.addView(tile, LayoutParams(0, dp(128), 1f).apply {
+                setMargins(dp(4), dp(4), dp(4), dp(4))
+            })
+        }
+        panel.addView(row, LayoutParams(LayoutParams.MATCH_PARENT, dp(136)))
     }
 
     private fun quranStylePreview(style: QuranDisplayStyle): View = LinearLayout(context).apply {
