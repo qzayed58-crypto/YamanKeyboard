@@ -51,7 +51,7 @@ class KeyLongPressSettingsTest {
         assertEquals(listOf(1000L, 2000L, 3000L), batchTimesWhileHeld(3000L))
     }
 
-    @Test fun optionalUndoUsesOneSecondDelayAndOneRestorationPerSecond() {
+    @Test fun optionalUndoWaitsOneSecondThenRestoresAboutTenCharactersPerSecond() {
         assertFalse(KeyboardPreferences.undoDeletedTextOnLongPress(LongPressKeyTarget.SPACE, KeyboardPreferences()))
         assertFalse(KeyboardPreferences.undoDeletedTextOnLongPress(LongPressKeyTarget.ENTER, KeyboardPreferences()))
         assertTrue(KeyboardPreferences.undoDeletedTextOnLongPress(
@@ -66,9 +66,14 @@ class KeyLongPressSettingsTest {
         assertEquals(1000L, KeyLongPressSettings.longPressStartDelayMs(
             LongPressKeyTarget.ENTER, KeyLongPressAction.INSERT_BLANK_LINES, undoDeletedTextEnabled = true,
         ))
-        assertEquals(1000L, KeyLongPressSettings.repeatIntervalMs(
+        val repeatIntervalMs = KeyLongPressSettings.repeatIntervalMs(
             LongPressKeyTarget.SPACE, KeyLongPressAction.NONE, 10, undoDeletedTextEnabled = true,
-        ))
+        )
+        assertEquals(100L, repeatIntervalMs)
+        val restorationTimes = generateSequence(1000L) { it + checkNotNull(repeatIntervalMs) }
+            .takeWhile { it <= 1200L }
+            .toList()
+        assertEquals(listOf(1000L, 1100L, 1200L), restorationTimes)
         assertEquals(60_000L, KeyLongPressSettings.UNDO_HISTORY_RETENTION_MS)
         assertNull(LongPressKeyTarget.BACKSPACE.undoPreferenceKey)
     }

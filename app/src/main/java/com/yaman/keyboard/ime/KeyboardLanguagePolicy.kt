@@ -73,6 +73,32 @@ object KeyboardLanguagePolicy {
         return selected[(if (currentIndex < 0) 0 else currentIndex + 1) % selected.size]
     }
 
+    /** Cycle backward in the user's enabled order; the first language wraps to the last. */
+    fun previousLanguage(
+        currentLanguage: String,
+        enabled: List<String>,
+        availableIds: List<String> = Lang.builtInLanguageIds,
+    ): String {
+        val fallback = currentLanguage.takeIf { it in availableIds } ?: availableIds.firstOrNull() ?: Lang.EN.id
+        val selected = normalizeEnabled(enabled, fallback, availableIds)
+        if (selected.size <= 1) return selected.firstOrNull() ?: fallback
+        val currentIndex = selected.indexOf(currentLanguage)
+        return selected[if (currentIndex < 0) selected.lastIndex else (currentIndex - 1 + selected.size) % selected.size]
+    }
+
+    /** A rightward swipe advances; a leftward swipe goes back, wrapping at either end. */
+    fun languageForSpaceSwipe(
+        distancePx: Float,
+        thresholdPx: Float,
+        currentLanguage: String,
+        enabled: List<String>,
+        availableIds: List<String> = Lang.builtInLanguageIds,
+    ): String? {
+        if (!shouldSwitchOnSpaceSwipe(distancePx, thresholdPx, enabled.size > 1)) return null
+        return if (distancePx > 0f) nextLanguage(currentLanguage, enabled, availableIds)
+        else previousLanguage(currentLanguage, enabled, availableIds)
+    }
+
     fun shouldSwitchOnSpaceSwipe(distancePx: Float, thresholdPx: Float, enabled: Boolean): Boolean =
         enabled && abs(distancePx) >= thresholdPx.coerceAtLeast(0f)
 }

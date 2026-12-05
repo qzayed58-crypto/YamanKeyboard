@@ -1299,6 +1299,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         clearDeletedTextUndoHistory()
         suggestionAttemptSuppression.resetAttempt()
         when {
+            root?.translationKeyInputFocused == true -> finishJapaneseTranslationComposition()
             activePanel == "translate" && root?.translationInputFocused == true -> finishJapaneseTranslationComposition()
             googleSearchUiActive || activePanel == "ai" -> Unit
             else -> finishJapaneseHostComposition(currentInputConnection)

@@ -143,7 +143,19 @@ class KeyboardLanguagePolicyTest {
         assertEquals("en", KeyboardLanguagePolicy.nextLanguage("ar", enabled, available))
         assertEquals("fr", KeyboardLanguagePolicy.nextLanguage("en", enabled, available))
         assertEquals("ar", KeyboardLanguagePolicy.nextLanguage("fr", enabled, available))
+        assertEquals("fr", KeyboardLanguagePolicy.previousLanguage("ar", enabled, available))
+        assertEquals("ar", KeyboardLanguagePolicy.previousLanguage("en", enabled, available))
+        assertEquals("en", KeyboardLanguagePolicy.previousLanguage("fr", enabled, available))
         assertEquals("ar", KeyboardLanguagePolicy.nextLanguage("en", listOf("ar"), available))
+    }
+
+    @Test fun spaceSwipeDirectionSelectsNextOnRightAndPreviousOnLeft() {
+        val enabled = listOf("ar", "en", "zh", "id")
+        assertEquals("en", KeyboardLanguagePolicy.languageForSpaceSwipe(45f, 40f, "ar", enabled, available))
+        assertEquals("id", KeyboardLanguagePolicy.languageForSpaceSwipe(-45f, 40f, "ar", enabled, available))
+        assertEquals("ar", KeyboardLanguagePolicy.languageForSpaceSwipe(45f, 40f, "id", enabled, available))
+        assertNull(KeyboardLanguagePolicy.languageForSpaceSwipe(39f, 40f, "ar", enabled, available))
+        assertNull(KeyboardLanguagePolicy.languageForSpaceSwipe(80f, 40f, "ar", listOf("ar"), available))
     }
 
     @Test fun spaceSwipeSwitchesAtEitherDirectionPastTheThreshold() {

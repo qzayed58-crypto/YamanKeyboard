@@ -430,7 +430,14 @@ private val specialColor get() = colors.special
             prefs.enabledKeyboardLanguages,
             prefs.availableKeyboardLanguages,
         )
+        val previousLanguage = KeyboardLanguagePolicy.previousLanguage(
+            lang.id,
+            prefs.enabledKeyboardLanguages,
+            prefs.availableKeyboardLanguages,
+        )
         keyboard.nextSpaceLabel = Lang.values().firstOrNull { it.id == nextLanguage }
+            ?.let(::displayLanguageName).orEmpty()
+        keyboard.previousSpaceLabel = Lang.values().firstOrNull { it.id == previousLanguage }
             ?.let(::displayLanguageName).orEmpty()
         keyboard.languageSwitchEnabled = prefs.enabledKeyboardLanguages.size > 1
         val baseHeight = dp(prefs.keyHeight * layout.rows.size + prefs.keyGap * (layout.rows.size - 1) + 8)
@@ -669,7 +676,9 @@ private val specialColor get() = colors.special
         keyboard.enterLabel = enterLabel
         keyboard.spaceLabel = displayLanguageName(lang)
         val nextKeyboardLanguage = KeyboardLanguagePolicy.nextLanguage(lang.id, prefs.enabledKeyboardLanguages, prefs.availableKeyboardLanguages)
+        val previousKeyboardLanguage = KeyboardLanguagePolicy.previousLanguage(lang.id, prefs.enabledKeyboardLanguages, prefs.availableKeyboardLanguages)
         keyboard.nextSpaceLabel = Lang.values().firstOrNull { it.id == nextKeyboardLanguage }?.let(::displayLanguageName).orEmpty()
+        keyboard.previousSpaceLabel = Lang.values().firstOrNull { it.id == previousKeyboardLanguage }?.let(::displayLanguageName).orEmpty()
         keyboard.languageSwitchEnabled = prefs.enabledKeyboardLanguages.size > 1
         updateTranslationBar()
         renderToolbar()

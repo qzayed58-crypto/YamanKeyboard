@@ -253,12 +253,6 @@ jobs:
           if-no-files-found: ignore
           retention-days: 3
 
-      - uses: actions/upload-artifact@v4
-        continue-on-error: true
-        with:
-          name: yaman-keyboard-debug
-          path: app/build/outputs/apk/debug/*.apk
-
       - name: Verify release is newer than the published APK
         if: env.HAS_SIGNING_SECRETS == 'true' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
         env:
@@ -345,7 +339,7 @@ jobs:
           fi
 
       - uses: actions/upload-artifact@v4
-        if: env.HAS_SIGNING_SECRETS == 'true' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+        if: env.HAS_SIGNING_SECRETS == 'true' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && github.event.inputs.publish_release == 'true'
         continue-on-error: true
         with:
           name: yaman-keyboard-release

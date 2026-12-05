@@ -61,6 +61,8 @@ class KeyboardView(context: android.content.Context) : View(context) {
         set(v) { field = v; invalidate() }
     var nextSpaceLabel: String = ""
         set(v) { field = v; invalidate() }
+    var previousSpaceLabel: String = ""
+        set(v) { field = v; invalidate() }
     var languageSwitchEnabled: Boolean = true
     var harakatPopupVisible: Boolean = false
         set(v) { field = v; invalidate() }
@@ -105,6 +107,7 @@ class KeyboardView(context: android.content.Context) : View(context) {
     private var pressedHarakatIndex: Int? = null
     private var spaceStartX: Float? = null
     private var spaceSwitched = false
+    private var spaceSwipeTargetLabel: String? = null
 
     private val h = Handler(Looper.getMainLooper())
     private val keyPaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -114,7 +117,11 @@ class KeyboardView(context: android.content.Context) : View(context) {
     private val keyH get() = dp(preferences.keyHeight.toFloat())
     private val pad get() = dp(4f)
     private val gap get() = dp(preferences.keyGap.toFloat())
-    private val popupItemW get() = dp(if (languagePopupIds.isNotEmpty()) 64f else 44f)
+    private val popupItemW: Float
+        get() = if (languagePopupIds.isNotEmpty()) {
+            minOf(dp(72f), ((width - dp(16f)) / languagePopupIds.size.coerceAtLeast(1)).coerceAtLeast(dp(24f)))
+        } else dp(44f)
+    private val popupItemH get() = if (languagePopupIds.isNotEmpty()) minOf(keyH, dp(44f)) else keyH
 
     private fun displayCase(text: String): String = uppercaseForLanguage(text, Lang.fromId(layout.id))
 
@@ -126,16 +133,15 @@ class KeyboardView(context: android.content.Context) : View(context) {
     }
 
     private fun showEnabledLanguagesPopup(keyRect: RectF) {
-        val languages = preferences.enabledKeyboardLanguages.mapNotNull { id ->
-            Lang.values().firstOrNull { it.id == id }
-        }
+        val systemLanguage = resources.configuration.locales[0]?.language ?: java.util.Locale.getDefault().language
+        val languages = enabledLanguagePopupItems(preferences.enabledKeyboardLanguages, systemLanguage)
         if (languages.size < 2) return
         languagePopupIds = languages.map { it.id }
-        popupItems = languages.map { it.displayName }
+        popupItems = languages.map { it.label }
         popupIndex = languages.indexOfFirst { it.id == layout.id }.coerceAtLeast(0)
         val total = popupItems.size * popupItemW
-        popupLeft = (keyRect.centerX() - total / 2).coerceIn(0f, (width - total).coerceAtLeast(0f))
-        popupTop = (keyRect.top - keyH - dp(6f)).coerceAtLeast(0f)
+        popupLeft = (keyRect.centerX() - total / 2 - dp(8f)).coerceIn(0f, (width - total).coerceAtLeast(0f))
+        popupTop = (keyRect.top - popupItemH - dp(6f)).coerceAtLeast(0f)
     }
 
     private val longPress = Runnable {
@@ -246,7 +252,9 @@ class KeyboardView(context: android.content.Context) : View(context) {
             else -> k.label
         }
         KeyAction.Enter -> enterLabel
-        KeyAction.Space -> if (spaceSwitched && languageSwitchEnabled) "‹ $nextSpaceLabel ›" else "‹ $spaceLabel ›"
+        KeyAction.Space -> if (spaceSwitched && languageSwitchEnabled) {
+            "‹ ${spaceSwipeTargetLabel ?: nextSpaceLabel} ›"
+        } else "‹ $spaceLabel ›"
         KeyAction.Shift -> if (shift == ShiftState.CAPS) "⇪" else "⇧"
         else -> k.label
     }
@@ -330,18 +338,35 @@ class KeyboardView(context: android.content.Context) : View(context) {
 
         if (popupItems.isNotEmpty()) {
             val total = popupItems.size * popupItemW
-            keyPaint.color = colors.special
-            canvas.drawRoundRect(popupLeft, popupTop, popupLeft + total, popupTop + keyH, radius, radius, keyPaint)
+            val languagePopup = languagePopupIds.isNotEmpty()
+            val itemHeight = if (languagePopup) popupItemH else keyH
+            if (!languagePopup) {
+                keyPaint.color = colors.special
+                canvas.drawRoundRect(popupLeft, popupTop, popupLeft + total, popupTop + itemHeight, radius, radius, keyPaint)
+            }
             popupItems.forEachIndexed { i, s ->
                 val l = popupLeft + i * popupItemW
-                if (i == popupIndex) {
+                if (languagePopup) {
+                    keyPaint.color = if (i == popupIndex) colors.accent else colors.special
+                    val inset = dp(1.5f)
+                    canvas.drawRoundRect(
+                        l + inset, popupTop + inset, l + popupItemW - inset, popupTop + itemHeight - inset,
+                        dp(7f), dp(7f), keyPaint,
+                    )
+                } else if (i == popupIndex) {
                     keyPaint.color = colors.accent
-                    canvas.drawRoundRect(l + 2, popupTop + 2, l + popupItemW - 2, popupTop + keyH - 2, radius, radius, keyPaint)
+                    canvas.drawRoundRect(l + 2, popupTop + 2, l + popupItemW - 2, popupTop + itemHeight - 2, radius, radius, keyPaint)
                 }
                 textPaint.color = colors.text
-                textPaint.textSize = dp(preferences.fontSize.toFloat())
+                val preferredSize = if (languagePopup) dp((preferences.fontSize * 0.62f).coerceIn(10f, 13f))
+                    else dp(preferences.fontSize.toFloat())
+                textPaint.textSize = if (languagePopup) fittedKeyboardLabelTextSize(
+                    preferredSize,
+                    textPaint.apply { textSize = preferredSize }.measureText(s),
+                    (popupItemW - dp(8f)).coerceAtLeast(dp(4f)),
+                ) else preferredSize
                 val fm = textPaint.fontMetrics
-                canvas.drawText(s, l + popupItemW / 2, popupTop + keyH / 2 - (fm.ascent + fm.descent) / 2, textPaint)
+                canvas.drawText(s, l + popupItemW / 2, popupTop + itemHeight / 2 - (fm.ascent + fm.descent) / 2, textPaint)
             }
         }
 
@@ -557,7 +582,7 @@ class KeyboardView(context: android.content.Context) : View(context) {
         activeLongPressAction = null; activeLongPressBehavior = null
         activeLongPressUndo = false
         harakatTouchActive = false; dismissingHarakatTouch = false; pressedHarakatIndex = null
-        spaceStartX = null; spaceSwitched = false
+        spaceStartX = null; spaceSwitched = false; spaceSwipeTargetLabel = null
         invalidate()
     }
 
@@ -606,6 +631,7 @@ class KeyboardView(context: android.content.Context) : View(context) {
                     }
                 } else if (kr.key.action == KeyAction.Space) {
                     spaceStartX = e.x
+                    spaceSwipeTargetLabel = null
                 }
                 if (longPressTarget != null || kr.key.popup.isNotEmpty() || isLetterKey(kr.key)) {
                     val delay = if (longPressTarget != null && longPressAction != null) {
@@ -632,15 +658,19 @@ class KeyboardView(context: android.content.Context) : View(context) {
                     popupIndex = ((e.x - popupLeft) / popupItemW).toInt().coerceIn(0, popupItems.size - 1)
                     invalidate()
                 } else if (spaceStartX != null) {
-                    val changed = KeyboardLanguagePolicy.shouldSwitchOnSpaceSwipe(e.x - spaceStartX!!, dp(40f), languageSwitchEnabled)
+                    val distance = e.x - spaceStartX!!
+                    val changed = KeyboardLanguagePolicy.shouldSwitchOnSpaceSwipe(distance, dp(40f), languageSwitchEnabled)
                     if (changed != spaceSwitched) {
                         spaceSwitched = changed
                         if (changed) {
                             h.removeCallbacks(longPress)
                             finishActiveLongPress(cancelled = true)
                         }
-                        invalidate()
                     }
+                    spaceSwipeTargetLabel = if (changed) {
+                        if (distance > 0f) nextSpaceLabel else previousSpaceLabel
+                    } else null
+                    invalidate()
                 } else if (pressed?.key?.action != KeyAction.Backspace && pressed != null && hit(e.x, e.y) !== pressed) {
                     cancelPress()
                 }
@@ -672,14 +702,20 @@ class KeyboardView(context: android.content.Context) : View(context) {
                     return true
                 }
                 val p = pressed
-                val switchLanguage = spaceStartX != null &&
-                    KeyboardLanguagePolicy.shouldSwitchOnSpaceSwipe(e.x - spaceStartX!!, dp(40f), languageSwitchEnabled)
+                val swipeDistance = spaceStartX?.let { e.x - it }
+                val swipedLanguageId = swipeDistance?.let { distance ->
+                    KeyboardLanguagePolicy.languageForSpaceSwipe(
+                        distance, dp(40f), layout.id,
+                        preferences.enabledKeyboardLanguages, preferences.availableKeyboardLanguages,
+                    )
+                }
+                val switchLanguage = swipedLanguageId != null
                 if (popupItems.isNotEmpty()) {
                     val languageId = languagePopupIds.getOrNull(popupIndex)
                     if (languageId != null) listener?.onLanguageSelected(languageId)
                     else listener?.onKey(KeyAction.Text(popupItems[popupIndex]))
                 }
-                else if (switchLanguage) listener?.onKey(KeyAction.SwitchLanguage)
+                else if (swipedLanguageId != null) listener?.onLanguageSelected(swipedLanguageId)
                 else if (
                     p?.key?.action == KeyAction.Backspace &&
                     !repeating &&
