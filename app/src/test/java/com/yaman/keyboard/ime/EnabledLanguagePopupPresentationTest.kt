@@ -8,6 +8,7 @@ class EnabledLanguagePopupPresentationTest {
         assertEquals(
             listOf(
                 EnabledLanguagePopupItem("ar", "العربية"),
+                EnabledLanguagePopupItem("fr", "الفرنسية"),
                 EnabledLanguagePopupItem("zh", "الصينية"),
             ),
             enabledLanguagePopupItems(listOf("ar", "fr", "zh"), "ar-SA"),
