@@ -3,6 +3,7 @@ package com.yaman.keyboard.sync
 import android.content.Context
 import androidx.work.*
 import com.yaman.keyboard.ime.ArabicWordExclusionPolicyProvider
+import com.yaman.keyboard.ime.QuranDisplayStyles
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -13,7 +14,7 @@ import java.util.concurrent.TimeUnit
 /** Allowlist only. Clipboard, credentials, tokens and translation API keys are deliberately excluded. */
 internal object SyncPayloadPolicy {
     const val VERSION = 1
-    val settingKeys = setOf("key_height", "key_gap", "font_size", "font_weight", "theme", "default_language",
+    val settingKeys = setOf("key_height", "key_gap", "font_size", "font_weight", "theme", QuranDisplayStyles.PREFERENCE_KEY, "default_language",
         "enabled_keyboard_languages", "app_language", "learn_words", "seven_suggestions", "toolbar_order",
         "long_press_space_action", "long_press_enter_action", "long_press_backspace_action",
         "long_press_space_speed", "long_press_enter_speed", "long_press_backspace_speed",

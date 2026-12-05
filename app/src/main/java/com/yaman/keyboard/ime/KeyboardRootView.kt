@@ -69,6 +69,8 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
         get() = selectedPanel == "translate"
     val translationKeyInputFocused: Boolean
         get() = translationApiKeyInputFocused
+    val clipboardSearchInputFocused: Boolean
+        get() = clipboardSearchActive
     internal val translationApiKeyInputForTesting: EditText? get() = translationApiKeyInput
     internal val translationKeysPageForTesting: View? get() = translationKeysPage
     internal val translationApiKeyDoneButtonForTesting: View? get() = translationApiKeyDoneButton
@@ -172,6 +174,7 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
         listener = object : KeyboardView.Listener {
             override fun onKey(action: KeyAction) {
                 if (letterShortcutEditorOpen) handleLetterShortcutEditorKey(action)
+                else if (clipboardSearchActive) handleClipboardSearchKey(action)
                 else if (quranSearchFocused) handleQuranSearchKey(action)
                 else this@KeyboardRootView.listener.onKey(action)
             }
@@ -220,6 +223,10 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
     private var quranHistoryMode = false
     private var quranSearchFocused = false
     private var quranSearchInput: EditText? = null
+    private var clipboardSearchActive = false
+    private var clipboardSearchFocused = false
+    private var clipboardSearchQuery = ""
+    private var clipboardSearchInput: EditText? = null
     private var quranHistoryButton: FrameLayout? = null
     private var quranHistoryIcon: ImageView? = null
     private var quranResults: LinearLayout? = null
@@ -242,10 +249,13 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
     private var clipboardReturnPanel: String? = null
     private var clipboardPanelScroll: ScrollView? = null
     private var clipboardPanelContent: LinearLayout? = null
+    private var clipboardRowsContainer: LinearLayout? = null
     private var renderedClipboardRows: List<Pair<String, Boolean>>? = null
     private var renderedExpandedClipIndex: Int? = null
     private var renderedClipboardUndoPending: Boolean? = null
     private var renderedClipboardUndoSecondsRemaining: Long = -1L
+    private var renderedClipboardSearchActive: Boolean? = null
+    private var renderedClipboardSearchQuery: String? = null
     private var clipboardUndoPending = false
     private var clipboardUndoRemainingMillis = 0L
     private var clipboardDeleteConfirmationOverlay: FrameLayout? = null
@@ -852,6 +862,16 @@ private val specialColor get() = colors.special
         } else if (selectedPanel != "quran") {
             quranHistoryMode = false
         }
+        if (panel != "clip") {
+            clipboardSearchActive = false
+            clipboardSearchFocused = false
+            clipboardSearchQuery = ""
+            clipboardSearchInput = null
+        } else if (selectedPanel != "clip") {
+            clipboardSearchActive = false
+            clipboardSearchFocused = false
+            clipboardSearchQuery = ""
+        }
         val enteringTranslation = panel == "translate" && selectedPanel != "translate"
         selectedPanel = panel
         if (panel == "translate") {
@@ -1110,6 +1130,33 @@ private val specialColor get() = colors.special
 
     fun appendGoogleSearchText(text: String) {
         googleSearchPanel?.appendText(text)
+    }
+
+    fun clipboardSearchTextBeforeCursor(): String? {
+        val input = clipboardSearchInput ?: return null
+        val text = input.text.toString()
+        val cursor = input.selectionStart.coerceIn(0, text.length)
+        return text.substring(0, cursor)
+    }
+
+    fun applyClipboardSearchSuggestion(suggestion: String) {
+        val input = clipboardSearchInput ?: return
+        input.setText(suggestion)
+        input.setSelection(suggestion.length)
+        input.requestFocus()
+        clipboardSearchFocused = true
+    }
+
+    fun replaceClipboardSearchPinyinTone(base: String, tone: String): Boolean {
+        val input = clipboardSearchInput ?: return false
+        val editable = input.text
+        val start = input.selectionStart.coerceIn(0, editable.length)
+        val end = input.selectionEnd.coerceIn(0, editable.length)
+        val replaceStart = if (start == end && start >= base.length &&
+            editable.substring(start - base.length, start).equals(base, ignoreCase = true)
+        ) start - base.length else minOf(start, end)
+        editable.replace(replaceStart, maxOf(end, start), tone)
+        return true
     }
 
     fun googleSearchTextBeforeCursor(): String? = googleSearchPanel?.textBeforeCursor()
@@ -1427,12 +1474,13 @@ private val specialColor get() = colors.special
 
     private fun renderSuggestions() {
         val aiMode = !googleSearchMode && selectedPanel == "ai"
+        val clipboardSearchMode = selectedPanel == "clip" && clipboardSearchActive
         val translationClipboardOverlay = selectedPanel == "clip" && clipboardReturnPanel == "translate"
         val profanityReminderActive = suggestionsNow.firstOrNull() == SharedSuggestionPolicy.REMINDER_PHRASE
         val showClipboardSuggestion = !profanityReminderActive && !googleSearchMode && !aiMode &&
             selectedPanel == null && keyboardLayout.id != Lang.ZH.id && !clipboardSuggestionNow.isNullOrBlank()
         val hasSearchSuggestions = suggestionsNow.any { it.isNotBlank() }
-        suggestions.visibility = if (googleSearchMode) {
+        suggestions.visibility = if (clipboardSearchMode) View.VISIBLE else if (googleSearchMode) {
             if (hasSearchSuggestions) View.VISIBLE else View.GONE
         } else if (profanityReminderActive) View.GONE else if (aiMode) View.VISIBLE else if ((suggestionsNow.isEmpty() && !showClipboardSuggestion) || (keyboardLayout.id !in SUGGESTION_LAYOUT_IDS && !showClipboardSuggestion) ||
             (selectedPanel != null && selectedPanel != "translate" && !translationClipboardOverlay)
@@ -1448,6 +1496,7 @@ private val specialColor get() = colors.special
         val translationSuggestionsActive = !googleSearchMode &&
             ((selectedPanel == "translate" && translationFieldFocused) || translationClipboardOverlay)
         val suggestionCount = when {
+            clipboardSearchMode -> ClipboardSearchPolicy.SUGGESTION_LIMIT
             googleSearchMode -> minOf(GoogleSearchSuggestionsPolicy.TOP_ROW_COUNT, suggestionsNow.count { it.isNotBlank() })
             aiMode -> 4
             translationSuggestionsActive || lastPrefs.sevenSuggestions || !hasActiveInputText -> 4
@@ -1456,6 +1505,11 @@ private val specialColor get() = colors.special
         suggestions.layoutDirection = if (arabicSuggestions || lastPrefs.sevenSuggestions) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_INHERIT
         suggestions.setBackgroundColor(suggestionRowSurfaceColor())
         val compactSuggestions = when {
+            clipboardSearchMode -> topSuggestionCandidates(
+                ClipboardSearchPolicy.suggestions(suggestionsNow),
+                sevenSuggestions = true,
+                visibleSlots = ClipboardSearchPolicy.SUGGESTION_LIMIT,
+            )
             googleSearchMode -> topSuggestionCandidates(suggestionsNow, sevenSuggestions = true, visibleSlots = suggestionCount)
             translationSuggestionsActive -> translationSuggestionCandidates(suggestionsNow)
             else -> topSuggestionCandidates(
@@ -1497,7 +1551,8 @@ private val specialColor get() = colors.special
             v.ellipsize = android.text.TextUtils.TruncateAt.END
             v.setOnClickListener {
                 if (word.isNotEmpty()) {
-                    if (isClipboardSuggestion) listener.onUiAction("clipboard_suggestion", clipboardSuggestionNow.orEmpty())
+                    if (clipboardSearchMode) listener.onUiAction("clipboard_search_suggestion", word)
+                    else if (isClipboardSuggestion) listener.onUiAction("clipboard_suggestion", clipboardSuggestionNow.orEmpty())
                     else if (acceptShortcutEditorSuggestion(word)) return@setOnClickListener
                     else if (googleSearchMode) listener.onUiAction("google_suggestion", word)
                     else if (aiMode) listener.onUiAction("ai_suggestion", word)
@@ -1538,7 +1593,7 @@ private val specialColor get() = colors.special
             }
         }
         val actuallyDisplayed = buildList {
-            if (!googleSearchMode && !aiMode) {
+            if (!googleSearchMode && !aiMode && !clipboardSearchMode) {
                 displaySuggestions.forEachIndexed { index, word ->
                     val isClipboardSuggestion = showClipboardSuggestion && index == 0
                     if (!isClipboardSuggestion && word.isNotBlank()) add(word)
@@ -1845,15 +1900,27 @@ private val specialColor get() = colors.special
         val undoSecondsRemaining = (clipboardUndoRemainingMillis + 999L) / 1000L
         if (!force && renderedClipboardRows == lastClipRows && renderedExpandedClipIndex == expandedClipIndex &&
             renderedClipboardUndoPending == clipboardUndoPending &&
-            renderedClipboardUndoSecondsRemaining == undoSecondsRemaining
-        ) return
+            renderedClipboardUndoSecondsRemaining == undoSecondsRemaining &&
+            renderedClipboardSearchActive == clipboardSearchActive
+        ) {
+            if (renderedClipboardSearchQuery != clipboardSearchQuery) {
+                renderClipboardRows(clipboardRowsContainer)
+                renderedClipboardSearchQuery = clipboardSearchQuery
+            }
+            return
+        }
         val previousScrollY = scroll.scrollY
+        val keepClipboardSearchFocus = clipboardSearchActive && clipboardSearchFocused
         content.removeAllViews()
+        clipboardRowsContainer = null
         clipboardPanel(content)
+        clipboardSearchFocused = keepClipboardSearchFocus
         renderedClipboardRows = lastClipRows.toList()
         renderedExpandedClipIndex = expandedClipIndex
         renderedClipboardUndoPending = clipboardUndoPending
         renderedClipboardUndoSecondsRemaining = undoSecondsRemaining
+        renderedClipboardSearchActive = clipboardSearchActive
+        renderedClipboardSearchQuery = clipboardSearchQuery
         scroll.post {
             val maxScrollY = (content.height - scroll.height).coerceAtLeast(0)
             scroll.scrollTo(0, previousScrollY.coerceAtMost(maxScrollY))
@@ -2295,8 +2362,26 @@ private val specialColor get() = colors.special
         }
     }
 
+    private fun handleClipboardSearchKey(action: KeyAction) {
+        val input = clipboardSearchInput ?: return
+        val editable = input.text
+        val start = input.selectionStart.coerceAtLeast(0).coerceAtMost(editable.length)
+        val end = input.selectionEnd.coerceAtLeast(0).coerceAtMost(editable.length)
+        when (action) {
+            is KeyAction.Text -> editable.replace(minOf(start, end), maxOf(start, end), action.text)
+            KeyAction.Space -> editable.replace(minOf(start, end), maxOf(start, end), " ")
+            KeyAction.Backspace -> {
+                if (start != end) editable.delete(minOf(start, end), maxOf(start, end))
+                else if (start > 0) editable.delete(start - 1, start)
+            }
+            KeyAction.Enter -> Unit
+            else -> listener.onKey(action)
+        }
+    }
+
     private fun renderQuranResults(catalog: QuranCatalog?, preserveScroll: Boolean = false) {
         val container = quranResults ?: return
+        val style = QuranDisplayStyles.get(lastPrefs.quranDisplayStyle)
         val resultsScroll = quranResultsScrollView
         val previousY = if (preserveScroll) resultsScroll?.scrollY ?: pickerScrollPositions.quranListScrollY else 0
         container.removeAllViews()
@@ -2317,11 +2402,10 @@ private val specialColor get() = colors.special
         }
         if (!isShowingQuranHistory() && quranSearchQuery.isBlank()) {
             catalog.surahs.firstOrNull { it.number == quranSelectedSurah }?.let { surah ->
-                container.addView(title(label("سورة ${surah.name}", "Surah ${surah.name}")).apply {
-                    textSize = 16f
-                    typeface = Typeface.create("sans-serif", Typeface.BOLD)
-                    setPadding(dp(8), dp(5), dp(8), dp(5))
-                }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+                container.addView(
+                    quranSurahHeading(label("سورة ${surah.name}", "Surah ${surah.name}"), style),
+                    LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT),
+                )
             }
         }
         val displayLimit = if (quranSearchQuery.isBlank() && !isShowingQuranHistory()) 300 else QuranSearch.RESULT_LIMIT
@@ -2338,39 +2422,81 @@ private val specialColor get() = colors.special
             return
         }
         matches.take(displayLimit).forEach { verse ->
-            val item = LinearLayout(context).apply {
-                orientation = VERTICAL
-                layoutDirection = View.LAYOUT_DIRECTION_RTL
-                setPadding(dp(10), dp(7), dp(10), dp(8))
-                background = rounded(keyColor, 10)
-                isClickable = true
-                isFocusable = true
-                contentDescription = label("إدراج آية ${verse.ayahNumber} من سورة ${verse.surahName}", "Insert verse ${verse.ayahNumber} from ${verse.surahName}")
-                setOnClickListener {
-                    listener.onUiAction("quran_insert", verse.referenceKey)
-                }
-            }
-            item.addView(title("${verse.surahName} · ${verse.ayahNumber}").apply {
-                textSize = 11f
-                setTextColor(mutedColor)
-                gravity = Gravity.RIGHT or Gravity.CENTER_VERTICAL
-            }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-            item.addView(TextView(context).apply {
-                text = verse.text
-                textSize = 18f
-                gravity = Gravity.RIGHT or Gravity.CENTER_VERTICAL
-                layoutDirection = View.LAYOUT_DIRECTION_RTL
-                setTextColor(textColor)
-                setPadding(0, dp(3), 0, 0)
-                includeFontPadding = true
-            }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-            container.addView(item, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+            container.addView(quranVerseCard(verse, style), LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
                 setMargins(dp(2), dp(3), dp(2), dp(3))
             })
         }
         if (matches.size > displayLimit) {
             container.addView(quranMessage(label("تُعرض أول 100 نتيجة؛ أضف كلمات لتضييق البحث.", "Showing the first 100 results; add words to narrow the search.")))
         }
+    }
+
+    private fun quranSurahHeading(text: String, style: QuranDisplayStyle): View = LinearLayout(context).apply {
+        orientation = VERTICAL
+        gravity = Gravity.CENTER_HORIZONTAL
+        contentDescription = text
+        addView(TextView(context).apply {
+            this.text = text
+            textSize = 14f
+            typeface = Typeface.create("serif", Typeface.BOLD)
+            gravity = Gravity.CENTER
+            textAlignment = View.TEXT_ALIGNMENT_CENTER
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            textDirection = View.TEXT_DIRECTION_RTL
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setTextColor(textColor)
+        }, LayoutParams(LayoutParams.MATCH_PARENT, dp(24)))
+        addView(ImageView(context).apply {
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            adjustViewBounds = true
+            maxHeight = dp(96)
+            setImageResource(quranArtworkResource(style))
+            contentDescription = text
+        }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+    }
+
+    private fun quranVerseCard(verse: QuranVerse, style: QuranDisplayStyle): View = FrameLayout(context).apply {
+        setPadding(dp(5), dp(8), dp(5), dp(8))
+        minimumHeight = dp(56)
+        background = QuranCardDrawable(style, resources.displayMetrics.density)
+        isClickable = true
+        isFocusable = true
+        contentDescription = label(
+            "إدراج آية ${verse.ayahNumber} من سورة ${verse.surahName}",
+            "Insert verse ${verse.ayahNumber} from ${verse.surahName}",
+        )
+        setOnClickListener { listener.onUiAction("quran_insert", verse.referenceKey) }
+
+        addView(TextView(context).apply {
+            text = verse.text
+            textSize = 19f
+            gravity = Gravity.CENTER
+            textAlignment = View.TEXT_ALIGNMENT_CENTER
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            textDirection = View.TEXT_DIRECTION_RTL
+            setTextColor(Color.parseColor(style.ink))
+            setPadding(0, dp(2), 0, dp(2))
+            includeFontPadding = true
+        }, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER).apply {
+            setMargins(dp(39), dp(2), dp(39), dp(2))
+        })
+        addView(TextView(context).apply {
+            text = verse.ayahNumber.toString()
+            textSize = 11f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.parseColor(style.badgeStart), Color.parseColor(style.badgeEnd)),
+            ).apply {
+                shape = GradientDrawable.OVAL
+                setStroke(dp(1), Color.parseColor(style.ornament))
+            }
+        }, FrameLayout.LayoutParams(dp(30), dp(30), Gravity.RIGHT or Gravity.CENTER_VERTICAL).apply {
+            rightMargin = dp(8)
+        })
     }
 
     private fun quranMessage(message: String) = title(message).apply {
@@ -2383,7 +2509,7 @@ private val specialColor get() = colors.special
         text = label("النص من مشروع Tanzil · tanzil.net", "Text from Tanzil Project · tanzil.net")
         textSize = 11f
         setTextColor(accent)
-        gravity = if (isArabic) Gravity.RIGHT or Gravity.CENTER_VERTICAL else Gravity.LEFT or Gravity.CENTER_VERTICAL
+        gravity = Gravity.CENTER
         setPadding(dp(8), dp(3), dp(8), dp(5))
         contentDescription = label("رابط مصدر النص: موقع Tanzil", "Qur'an text source link: Tanzil website")
         isClickable = true
@@ -2543,6 +2669,7 @@ private val specialColor get() = colors.special
             "appearance" -> { appearanceSettingsPanel(panel); return }
             "appearance_color_palette" -> { appearanceColorPalettePanel(panel); return }
             "appearance_background_palette" -> { appearanceColorPalettePanel(panel); return }
+            QuranDisplayStyles.PREFERENCE_KEY -> { quranDisplayStylesPanel(panel); return }
             null -> Unit
             else -> { settingsChoices(panel, settingsSubpanel!!); return }
         }
@@ -2581,6 +2708,18 @@ private val specialColor get() = colors.special
         panel.addView(lettersSectionCard(), LayoutParams(LayoutParams.MATCH_PARENT, dp(74)).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) })
         panel.addView(
             settingCard(SettingCard("properties", "⌨", label("خصائص", "Properties"), label("تخصيص الضغط المطوّل على الأزرار", "Customize key long-press actions"))),
+            LayoutParams(LayoutParams.MATCH_PARENT, dp(82)).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) },
+        )
+
+        panel.addView(settingsSectionHeading(label("القرآن الكريم", "Qur'an")), LayoutParams(LayoutParams.MATCH_PARENT, dp(34)))
+        panel.addView(
+            settingCard(SettingCard(
+                QuranDisplayStyles.PREFERENCE_KEY,
+                "۞",
+                label("صيغة عرض القرآن الكريم", "Qur'an display style"),
+                if (isArabic) QuranDisplayStyles.get(lastPrefs.quranDisplayStyle).nameAr
+                else QuranDisplayStyles.get(lastPrefs.quranDisplayStyle).nameEn,
+            )),
             LayoutParams(LayoutParams.MATCH_PARENT, dp(82)).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) },
         )
 
@@ -2635,6 +2774,132 @@ private val specialColor get() = colors.special
             setPadding(dp(8), dp(6), dp(8), dp(8))
         }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
     }
+
+    private fun quranDisplayStylesPanel(panel: LinearLayout) {
+        settingsSubpanelHeader(panel, label("صيغة عرض القرآن الكريم", "Qur'an display style")) {
+            settingsSubpanel = null
+            settingsParentSubpanel = null
+            renderBody()
+        }
+        panel.addView(title(label(
+            "اختر أحد التصاميم الأربعة. النص ومحاذاته الوسطية لا يتغيران.",
+            "Choose one of four styles. The Quran text and centered alignment stay unchanged.",
+        )).apply {
+            textSize = 12f
+            gravity = Gravity.CENTER
+            setTextColor(mutedColor)
+            setPadding(dp(8), dp(4), dp(8), dp(8))
+        }, LayoutParams(LayoutParams.MATCH_PARENT, dp(44)))
+
+        QuranDisplayStyles.all.chunked(2).forEach { pair ->
+            val row = LinearLayout(context).apply {
+                orientation = HORIZONTAL
+                layoutDirection = View.LAYOUT_DIRECTION_LTR
+            }
+            pair.forEach { style ->
+                val selected = style.id == lastPrefs.quranDisplayStyle
+                val tile = LinearLayout(context).apply {
+                    orientation = VERTICAL
+                    gravity = Gravity.CENTER
+                    setPadding(dp(6), dp(6), dp(6), dp(5))
+                    background = roundedStroke(keyColor, 14, if (selected) Color.parseColor(style.ornament) else withAlpha(textColor, 26), dp(if (selected) 3 else 1))
+                    isClickable = true
+                    isFocusable = true
+                    contentDescription = if (isArabic) style.nameAr else style.nameEn
+                    setOnClickListener {
+                        settingsSubpanel = null
+                        settingsParentSubpanel = null
+                        listener.onUiAction("setting", "${QuranDisplayStyles.PREFERENCE_KEY}|${style.id}")
+                    }
+                }
+                tile.addView(quranStylePreview(style), LayoutParams(LayoutParams.MATCH_PARENT, dp(104)))
+                tile.addView(title(
+                    (if (isArabic) style.nameAr else style.nameEn) + if (selected) "  ✓" else "",
+                ).apply {
+                    textSize = 12f
+                    typeface = Typeface.DEFAULT_BOLD
+                    gravity = Gravity.CENTER
+                    setTextColor(if (selected) Color.parseColor(style.ornament) else textColor)
+                    maxLines = 1
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                }, LayoutParams(LayoutParams.MATCH_PARENT, dp(30)))
+                row.addView(tile, LayoutParams(0, dp(146), 1f).apply { setMargins(dp(4), dp(4), dp(4), dp(4)) })
+            }
+            if (pair.size == 1) row.addView(View(context), LayoutParams(0, dp(146), 1f))
+            panel.addView(row, LayoutParams(LayoutParams.MATCH_PARENT, dp(154)))
+        }
+    }
+
+    private fun quranStylePreview(style: QuranDisplayStyle): View = LinearLayout(context).apply {
+        orientation = VERTICAL
+        gravity = Gravity.CENTER
+        setPadding(dp(5), dp(5), dp(5), dp(5))
+        background = quranGradient(style.paperStart, style.paperEnd, style.ornament, 10)
+
+        addView(ImageView(context).apply {
+            scaleType = ImageView.ScaleType.FIT_XY
+            setImageResource(quranArtworkResource(style))
+            contentDescription = null
+        }, LayoutParams(LayoutParams.MATCH_PARENT, dp(38)).apply { bottomMargin = dp(3) })
+
+        listOf(
+            "بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ",
+            "الْحَمْدُ لِلَّهِ رَبِّ الْعَالَمِينَ",
+        ).forEachIndexed { index, sample ->
+            val versePreview = FrameLayout(context).apply {
+                background = QuranCardDrawable(style, resources.displayMetrics.density)
+                addView(TextView(context).apply {
+                    text = sample
+                    textSize = 9f
+                    gravity = Gravity.CENTER
+                    textAlignment = View.TEXT_ALIGNMENT_CENTER
+                    layoutDirection = View.LAYOUT_DIRECTION_RTL
+                    textDirection = View.TEXT_DIRECTION_RTL
+                    setTextColor(Color.parseColor(style.ink))
+                    maxLines = 1
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                }, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT).apply {
+                    setMargins(dp(21), 0, dp(21), 0)
+                })
+                addView(TextView(context).apply {
+                    text = (index + 1).toString()
+                    textSize = 8f
+                    typeface = Typeface.DEFAULT_BOLD
+                    gravity = Gravity.CENTER
+                    setTextColor(Color.WHITE)
+                    background = GradientDrawable(
+                        GradientDrawable.Orientation.TL_BR,
+                        intArrayOf(Color.parseColor(style.badgeStart), Color.parseColor(style.badgeEnd)),
+                    ).apply {
+                        shape = GradientDrawable.OVAL
+                        setStroke(dp(1), Color.parseColor(style.ornament))
+                    }
+                }, FrameLayout.LayoutParams(dp(17), dp(17), Gravity.RIGHT or Gravity.CENTER_VERTICAL).apply {
+                    rightMargin = dp(5)
+                })
+            }
+            addView(versePreview, LayoutParams(LayoutParams.MATCH_PARENT, dp(24)).apply {
+                topMargin = dp(1)
+                bottomMargin = dp(1)
+            })
+        }
+    }
+
+    private fun quranArtworkResource(style: QuranDisplayStyle): Int = when (style.id) {
+        QuranDisplayStyles.BLUE -> com.yaman.keyboard.R.drawable.quran_style_blue
+        QuranDisplayStyles.GREEN -> com.yaman.keyboard.R.drawable.quran_style_green
+        QuranDisplayStyles.PURPLE -> com.yaman.keyboard.R.drawable.quran_style_purple
+        else -> com.yaman.keyboard.R.drawable.quran_style_cream
+    }
+
+    private fun quranGradient(start: String, end: String, stroke: String, radiusDp: Int): GradientDrawable =
+        GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            intArrayOf(Color.parseColor(start), Color.parseColor(end)),
+        ).apply {
+            cornerRadius = dp(radiusDp).toFloat()
+            setStroke(dp(1), Color.parseColor(stroke))
+        }
 
     private fun settingsSectionHeading(text: String): TextView = title(text).apply {
         textSize = 15f
@@ -4346,11 +4611,77 @@ private val specialColor get() = colors.special
         headerActions.addView(actionButton(label("حذف الكل", "Delete all"), Color.rgb(202, 49, 55), Color.WHITE) {
             listener.onUiAction("clip_delete_all")
         }, LayoutParams(0, dp(42), 1f).apply { setMargins(dp(2), dp(2), dp(4), dp(6)) })
-        headerActions.addView(actionButton(label("بحث  ⌕", "Search  ⌕"), specialColor, textColor) {
-            listener.onUiAction("tool", "google")
+        headerActions.addView(actionButton(
+            if (clipboardSearchActive) label("إغلاق البحث  ×", "Close search  ×") else label("بحث  ⌕", "Search  ⌕"),
+            specialColor,
+            textColor,
+        ) {
+            clipboardSearchActive = !clipboardSearchActive
+            clipboardSearchFocused = clipboardSearchActive
+            if (!clipboardSearchActive) clipboardSearchQuery = ""
+            listener.onUiAction(if (clipboardSearchActive) "clipboard_search_open" else "clipboard_search_close")
+            updateClipboardPanelContent(force = true)
         }, LayoutParams(0, dp(42), 1f).apply { setMargins(dp(4), dp(2), dp(2), dp(6)) })
         panel.addView(headerActions, LayoutParams(LayoutParams.MATCH_PARENT, dp(50)))
 
+        if (clipboardSearchActive) {
+            val searchInput = EditText(context).apply {
+                textSize = 15f
+                gravity = Gravity.CENTER_VERTICAL or if (isArabic) Gravity.RIGHT else Gravity.LEFT
+                textAlignment = if (isArabic) View.TEXT_ALIGNMENT_VIEW_END else View.TEXT_ALIGNMENT_VIEW_START
+                layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+                setPadding(dp(12), 0, dp(12), 0)
+                setSingleLine(true)
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+                imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
+                showSoftInputOnFocus = false
+                isFocusable = true
+                isFocusableInTouchMode = true
+                isCursorVisible = clipboardSearchFocused
+                setTextColor(textColor)
+                setHintTextColor(mutedColor)
+                hint = label("ابحث في النصوص المنسوخة...", "Search copied text...")
+                background = roundedStroke(keyColor, 12, withAlpha(specialColor, 70), dp(1))
+                setText(clipboardSearchQuery)
+                setOnFocusChangeListener { _, hasFocus ->
+                    clipboardSearchFocused = hasFocus
+                    isCursorVisible = hasFocus
+                }
+                addTextChangedListener(object : android.text.TextWatcher {
+                    override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+                    override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+                    override fun afterTextChanged(s: android.text.Editable?) {
+                        clipboardSearchQuery = s?.toString().orEmpty()
+                        renderClipboardRows(clipboardRowsContainer)
+                        listener.onUiAction("clipboard_search_changed", JSONObject().put("query", clipboardSearchQuery).toString())
+                    }
+                })
+                doOnNextLayout {
+                    if (clipboardSearchFocused) {
+                        requestFocus()
+                        isCursorVisible = true
+                        setSelection(text.length)
+                    }
+                }
+            }
+            clipboardSearchInput = searchInput
+            panel.addView(searchInput, LayoutParams(LayoutParams.MATCH_PARENT, dp(42)).apply {
+                setMargins(dp(3), dp(0), dp(3), dp(7))
+            })
+        } else {
+            clipboardSearchInput = null
+        }
+
+        val rows = LinearLayout(context).apply { orientation = VERTICAL }
+        clipboardRowsContainer = rows
+        panel.addView(rows, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        renderClipboardRows(rows)
+    }
+
+    private fun renderClipboardRows(panel: LinearLayout?) {
+        panel ?: return
+        panel.removeAllViews()
         if (lastClipRows.isEmpty()) {
             val emptyText = if (clipboardUndoPending) {
                 label(
@@ -4369,7 +4700,17 @@ private val specialColor get() = colors.special
             if (clipboardUndoPending) addClipboardUndoActions(panel)
             return
         }
-        lastClipRows.forEachIndexed { index, (text, pinned) ->
+        val matchingIndices = ClipboardSearchPolicy.matchingIndices(lastClipRows, clipboardSearchQuery)
+        if (matchingIndices.isEmpty()) {
+            panel.addView(TextView(context).apply {
+                text = label("لا توجد نصوص منسوخة تطابق البحث.", "No copied text matches this search.")
+                textSize = 13f
+                gravity = Gravity.CENTER
+                setTextColor(mutedColor)
+            }, LayoutParams(LayoutParams.MATCH_PARENT, dp(72)))
+        }
+        matchingIndices.forEach { index ->
+            val (text, pinned) = lastClipRows[index]
             val card = LinearLayout(context).apply {
                 orientation = VERTICAL
                 layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR

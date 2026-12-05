@@ -12,6 +12,7 @@ data class KeyboardPreferences(
     val fontSize: Int = 17,
     val fontWeight: Int = 300,
     val theme: String = "",
+    val quranDisplayStyle: String = QuranDisplayStyles.DEFAULT_STYLE,
     val defaultLanguage: String = "en",
     val enabledKeyboardLanguages: List<String> = listOf(Lang.EN.id, Lang.AR.id),
     val availableKeyboardLanguages: List<String> = Lang.builtInLanguageIds,
@@ -70,6 +71,7 @@ data class KeyboardPreferences(
                 fontSize = p.getInt("font_size", 17).coerceIn(16, 25),
                 fontWeight = p.getInt("font_weight", 300).coerceIn(300, 700),
                 theme = p.getString("theme", "") ?: "",
+                quranDisplayStyle = QuranDisplayStyles.normalize(p.getString(QuranDisplayStyles.PREFERENCE_KEY, null)),
                 defaultLanguage = KeyboardLanguagePolicy.normalizeDefault(
                     storedDefaultLanguage, enabledKeyboardLanguages, availableKeyboardLanguages,
                 ),
@@ -148,7 +150,8 @@ data class KeyboardPreferences(
             if (key in SYNCABLE_KEYS) synchronized(YamanSync.identityLock) { write() } else write()
         }
 
-        private val SYNCABLE_KEYS = setOf("key_height", "key_gap", "font_size", "font_weight", "theme", "default_language",
+        private val SYNCABLE_KEYS = setOf("key_height", "key_gap", "font_size", "font_weight", "theme",
+            QuranDisplayStyles.PREFERENCE_KEY, "default_language",
             "enabled_keyboard_languages", "app_language", "learn_words", "seven_suggestions", "toolbar_order",
             LongPressKeyTarget.SPACE.actionPreferenceKey, LongPressKeyTarget.ENTER.actionPreferenceKey,
             LongPressKeyTarget.BACKSPACE.actionPreferenceKey, LongPressKeyTarget.SPACE.speedPreferenceKey,
@@ -215,6 +218,7 @@ data class KeyboardPreferences(
                     e.putString(key, enabled.joinToString(","))
                     e.putString("default_language", normalizedDefault)
                 }
+                QuranDisplayStyles.PREFERENCE_KEY -> e.putString(key, QuranDisplayStyles.normalize(value))
                 "theme", "app_language" -> e.putString(key, value)
                 KEYBOARD_BACKGROUND_IMAGE_PATH -> {
                     e.putString(key, value)

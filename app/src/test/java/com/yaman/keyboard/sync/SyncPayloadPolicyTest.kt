@@ -8,7 +8,7 @@ import org.junit.Test
 
 class SyncPayloadPolicyTest {
     @Test fun payloadCoversThePersonalizationCategoriesRequestedForSync() {
-        listOf("key_height", "theme", "font_size", "toolbar_order", "learned_words_ar",
+        listOf("key_height", "theme", "quran_display_style", "font_size", "toolbar_order", "learned_words_ar",
             "learned_next_words_en", "suppressed_suggestions", "recent_emojis",
             "quran_history", "enter_blank_line_count", SyncPayloadPolicy.SHORTCUTS_KEY).forEach {
             assertTrue("missing sync personalization key: $it", it in SyncPayloadPolicy.keys)
@@ -31,7 +31,7 @@ class SyncPayloadPolicyTest {
 
     @Test fun captureIncludesKnownPreferencesAndLearningButDropsOtherKeysAndUnsupportedTypes() {
         val payload = SyncPayloadPolicy.captureMap(mapOf(
-            "theme" to "ocean", "learn_words" to true, "key_height" to 54,
+            "theme" to "ocean", "quran_display_style" to "cream", "learn_words" to true, "key_height" to 54,
             "learned_words_ar" to "{\"مرحبا\":2}", "clipboard_history" to "private text",
             "learned_chinese_pinyin" to "{\"words\":{\"ma\":{\"马上\":2}}}",
             "community_sharing" to true, "translation_api_key" to "secret", "ai_api_keys" to "encrypted store",
@@ -40,6 +40,7 @@ class SyncPayloadPolicyTest {
             "key_gap" to listOf(1, 2), "enter_blank_line_count" to 25,
         ))
         assertEquals("ocean", payload.getString("theme"))
+        assertEquals("cream", payload.getString("quran_display_style"))
         assertEquals(true, payload.getBoolean("learn_words"))
         assertEquals("{\"مرحبا\":2}", payload.getString("learned_words_ar"))
         assertFalse(payload.has("learned_chinese_pinyin"))

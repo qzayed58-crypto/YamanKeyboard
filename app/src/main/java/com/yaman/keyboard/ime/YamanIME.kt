@@ -78,6 +78,8 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private var activePanel: String? = null
     private var clipboardReturnPanel: String? = null
     private var googleSearchSuggestions: List<String> = emptyList()
+    private var clipboardSearchActive = false
+    private var clipboardSearchSuggestions: List<String> = emptyList()
     private var googleSearchHostIdentity: String? = null
     private val googleSearchUiActive: Boolean get() = GoogleSearchSession.active
     private var targetLanguage = "en"
@@ -735,6 +737,13 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             refresh()
             return
         }
+        if (root?.clipboardSearchInputFocused == true && action is KeyAction.Text && lang == Lang.ZH) {
+            pinyinBaseForToneVariant(action.text)?.let { base ->
+                root?.replaceClipboardSearchPinyinTone(base, action.text)
+                refresh()
+                return
+            }
+        }
         if (googleSearchUiActive) {
             handleGoogleSearchKey(action)
             refresh()
@@ -1246,7 +1255,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
 
     // Transient attempt state is UI-thread owned and must not wait on the sync snapshot lock.
     override fun onSuggestionsDisplayed(candidates: List<String>) {
-        suggestionAttemptSuppression.recordDisplayed(candidates, lang)
+        if (!clipboardSearchActive) suggestionAttemptSuppression.recordDisplayed(candidates, lang)
     }
 
     override fun pinyinToneVariantsFor(base: String): List<String> {
@@ -1262,6 +1271,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private fun currentPinyinToneInputBeforeCursor(): String? {
         if (lang != Lang.ZH || isSensitiveInput()) return null
         return when {
+            root?.clipboardSearchInputFocused == true -> root?.clipboardSearchTextBeforeCursor()
             googleSearchUiActive -> root?.googleSearchTextBeforeCursor()
             activePanel == "translate" && root?.translationInputFocused == true -> {
                 if (translationSelectionStart != translationSelectionEnd) null
@@ -1863,6 +1873,10 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 }
             }
             "tool" -> {
+                if (value != "clip" || activePanel == "clip") {
+                    clipboardSearchActive = false
+                    clipboardSearchSuggestions = emptyList()
+                }
                 if (value == "mic") {
                     toggleDictation(if (googleSearchUiActive) TARGET_SEARCH else TARGET_HOST)
                 } else if (value == "google") {
@@ -1931,6 +1945,20 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 )
                 refresh()
             }
+            "clipboard_search_open" -> {
+                clipboardSearchActive = true
+                clipboardSearchSuggestions = clipboardSuggestionsForQuery("")
+            }
+            "clipboard_search_close" -> {
+                clipboardSearchActive = false
+                clipboardSearchSuggestions = emptyList()
+            }
+            "clipboard_search_changed" -> {
+                val query = runCatching { JSONObject(value).optString("query") }.getOrDefault("")
+                clipboardSearchActive = true
+                clipboardSearchSuggestions = clipboardSuggestionsForQuery(query)
+            }
+            "clipboard_search_suggestion" -> root?.applyClipboardSearchSuggestion(value)
             "google_suggestion" -> root?.applyGoogleSearchSuggestion(value)
             "google_search_voice" -> toggleDictation(TARGET_SEARCH)
             "ai_close" -> {
@@ -2302,6 +2330,8 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                     activePanel = null
                     clipboardReturnPanel = null
                 }
+                clipboardSearchActive = false
+                clipboardSearchSuggestions = emptyList()
             }
             "clip_pin" -> {
                 val entry = clipAt(value.toIntOrNull())
@@ -2381,6 +2411,8 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             "close_panel" -> {
                 activePanel = null
                 clipboardReturnPanel = null
+                clipboardSearchActive = false
+                clipboardSearchSuggestions = emptyList()
             }
         }
         refresh()
@@ -2489,7 +2521,11 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         val exclusionPolicy = ArabicWordExclusionPolicyProvider.current()
         val hasInputText = hasNonEmptyActiveInput()
         val candidates = exclusionPolicy.filterSuggestions(
-            if (googleSearchUiActive) googleSearchSuggestions else currentSuggestions(current, hasInputText),
+            when {
+                clipboardSearchActive -> clipboardSearchSuggestions
+                googleSearchUiActive -> googleSearchSuggestions
+                else -> currentSuggestions(current, hasInputText)
+            },
         )
         v.render(current, layout, shift, enterLabel(), lang, candidates, visibleClips().map { it.text to it.pinned },
             recentEmojis.toList(), quranHistory.toList(), translationDraft, translationSelectionStart, translationSelectionEnd,
@@ -2653,6 +2689,18 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 else -> defaultSuggestionCount(lang)
             })
         return SharedSuggestionPolicy.filterSuggestions(candidates)
+    }
+
+    private fun clipboardSuggestionsForQuery(query: String): List<String> {
+        val searchPrefs = prefs.copy(sevenSuggestions = true)
+        return ClipboardSearchPolicy.suggestions(
+            suggestionsForText(
+                query,
+                searchPrefs,
+                maxSuggestions = ClipboardSearchPolicy.SUGGESTION_LIMIT,
+                hasInputText = query.isNotBlank(),
+            ),
+        )
     }
 
     private fun suggestionsForText(
@@ -5032,7 +5080,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
 
 /** Exact sync scope mirrored by YamanSync's server payload allowlist. */
 internal object ImeSyncPolicy {
-    private val settings = setOf("key_height", "key_gap", "font_size", "font_weight", "theme", "default_language",
+    private val settings = setOf("key_height", "key_gap", "font_size", "font_weight", "theme", QuranDisplayStyles.PREFERENCE_KEY, "default_language",
         "enabled_keyboard_languages", "app_language", "learn_words", "seven_suggestions", "toolbar_order",
         "long_press_space_action", "long_press_enter_action", "long_press_backspace_action",
         "long_press_space_speed", "long_press_enter_speed", "long_press_backspace_speed",
