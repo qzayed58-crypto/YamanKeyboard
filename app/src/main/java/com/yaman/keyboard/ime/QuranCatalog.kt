@@ -5,7 +5,7 @@ import android.util.Xml
 import org.xmlpull.v1.XmlPullParser
 import java.util.Locale
 
-/** Quran text copied verbatim from the Tanzil Uthmani XML asset. */
+/** Quran text is read from the Tanzil Uthmani XML; only divine-name spelling is normalized for use. */
 data class QuranSurah(
     val number: Int,
     val name: String,
@@ -63,7 +63,9 @@ class QuranCatalog private constructor(
                             }
                             "aya" -> {
                                 val ayahNumber = parser.getAttributeValue(null, "index")?.toIntOrNull() ?: 0
-                                val text = parser.getAttributeValue(null, "text").orEmpty()
+                                val text = QuranTextNormalization.normalizeDivineName(
+                                    parser.getAttributeValue(null, "text").orEmpty(),
+                                )
                                 if (currentSurahNumber > 0 && ayahNumber > 0 && text.isNotBlank()) {
                                     verses += QuranVerse(currentSurahNumber, currentSurahName, ayahNumber, text)
                                 }

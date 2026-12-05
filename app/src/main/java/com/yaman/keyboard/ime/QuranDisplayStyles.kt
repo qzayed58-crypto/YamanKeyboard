@@ -1,6 +1,6 @@
 package com.yaman.keyboard.ime
 
-/** Four local visual treatments for Quran results; the Tanzil text itself is never altered. */
+/** Four local visual treatments for Quran results; the source Tanzil asset remains untouched. */
 internal data class QuranDisplayStyle(
     val id: String,
     val nameAr: String,

@@ -221,6 +221,7 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
     private var quranSearchQuery = ""
     private var quranHistory: List<String> = emptyList()
     private var quranHistoryMode = false
+    private val quranTextTypeface by lazy { Typeface.createFromAsset(context.assets, "fonts/noto_naskh_arabic_bold.ttf") }
     private var quranSearchFocused = false
     private var quranSearchInput: EditText? = null
     private var clipboardSearchActive = false
@@ -2251,7 +2252,6 @@ private val specialColor get() = colors.special
         }
         surahButton.addView(arrow, FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER))
         surahButton.setOnClickListener {
-            collapseQuranSearch()
             quranHistoryMode = false
             updateQuranHistoryButton()
             if (catalog != null) showQuranSurahPopup(surahButton, catalog)
@@ -2338,6 +2338,7 @@ private val specialColor get() = colors.special
         body.layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, baseHeight)
         quranContentArea?.layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f)
         updateQuranHistoryButton()
+        renderQuranResults(quranCatalog, preserveScroll = true)
         body.requestLayout()
     }
 
@@ -2400,10 +2401,10 @@ private val specialColor get() = colors.special
             container.addView(quranMessage(label("لا توجد آيات مستخدمة بعد.", "No verses have been used yet.")))
             return
         }
-        if (!isShowingQuranHistory() && quranSearchQuery.isBlank()) {
+        if (!quranSearchFocused && !isShowingQuranHistory() && quranSearchQuery.isBlank()) {
             catalog.surahs.firstOrNull { it.number == quranSelectedSurah }?.let { surah ->
                 container.addView(
-                    quranSurahHeading(label("سورة ${surah.name}", "Surah ${surah.name}"), style),
+                    quranSurahHeading(surah, style),
                     LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT),
                 )
             }
@@ -2431,29 +2432,40 @@ private val specialColor get() = colors.special
         }
     }
 
-    private fun quranSurahHeading(text: String, style: QuranDisplayStyle): View = LinearLayout(context).apply {
-        orientation = VERTICAL
-        gravity = Gravity.CENTER_HORIZONTAL
-        contentDescription = text
+    private fun quranSurahHeading(surah: QuranSurah, style: QuranDisplayStyle): View = FrameLayout(context).apply {
+        val title = label("سورة ${surah.name}", "Surah ${surah.name}")
+        contentDescription = title
+        addView(ImageView(context).apply {
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            adjustViewBounds = true
+            maxHeight = dp(96)
+            setImageResource(quranArtworkResource(style))
+            contentDescription = null
+        }, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+        val bannerTitleWidth = minOf(dp(230), (resources.displayMetrics.widthPixels * 0.43f).toInt())
         addView(TextView(context).apply {
-            this.text = text
-            textSize = 14f
-            typeface = Typeface.create("serif", Typeface.BOLD)
+            text = title
+            textSize = 16f
+            typeface = quranTextTypeface
             gravity = Gravity.CENTER
             textAlignment = View.TEXT_ALIGNMENT_CENTER
             layoutDirection = View.LAYOUT_DIRECTION_RTL
             textDirection = View.TEXT_DIRECTION_RTL
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
-            setTextColor(textColor)
-        }, LayoutParams(LayoutParams.MATCH_PARENT, dp(24)))
-        addView(ImageView(context).apply {
-            scaleType = ImageView.ScaleType.FIT_CENTER
-            adjustViewBounds = true
-            maxHeight = dp(96)
-            setImageResource(quranArtworkResource(style))
-            contentDescription = text
-        }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+            includeFontPadding = true
+            setTextColor(if (style.id == QuranDisplayStyles.CREAM) Color.parseColor(style.ink) else Color.parseColor("#FFF8E8"))
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.parseColor(style.bannerStart), Color.parseColor(style.bannerEnd)),
+            ).apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(24).toFloat()
+                setStroke(dp(1), Color.parseColor(style.ornament))
+            }
+            setPadding(dp(8), dp(2), dp(8), dp(2))
+            contentDescription = null
+        }, FrameLayout.LayoutParams(bannerTitleWidth, dp(52), Gravity.CENTER))
     }
 
     private fun quranVerseCard(verse: QuranVerse, style: QuranDisplayStyle): View = FrameLayout(context).apply {
@@ -2471,6 +2483,7 @@ private val specialColor get() = colors.special
         addView(TextView(context).apply {
             text = verse.text
             textSize = 19f
+            typeface = quranTextTypeface
             gravity = Gravity.CENTER
             textAlignment = View.TEXT_ALIGNMENT_CENTER
             layoutDirection = View.LAYOUT_DIRECTION_RTL
@@ -2538,14 +2551,23 @@ private val specialColor get() = colors.special
                 setPadding(dp(12), 0, dp(12), 0)
                 minHeight = dp(40)
                 isClickable = true
-                isFocusable = true
+                isFocusable = false
                 if (surah.number == quranSelectedSurah && !quranHistoryMode) background = rounded(withAlpha(accent, 52), 8)
                 setOnClickListener {
+                    val keepSearchActive = quranSearchFocused
                     quranSelectedSurah = surah.number
                     quranHistoryMode = false
                     quranSearchQuery = ""
                     quranSearchInput?.setText("")
-                    quranSearchInput?.clearFocus()
+                    if (keepSearchActive) {
+                        quranSearchInput?.apply {
+                            requestFocus()
+                            isCursorVisible = true
+                            setSelection(text.length)
+                        }
+                    } else {
+                        quranSearchInput?.clearFocus()
+                    }
                     renderQuranResults(catalog)
                     quranSurahPopup?.dismiss()
                     quranSurahPopup = null
@@ -2555,7 +2577,7 @@ private val specialColor get() = colors.special
         }
         val scroll = ScrollView(context).apply { addView(options, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)) }
         val maxHeight = minOf(dp(360), (resources.displayMetrics.heightPixels * 0.48f).toInt())
-        quranSurahPopup = PopupWindow(scroll, dp(220), maxHeight, true).apply {
+        quranSurahPopup = PopupWindow(scroll, dp(220), maxHeight, false).apply {
             setBackgroundDrawable(rounded(panelColor, 12))
             elevation = dp(8).toFloat()
             isOutsideTouchable = true
@@ -2851,6 +2873,7 @@ private val specialColor get() = colors.special
                 addView(TextView(context).apply {
                     text = sample
                     textSize = 9f
+                    typeface = quranTextTypeface
                     gravity = Gravity.CENTER
                     textAlignment = View.TEXT_ALIGNMENT_CENTER
                     layoutDirection = View.LAYOUT_DIRECTION_RTL
