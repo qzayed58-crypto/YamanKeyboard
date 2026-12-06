@@ -70,7 +70,9 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
     val translationKeyInputFocused: Boolean
         get() = translationApiKeyInputFocused
     val clipboardSearchInputFocused: Boolean
-        get() = clipboardSearchActive
+        get() = clipboardSearchFocused
+    internal val clipboardSearchInputForTesting: EditText? get() = clipboardSearchInput
+    internal val clipboardRowsContainerForTesting: LinearLayout? get() = clipboardRowsContainer
     internal val translationApiKeyInputForTesting: EditText? get() = translationApiKeyInput
     internal val translationKeysPageForTesting: View? get() = translationKeysPage
     internal val translationApiKeyDoneButtonForTesting: View? get() = translationApiKeyDoneButton
@@ -125,6 +127,7 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
     internal val aiAssistantPanelForTesting: AiAssistantPanelView? get() = aiAssistantPanel
     internal val aiKeyboardVisibleForTesting: Boolean get() = aiKeyboardVisible
     internal val yamanKeyboardVisibleForTesting: Boolean get() = keyboard.parent === body
+    internal val bodyForTesting: FrameLayout get() = body
     internal val yamanKeyboardTopOnScreenForTesting: Int
         get() {
             val location = IntArray(2)
@@ -174,7 +177,7 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
         listener = object : KeyboardView.Listener {
             override fun onKey(action: KeyAction) {
                 if (letterShortcutEditorOpen) handleLetterShortcutEditorKey(action)
-                else if (clipboardSearchActive) handleClipboardSearchKey(action)
+                else if (clipboardSearchFocused) handleClipboardSearchKey(action)
                 else if (quranSearchFocused) handleQuranSearchKey(action)
                 else this@KeyboardRootView.listener.onKey(action)
             }
@@ -226,6 +229,7 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
     private var quranSearchInput: EditText? = null
     private var clipboardSearchActive = false
     private var clipboardSearchFocused = false
+    private var rebuildingClipboardPanel = false
     private var clipboardSearchQuery = ""
     private var clipboardSearchInput: EditText? = null
     private var quranHistoryButton: FrameLayout? = null
@@ -255,11 +259,12 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
     private var renderedExpandedClipIndex: Int? = null
     private var renderedClipboardUndoPending: Boolean? = null
     private var renderedClipboardUndoSecondsRemaining: Long = -1L
-    private var renderedClipboardSearchActive: Boolean? = null
     private var renderedClipboardSearchQuery: String? = null
     private var clipboardUndoPending = false
     private var clipboardUndoRemainingMillis = 0L
     private var clipboardDeleteConfirmationOverlay: FrameLayout? = null
+    private var clipboardPanelColumn: LinearLayout? = null
+    private var clipboardFloatingKeyboardButton: View? = null
     private var googleClipboardBody: LinearLayout? = null
     private var currentTarget = "en"
     private var lastPrefs = KeyboardPreferences()
@@ -868,6 +873,8 @@ private val specialColor get() = colors.special
             clipboardSearchFocused = false
             clipboardSearchQuery = ""
             clipboardSearchInput = null
+            clipboardPanelColumn = null
+            clipboardFloatingKeyboardButton = null
         } else if (selectedPanel != "clip") {
             clipboardSearchActive = false
             clipboardSearchFocused = false
@@ -1868,13 +1875,17 @@ private val specialColor get() = colors.special
     }
 
     private fun renderClipboardOnlyBody() {
-        val existingScroll = clipboardPanelScroll
-        if (existingScroll?.parent === body && clipboardPanelContent != null) {
+        if (clipboardPanelColumn?.parent === body && clipboardPanelContent != null) {
             updateClipboardPanelContent()
+            updateClipboardKeyboardVisibility()
             return
         }
         detachKeyboardFromParent()
         body.removeAllViews()
+        val column = LinearLayout(context).apply {
+            orientation = VERTICAL
+            setBackgroundColor(keyboardAreaPanelBackgroundColor())
+        }
         val content = LinearLayout(context).apply {
             orientation = VERTICAL
             layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
@@ -1884,15 +1895,27 @@ private val specialColor get() = colors.special
         val scroll = ScrollView(context).apply {
             isFillViewport = true
             clipToPadding = false
-            addView(content, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+            addView(content, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         }
-        body.addView(scroll, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        column.addView(scroll, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+        val baseHeight = dp(lastPrefs.keyHeight * keyboardLayout.rows.size + lastPrefs.keyGap * (keyboardLayout.rows.size - 1) + 8)
+        keyboard.visibility = if (clipboardSearchFocused) View.VISIBLE else View.GONE
+        column.addView(keyboard, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, baseHeight))
+        body.addView(column, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        clipboardPanelColumn = column
         clipboardPanelContent = content
         clipboardPanelScroll = scroll
         googleClipboardBody = null
         googleSearchBody = null
         updateClipboardPanelContent(force = true)
-        addFloatingKeyboardButton()
+        clipboardFloatingKeyboardButton = addFloatingKeyboardButton().apply {
+            visibility = if (clipboardSearchFocused) View.GONE else View.VISIBLE
+        }
+    }
+
+    private fun updateClipboardKeyboardVisibility() {
+        keyboard.visibility = if (clipboardSearchFocused) View.VISIBLE else View.GONE
+        clipboardFloatingKeyboardButton?.visibility = if (clipboardSearchFocused) View.GONE else View.VISIBLE
     }
 
     private fun updateClipboardPanelContent(force: Boolean = false) {
@@ -1901,8 +1924,7 @@ private val specialColor get() = colors.special
         val undoSecondsRemaining = (clipboardUndoRemainingMillis + 999L) / 1000L
         if (!force && renderedClipboardRows == lastClipRows && renderedExpandedClipIndex == expandedClipIndex &&
             renderedClipboardUndoPending == clipboardUndoPending &&
-            renderedClipboardUndoSecondsRemaining == undoSecondsRemaining &&
-            renderedClipboardSearchActive == clipboardSearchActive
+            renderedClipboardUndoSecondsRemaining == undoSecondsRemaining
         ) {
             if (renderedClipboardSearchQuery != clipboardSearchQuery) {
                 renderClipboardRows(clipboardRowsContainer)
@@ -1912,15 +1934,19 @@ private val specialColor get() = colors.special
         }
         val previousScrollY = scroll.scrollY
         val keepClipboardSearchFocus = clipboardSearchActive && clipboardSearchFocused
-        content.removeAllViews()
-        clipboardRowsContainer = null
-        clipboardPanel(content)
-        clipboardSearchFocused = keepClipboardSearchFocus
+        rebuildingClipboardPanel = true
+        try {
+            content.removeAllViews()
+            clipboardRowsContainer = null
+            clipboardPanel(content)
+            clipboardSearchFocused = keepClipboardSearchFocus
+        } finally {
+            rebuildingClipboardPanel = false
+        }
         renderedClipboardRows = lastClipRows.toList()
         renderedExpandedClipIndex = expandedClipIndex
         renderedClipboardUndoPending = clipboardUndoPending
         renderedClipboardUndoSecondsRemaining = undoSecondsRemaining
-        renderedClipboardSearchActive = clipboardSearchActive
         renderedClipboardSearchQuery = clipboardSearchQuery
         scroll.post {
             val maxScrollY = (content.height - scroll.height).coerceAtLeast(0)
@@ -2065,6 +2091,7 @@ private val specialColor get() = colors.special
         }
         val extraHeight = (if (heightMode) dp(96) else 0) +
             (if (!heightMode && selectedPanel == "quran" && quranSearchFocused) baseHeight else 0) +
+            (if (!heightMode && selectedPanel == "clip" && clipboardSearchFocused) baseHeight else 0) +
             (if (!heightMode && selectedPanel == "calculator") dp(24) else 0)
         body.layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, baseHeight + extraHeight)
         if (!heightMode && selectedPanel == "clip") {
@@ -4726,67 +4753,58 @@ private val specialColor get() = colors.special
         headerActions.addView(actionButton(label("حذف الكل", "Delete all"), Color.rgb(202, 49, 55), Color.WHITE) {
             listener.onUiAction("clip_delete_all")
         }, LayoutParams(0, dp(42), 1f).apply { setMargins(dp(2), dp(2), dp(4), dp(6)) })
-        headerActions.addView(actionButton(
-            if (clipboardSearchActive) label("إغلاق البحث  ×", "Close search  ×") else label("بحث  ⌕", "Search  ⌕"),
-            specialColor,
-            textColor,
-        ) {
-            clipboardSearchActive = !clipboardSearchActive
-            clipboardSearchFocused = clipboardSearchActive
-            if (!clipboardSearchActive) clipboardSearchQuery = ""
-            listener.onUiAction(if (clipboardSearchActive) "clipboard_search_open" else "clipboard_search_close")
-            updateClipboardPanelContent(force = true)
-        }, LayoutParams(0, dp(42), 1f).apply { setMargins(dp(4), dp(2), dp(2), dp(6)) })
-        panel.addView(headerActions, LayoutParams(LayoutParams.MATCH_PARENT, dp(50)))
-
-        if (clipboardSearchActive) {
-            val searchInput = EditText(context).apply {
-                textSize = 15f
-                gravity = Gravity.CENTER_VERTICAL or if (isArabic) Gravity.RIGHT else Gravity.LEFT
-                textAlignment = if (isArabic) View.TEXT_ALIGNMENT_VIEW_END else View.TEXT_ALIGNMENT_VIEW_START
-                layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
-                setPadding(dp(12), 0, dp(12), 0)
-                setSingleLine(true)
-                ellipsize = android.text.TextUtils.TruncateAt.END
-                inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-                imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
-                showSoftInputOnFocus = false
-                isFocusable = true
-                isFocusableInTouchMode = true
-                isCursorVisible = clipboardSearchFocused
-                setTextColor(textColor)
-                setHintTextColor(mutedColor)
-                hint = label("ابحث في النصوص المنسوخة...", "Search copied text...")
-                background = roundedStroke(keyColor, 12, withAlpha(specialColor, 70), dp(1))
-                setText(clipboardSearchQuery)
-                setOnFocusChangeListener { _, hasFocus ->
-                    clipboardSearchFocused = hasFocus
+        val searchInput = EditText(context).apply {
+            textSize = 15f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER_VERTICAL or if (isArabic) Gravity.RIGHT else Gravity.LEFT
+            textAlignment = if (isArabic) View.TEXT_ALIGNMENT_VIEW_END else View.TEXT_ALIGNMENT_VIEW_START
+            layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+            setPadding(dp(12), 0, dp(12), 0)
+            setSingleLine(true)
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
+            showSoftInputOnFocus = false
+            isFocusable = true
+            isFocusableInTouchMode = true
+            isCursorVisible = clipboardSearchFocused
+            setTextColor(textColor)
+            setHintTextColor(mutedColor)
+            hint = label("ابحث في النصوص المنسوخة...", "Search copied text...")
+            background = roundedStroke(keyColor, 12, withAlpha(specialColor, 70), dp(1))
+            setText(clipboardSearchQuery)
+            setOnFocusChangeListener { _, hasFocus ->
+                if (rebuildingClipboardPanel) {
                     isCursorVisible = hasFocus
+                    return@setOnFocusChangeListener
                 }
-                addTextChangedListener(object : android.text.TextWatcher {
-                    override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
-                    override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
-                    override fun afterTextChanged(s: android.text.Editable?) {
-                        clipboardSearchQuery = s?.toString().orEmpty()
-                        renderClipboardRows(clipboardRowsContainer)
-                        listener.onUiAction("clipboard_search_changed", JSONObject().put("query", clipboardSearchQuery).toString())
-                    }
-                })
-                doOnNextLayout {
-                    if (clipboardSearchFocused) {
-                        requestFocus()
-                        isCursorVisible = true
-                        setSelection(text.length)
-                    }
+                clipboardSearchFocused = hasFocus
+                clipboardSearchActive = hasFocus
+                isCursorVisible = hasFocus
+                listener.onUiAction(if (hasFocus) "clipboard_search_open" else "clipboard_search_close")
+            }
+            addTextChangedListener(object : android.text.TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+                override fun afterTextChanged(s: android.text.Editable?) {
+                    clipboardSearchQuery = s?.toString().orEmpty()
+                    renderClipboardRows(clipboardRowsContainer)
+                    listener.onUiAction("clipboard_search_changed", JSONObject().put("query", clipboardSearchQuery).toString())
+                }
+            })
+            doOnNextLayout {
+                if (clipboardSearchFocused) {
+                    requestFocus()
+                    isCursorVisible = true
+                    setSelection(text.length)
                 }
             }
-            clipboardSearchInput = searchInput
-            panel.addView(searchInput, LayoutParams(LayoutParams.MATCH_PARENT, dp(42)).apply {
-                setMargins(dp(3), dp(0), dp(3), dp(7))
-            })
-        } else {
-            clipboardSearchInput = null
         }
+        clipboardSearchInput = searchInput
+        headerActions.addView(searchInput, LayoutParams(0, dp(42), 2f).apply {
+            setMargins(dp(4), dp(2), dp(2), dp(6))
+        })
+        panel.addView(headerActions, LayoutParams(LayoutParams.MATCH_PARENT, dp(50)))
 
         val rows = LinearLayout(context).apply { orientation = VERTICAL }
         clipboardRowsContainer = rows
@@ -6064,7 +6082,7 @@ private val specialColor get() = colors.special
         }
     }
 
-    private fun addFloatingKeyboardButton() {
+    private fun addFloatingKeyboardButton(): TextView {
         val bubble = TextView(context).apply {
             text = "⌨"
             textSize = 22f
@@ -6081,6 +6099,7 @@ private val specialColor get() = colors.special
             leftMargin = dp(8)
             bottomMargin = dp(8)
         })
+        return bubble
     }
 
     private fun addFloatingEmojiDeleteButton() {
