@@ -25,6 +25,14 @@ class JapaneseRomajiComposerTest {
         assertEquals("な", composer.append('a'))
     }
 
+    @Test fun exposesRawRomajiWhileRenderingCompletedKana() {
+        val composer = JapaneseRomajiComposer()
+        assertEquals("m", composer.append('m'))
+        assertEquals("m", composer.rawInput)
+        assertEquals("め", composer.append('e'))
+        assertEquals("me", composer.rawInput)
+    }
+
     @Test fun handlesNBoundaryAndYoonAmbiguity() {
         assertEquals("n", JapaneseRomajiComposer().append('n'))
         assertEquals("な", JapaneseRomajiComposer.compose("na"))

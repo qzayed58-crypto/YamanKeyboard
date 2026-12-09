@@ -217,18 +217,17 @@ class SuggestionEngine private constructor(
                 personalWords = if (enabled) personalChinesePinyinWords else emptyList(),
             ).orEmpty()
         }
-        if (language == Lang.JA && prefix.isNotEmpty()) return japaneseSuggestionIndex?.suggest(
-            input = prefix,
-            maxSuggestions = limit,
-            learned = if (enabled) learned else emptyMap(),
-            suppressedCandidates = suppressedCandidates,
-        ).orEmpty().map(SharedSuggestionPolicy::maskText)
         val prefixKey = normalizeSuggestionText(prefix, language)
         val contextWords = suggestionContextWords(beforeWord, language)
         val previousContextKey = contextWords.lastOrNull()?.let { contextKey(listOf(it), language) }
         val ordered = linkedMapOf<String, String>()
         val suppressed = suppressedCandidates.mapTo(hashSetOf()) { suggestionIdentityKey(it, language) }
         val typedContext = contextWords.mapTo(hashSetOf()) { suggestionIdentityKey(it, language) }
+        fun matchesCurrentPrefix(candidate: String): Boolean = when {
+            prefixKey.isEmpty() -> true
+            language == Lang.JA -> japaneseSuggestionIndex?.matchesInput(candidate, prefix) == true
+            else -> suggestionIdentityKey(candidate, language).startsWith(prefixKey)
+        }
         val personalRecent = buildList {
             addAll(learnedRecentWords)
             addAll(learnedRecentNextWords[LocalSuggestionLearningData.GLOBAL_RECENT_WORDS_CONTEXT].orEmpty())
@@ -276,9 +275,9 @@ class SuggestionEngine private constructor(
             if (!isLearnableSuggestionWord(candidate, language)) return false
             if (ArabicWordExclusionPolicyProvider.current().containsBlockedWord(candidate)) return false
             val identity = suggestionIdentityKey(candidate, language)
-            if ((prefixKey.isNotEmpty() && !identity.startsWith(prefixKey)) || identity in suppressed) return false
+            if (!matchesCurrentPrefix(candidate) || identity in suppressed) return false
             if (directContinuation && identity == previousContextKey) return false
-            if (prefixKey.isNotEmpty() && identity == prefixKey) return false
+            if (language != Lang.JA && prefixKey.isNotEmpty() && identity == prefixKey) return false
             if (!directContinuation && identity in typedContext) return false
             if (!personal && SharedSuggestionPolicy.containsBlockedWord(candidate)) return false
             if (identity in ordered) return false
@@ -306,8 +305,8 @@ class SuggestionEngine private constructor(
             counts.entries.forEachIndexed { sourceOrder, (key, count) ->
                 if (!isLearnableSuggestionWord(key, language)) return@forEachIndexed
                 val identity = suggestionIdentityKey(key, language)
-                if ((prefixKey.isNotEmpty() && !identity.startsWith(prefixKey)) ||
-                    identity in suppressed || identity == previousContextKey || identity == prefixKey || identity in ordered
+                if (!matchesCurrentPrefix(key) || identity in suppressed || identity == previousContextKey ||
+                    (language != Lang.JA && identity == prefixKey) || identity in ordered
                 ) return@forEachIndexed
                 val existing = bestByIdentity[identity]
                 if (existing == null || count > existing.count) {
@@ -411,7 +410,16 @@ class SuggestionEngine private constructor(
                 Lang.KO -> koreanMappedIndex?.candidatesForPrefix(prefixKey)?.take(dictionaryLimit)?.asIterable()
                     ?: wordsForPrefix(dictionaryWords, dictionaryIndex, prefixKey, language)
                 Lang.ZH -> chinesePinyinIndex?.topCandidates(dictionaryLimit).orEmpty()
-                Lang.JA -> japaneseSuggestionIndex?.topCandidates(dictionaryLimit).orEmpty()
+                Lang.JA -> if (prefix.isEmpty()) {
+                    japaneseSuggestionIndex?.topCandidates(dictionaryLimit).orEmpty()
+                } else {
+                    japaneseSuggestionIndex?.suggest(
+                        input = prefix,
+                        maxSuggestions = dictionaryLimit,
+                        learned = if (enabled) learned else emptyMap(),
+                        suppressedCandidates = suppressed,
+                    ).orEmpty()
+                }
                 Lang.FR -> frenchDictionary?.candidatesForPrefix(prefixKey, dictionaryLimit)
                     ?: wordsForPrefix(dictionaryWords, dictionaryIndex, prefixKey, language)
                 Lang.ES -> spanishDictionary?.candidatesForPrefix(prefixKey, dictionaryLimit)

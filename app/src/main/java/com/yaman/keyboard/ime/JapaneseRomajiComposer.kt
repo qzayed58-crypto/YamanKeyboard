@@ -5,6 +5,9 @@ internal class JapaneseRomajiComposer {
     private val keystrokes = StringBuilder()
     private var trailingNIsFinalized = false
 
+    val rawInput: String
+        get() = keystrokes.toString()
+
     val text: String
         get() = compose(keystrokes.toString(), trailingNIsFinalized)
 

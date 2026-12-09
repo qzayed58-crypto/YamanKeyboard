@@ -99,6 +99,33 @@ class SuggestionEngineTest {
         assertTrue(normalizeSuggestionText("안녕하세요", Lang.KO).startsWith(normalizeSuggestionText("ㅇ", Lang.KO)))
     }
 
+    @Test fun japaneseRomajiPrefixesRankLearnedAndContextualWordsBeforeOtherDictionaryMatches() {
+        val japanese = SuggestionEngine.defaultForTests(
+            japaneseReadingRecords = listOf(
+                JapaneseReadingRecord("まつ", "松"),
+                JapaneseReadingRecord("め", "目"),
+                JapaneseReadingRecord("もり", "森"),
+                JapaneseReadingRecord("みず", "水"),
+            ),
+        )
+        assertEquals(listOf("松", "目", "森", "水"), japanese.suggest("m", "", enabled = false, language = Lang.JA, maxSuggestions = 7))
+        assertEquals(listOf("目"), japanese.suggest("me", "", enabled = false, language = Lang.JA, maxSuggestions = 7))
+
+        val context = contextKey(listOf("猫"), Lang.JA)
+        val contextual = japanese.suggest(
+            prefix = "m",
+            beforeWord = "猫",
+            learned = mapOf("水" to 5),
+            enabled = true,
+            learnedNextWords = mapOf(context to mapOf("松" to 3)),
+            language = Lang.JA,
+            learnedRecentNextWords = mapOf(context to listOf("森")),
+            learnedRecentWords = listOf("水"),
+            maxSuggestions = 7,
+        )
+        assertEquals(listOf("森", "松", "水", "目"), contextual)
+    }
+
     @Test fun optionalLanguageActivationRequiresARealSuggestionIndex() {
         val warmup = SuggestionEngine.defaultForTests()
         val enabled = setOf(Lang.FR.id)

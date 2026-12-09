@@ -74,6 +74,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private var symbolShifted = false
     private var harakat = false
     private var activeEditorIdentity: String? = null
+    private var focusedTextEditorActive = false
     private var shift = ShiftState.OFF
     private var lastShiftTap = 0L
     private var activePanel: String? = null
@@ -492,8 +493,21 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         requestShowForEditorTap()
     }
 
+    override fun onStartInput(info: EditorInfo, restarting: Boolean) {
+        super.onStartInput(info, restarting)
+        focusedTextEditorActive = info.inputType != InputType.TYPE_NULL
+    }
+
+    override fun onFinishInput() {
+        focusedTextEditorActive = false
+        super.onFinishInput()
+    }
+
     private fun requestShowForEditorTap() {
-        if (imeDestroyed || currentInputConnection == null || isInputViewShown) return
+        val editorInfo = currentInputEditorInfo ?: return
+        if (imeDestroyed || !focusedTextEditorActive || editorInfo.inputType == InputType.TYPE_NULL ||
+            currentInputConnection == null || isInputViewShown
+        ) return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             requestShowSelf(InputMethodManager.SHOW_IMPLICIT)
         } else {
@@ -2644,6 +2658,14 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             ?: SuggestionEngine.forLanguage(language, enabledLanguages, optionalSuggestionEngine)
     }
 
+    private fun activeJapaneseRomajiQuery(before: String, translationInputActive: Boolean): String? {
+        if (lang != Lang.JA) return null
+        val rendered = if (translationInputActive) translationJapaneseRenderedText else japaneseRenderedText
+        if (rendered.isEmpty() || !before.endsWith(rendered) || JapaneseScriptPolicy.isHiraganaReading(rendered)) return null
+        return if (translationInputActive) translationJapaneseRomajiComposer.rawInput
+        else japaneseRomajiComposer.rawInput
+    }
+
     private fun currentSuggestions(
         prefs: KeyboardPreferences,
         hasInputText: Boolean = hasNonEmptyActiveInput(),
@@ -2670,7 +2692,8 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             }
         }
         val before = ArabicWordExclusionPolicyProvider.current().removeBlockedWords(rawBefore)
-        val activePrefix = suggestionPrefix(before, lang)
+        val japaneseRomajiPrefix = activeJapaneseRomajiQuery(before, translationInputActive)
+        val activePrefix = japaneseRomajiPrefix ?: suggestionPrefix(before, lang)
         val initialSuggestionRow = !hasInputText
         val activeChineseQuery = if (lang == Lang.ZH) ChinesePinyinIndex.canonicalInputKey(activePrefix) else null
         if (activeChineseQuery != chineseSuggestionQuery) {
@@ -2685,6 +2708,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             prefs,
             maxSuggestions = if (translationInputActive || aiPromptActive) 4 else null,
             hasInputText = hasInputText,
+            japaneseRomajiPrefix = japaneseRomajiPrefix,
         )
         if (translationInputActive) return wordSuggestions
         val emojiContext = EmojiContextSuggestions.context(before, lang)
@@ -2729,11 +2753,13 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         prefs: KeyboardPreferences,
         maxSuggestions: Int? = null,
         hasInputText: Boolean? = null,
+        japaneseRomajiPrefix: String? = null,
     ): List<String> {
         if (!KeyboardLanguagePolicy.isEnabled(lang.id, prefs.enabledKeyboardLanguages)) return emptyList()
         val exclusionPolicy = ArabicWordExclusionPolicyProvider.current()
         val safeBefore = exclusionPolicy.removeBlockedWords(before)
         val prefix = suggestionPrefix(safeBefore, lang)
+        val lookupPrefix = japaneseRomajiPrefix ?: prefix
         val context = if (prefix.isEmpty()) safeBefore else safeBefore.dropLast(prefix.length)
         val contextWords = suggestionContextWords(context, lang)
         val activePrefixes = activeDialectPrefixes(contextWords, acceptedArabicSuggestionTrail, acceptedArabicPhrasePrefixes)
@@ -2764,7 +2790,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         }
         if (engine == null) return emptyList()
         val suppressed = suggestionSuppression.hiddenCandidates() + suggestionAttemptSuppression.suppressedCandidates(
-            lang, prefix, japaneseReadingMatcher,
+            lang, lookupPrefix, japaneseReadingMatcher,
         )
         val suppressedIdentities = suppressed.mapTo(hashSetOf()) { suggestionIdentityKey(it, lang) }
         val personalChineseWords = if (prefs.learnWords && lang == Lang.ZH && activePanel != "ai") {
@@ -2811,7 +2837,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         }
         if (lang == Lang.ZH) chineseSuggestionHasMore = false
         val suggestions = exclusionPolicy.filterSuggestions(engine.suggest(
-            prefix = prefix,
+            prefix = lookupPrefix,
             beforeWord = context,
             learned = learnedWords,
             enabled = prefs.learnWords,
@@ -2829,7 +2855,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         val progressive = progressiveOptionalSuggestionCandidates.apply(
             language = lang,
             context = context,
-            prefix = prefix,
+            prefix = lookupPrefix,
             candidates = suggestions,
             maxSuggestions = limit,
             matchesPrefix = { candidate, typedPrefix ->

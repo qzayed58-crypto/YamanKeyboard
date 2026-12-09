@@ -2,29 +2,36 @@ import hashlib
 import struct
 import unittest
 
-from tools.build_japanese_suggestion_index import MAGIC, build
+from tools.build_japanese_suggestion_index import MAGIC, VERSION, build, romanize
 
 
 class JapaneseSuggestionIndexBinaryTests(unittest.TestCase):
-    def test_binary_is_deterministic_and_preserves_source_order(self):
-        source = "あいう\t語A\nあいえ\t語B\nかきく\t語C\nあいお\t語D\n".encode()
+    def test_binary_is_deterministic_and_preserves_source_order_in_both_indexes(self):
+        source = "あいう\t語A\nあいえ\t語B\nかきく\t語C\nあいお\t語D\nまつ\t松\n".encode()
         one, two = build(source), build(source)
         self.assertEqual(one, two)
         self.assertEqual(hashlib.sha256(one).hexdigest(), hashlib.sha256(two).hexdigest())
-        magic, version, count, payload_size, bucket_count = struct.unpack_from("<8sIIII", one)
-        self.assertEqual((MAGIC, 1, 4, payload_size, 2), (magic, version, count, payload_size, bucket_count))
-        # Parse only test fixture record lengths and verify serialized source order.
-        pos, end, order = 24, 24 + payload_size, []
+        magic, version, count, payload_size, kana_bucket_count, romaji_bucket_count = struct.unpack_from("<8sIIIII", one)
+        self.assertEqual((MAGIC, VERSION, 5, payload_size, 3, 3),
+                         (magic, version, count, payload_size, kana_bucket_count, romaji_bucket_count))
+        pos, end, readings, latin = 28, 28 + payload_size, [], []
         while pos < end:
-            rlen, wlen = struct.unpack_from("<HH", one, pos)
-            pos += 4
-            reading = one[pos:pos+rlen].decode()
+            rlen, wlen, llen = struct.unpack_from("<HHH", one, pos)
+            pos += 6
+            readings.append(one[pos:pos + rlen].decode())
             pos += rlen + wlen
-            order.append(reading)
-        self.assertEqual(4, len(order))
-        self.assertEqual(hashlib.sha256(source).digest()[:4], hashlib.sha256(source).digest()[:4])
+            latin.append(one[pos:pos + llen].decode("ascii"))
+            pos += llen
+        self.assertEqual(["あいう", "あいえ", "かきく", "あいお", "まつ"], readings)
+        self.assertEqual(["aiu", "aie", "kakiku", "aio", "matsu"], latin)
         self.assertEqual(hashlib.sha256(build(source)).digest(), hashlib.sha256(one).digest())
-        self.assertEqual({"あ", "か"}, {order[0][0], order[2][0]})
+
+    def test_romanization_uses_incremental_hepburn_spelling_and_handles_boundaries(self):
+        self.assertEqual("nihon", romanize("にほん"))
+        self.assertEqual("shinjuku", romanize("しんじゅく"))
+        self.assertEqual("gakkou", romanize("がっこう"))
+        self.assertEqual("shin'ai", romanize("しんあい"))
+        self.assertEqual("koohii", romanize("こーひー"))
 
     def test_rejects_malformed_rows(self):
         with self.assertRaises(ValueError):

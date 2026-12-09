@@ -3,7 +3,11 @@ package com.yaman.keyboard.ime
 import android.content.Context
 import java.text.Normalizer
 
-internal data class JapaneseReadingRecord(val reading: String, val word: String)
+internal data class JapaneseReadingRecord(
+    val reading: String,
+    val word: String,
+    val romaji: String? = null,
+)
 
 /** Script and normalization rules shared by pack validation and Japanese candidate lookup. */
 internal object JapaneseScriptPolicy {
@@ -82,17 +86,19 @@ internal class JapaneseSuggestionIndex private constructor(
 ) {
     constructor(records: List<JapaneseReadingRecord>) : this(null, records)
 
-    private data class Entry(val reading: String, val word: String, val sourceOrder: Int)
+    private data class Entry(val reading: String, val word: String, val romaji: String, val sourceOrder: Int)
 
     private val entries = records.mapIndexedNotNull { index, record ->
         val reading = JapaneseScriptPolicy.normalizeReading(record.reading)
         if (!JapaneseScriptPolicy.isHiraganaReading(reading) ||
             !isLearnableSuggestionWord(record.word, Lang.JA)
         ) return@mapIndexedNotNull null
-        Entry(reading, record.word, index)
+        val romaji = record.romaji?.takeIf { it.isNotEmpty() } ?: JapaneseRomajiTransliterator.romanize(reading)
+        Entry(reading, record.word, romaji, index)
     }
     private val byWord = entries.groupBy(Entry::word)
     private val byInitial = entries.groupBy { it.reading.substring(0, Character.charCount(it.reading.codePointAt(0))) }
+    private val byRomajiInitial = entries.groupBy { it.romaji.firstOrNull()?.toString().orEmpty() }
 
     val isEmpty: Boolean get() = mapped?.isEmpty ?: entries.isEmpty()
 
@@ -110,14 +116,21 @@ internal class JapaneseSuggestionIndex private constructor(
         suppressedCandidates: Set<String> = emptySet(),
     ): List<String> {
         mapped?.let { return it.suggest(input, maxSuggestions, learned, suppressedCandidates) }
-        val query = JapaneseScriptPolicy.normalizeReading(input)
-        if (!JapaneseScriptPolicy.isHiraganaReading(query)) return emptyList()
-        val limit = maxSuggestions.coerceIn(1, 7)
-        val first = query.substring(0, Character.charCount(query.codePointAt(0)))
+        val query = parseQuery(input) ?: return emptyList()
+        val limit = maxSuggestions.coerceIn(1, entries.size.coerceAtLeast(1))
         val suppressed = suppressedCandidates.mapTo(hashSetOf()) { suggestionIdentityKey(it, Lang.JA) }
         val seen = hashSetOf<String>()
-        return byInitial[first].orEmpty().asSequence()
-            .filter { it.reading.startsWith(query) }
+        val candidates = when {
+            query.kana != null -> {
+                val first = query.kana.substring(0, Character.charCount(query.kana.codePointAt(0)))
+                byInitial[first].orEmpty().asSequence().filter { it.reading.startsWith(query.kana) }
+            }
+            else -> {
+                val first = query.romaji!!.first().toString()
+                byRomajiInitial[first].orEmpty().asSequence().filter { it.romaji.startsWith(query.romaji) }
+            }
+        }
+        return candidates
             .filterNot { SharedSuggestionPolicy.containsBlockedWord(it.word) }
             .filterNot { suggestionIdentityKey(it.word, Lang.JA) in suppressed }
             .filter { seen.add(suggestionIdentityKey(it.word, Lang.JA)) }
@@ -132,9 +145,20 @@ internal class JapaneseSuggestionIndex private constructor(
 
     fun matchesInput(word: String, input: String): Boolean {
         mapped?.let { return it.matchesInput(word, input) }
-        val query = JapaneseScriptPolicy.normalizeReading(input)
-        if (!JapaneseScriptPolicy.isHiraganaReading(query)) return false
-        return byWord[word].orEmpty().any { it.reading.startsWith(query) }
+        val query = parseQuery(input) ?: return false
+        return byWord[word].orEmpty().any { entry ->
+            if (query.kana != null) entry.reading.startsWith(query.kana)
+            else entry.romaji.startsWith(query.romaji!!)
+        }
+    }
+
+    private data class LookupQuery(val kana: String? = null, val romaji: String? = null)
+
+    private fun parseQuery(input: String): LookupQuery? {
+        val kana = JapaneseScriptPolicy.normalizeReading(input)
+        if (JapaneseScriptPolicy.isHiraganaReading(kana)) return LookupQuery(kana = kana)
+        val romaji = JapaneseRomajiTransliterator.normalizeQuery(input) ?: return null
+        return LookupQuery(romaji = romaji)
     }
 
     companion object {

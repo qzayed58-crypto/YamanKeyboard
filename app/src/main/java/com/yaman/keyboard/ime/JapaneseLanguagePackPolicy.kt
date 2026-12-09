@@ -26,8 +26,8 @@ internal object JapaneseLanguagePackPolicy {
     const val CC_LICENSE_BYTES = 20_137L
     const val CC_LICENSE_SHA256 = "23ee78c8bae49cf08ea2f0c84945c66b987ebe4520881fb51b3dad4fb43d07c2"
     const val MANIFEST_FILE = "manifest.json"
-    const val MANIFEST_BYTES = 2_630L
-    const val MANIFEST_SHA256 = "d1e612f19569fcc23cf4f3da022cb020201e0eed34f1e1c17c2cb0573fcd1187"
+    const val MANIFEST_BYTES = 2_792L
+    const val MANIFEST_SHA256 = "82cbfecc6258d072b46c6685df0f0ced7d0961dfa0329ebce62c69fcc44fe277"
     const val MAX_READINGS_FILE_BYTES = 1_000_000L
     const val MAX_SUPPORT_FILE_BYTES = 256_000L
 
