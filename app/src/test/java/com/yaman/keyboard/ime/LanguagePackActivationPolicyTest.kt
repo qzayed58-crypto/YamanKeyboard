@@ -2,6 +2,7 @@ package com.yaman.keyboard.ime
 
 import java.io.File
 import java.nio.ByteBuffer
+import java.util.zip.GZIPInputStream
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -73,7 +74,8 @@ class LanguagePackActivationPolicyTest {
         val indonesian = MappedWordPrefixIndex.openForTest(ByteBuffer.wrap(asset("language_packs/indonesian/suggestions.bin").readBytes()), Lang.ID)
         val chinese = ChinesePinyinBinaryReader.fromBuffer(ByteBuffer.wrap(asset("language_packs/chinese/chinese_pinyin.bin").readBytes()))
         val korean = MappedWordPrefixIndex.openForTest(ByteBuffer.wrap(asset("language_packs/korean/suggestions.bin").readBytes()), Lang.KO)
-        val japaneseMapped = JapaneseMappedSuggestionIndex.openForTest(ByteBuffer.wrap(asset("language_packs/japanese/suggestions.bin").readBytes()))
+        val japaneseIndexBytes = GZIPInputStream(asset("language_packs/japanese/suggestions.bin.gz").inputStream()).use { it.readBytes() }
+        val japaneseMapped = JapaneseMappedSuggestionIndex.openForTest(ByteBuffer.wrap(japaneseIndexBytes))
         val japanese = JapaneseSuggestionIndex.fromMappedForTest(japaneseMapped)
 
         fun romanceDictionary(language: Lang): RomanceSuggestionDictionary {

@@ -333,7 +333,9 @@ class KeyboardView(context: android.content.Context) : View(context) {
             }
             val fm = textPaint.fontMetrics
             if (diacriticLabel) drawMarkLabel(canvas, label, kr.rect.centerX(), kr.rect.centerY(), fontSize)
-            else canvas.drawText(label, kr.rect.centerX(), kr.rect.centerY() - (fm.ascent + fm.descent) / 2, textPaint)
+            else if (kr.key.action == KeyAction.ToggleSymbolPage && layout.id == "ja" && label.endsWith("…")) {
+                drawJapanesePageToggleLabel(canvas, kr.rect, label)
+            } else canvas.drawText(label, kr.rect.centerX(), kr.rect.centerY() - (fm.ascent + fm.descent) / 2, textPaint)
         }
 
         if (popupItems.isNotEmpty()) {
@@ -456,6 +458,26 @@ class KeyboardView(context: android.content.Context) : View(context) {
         drawCenteredMark(canvas, mark, centerX, centerY)
     }
 
+    private fun drawJapanesePageToggleLabel(canvas: Canvas, bounds: RectF, label: String) {
+        val originalAlign = textPaint.textAlign
+        val kana = label.removeSuffix("…")
+        val labelSize = dp(preferences.fontSize * 0.76f)
+        textPaint.textAlign = Paint.Align.LEFT
+        textPaint.textSize = labelSize
+        val kanaWidth = textPaint.measureText(kana)
+        val baseline = bounds.centerY() - (textPaint.fontMetrics.ascent + textPaint.fontMetrics.descent) / 2
+        textPaint.textSize = labelSize * 0.62f
+        val ellipsisWidth = textPaint.measureText("…")
+        val availableWidth = (bounds.width() - dp(14f)).coerceAtLeast(dp(1f))
+        val scale = minOf(1f, availableWidth / (kanaWidth + ellipsisWidth))
+        val x = bounds.left + dp(7f)
+        textPaint.textSize = labelSize * scale
+        canvas.drawText(kana, x, baseline, textPaint)
+        textPaint.textSize = labelSize * 0.62f * scale
+        canvas.drawText("…", x + kanaWidth * scale, baseline, textPaint)
+        textPaint.textAlign = originalAlign
+    }
+
     private fun drawCenteredMark(canvas: Canvas, mark: String, centerX: Float, centerY: Float, bounds: RectF? = null) {
         val fm = textPaint.fontMetrics
         val baselineOffset = -(fm.ascent + fm.descent) / 2
@@ -508,7 +530,8 @@ class KeyboardView(context: android.content.Context) : View(context) {
     private fun harakatPalette(): HarakatPalette? {
         if (!harakatPopupVisible || width <= 0 || rects.isEmpty()) return null
         val columns = 5
-        val rows = KeyboardLayouts.harakatRows
+        val isJapanese = layout.id == "ja"
+        val rows = if (isJapanese) KeyboardLayouts.japaneseSmallKanaRows else KeyboardLayouts.harakatRows
         val padding = dp(8f)
         val gap = dp(6f)
         val available = (width - 2 * pad - 2 * padding - (columns - 1) * gap).coerceAtLeast(dp(36f) * columns)
@@ -530,7 +553,7 @@ class KeyboardView(context: android.content.Context) : View(context) {
                 val groupLeft = left + padding + (innerWidth - groupWidth) / 2
                 val cellTop = top + padding + rowIndex * (cellHeight + gap)
                 marks.forEachIndexed { markIndex, mark ->
-                    val colFromLeft = marks.lastIndex - markIndex
+                    val colFromLeft = if (isJapanese) markIndex else marks.lastIndex - markIndex
                     val cellLeft = groupLeft + colFromLeft * (cellWidth + gap)
                     add(HarakatCell(mark, rowIndex, RectF(cellLeft, cellTop, cellLeft + cellWidth, cellTop + cellHeight)))
                 }
@@ -542,6 +565,13 @@ class KeyboardView(context: android.content.Context) : View(context) {
     internal fun harakatCellCenterForTesting(rowIndex: Int, markIndex: Int): Pair<Float, Float>? {
         if (rects.isEmpty() && width > 0) computeRects()
         val mark = KeyboardLayouts.harakatRows.getOrNull(rowIndex)?.getOrNull(markIndex) ?: return null
+        val cell = harakatPalette()?.cells?.firstOrNull { it.row == rowIndex && it.mark == mark } ?: return null
+        return cell.bounds.centerX() to cell.bounds.centerY()
+    }
+
+    internal fun japaneseSmallKanaCellCenterForTesting(rowIndex: Int, markIndex: Int): Pair<Float, Float>? {
+        if (rects.isEmpty() && width > 0) computeRects()
+        val mark = KeyboardLayouts.japaneseSmallKanaRows.getOrNull(rowIndex)?.getOrNull(markIndex) ?: return null
         val cell = harakatPalette()?.cells?.firstOrNull { it.row == rowIndex && it.mark == mark } ?: return null
         return cell.bounds.centerX() to cell.bounds.centerY()
     }

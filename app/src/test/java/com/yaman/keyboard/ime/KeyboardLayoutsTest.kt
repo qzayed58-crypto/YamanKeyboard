@@ -4,7 +4,8 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class KeyboardLayoutsTest {
-    private val all = listOf(KeyboardLayouts.english, KeyboardLayouts.arabic, Lang.ID.layout) +
+    private val japanesePages = (0..1).map { KeyboardLayouts.japanesePage(it) }
+    private val all = listOf(KeyboardLayouts.english, KeyboardLayouts.arabic, Lang.ID.layout) + japanesePages +
         listOf(Lang.EN, Lang.AR, Lang.ID).flatMap { language ->
             (0..1).flatMap { page -> listOf(false, true).map { shifted -> KeyboardLayouts.symbolsFor(language, page, shifted) } }
         }
@@ -142,6 +143,91 @@ class KeyboardLayoutsTest {
         assertEquals("id", Lang.ID.layout.id)
         assertEquals("qwertyuiop", Lang.ID.layout.rows[1].joinToString("") { it.label })
         assertEquals(Lang.ID, Lang.fromId("id"))
+    }
+
+    @Test fun japanesePagesContainTwentyThreeHiraganaKeysAndKeepThePageToggleInPlace() {
+        val pageLetters = japanesePages.map { page ->
+            page.rows.drop(1).take(2).flatten().map { (it.action as? KeyAction.Text)?.text.orEmpty() } +
+                page.rows[3].filter { it.action is KeyAction.Text }.map { (it.action as KeyAction.Text).text }
+        }
+        assertEquals(listOf(23, 23), pageLetters.map { it.size })
+        assertTrue(pageLetters.all { it.size == it.toSet().size })
+        assertEquals(
+            listOf("のにたいはをとるしてなかれらもうすりこまさきめ", "くあけんえよつやそわちみせろおほへむねひふゆぬ"),
+            pageLetters.map { it.joinToString("") },
+        )
+        assertEquals(46, pageLetters.flatten().size)
+        assertEquals(46, pageLetters.flatten().toSet().size)
+        assertEquals(
+            "あいうえおかきくけこさしすせそたちつてとなにぬねのはひふへほまみむめもやゆよらりるれろわをん".map { it.toString() }.toSet(),
+            pageLetters.flatten().toSet(),
+        )
+        assertEquals(
+            listOf(listOf(9, 9, 5), listOf(9, 9, 5)),
+            japanesePages.map { page ->
+                page.rows.drop(1).take(2).map { it.size } +
+                    page.rows[3].count { it.action is KeyAction.Text }
+            },
+        )
+        val pageLabels = listOf("くあ…", "のに…")
+        japanesePages.forEachIndexed { index, page ->
+            val pageKey = page.rows[3].first()
+            assertEquals(pageLabels[index], pageKey.label)
+            assertEquals(KeyAction.ToggleSymbolPage, pageKey.action)
+            assertEquals(2.5f, pageKey.weight)
+            assertEquals(KeyAction.Backspace, page.rows[3].last().action)
+        }
+        assertEquals(KeyboardLayouts.japanese.rows[3].first(), japanesePages[0].rows[3].first())
+        val smallKanaKey = KeyboardLayouts.japanese.rows.last()[4]
+        assertEquals("ぁ", smallKanaKey.label)
+        assertEquals(KeyAction.SwitchHarakat, smallKanaKey.action)
+    }
+
+    @Test fun japaneseSmallKanaPopupUsesFiveFiveThenTwoExactSmallForms() {
+        assertEquals(
+            listOf(
+                listOf("ぁ", "ぃ", "ぅ", "ぇ", "ぉ"),
+                listOf("ゃ", "ゅ", "ょ", "っ", "ゎ"),
+                listOf("゛", "゜"),
+            ),
+            KeyboardLayouts.japaneseSmallKanaRows,
+        )
+        assertEquals(listOf(5, 5, 2), KeyboardLayouts.japaneseSmallKanaRows.map { it.size })
+    }
+
+    @Test fun japanesePagePersistsOnTypedInputUntilThePageToggleIsPressedAgain() {
+        val ordinaryInput = listOf(
+            KeyAction.Text("の"), KeyAction.Space, KeyAction.Backspace, KeyAction.Enter, KeyAction.SwitchHarakat,
+        )
+        (0..1).forEach { page ->
+            ordinaryInput.forEach { action -> assertEquals(page, japanesePageAfterKey(page, action)) }
+            assertEquals(1 - page, japanesePageAfterKey(page, KeyAction.ToggleSymbolPage))
+        }
+    }
+
+    @Test fun japanesePageToggleMatchesBottomControlColorsNotKanaOrSymbolKeys() {
+        val appearance = KeyboardAppearanceColors(1, 2, 3, 4, 5, 6, 7, 8, 9, 10)
+        val japaneseToggle = KeyboardLayouts.japanese.rows[3].first()
+        val hiraganaKey = KeyboardLayouts.japanese.rows[3].first { it.action is KeyAction.Text }
+        val backspace = KeyboardLayouts.japanese.rows[3].last()
+        val bottomRow = KeyboardLayouts.japanese.rows.last()
+        val space = bottomRow.first { it.action == KeyAction.Space }
+        val enter = bottomRow.first { it.action == KeyAction.Enter }
+        val symbolKey = KeyboardLayouts.symbols.rows[3].first { it.action is KeyAction.Text }
+
+        listOf(
+            japaneseToggle to (3 to 4),
+            backspace to (3 to 4),
+            space to (4 to 4),
+            enter to (4 to 4),
+        ).forEach { (key, row) ->
+            assertEquals(9, appearance.keyBackground(row.first, row.second, key))
+            assertEquals(10, appearance.keyGlyph(row.first, row.second, key))
+        }
+        assertEquals(8, appearance.keyBackground(3, 4, hiraganaKey))
+        assertEquals(7, appearance.keyGlyph(3, 4, hiraganaKey))
+        assertEquals(8, appearance.keyBackground(3, 4, symbolKey))
+        assertEquals(7, appearance.keyGlyph(3, 4, symbolKey))
     }
 
     @Test fun arabicBottomRowHasHarakatKeyInsteadOfDot() {

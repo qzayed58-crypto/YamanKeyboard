@@ -24,7 +24,8 @@ class SyncPayloadPolicyTest {
         assertTrue("suppressed_suggestions" in SyncPayloadPolicy.keys)
         listOf("clipboard_history", "translation_api_keys", "api_key", "api_keys", "ai_api_keys",
             "ai_api_key", "gemini_api_key", "ai_api_keys.enc", "access_token", "refresh_token",
-            "community_sharing", "community_notice_shown").forEach {
+            "community_sharing", "community_notice_shown", "learned_words_ja",
+            "learned_next_words_ja", "learned_recent_next_words_ja").forEach {
             assertFalse("unexpected sync key: $it", it in SyncPayloadPolicy.keys)
         }
     }

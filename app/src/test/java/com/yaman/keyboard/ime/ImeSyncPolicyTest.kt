@@ -23,5 +23,8 @@ class ImeSyncPolicyTest {
             "community_notice_shown", "unknown_preference", "learned_words_fr", "learned_chinese_pinyin").forEach {
             assertFalse("must remain outside sync scope: $it", ImeSyncPolicy.isSyncablePreference(it))
         }
+        listOf("learned_words_ja", "learned_next_words_ja", "learned_recent_next_words_ja").forEach {
+            assertFalse("Japanese learning must remain on this device: $it", ImeSyncPolicy.isSyncablePreference(it))
+        }
     }
 }

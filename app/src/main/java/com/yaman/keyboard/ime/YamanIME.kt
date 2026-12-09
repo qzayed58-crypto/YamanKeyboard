@@ -71,6 +71,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private var lang = Lang.EN
     private var symbols = false
     private var symbolPage = 0
+    private var japanesePage = 0
     private var symbolShifted = false
     private var harakat = false
     private var activeEditorIdentity: String? = null
@@ -572,6 +573,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         val cls = info.inputType and InputType.TYPE_MASK_CLASS
         symbols = cls == InputType.TYPE_CLASS_NUMBER || cls == InputType.TYPE_CLASS_PHONE
         symbolPage = 0
+        japanesePage = 0
         symbolShifted = false
         harakat = false
         if (!permissionRequestInProgress && !dictationActive) {
@@ -599,7 +601,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         if (showBaseKeyboardImmediately) {
             root?.showKeyboardImmediately(
                 prefs = prefs,
-                layout = if (symbols) KeyboardLayouts.symbolsFor(lang, symbolPage, symbolShifted) else lang.layout,
+                layout = currentKeyboardLayout(),
                 shift = shift,
                 enterLabel = enterLabel(),
                 lang = lang,
@@ -758,10 +760,19 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         if (action != KeyAction.Backspace || currentDeletedTextUndoContext() == null) {
             clearDeletedTextUndoHistory()
         }
-        if (action is KeyAction.Text && action.text in KeyboardLayouts.harakatMarks) {
+        if (action is KeyAction.Text && (action.text in KeyboardLayouts.harakatMarks || lang == Lang.JA)) {
             harakat = false
         }
         discardIgnoredClipboardSuggestion()
+        if (lang == Lang.JA && !symbols) {
+            val nextJapanesePage = japanesePageAfterKey(japanesePage, action)
+            if (nextJapanesePage != japanesePage) {
+                japanesePage = nextJapanesePage
+                harakat = false
+                refresh()
+                return
+            }
+        }
         if (root?.voiceApiKeyInputFocused == true) {
             root?.handleVoiceApiKeyInput(action)
             refresh()
@@ -809,6 +820,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 KeyAction.SwitchLanguage -> {
                     finishJapaneseTranslationComposition()
                     lang = Lang.fromId(KeyboardLanguagePolicy.nextLanguage(lang.id, prefs.enabledKeyboardLanguages, prefs.availableKeyboardLanguages))
+                    japanesePage = 0
                     pendingChinesePinyinSelection = null
                     pendingChineseContext = null
                     resetJapaneseComposition()
@@ -991,6 +1003,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 resetKoreanComposition()
                 resetKoreanTranslationComposition()
                 lang = Lang.fromId(KeyboardLanguagePolicy.nextLanguage(lang.id, prefs.enabledKeyboardLanguages, prefs.availableKeyboardLanguages))
+                japanesePage = 0
                 pendingChinesePinyinSelection = null
                 pendingChineseContext = null
                 symbols = false; symbolPage = 0; symbolShifted = false; shift = ShiftState.OFF
@@ -1361,6 +1374,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         pendingChinesePinyinSelection = null
         pendingChineseContext = null
         lang = selectedLanguage
+        japanesePage = 0
         symbols = false
         symbolPage = 0
         symbolShifted = false
@@ -1820,6 +1834,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             KeyAction.ToggleSymbolShift -> symbolShifted = !symbolShifted
             KeyAction.SwitchLanguage -> {
                 lang = Lang.fromId(KeyboardLanguagePolicy.nextLanguage(lang.id, prefs.enabledKeyboardLanguages, prefs.availableKeyboardLanguages))
+                japanesePage = 0
                 symbols = false
                 symbolPage = 0
                 symbolShifted = false
@@ -1862,6 +1877,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             KeyAction.ToggleSymbolShift -> symbolShifted = !symbolShifted
             KeyAction.SwitchLanguage -> {
                 lang = Lang.fromId(KeyboardLanguagePolicy.nextLanguage(lang.id, prefs.enabledKeyboardLanguages, prefs.availableKeyboardLanguages))
+                japanesePage = 0
                 symbols = false
                 symbolPage = 0
                 symbolShifted = false
@@ -2542,6 +2558,12 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         editorAction = currentInputEditorInfo?.imeOptions?.and(EditorInfo.IME_MASK_ACTION) ?: EditorInfo.IME_ACTION_UNSPECIFIED,
     )
 
+    private fun currentKeyboardLayout(): KeyboardLayout = when {
+        symbols -> KeyboardLayouts.symbolsFor(lang, symbolPage, symbolShifted)
+        lang == Lang.JA -> KeyboardLayouts.japanesePage(japanesePage)
+        else -> lang.layout
+    }
+
     private fun refresh() {
         if (clipboardDeleteUndoState.expireIfNeeded(System.currentTimeMillis())) clearClipboardDeleteUndoPersistence()
         val v = root ?: return
@@ -2549,10 +2571,11 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         if (lang.id !in current.availableKeyboardLanguages) {
             lang = Lang.fromId(current.defaultLanguage)
             symbols = false
+            japanesePage = 0
             shift = ShiftState.OFF
             autoCap()
         }
-        val layout = if (symbols) KeyboardLayouts.symbolsFor(lang, symbolPage, symbolShifted) else lang.layout
+        val layout = currentKeyboardLayout()
         val exclusionPolicy = ArabicWordExclusionPolicyProvider.current()
         val hasInputText = hasNonEmptyActiveInput()
         val candidates = exclusionPolicy.filterSuggestions(
@@ -3513,6 +3536,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 finishJapaneseTranslationComposition()
                 resetJapaneseTranslationComposition()
                 lang = Lang.fromId(KeyboardLanguagePolicy.nextLanguage(lang.id, prefs.enabledKeyboardLanguages, prefs.availableKeyboardLanguages))
+                japanesePage = 0
                 symbols = false
                 symbolPage = 0
                 symbolShifted = false

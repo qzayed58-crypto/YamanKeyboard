@@ -3998,8 +3998,8 @@ private val specialColor get() = colors.special
             setPadding(0, 0, 0, dp(8))
         }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         content.addView(title(label(
-            "تستخدم هذه الحزمة صيغًا وقراءات يابانية شائعة مشتقة من JMdict عبر مشروع Japanese Language Data، مع ترتيب تكراري من Wordfreq. لا تتضمن تعريفات أو شروحًا أو أمثلة أو جملًا. JMdict وبيانات EDRDG ملك لمجموعة Electronic Dictionary Research and Development Group وتُستخدم وفق شروطها؛ وتوزّع بيانات الحزمة وفق CC BY-SA 4.0 مع الإشعارات والتراخيص المرفقة.",
-            "This pack uses common Japanese forms and readings derived from JMdict through Japanese Language Data, frequency-ordered with Wordfreq. It contains no definitions, glosses, examples, or sentences. JMdict and EDRDG data are the property of the Electronic Dictionary Research and Development Group and are used under its terms; the pack data is distributed under CC BY-SA 4.0 with the included notices and licenses.",
+            "تضم الحزمة 50,000 مدخل ياباني أساسي و16,000 صيغة تصريفية مختارة إضافية. يحتوي كل سطح اقتراح على كانجي واحد على الأقل؛ وتُستبعد الأسطح التي تقتصر على الكانا أو اللاتينية. قراءات الهيراغانا مشتقة من JMdict، والانتقاء يستفيد من بيانات التكرار في Wordfreq ومن القوائم التعليمية والموضوعية في NINJAL. لا تتضمن الحزمة تعريفات أو شروحًا أو أمثلة أو جملًا. بيانات JMdict وWordfreq وفق CC BY-SA 4.0، وبيانات NINJAL وفق CC BY 4.0؛ وقد أُرفقت إشعارات كل مصدر وتراخيصه.",
+            "This pack contains 50,000 Japanese base entries and 16,000 additional selected inflected forms. Every suggested surface contains at least one kanji; kana-only and Latin-only surfaces are excluded. Hiragana readings come from JMdict; selection uses Wordfreq frequency data and NINJAL educational and topical lists. The pack includes no definitions, glosses, examples, or sentences. JMdict and Wordfreq data are under CC BY-SA 4.0; NINJAL data is under CC BY 4.0. Source notices and license texts are bundled.",
         )).apply {
             textSize = 13f
             gravity = if (isArabic) Gravity.RIGHT or Gravity.CENTER_VERTICAL else Gravity.LEFT or Gravity.CENTER_VERTICAL
@@ -4007,12 +4007,12 @@ private val specialColor get() = colors.special
         }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
         val links = listOf(
-            label("Japanese Language Data (GitHub)", "Japanese Language Data (GitHub)") to "https://github.com/jkindrix/japanese-language-data",
             label("مشروع JMdict", "JMdict project") to "https://www.edrdg.org/wiki/index.php/JMdict-EDICT_Dictionary_Project",
-            label("مشروع KANJIDIC", "KANJIDIC project") to "https://www.edrdg.org/wiki/index.php/KANJIDIC_Project",
             label("ترخيص EDRDG", "EDRDG license statement") to "https://www.edrdg.org/edrdg/licence.html",
+            label("قاعدة المفردات التعليمية من NINJAL", "NINJAL basic-vocabulary database") to "https://mmsrv.ninjal.ac.jp/brfvep/en/index.html",
             label("Wordfreq (GitHub)", "Wordfreq (GitHub)") to "https://github.com/rspeer/wordfreq",
             label("ترخيص Creative Commons CC BY-SA 4.0", "Creative Commons CC BY-SA 4.0 license") to "https://creativecommons.org/licenses/by-sa/4.0/",
+            label("ترخيص Creative Commons CC BY 4.0", "Creative Commons CC BY 4.0 license") to "https://creativecommons.org/licenses/by/4.0/",
         )
         links.forEach { (text, url) ->
             content.addView(title(text).apply {

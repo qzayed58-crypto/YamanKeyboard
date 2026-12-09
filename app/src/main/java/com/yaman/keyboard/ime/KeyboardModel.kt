@@ -24,6 +24,9 @@ object KeyboardTiming {
     const val BACKSPACE_REPEAT_INTERVAL_MS = 100L
 }
 
+internal fun japanesePageAfterKey(currentPage: Int, action: KeyAction): Int =
+    if (action == KeyAction.ToggleSymbolPage) 1 - currentPage.coerceIn(0, 1) else currentPage
+
 fun shouldKeepEmojiPanelVisible(activePanel: String?, action: KeyAction): Boolean =
     activePanel == "emo" && action == KeyAction.Backspace
 
@@ -254,10 +257,37 @@ object KeyboardLayouts {
         } },
     )
 
-    /** Japanese uses the same QWERTY key positions; romaji composition is handled by the IME. */
-    val japanese = english.copy(
-        id = "ja",
-        rows = english.rows.map { row -> row.map { it.copy(popup = emptyList()) } },
+    /** Two direct hiragana pages; the IME commits these characters as normal text input. */
+    private val japaneseKanaRows = listOf(
+        listOf("のにたいはをとるし", "てなかれらもうすり", "こまさきめ"),
+        listOf("くあけんえよつやそ", "わちみせろおほへむ", "ねひふゆぬ"),
+    )
+
+    fun japanesePage(page: Int = 0): KeyboardLayout {
+        val pageIndex = page.coerceIn(0, 1)
+        val kanaRows = japaneseKanaRows[pageIndex].map { chars -> letters(chars) }
+        val pageKeyLabel = japaneseKanaRows[1 - pageIndex].first().take(2) + "…"
+        val pageKey = Key(pageKeyLabel, KeyAction.ToggleSymbolPage, 2.5f, special = true)
+        val back = Key("⌫", KeyAction.Backspace, 2.5f, special = true)
+        val bottom = listOf(
+            Key("?123", KeyAction.SwitchSymbols, 1.5f, special = true),
+            Key("🌐", KeyAction.SwitchLanguage, 1.2f, special = true),
+            ch(","),
+            Key(" ", KeyAction.Space, 4f),
+            Key("ぁ", KeyAction.SwitchHarakat, 1f, special = true),
+            Key("⏎", KeyAction.Enter, 1.5f, special = true),
+        )
+        return KeyboardLayout("ja", listOf(numberRow(true)) + kanaRows.dropLast(1) +
+            listOf(listOf(pageKey) + kanaRows.last() + back, bottom))
+    }
+
+    val japanese: KeyboardLayout get() = japanesePage(0)
+
+    /** Small kana in left-to-right order, followed by the two Japanese punctuation marks. */
+    val japaneseSmallKanaRows: List<List<String>> = listOf(
+        listOf("ぁ", "ぃ", "ぅ", "ぇ", "ぉ"),
+        listOf("ゃ", "ゅ", "ょ", "っ", "ゎ"),
+        listOf("゛", "゜"),
     )
 
     /** Standard Korean 2-beolsik key order; Shift selects the doubled jamo in the IME. */

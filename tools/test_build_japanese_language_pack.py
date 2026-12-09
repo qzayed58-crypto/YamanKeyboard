@@ -10,6 +10,7 @@ from tools.build_japanese_language_pack import (
     READINGS_FILE,
     WORD_FILE,
     build_payloads,
+    contains_kanji,
     katakana_to_hiragana,
     parse_jmdict_common_pairs,
     valid_japanese_reading,
@@ -75,6 +76,10 @@ class JapaneseLanguagePackTests(unittest.TestCase):
         self.assertTrue(valid_japanese_word("カタカナ"))
         self.assertFalse(valid_japanese_word("CDプレーヤー"))
         self.assertFalse(valid_japanese_word("日本語!"))
+        self.assertTrue(contains_kanji("日本語"))
+        self.assertTrue(contains_kanji("食べる"))
+        self.assertFalse(contains_kanji("おはよう"))
+        self.assertFalse(contains_kanji("カタカナ"))
 
     def test_wildcard_applies_kana_readings_to_common_kanji_forms(self) -> None:
         source = json.dumps({"words": [{
@@ -108,18 +113,34 @@ class JapaneseLanguagePackTests(unittest.TestCase):
         )
         words = payloads[WORD_FILE].decode("utf-8").splitlines()
         readings = payloads[READINGS_FILE].decode("utf-8").splitlines()
-        self.assertEqual(["犬", "おはよう", "シーディープレーヤー"], words)
-        self.assertEqual(
-            ["いぬ\t犬", "おはよう\tおはよう", "しーでぃーぷれーやー\tシーディープレーヤー"],
-            readings,
-        )
+        self.assertEqual(["犬"], words)
+        self.assertEqual(["いぬ\t犬"], readings)
         self.assertNotIn("猫", payloads[WORD_FILE].decode("utf-8"))
         self.assertNotIn("ねこ", payloads[READINGS_FILE].decode("utf-8"))
+        self.assertNotIn("おはよう", payloads[WORD_FILE].decode("utf-8"))
+        self.assertNotIn("シーディープレーヤー", payloads[WORD_FILE].decode("utf-8"))
         self.assertNotIn(b"must not be copied", b"".join(payloads.values()))
         manifest = json.loads(payloads["manifest.json"])
         self.assertEqual(len(words), manifest["files"][WORD_FILE]["entries"])
         self.assertEqual(len(readings), manifest["files"][READINGS_FILE]["entries"])
+        self.assertEqual("contains-at-least-one-kanji", manifest["base_surface_script_policy"])
+        self.assertEqual(2, manifest["selection"]["excluded_candidate_surfaces_without_kanji"])
         self.assertNotIn("猫", payloads["manifest.json"].decode("utf-8"))
+
+    def test_kana_only_surfaces_can_be_included_only_when_explicitly_requested(self) -> None:
+        payloads = build_payloads(
+            self.source,
+            self.attribution,
+            self.source_license,
+            self.frequency,
+            blocked_words=set(),
+            verify_source=False,
+            minimum_pairs=0,
+            kanji_only=False,
+        )
+        words = payloads[WORD_FILE].decode("utf-8").splitlines()
+        self.assertIn("おはよう", words)
+        self.assertEqual("all-valid-Japanese-surfaces", json.loads(payloads["manifest.json"])["base_surface_script_policy"])
 
     def test_build_is_deterministic(self) -> None:
         args = (self.source, self.attribution, self.source_license, self.frequency)

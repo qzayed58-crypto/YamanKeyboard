@@ -126,6 +126,27 @@ class SuggestionEngineTest {
         assertEquals(listOf("森", "松", "水", "目"), contextual)
     }
 
+    @Test fun japaneseContextSuggestionsNeverDisplayLocallyLearnedKanaOnlyWords() {
+        val japanese = SuggestionEngine.defaultForTests(
+            japaneseReadingRecords = listOf(JapaneseReadingRecord("まつ", "松"), JapaneseReadingRecord("ねこ", "猫")),
+        )
+        val context = contextKey(listOf("猫"), Lang.JA)
+        val suggestions = japanese.suggest(
+            prefix = "",
+            beforeWord = "猫",
+            learned = mapOf("かな" to 100),
+            enabled = true,
+            learnedNextWords = mapOf(context to mapOf("かな" to 100)),
+            language = Lang.JA,
+            learnedRecentNextWords = mapOf(context to listOf("かな")),
+            learnedRecentWords = listOf("かな"),
+            maxSuggestions = 7,
+        )
+
+        assertFalse(suggestions.contains("かな"))
+        assertTrue(suggestions.all(JapaneseScriptPolicy::containsKanji))
+    }
+
     @Test fun optionalLanguageActivationRequiresARealSuggestionIndex() {
         val warmup = SuggestionEngine.defaultForTests()
         val enabled = setOf(Lang.FR.id)
@@ -156,9 +177,9 @@ class SuggestionEngineTest {
             ),
             koreanWords = listOf("안녕하세요", "안녕", "안내", "안전", "안심", "안경", "안정"),
             japaneseReadingRecords = listOf(
-                JapaneseReadingRecord("ここ", "ここ"), JapaneseReadingRecord("こんや", "今夜"),
-                JapaneseReadingRecord("こんにちは", "こんにちは"), JapaneseReadingRecord("こんしゅう", "今週"),
-                JapaneseReadingRecord("これ", "これ"), JapaneseReadingRecord("こんげつ", "今月"),
+                JapaneseReadingRecord("ここ", "此処"), JapaneseReadingRecord("こんや", "今夜"),
+                JapaneseReadingRecord("こんにちは", "今日は"), JapaneseReadingRecord("こんしゅう", "今週"),
+                JapaneseReadingRecord("これ", "此れ"), JapaneseReadingRecord("こんげつ", "今月"),
                 JapaneseReadingRecord("こうえん", "公園"),
             ),
             frenchWords = listOf("bonjour", "bonsoir", "bonne", "bonheur", "bon", "bond", "bonbon"),
@@ -208,9 +229,9 @@ class SuggestionEngineTest {
             ),
             koreanWords = listOf("안녕하세요", "안녕", "안내", "안전", "안심", "안경", "안정"),
             japaneseReadingRecords = listOf(
-                JapaneseReadingRecord("ここ", "ここ"), JapaneseReadingRecord("こんや", "今夜"),
-                JapaneseReadingRecord("こんにちは", "こんにちは"), JapaneseReadingRecord("こんしゅう", "今週"),
-                JapaneseReadingRecord("これ", "これ"), JapaneseReadingRecord("こんげつ", "今月"),
+                JapaneseReadingRecord("ここ", "此処"), JapaneseReadingRecord("こんや", "今夜"),
+                JapaneseReadingRecord("こんにちは", "今日は"), JapaneseReadingRecord("こんしゅう", "今週"),
+                JapaneseReadingRecord("これ", "此れ"), JapaneseReadingRecord("こんげつ", "今月"),
                 JapaneseReadingRecord("こうえん", "公園"),
             ),
             frenchWords = listOf("bonjour", "bonsoir", "bonne", "bonheur", "bon", "bond", "bonbon"),

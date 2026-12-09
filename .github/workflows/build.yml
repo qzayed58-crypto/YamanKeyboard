@@ -88,6 +88,27 @@ jobs:
       - name: Unit tests + debug APK
         run: gradle testDebugUnitTest assembleDebug --stacktrace
 
+      - name: Verify packaged Japanese suggestion index
+        run: |
+          python3 - <<'PY'
+          import hashlib
+          import re
+          from pathlib import Path
+          from zipfile import ZipFile
+
+          policy = Path("app/src/main/java/com/yaman/keyboard/ime/JapaneseLanguagePackPolicy.kt").read_text()
+          expected_bytes = int(re.search(r"const val INDEX_UNCOMPRESSED_BYTES = ([\d_]+)L", policy).group(1).replace("_", ""))
+          expected_sha = re.search(r'const val INDEX_UNCOMPRESSED_SHA256 = "([0-9a-f]{64})"', policy).group(1)
+          apk = Path("app/build/outputs/apk/debug/app-debug.apk")
+          entry = "assets/language_packs/japanese/suggestions.bin"
+          with ZipFile(apk) as archive:
+              payload = archive.read(entry)
+          actual_sha = hashlib.sha256(payload).hexdigest()
+          if len(payload) != expected_bytes or actual_sha != expected_sha:
+              raise SystemExit(f"Japanese APK index mismatch: {len(payload)} bytes, SHA-256 {actual_sha}")
+          print(f"Verified packaged Japanese index: {len(payload)} bytes, SHA-256 {actual_sha}")
+          PY
+
       - name: Report Android unit test failures
         if: always()
         run: |

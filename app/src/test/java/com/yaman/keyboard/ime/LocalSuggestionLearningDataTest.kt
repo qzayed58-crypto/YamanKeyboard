@@ -107,4 +107,49 @@ class LocalSuggestionLearningDataTest {
         assertEquals(mapOf("apa" to mapOf("kabar" to 2)), indonesian.nextWords)
         assertEquals(listOf("halo"), indonesian.recentWords)
     }
+
+    @Test fun japaneseKanjiAndHiraganaSelectionsKeepTheirContextsLocallyAndCanBeCleared() {
+        val learning = LocalSuggestionLearningData(Lang.JA)
+
+        assertTrue(learning.remember("日本語", "学校"))
+        assertTrue(learning.remember("にほんご", "日本語"))
+
+        assertEquals(1, learning.words["日本語"])
+        assertEquals(1, learning.words["にほんご"])
+        assertEquals(listOf("日本語"), learning.recentNextWords["学校"])
+        assertEquals(listOf("にほんご"), learning.recentNextWords["日本語"])
+        assertEquals(listOf("にほんご", "日本語"), learning.recentWords)
+
+        learning.clear()
+
+        assertTrue(learning.words.isEmpty())
+        assertTrue(learning.nextWords.isEmpty())
+        assertTrue(learning.recentNextWords.isEmpty())
+    }
+
+    @Test fun japaneseLearningRejectsBlockedWordsAndPrunesBlockedStoredContext() {
+        val blocked = ArabicWordExclusionPolicy.fromEntries(listOf("日本語"))
+        val learning = LocalSuggestionLearningData(
+            language = Lang.JA,
+            words = linkedMapOf("日本語" to 2, "学校" to 1),
+            nextWords = linkedMapOf(
+                "日本語" to linkedMapOf("学校" to 1),
+                "学校" to linkedMapOf("日本語" to 1),
+            ),
+            recentNextWords = linkedMapOf(
+                "日本語" to mutableListOf("学校"),
+                LocalSuggestionLearningData.GLOBAL_RECENT_WORDS_CONTEXT to mutableListOf("日本語", "学校"),
+            ),
+            wordExclusionPolicy = { blocked },
+        )
+
+        assertFalse(learning.remember("日本語", "学校"))
+        assertTrue(learning.pruneBlockedEntries())
+
+        assertFalse(learning.words.containsKey("日本語"))
+        assertFalse(learning.nextWords.containsKey("日本語"))
+        assertFalse(learning.nextWords["学校"].orEmpty().containsKey("日本語"))
+        assertFalse(learning.recentNextWords.values.flatten().contains("日本語"))
+        assertTrue(learning.recentNextWords[LocalSuggestionLearningData.GLOBAL_RECENT_WORDS_CONTEXT].orEmpty().contains("学校"))
+    }
 }

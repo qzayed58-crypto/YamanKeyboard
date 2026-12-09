@@ -1,67 +1,273 @@
 {
-  "excluded_pair_count": 0,
+  "base_surface_script_policy": "contains-at-least-one-kanji",
+  "base_word_target": 50000,
+  "derived_inflections": {
+    "artifact_bytes": 184671,
+    "artifact_sha256": "6e28915e615026e3196fff93d78925c4a0eefc0b619547286ad4f1c08ae9c6b7",
+    "candidate_origin_rows": 343838,
+    "candidate_unique_surface_forms": 340821,
+    "covered_pos_pairs": {
+      "adj-i": 519,
+      "adj-ix": 23,
+      "adj-na": 2111,
+      "v1": 1339,
+      "v5aru": 2,
+      "v5b": 39,
+      "v5g": 60,
+      "v5k": 298,
+      "v5k-s": 18,
+      "v5m": 324,
+      "v5n": 2,
+      "v5r": 838,
+      "v5r-i": 2,
+      "v5s": 754,
+      "v5t": 67,
+      "v5u": 293,
+      "v5u-s": 5,
+      "vk": 1,
+      "vs": 7886,
+      "vs-c": 10,
+      "vs-i": 14,
+      "vs-s": 85,
+      "vz": 27
+    },
+    "eligible_base_pairs": 14603,
+    "entries": 20057,
+    "excluded_candidate_surfaces_without_kanji": 3,
+    "excluded_forms_already_in_base": 367,
+    "excluded_invalid_or_blocked_origin_rows": 0,
+    "generated_reading_word_pairs": 341446,
+    "generated_unique_surface_words": 340867,
+    "generator": "tools/build_japanese_inflections.py + tools/select_japanese_inflections.py",
+    "license": "CC BY-SA 4.0; see the bundled JMdict and CC BY-SA notices",
+    "missing_pos_pairs": 187,
+    "preferred_extra_forms_per_base": 3,
+    "preferred_multi_form_base_count": 1500,
+    "primary_reading_pairs": 50000,
+    "primary_reading_policy": "prefer JMdict pairs marked common for both spelling and reading; otherwise prefer common readings; within each group choose the lowest pinned Wordfreq bucket then original pack order",
+    "primary_readings_reordered_from_source_order": 1396,
+    "primary_readings_selected_from_common_pairs": 21857,
+    "primary_readings_selected_from_common_readings": 24983,
+    "reading_word_pairs": 20057,
+    "secondary_reading_pairs_skipped_for_inflection_generation": 8062,
+    "selected_inflection_reading_word_pairs": 20057,
+    "selected_inflection_surface_forms": 20000,
+    "selected_wordfreq_observed_surface_forms": 2174,
+    "selection_policy": "Only non-base forms containing kanji are eligible; include eligible forms observed in pinned Wordfreq, then prioritize up to three common additional forms for each of the 1,500 highest-ranked inflection bases before round-robin expansion across remaining bases; form order favors polite, negative, and progressive variants, and all source-attested reading pairs are retained.",
+    "source_file": "tools/data/japanese_inflections.tsv.gz",
+    "source_revision": "04014e06019fc9d4af76e6dbb64ec709fe863c4d",
+    "surface_forms": 20000,
+    "surface_script_policy": "contains-at-least-one-kanji",
+    "target_minimum_forms": 20000,
+    "uncompressed_bytes": 733741,
+    "uncompressed_sha256": "325cc687ffafa88906c484eee77c8f78ad169d8ae91ce61ef99bff9e72dfc0f4",
+    "unsupported_or_unhandled_pos_pairs": {
+      "adj-i": 1,
+      "adj-ku": 11,
+      "adj-nari": 6,
+      "adj-t": 154,
+      "v2a-s": 2,
+      "v5r": 1,
+      "vr": 4,
+      "vz": 1
+    },
+    "wordfreq_observed_candidate_surface_forms": 2174
+  },
   "files": {
     "japanese_readings.tsv": {
-      "bytes": 537646,
-      "entries": 23285,
-      "sha256": "e944783b139082426f828ae0dd0dfe168ee8dd9a61bd8523c7f52eaafda6fdcd"
+      "bytes": 1286535,
+      "entries": 58062,
+      "sha256": "c34bc13d103fc2bf26cbb40a9abb9c19694c8b5ef7ec1babaa77aca31d89c679"
     },
     "japanese_words.txt": {
-      "bytes": 221432,
-      "entries": 23036,
-      "sha256": "3923b65c14450ecfad385a920b712d4f0f8ce4d0c07ef48136b3932c9b1b1b71"
+      "bytes": 437558,
+      "entries": 50000,
+      "sha256": "a1e1029551c9e39a2885d1a5e0b48af7e025660832ce53dd0b87eae814954fdf"
     },
-    "suggestions.bin": {
-      "bytes": 982866,
-      "entries": 23285,
-      "sha256": "ef374399c31d4e70692a314fd8e5c2346afbe5d6d8a230846a141eb720ef068f"
+    "suggestions.bin.gz": {
+      "bytes": 1966378,
+      "entries": 78119,
+      "sha256": "3eea20c7461957cf507f2e5a570f262ce33cd3ccd49707a91251c41a76ecb7aa"
     }
   },
   "generator": "tools/build_japanese_language_pack.py",
-  "language": "Japanese (日本語, Romaji/Hiragana input)",
+  "index_uncompressed": {
+    "bytes": 4245213,
+    "records": 78119,
+    "sha256": "67dddbd3a6d4077067c46df38157e8e21f27bad7e3ac8cdde6e36f769fb0629a",
+    "storage": "gzip asset expanded into app-private cache before mmap"
+  },
+  "language": "Japanese (日本語, Hiragana input; whole-word orthography suggestions)",
   "licenses": {
+    "LICENSE-CC-BY-4.0.txt": {
+      "bytes": 18657,
+      "sha256": "9ba9550ad48438d0836ddab3da480b3b69ffa0aac7b7878b5a0039e7ab429411"
+    },
     "LICENSE-CC-BY-SA-4.0.txt": {
       "bytes": 20137,
       "sha256": "23ee78c8bae49cf08ea2f0c84945c66b987ebe4520881fb51b3dad4fb43d07c2"
     },
     "LICENSE-JMDICT.txt": {
-      "bytes": 10198,
-      "sha256": "486964fd7c4cb3f87ee6b1b7bf5b95cc89124bf7c449fa4c672171c610309895"
+      "bytes": 1454,
+      "sha256": "d8b24a4a403b6123776c32d8bebb8e7edd0946eed343af143e531838f9fe9248"
+    },
+    "LICENSE-WORDFREQ-APACHE-2.0.txt": {
+      "bytes": 775,
+      "sha256": "6ef0b6c11d3b5e0c3089e39b52dbd438cc57fba88200574812d82ff4bc01d62f"
+    },
+    "NOTICE-WORDFREQ.md": {
+      "bytes": 3011,
+      "sha256": "487dafca805d4ca20f4e3038e26204dbc898d447e5b62a7fa5032c2c57584036"
     },
     "NOTICE.txt": {
-      "bytes": 1404,
-      "sha256": "27852ef8158e96ef0de83137cf10a1c112f4e8fb0ea12b4508a55c5bcd0a5d3c"
+      "bytes": 2467,
+      "sha256": "8d56a129904d08f4c2cf17e94863e47e092bac6ad657bf3f09b2087ea45f9e6c"
     },
     "SOURCE-ATTRIBUTION.md": {
-      "bytes": 14634,
-      "sha256": "fb3f78488fa08fb1753e1a47fc6e765bee3d0c15472f28e76e6cab4a685781cb"
+      "bytes": 4376,
+      "sha256": "25b4bc16e9eb76e9ee67ab382751eb1ec35ff2021684bb7d3b46c80adbdf38b0"
     }
   },
+  "ninjal": {
+    "files": {
+      "kyoikukihongoi_2009A.csv": {
+        "bytes": 1703649,
+        "rows": 27235,
+        "sha256": "ee003f2d98acbb4642e70f032cc04b5501361aabfabc1d603439935b878f3829"
+      },
+      "kyoikukihongoi_2009B.csv": {
+        "bytes": 1638985,
+        "rows": 27235,
+        "sha256": "e6936dd184ce3d0bc0b714a94d40a6863ce9bcb827ffd5288ed12457c58a98bd"
+      },
+      "rokusyutaisyo.csv": {
+        "bytes": 494006,
+        "rows": 11827,
+        "sha256": "80f190abebfe5fdfc52aec06a6c9c842eb4b1ff25b6687f135547a81902607af"
+      }
+    },
+    "reading_surface_pairs": 21984,
+    "surface_forms": 21526
+  },
   "notes": [
-    "Only common attested Japanese surface forms and readings are retained; glosses, definitions, examples, and sentences are not redistributed.",
-    "Readings are normalized to Hiragana and paired only with source-attested common surface forms.",
-    "Candidates are ordered by Wordfreq frequency bucket, then deterministic source order.",
-    "Local complete-word and in-word sequence exclusions are applied before serialization; excluded terms are not copied into the pack or manifest.",
-    "The pack supports offline Romaji-to-Hiragana candidate lookup and does not provide a runtime morphological analyzer."
+    "The base list contains complete source-attested Japanese surface forms with their source-attested readings. Readings are normalized to Hiragana; homophones remain separate candidates.",
+    "Only complete surface forms containing at least one CJK kanji ideograph are included in the application pack; kana-only and Latin-script surfaces are excluded.",
+    "Selection is ordered primarily by Wordfreq frequency of the written surface (reading frequency is used only when the surface itself is kana), then JMdict priority, NINJAL educational-list order and stable source order. Commonness of a reading alone does not promote a non-common kanji spelling. To fill science, travel and work topic targets only, source-attested non-common/non-ranked forms may be added after ranked candidates; their number is reported separately.",
+    "JMdict English glosses are used only for broad build-time topic counts and are not included in the app data.",
+    "NINJAL lists are broad educational/basic-vocabulary resources, not a curated school-subject thesaurus. Category counts overlap and are not disjoint.",
+    "Phrase-only idioms/proverbs are excluded where explicitly marked; this is not a universal Japanese word segmentation system.",
+    "Common productive verb and adjective forms are generated separately from JMdict POS tags; this is not exhaustive morphology.",
+    "Local blocklist exclusions are applied before output; excluded text is not copied into the pack or manifest.",
+    "The suggestion index is bundled as gzip and expanded into the app-private cache before memory mapping; this trades one-time first-use decompression for a smaller APK.",
+    "A local precomputed index adds at least 16,000 selected one-word inflections from pinned JMdict-derived POS tags, preferring pairs marked common for both spelling and reading; Wordfreq-observed forms are included where available. It is not an exhaustive morphology engine.",
+    "Every indexed Japanese suggestion surface contains at least one kanji; kana-only surfaces are rejected during pack construction and lookup."
   ],
+  "selection": {
+    "blocked_pair_count": 0,
+    "candidate_surface_forms": 79865,
+    "colloquial_only_selected_surface_forms": 102,
+    "coverage": {
+      "education": {
+        "available_candidates": 20501,
+        "method": "membership in NINJAL educational/basic-Japanese-language-education lists or an English JMdict gloss keyword; overlapping, not a curriculum-only count",
+        "selected": 17447,
+        "target": 7000
+      },
+      "emotions_relationships_society": {
+        "available_candidates": 3363,
+        "method": "JMdict POS/field metadata and/or build-time English gloss keyword; broad and overlapping",
+        "selected": 3000,
+        "target": 3000
+      },
+      "general_written": {
+        "available_candidates": 21589,
+        "method": "functional POS tags or residual vocabulary without a detected topical class; broad and overlapping",
+        "selected": 17013,
+        "target": 3000
+      },
+      "science": {
+        "available_candidates": 14911,
+        "method": "JMdict POS/field metadata and/or build-time English gloss keyword; broad and overlapping",
+        "selected": 5051,
+        "target": 5000
+      },
+      "travel_transport_places": {
+        "available_candidates": 4707,
+        "method": "JMdict POS/field metadata and/or build-time English gloss keyword; broad and overlapping",
+        "selected": 4000,
+        "target": 4000
+      },
+      "verbs_adjectives_adverbs": {
+        "available_candidates": 19760,
+        "method": "JMdict POS/field metadata and/or build-time English gloss keyword; broad and overlapping",
+        "selected": 15985,
+        "target": 8000
+      },
+      "work_technology_modern_life": {
+        "available_candidates": 15345,
+        "method": "JMdict POS/field metadata and/or build-time English gloss keyword; broad and overlapping",
+        "selected": 4046,
+        "target": 4000
+      }
+    },
+    "excluded_candidate_surfaces_without_kanji": 57332,
+    "maximum_colloquial_only_surface_forms": 1000,
+    "ninjal_matched_surface_forms_in_candidates": 19183,
+    "selected_base_surface_forms": 50000,
+    "selected_reading_surface_pairs": 58062,
+    "selected_topical_fallback_only_surface_forms": 6452,
+    "selected_topical_fallback_surface_forms": 6454,
+    "selected_unranked_source_fallback_surface_forms": 7292,
+    "selected_wordfreq_direct_surface_forms": 42708,
+    "selected_wordfreq_reading_fallback_only_surface_forms": 0,
+    "topical_fallback_candidate_counts": {
+      "science": 12198,
+      "travel_transport_places": 3367,
+      "work_technology_modern_life": 13086
+    },
+    "topical_fallback_candidates": 27802,
+    "wordfreq_direct_pair_matches": 54776,
+    "wordfreq_direct_surface_forms_in_candidates": 46556,
+    "wordfreq_reading_fallback_pair_matches": 0
+  },
   "sources": [
     {
-      "bytes": 47914839,
-      "file": "data/core/words.json",
-      "license": "CC BY-SA 4.0; see SOURCE-ATTRIBUTION.md and LICENSE-JMDICT.txt",
+      "bytes": 10640002,
+      "license": "CC BY-SA 4.0; EDRDG retains copyright; see the bundled JMdict notice and license",
       "license_url": "https://www.edrdg.org/edrdg/licence.html",
-      "name": "Japanese Language Data common JMdict-derived words",
-      "revision": "04014e06019fc9d4af76e6dbb64ec709fe863c4d",
-      "sha256": "b051f32e42d2c2702378354d2defcfe52ad0cdeb00fa2c5d608df69ad942c09e",
-      "url": "https://github.com/jkindrix/japanese-language-data"
+      "name": "JMdict_e",
+      "sha256": "ac05e84acc04950a0ec45a737f7a0bc0312b35f3fb565beaa9279f0b62cf4c3a",
+      "url": "https://www.edrdg.org/pub/Nihongo/JMdict_e.gz"
     },
     {
       "bytes": 1217884,
       "commit": "912caf64b657478d1dff1138efdc078947d54bb1",
-      "license": "CC BY-SA 4.0 (data)",
+      "license": "CC BY-SA 4.0 (data); source software Apache 2.0; see bundled upstream notice",
       "name": "Wordfreq large_ja",
+      "notice_url": "https://github.com/rspeer/wordfreq/blob/912caf64b657478d1dff1138efdc078947d54bb1/NOTICE.md",
       "sha256": "e6ab743b939c1802fc03791f1d58dee2861e822ceecdcdee3f0e05b863ef26d8",
       "url": "https://raw.githubusercontent.com/rspeer/wordfreq/912caf64b657478d1dff1138efdc078947d54bb1/wordfreq/data/large_ja.msgpack.gz"
+    },
+    {
+      "bytes": 1703649,
+      "license": "CC BY 4.0",
+      "name": "NINJAL kyoikukihongoi_2009A.csv",
+      "sha256": "ee003f2d98acbb4642e70f032cc04b5501361aabfabc1d603439935b878f3829",
+      "url": "https://mmsrv.ninjal.ac.jp/brfvep/kyoikukihongoi_2009A.csv"
+    },
+    {
+      "bytes": 1638985,
+      "license": "CC BY 4.0",
+      "name": "NINJAL kyoikukihongoi_2009B.csv",
+      "sha256": "e6936dd184ce3d0bc0b714a94d40a6863ce9bcb827ffd5288ed12457c58a98bd",
+      "url": "https://mmsrv.ninjal.ac.jp/brfvep/kyoikukihongoi_2009B.csv"
+    },
+    {
+      "bytes": 494006,
+      "license": "CC BY 4.0",
+      "name": "NINJAL rokusyutaisyo.csv",
+      "sha256": "80f190abebfe5fdfc52aec06a6c9c842eb4b1ff25b6687f135547a81902607af",
+      "url": "https://mmsrv.ninjal.ac.jp/brfvep/rokusyutaisyo.csv"
     }
   ]
 }

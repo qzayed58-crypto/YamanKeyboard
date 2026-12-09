@@ -273,6 +273,7 @@ class SuggestionEngine private constructor(
         ): Boolean {
             val candidate = candidateText.trim()
             if (!isLearnableSuggestionWord(candidate, language)) return false
+            if (language == Lang.JA && !JapaneseScriptPolicy.containsKanji(candidate)) return false
             if (ArabicWordExclusionPolicyProvider.current().containsBlockedWord(candidate)) return false
             val identity = suggestionIdentityKey(candidate, language)
             if (!matchesCurrentPrefix(candidate) || identity in suppressed) return false
@@ -416,7 +417,7 @@ class SuggestionEngine private constructor(
                     japaneseSuggestionIndex?.suggest(
                         input = prefix,
                         maxSuggestions = dictionaryLimit,
-                        learned = if (enabled) learned else emptyMap(),
+                        learned = emptyMap(),
                         suppressedCandidates = suppressed,
                     ).orEmpty()
                 }
@@ -716,6 +717,7 @@ internal fun normalizeSuggestionText(text: String, language: Lang): String {
     if (language == Lang.AR) return normalizeArabicSuggestionPrefix(text)
     if (language == Lang.TR) return text.lowercase(language.locale)
     if (language == Lang.KO) return normalizeKoreanSuggestionText(text)
+    if (language == Lang.JA) return Normalizer.normalize(text, Normalizer.Form.NFC).lowercase(Locale.ROOT)
     val lower = if (language == Lang.ES) {
         Normalizer.normalize(text, Normalizer.Form.NFC).lowercase(Locale.ROOT).replace("ñ", "\uE000")
     } else text.lowercase(Locale.ROOT)

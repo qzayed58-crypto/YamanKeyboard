@@ -1,0 +1,14 @@
+JMdict_e source and attribution notice
+
+This application uses JMdict data, compiled and maintained by James William Breen and the Electronic Dictionary Research and Development Group (EDRDG). JMdict is distributed under the Creative Commons Attribution-ShareAlike 4.0 International license (CC BY-SA 4.0), subject to the EDRDG General Dictionary Licence Statement.
+
+JMdict and EDRDG-derived data remain the property of EDRDG. Adaptations and additions do not diminish EDRDG's rights in the underlying material. No copyright claim is made over JMdict-derived data in this application. The included suggestion data is selected, normalized, ranked, and augmented with common inflected forms; changes have been made from the source.
+
+Credit: “This application uses JMdict data, the property of the Electronic Dictionary Research and Development Group (EDRDG), used in conformance with the Group's license.”
+
+Official sources:
+- JMdict project: https://www.edrdg.org/wiki/index.php/JMdict-EDICT_Dictionary_Project
+- EDRDG General Dictionary Licence Statement: https://www.edrdg.org/edrdg/licence.html
+- CC BY-SA 4.0 legal code: https://creativecommons.org/licenses/by-sa/4.0/legalcode
+
+The complete CC BY-SA 4.0 legal text is included in LICENSE-CC-BY-SA-4.0.txt. Maintain a documented process for checking current JMdict_e releases and refreshing the bundled data; the app is an offline dictionary suggestion feature, not a web-facing dictionary server.

@@ -53,6 +53,16 @@ internal object JapaneseScriptPolicy {
         return hasJapaneseLetter
     }
 
+    fun containsKanji(text: String): Boolean {
+        var offset = 0
+        while (offset < text.length) {
+            val codePoint = text.codePointAt(offset)
+            if (Character.UnicodeScript.of(codePoint) == Character.UnicodeScript.HAN || codePoint == 0x3007) return true
+            offset += Character.charCount(codePoint)
+        }
+        return false
+    }
+
     fun isHiraganaReading(text: String): Boolean {
         if (text.isEmpty()) return false
         var offset = 0
@@ -91,6 +101,7 @@ internal class JapaneseSuggestionIndex private constructor(
     private val entries = records.mapIndexedNotNull { index, record ->
         val reading = JapaneseScriptPolicy.normalizeReading(record.reading)
         if (!JapaneseScriptPolicy.isHiraganaReading(reading) ||
+            !JapaneseScriptPolicy.containsKanji(record.word) ||
             !isLearnableSuggestionWord(record.word, Lang.JA)
         ) return@mapIndexedNotNull null
         val romaji = record.romaji?.takeIf { it.isNotEmpty() } ?: JapaneseRomajiTransliterator.romanize(reading)

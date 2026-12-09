@@ -19,6 +19,7 @@ fun isSensitiveInputType(inputType: Int): Boolean {
 /** Local learning also stores only plain letter tokens; digits and punctuation are rejected. */
 fun isPlainLearningText(text: String, language: Lang): Boolean {
     if (text.isBlank()) return false
+    if (language == Lang.JA) return text.split(Regex("\\s+")).all(JapaneseScriptPolicy::isJapaneseWord)
     if (language == Lang.ZH) return text.split(Regex("\\s+")).all { token ->
         if (token.isEmpty()) return@all false
         var offset = 0

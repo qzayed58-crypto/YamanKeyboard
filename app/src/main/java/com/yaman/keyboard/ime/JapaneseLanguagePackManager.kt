@@ -16,7 +16,8 @@ internal object JapaneseLanguagePackManager {
         return lines.map { line ->
             val fields = line.split('\t', limit = 2)
             if (fields.size != 2 || fields[0] != JapaneseScriptPolicy.normalizeReading(fields[0]) ||
-                !JapaneseScriptPolicy.isHiraganaReading(fields[0]) || !isLearnableSuggestionWord(fields[1], Lang.JA))
+                !JapaneseScriptPolicy.isHiraganaReading(fields[0]) || !JapaneseScriptPolicy.containsKanji(fields[1]) ||
+                !isLearnableSuggestionWord(fields[1], Lang.JA))
                 throw IOException("Japanese reading file contains an invalid entry")
             JapaneseReadingRecord(fields[0], fields[1])
         }
@@ -26,7 +27,10 @@ internal object JapaneseLanguagePackManager {
         fun asset(name: String) = context.assets.open("${JapaneseLanguagePackPolicy.ASSET_DIRECTORY}/$name").use { it.readBytes() }
         val manifestBytes = asset(JapaneseLanguagePackPolicy.MANIFEST_FILE)
         val manifest = LanguagePackManifestPolicy.parse(manifestBytes, JapaneseLanguagePackPolicy.LANGUAGE_NAME,
-            listOf(setOf(JapaneseLanguagePackPolicy.WORD_FILE, JapaneseLanguagePackPolicy.READINGS_FILE)))
+            listOf(
+                setOf(JapaneseLanguagePackPolicy.WORD_FILE, JapaneseLanguagePackPolicy.READINGS_FILE),
+                setOf(JapaneseLanguagePackPolicy.WORD_FILE, JapaneseLanguagePackPolicy.READINGS_FILE, JapaneseLanguagePackPolicy.INDEX_ARCHIVE_FILE),
+            ))
         val words = LanguagePackManifestPolicy.verifyWordFile(asset(JapaneseLanguagePackPolicy.WORD_FILE), manifest.files.getValue(JapaneseLanguagePackPolicy.WORD_FILE), Lang.JA)
         require(words.isNotEmpty())
         val readings = verifyReadingFile(asset(JapaneseLanguagePackPolicy.READINGS_FILE), manifest.files.getValue(JapaneseLanguagePackPolicy.READINGS_FILE))
