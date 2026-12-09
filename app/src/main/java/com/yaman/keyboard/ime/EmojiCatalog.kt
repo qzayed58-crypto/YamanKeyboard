@@ -60,8 +60,26 @@ fun emojiGridStyleFor(category: String, isPairs: Boolean, isPackages: Boolean): 
     else -> EmojiGridStyle.STANDARD
 }
 
-/** Adds visual separation without splitting variation selectors, modifiers, flags, or ZWJ emoji. */
-fun spacedEmojiSequence(value: String): String {
+/** Counts visible grapheme clusters without splitting flags, modifiers, or ZWJ emoji. */
+fun emojiGraphemeCount(value: String): Int = emojiGraphemeClusters(value).count { it.isNotBlank() }
+
+fun isSingleRecentEmoji(value: String): Boolean = value.isNotEmpty() && emojiGraphemeCount(value) == 1
+
+fun isSingleRecentEmoji(item: EmojiItem): Boolean = item.after.isEmpty() && isSingleRecentEmoji(item.before)
+
+fun isCompositeEmojiItem(item: EmojiItem): Boolean = item.before.isNotEmpty() && !isSingleRecentEmoji(item)
+
+fun emojiItemOrderKey(item: EmojiItem): String = "${item.before}\u0000${item.after}"
+
+/** Moves only previously selected composite items to the front of their own section. */
+fun reorderCompositeEmojiItems(items: List<EmojiItem>, recentKeys: List<String>): List<EmojiItem> {
+    val compositeByKey = items.filter(::isCompositeEmojiItem).associateBy(::emojiItemOrderKey)
+    val prioritized = recentKeys.distinct().mapNotNull(compositeByKey::get)
+    val prioritizedKeys = prioritized.mapTo(mutableSetOf(), ::emojiItemOrderKey)
+    return prioritized + items.filterNot { emojiItemOrderKey(it) in prioritizedKeys }
+}
+
+private fun emojiGraphemeClusters(value: String): List<String> {
     val clusters = mutableListOf<String>()
     val current = StringBuilder()
     var joinNext = false
@@ -89,8 +107,11 @@ fun spacedEmojiSequence(value: String): String {
         index += Character.charCount(cp)
     }
     if (current.isNotEmpty()) clusters += current.toString()
-    return clusters.joinToString(" ")
+    return clusters
 }
+
+/** Adds visual separation without splitting variation selectors, modifiers, flags, or ZWJ emoji. */
+fun spacedEmojiSequence(value: String): String = emojiGraphemeClusters(value).joinToString(" ")
 
 internal fun parseDecorationSections(text: String): List<EmojiSection> {
     val sections = mutableListOf<EmojiSection>()

@@ -45,6 +45,7 @@ import com.yaman.keyboard.translate.TranslationLanguages
 import com.yaman.keyboard.ai.AiApiKeySummary
 import com.yaman.keyboard.ai.AiAnswerStyle
 import com.yaman.keyboard.voice.VoiceTranscriptionApiKeySummary
+import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
 import kotlin.math.abs
@@ -220,6 +221,9 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
     private var settingsPanelContent: LinearLayout? = null
     private var renderedSettingsPage: String? = null
     private var quranCatalog: QuranCatalog? = null
+    private var quranActiveLanguage: Lang = Lang.EN
+    private var quranTranslationCacheLanguage: Lang? = null
+    private var quranTranslationCache: Map<String, QuranTranslationVerse>? = null
     private var quranSelectedSurah = 1
     private var quranSearchQuery = ""
     private var quranHistory: List<String> = emptyList()
@@ -422,6 +426,7 @@ private val specialColor get() = colors.special
         harakatPopupOpen: Boolean = false,
     ) {
         lastPrefs = prefs
+        quranActiveLanguage = lang
         isArabic = AppLanguageResolver.resolve(
             prefs.appLanguage,
             resources.configuration.locales[0]?.language ?: Locale.getDefault().language,
@@ -629,6 +634,7 @@ private val specialColor get() = colors.special
         clipboardUndoRemainingMillis: Long = 0L,
     ) {
         lastPrefs = prefs
+        quranActiveLanguage = lang
         isArabic = AppLanguageResolver.resolve(
             prefs.appLanguage,
             resources.configuration.locales[0]?.language ?: Locale.getDefault().language,
@@ -2323,6 +2329,13 @@ private val specialColor get() = colors.special
         return loaded
     }
 
+    private fun loadQuranTranslations(info: QuranTranslationInfo): Map<String, QuranTranslationVerse>? {
+        if (quranTranslationCacheLanguage == info.language) return quranTranslationCache
+        quranTranslationCacheLanguage = info.language
+        quranTranslationCache = runCatching { QuranTranslationCatalog.load(context, info) }.getOrNull()
+        return quranTranslationCache
+    }
+
     private fun activateQuranSearch() {
         if (selectedPanel != "quran" || quranSearchFocused) return
         quranSearchFocused = true
@@ -2424,12 +2437,29 @@ private val specialColor get() = colors.special
             container.addView(quranMessage(label("تعذر تحميل نص القرآن الكريم.", "Could not load Qur'an text.")))
             return
         }
+        val translationInfo = QuranTranslationCatalog.infoFor(quranActiveLanguage)
+        val translationVerses = translationInfo?.let(::loadQuranTranslations)
         if (isShowingQuranHistory() && quranHistory.isEmpty()) {
             container.addView(quranMessage(label("لا توجد آيات مستخدمة بعد.", "No verses have been used yet.")))
             return
         }
         if (!quranSearchFocused && !isShowingQuranHistory() && quranSearchQuery.isBlank()) {
             catalog.surahs.firstOrNull { it.number == quranSelectedSurah }?.let { surah ->
+                if (
+                    translationInfo != null && translationVerses != null &&
+                    QuranTranslationCatalog.shouldShowAttributionAboveFatiha(
+                        language = quranActiveLanguage,
+                        selectedSurah = surah.number,
+                        searchFocused = quranSearchFocused,
+                        searchQuery = quranSearchQuery,
+                        historyMode = isShowingQuranHistory(),
+                    )
+                ) {
+                    container.addView(
+                        quranTranslationAttribution(translationInfo),
+                        LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT),
+                    )
+                }
                 container.addView(
                     quranSurahHeading(surah, style),
                     LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT),
@@ -2450,9 +2480,12 @@ private val specialColor get() = colors.special
             return
         }
         matches.take(displayLimit).forEach { verse ->
-            container.addView(quranVerseCard(verse, style), LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                setMargins(dp(2), dp(3), dp(2), dp(3))
-            })
+            container.addView(
+                quranVerseCard(verse, style, translationVerses?.get(verse.referenceKey)),
+                LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                    setMargins(dp(2), dp(3), dp(2), dp(3))
+                },
+            )
         }
         if (matches.size > displayLimit) {
             container.addView(quranMessage(label("تُعرض أول 100 نتيجة؛ أضف كلمات لتضييق البحث.", "Showing the first 100 results; add words to narrow the search.")))
@@ -2496,7 +2529,33 @@ private val specialColor get() = colors.special
         }, FrameLayout.LayoutParams(bannerTitleWidth, dp(52), Gravity.CENTER))
     }
 
-    private fun quranVerseCard(verse: QuranVerse, style: QuranDisplayStyle): View = FrameLayout(context).apply {
+    private fun quranTranslationAttribution(info: QuranTranslationInfo) = TextView(context).apply {
+        text = info.attribution
+        textSize = 10f
+        setTextColor(mutedColor)
+        gravity = Gravity.CENTER
+        textAlignment = View.TEXT_ALIGNMENT_CENTER
+        layoutDirection = View.LAYOUT_DIRECTION_LTR
+        textDirection = View.TEXT_DIRECTION_FIRST_STRONG_LTR
+        setPadding(dp(6), dp(2), dp(6), dp(4))
+        contentDescription = info.attribution
+        isClickable = true
+        isFocusable = true
+        setOnClickListener {
+            runCatching {
+                context.startActivity(
+                    Intent(Intent.ACTION_VIEW, android.net.Uri.parse(info.sourceUrl))
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                )
+            }
+        }
+    }
+
+    private fun quranVerseCard(
+        verse: QuranVerse,
+        style: QuranDisplayStyle,
+        translation: QuranTranslationVerse?,
+    ): View = FrameLayout(context).apply {
         setPadding(dp(5), dp(8), dp(5), dp(8))
         minimumHeight = dp(56)
         background = QuranCardDrawable(style, resources.displayMetrics.density)
@@ -2508,7 +2567,12 @@ private val specialColor get() = colors.special
         )
         setOnClickListener { listener.onUiAction("quran_insert", verse.referenceKey) }
 
-        addView(TextView(context).apply {
+        val verseContent = LinearLayout(context).apply {
+            orientation = VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(0, dp(2), 0, dp(2))
+        }
+        verseContent.addView(TextView(context).apply {
             text = if (QuranTextStyles.isSimple(lastPrefs.quranTextStyle)) verse.displayText else verse.text
             textSize = 19f
             typeface = quranTextTypeface
@@ -2519,7 +2583,34 @@ private val specialColor get() = colors.special
             setTextColor(Color.parseColor(style.ink))
             setPadding(0, dp(2), 0, dp(2))
             includeFontPadding = true
-        }, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER).apply {
+        }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        translation?.let { translatedVerse ->
+            verseContent.addView(TextView(context).apply {
+                text = translatedVerse.translation
+                textSize = 14f
+                gravity = Gravity.CENTER
+                textAlignment = View.TEXT_ALIGNMENT_CENTER
+                layoutDirection = View.LAYOUT_DIRECTION_LTR
+                textDirection = View.TEXT_DIRECTION_FIRST_STRONG_LTR
+                setTextColor(Color.parseColor(style.ink))
+                setPadding(dp(3), dp(5), dp(3), dp(2))
+                includeFontPadding = true
+            }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+            if (translatedVerse.footnotes.isNotEmpty()) {
+                verseContent.addView(TextView(context).apply {
+                    text = translatedVerse.footnotes
+                    textSize = 10f
+                    gravity = Gravity.CENTER
+                    textAlignment = View.TEXT_ALIGNMENT_CENTER
+                    layoutDirection = View.LAYOUT_DIRECTION_LTR
+                    textDirection = View.TEXT_DIRECTION_FIRST_STRONG_LTR
+                    setTextColor(mutedColor)
+                    setPadding(dp(3), dp(3), dp(3), dp(2))
+                    includeFontPadding = true
+                }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+            }
+        }
+        addView(verseContent, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER).apply {
             setMargins(dp(39), dp(2), dp(39), dp(2))
         })
         addView(TextView(context).apply {
@@ -4949,7 +5040,7 @@ private val specialColor get() = colors.special
         }
         displayedEmojiCategory = contentCategory
         emojiContentScrollView = contentScroll
-        emojiRenderedRecentItems = if (contentCategory == "recent") lastRecents.toList() else emptyList()
+        emojiRenderedRecentItems = if (contentCategory == "recent") lastRecents.filter(::isSingleRecentEmoji) else emptyList()
         contentScroll.addView(buildEmojiContent(contentCategory), LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         container.addView(contentScroll, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
 
@@ -4974,14 +5065,17 @@ private val specialColor get() = colors.special
             setPadding(dp(4), dp(2), dp(4), dp(58))
         }
         val sections = if (category == "recent") {
-            if (lastRecents.isEmpty()) emptyList() else listOf(EmojiSection("", EmojiGridStyle.STANDARD, lastRecents.take(40).map { EmojiItem(it, it) }))
-        } else emojiCatalog.sections(category)
+            val recentItems = lastRecents.filter(::isSingleRecentEmoji).take(40)
+            if (recentItems.isEmpty()) emptyList() else listOf(EmojiSection("", EmojiGridStyle.STANDARD, recentItems.map { EmojiItem(it, it) }))
+        } else emojiCatalog.sections(category).mapIndexed { sectionIndex, section ->
+            section.copy(items = reorderCompositeEmojiItems(section.items, recentCompositeEmojiKeys(category, sectionIndex)))
+        }
 
         if (sections.isEmpty() || sections.all { it.items.isEmpty() }) {
             val message = title(label("لا توجد رموز مستخدمة حديثاً.", "No recently used symbols yet.")).apply { setTextColor(mutedColor); gravity = Gravity.CENTER }
             emojiContent.addView(message, LayoutParams(LayoutParams.MATCH_PARENT, dp(52)))
         } else {
-            sections.forEach { section ->
+            sections.forEachIndexed { sectionIndex, section ->
                 if (section.heading.isNotBlank()) {
                     val heading = title(section.heading).apply {
                         textSize = 12f
@@ -5017,14 +5111,15 @@ private val specialColor get() = colors.special
                             contentDescription = item.label
                             isClickable = true
                             setOnClickListener {
+                                rememberCompositeEmojiSelection(category, sectionIndex, item)
                                 if (item.after.isNotEmpty()) listener.onUiAction("emoji_pair", item.before + "\u0000" + item.after)
                                 else listener.onUiAction("emoji_insert", item.before)
                             }
                             setOnLongClickListener {
-                                showEmojiRepeatPopup(this, item)
+                                showEmojiRepeatPopup(this, item, category, sectionIndex)
                                 true
                             }
-                            configureEmojiRepeatPress(this, item)
+                            configureEmojiRepeatPress(this, item, category, sectionIndex)
                         }
                         val height = when (section.style) {
                             EmojiGridStyle.STANDARD -> dp(42)
@@ -5059,7 +5154,7 @@ private val specialColor get() = colors.special
         scroll.removeAllViews()
         scroll.addView(buildEmojiContent(category), LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         displayedEmojiCategory = category
-        emojiRenderedRecentItems = if (category == "recent") lastRecents.toList() else emptyList()
+        emojiRenderedRecentItems = if (category == "recent") lastRecents.filter(::isSingleRecentEmoji) else emptyList()
         scroll.doOnNextLayout {
             it.scrollTo(0, restoreY)
             pickerScrollPositions.rememberEmojiContentScrollY(category, it.scrollY)
@@ -5101,11 +5196,45 @@ private val specialColor get() = colors.special
         emojiCategoryScrollView?.let { pickerScrollPositions.rememberEmojiCategoryStripScrollX(it.scrollX) }
     }
 
+    private fun recentCompositeEmojiKeys(category: String, sectionIndex: Int): List<String> {
+        val preferences = context.getSharedPreferences(KeyboardPreferences.FILE, Context.MODE_PRIVATE)
+        val root = runCatching { JSONObject(preferences.getString("emoji_composite_history_v1", "{}")) }
+            .getOrNull() ?: return emptyList()
+        val section = root.optJSONArray(emojiCompositeHistoryScope(category, sectionIndex)) ?: return emptyList()
+        return buildList {
+            for (index in 0 until section.length()) {
+                section.optString(index).takeIf { it.isNotEmpty() }?.let(::add)
+            }
+        }
+    }
+
+    private fun rememberCompositeEmoji(category: String, sectionIndex: Int, item: EmojiItem) {
+        val preferences = context.getSharedPreferences(KeyboardPreferences.FILE, Context.MODE_PRIVATE)
+        val root = runCatching { JSONObject(preferences.getString("emoji_composite_history_v1", "{}")) }
+            .getOrElse { JSONObject() }
+        val key = emojiItemOrderKey(item)
+        val history = recentCompositeEmojiKeys(category, sectionIndex).filterNot { it == key }
+        root.put(emojiCompositeHistoryScope(category, sectionIndex), JSONArray((listOf(key) + history).take(24)))
+        preferences.edit().putString("emoji_composite_history_v1", root.toString()).apply()
+    }
+
+    private fun rememberCompositeEmojiSelection(category: String, sectionIndex: Int, item: EmojiItem) {
+        if (category == "recent" || !isCompositeEmojiItem(item)) return
+        rememberCompositeEmoji(category, sectionIndex, item)
+        emojiContentScrollView?.post {
+            if (selectedEmojiCategory == category && displayedEmojiCategory == category) {
+                updateEmojiContentInPlace()
+            }
+        }
+    }
+
+    private fun emojiCompositeHistoryScope(category: String, sectionIndex: Int) = "$category:$sectionIndex"
+
     private fun rememberQuranScrollPosition() {
         quranResultsScrollView?.let { pickerScrollPositions.rememberQuranListScrollY(it.scrollY) }
     }
 
-    private fun configureEmojiRepeatPress(cell: TextView, item: EmojiItem) {
+    private fun configureEmojiRepeatPress(cell: TextView, item: EmojiItem, category: String, sectionIndex: Int) {
         val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
         var downX = 0f
         var downY = 0f
@@ -5126,7 +5255,7 @@ private val specialColor get() = colors.special
                         if (!moved && view.isPressed && view.isAttachedToWindow) {
                             longPressed = true
                             view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                            showEmojiRepeatPopup(view, item)
+                            showEmojiRepeatPopup(view, item, category, sectionIndex)
                         }
                     }
                     pendingPress = task
@@ -5623,7 +5752,7 @@ private val specialColor get() = colors.special
 
     private fun shortcutLabel(ar: String, en: String) = if (activeShortcutLanguage == "ar") ar else en
 
-    private fun showEmojiRepeatPopup(anchor: View, item: EmojiItem) {
+    private fun showEmojiRepeatPopup(anchor: View, item: EmojiItem, category: String, sectionIndex: Int) {
         emojiRepeatPopup?.dismiss()
         val preferences = context.getSharedPreferences(KeyboardPreferences.FILE, Context.MODE_PRIVATE)
         var selectedOrientation = EmojiRepeatOrientation.fromStoredValue(
@@ -5681,7 +5810,7 @@ private val specialColor get() = colors.special
         popupContent.addView(row, LayoutParams(LayoutParams.MATCH_PARENT, dp(36)).apply {
             topMargin = dp(4)
         })
-        val popup = PopupWindow(popupContent, dp(196), dp(84), true).apply {
+        val popup = PopupWindow(popupContent, dp(196), dp(84), false).apply {
             setBackgroundDrawable(rounded(panelColor, 12))
             isOutsideTouchable = true
             elevation = dp(8).toFloat()
@@ -5699,6 +5828,7 @@ private val specialColor get() = colors.special
                 setOnClickListener {
                     popup.dismiss()
                     if (emojiRepeatPopup === popup) emojiRepeatPopup = null
+                    rememberCompositeEmojiSelection(category, sectionIndex, item)
                     listener.onUiAction(
                         "emoji_repeat",
                         "$count\u0000${item.before}\u0000${item.after}\u0000${selectedOrientation.storedValue}",

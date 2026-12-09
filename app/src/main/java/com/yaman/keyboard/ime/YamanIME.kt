@@ -3368,11 +3368,12 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         if (after.isNotEmpty()) {
             repeat(after.codePointCount(0, after.length)) { sendDownUpKeyEvents(KeyEvent.KEYCODE_DPAD_LEFT) }
         }
-        rememberRecentEmoji(before + after)
+        if (after.isEmpty()) rememberRecentEmoji(before)
         activePanel = "emo"
     }
 
     private fun rememberRecentEmoji(value: String) = synchronized(YamanSync.identityLock) {
+        if (!isSingleRecentEmoji(value)) return@synchronized
         recentEmojis.remove(value)
         recentEmojis.add(0, value)
         while (recentEmojis.size > 48) recentEmojis.removeAt(recentEmojis.lastIndex)
@@ -4734,10 +4735,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         } else {
             clearClipboardDeleteUndoPersistence()
         }
-        runCatching {
-            val a = JSONArray(localPrefs.getString("recent_emojis", "[]"))
-            for (i in 0 until a.length()) recentEmojis += a.getString(i)
-        }
+        loadRecentEmojiHistory()
         val storedQuranHistory = runCatching {
             val a = JSONArray(localPrefs.getString("quran_history", "[]"))
             (0 until a.length()).map { a.getString(it) }
@@ -4785,10 +4783,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     }
 
     private fun loadRecentEmojiAndQuranHistory() {
-        runCatching {
-            val a = JSONArray(localPrefs.getString("recent_emojis", "[]"))
-            for (i in 0 until a.length()) recentEmojis += a.getString(i)
-        }
+        loadRecentEmojiHistory()
         val storedQuranHistory = runCatching {
             val a = JSONArray(localPrefs.getString("quran_history", "[]"))
             (0 until a.length()).map { a.getString(it) }
@@ -4796,6 +4791,19 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         quranHistory.addAll(storedQuranHistory.asReversed().fold(emptyList<String>()) { current, key ->
             QuranSearch.addToHistory(current, key)
         })
+    }
+
+    private fun loadRecentEmojiHistory() {
+        val stored = runCatching {
+            val array = JSONArray(localPrefs.getString("recent_emojis", "[]"))
+            (0 until array.length()).map { array.getString(it) }
+        }.getOrDefault(emptyList())
+        val normalized = stored.filter(::isSingleRecentEmoji).distinct().take(48)
+        recentEmojis.clear()
+        recentEmojis.addAll(normalized)
+        if (normalized != stored) {
+            localPrefs.edit().putString("recent_emojis", JSONArray(normalized).toString()).apply()
+        }
     }
 
     private fun notifySyncDataChanged(key: String) {

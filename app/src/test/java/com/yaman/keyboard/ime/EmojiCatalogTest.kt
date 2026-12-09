@@ -2,9 +2,35 @@ package com.yaman.keyboard.ime
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class EmojiCatalogTest {
+    @Test fun recentHistoryAcceptsSingleEmojiGraphemesAndRejectsCompositeItems() {
+        assertTrue(isSingleRecentEmoji("🌹"))
+        assertTrue(isSingleRecentEmoji("🇸🇦"))
+        assertTrue(isSingleRecentEmoji("👨‍👩‍👧‍👦"))
+        assertFalse(isSingleRecentEmoji("🌹🌷"))
+        assertFalse(isSingleRecentEmoji("♡♡"))
+        assertFalse(isSingleRecentEmoji(EmojiItem("🌹 🌷", "🌹", "🌷")))
+    }
+
+    @Test fun repeatingOneEmojiKeepsTheOriginalSingleItemEligibleForRecents() {
+        val repeatedInsertion = EmojiItem("🌹".repeat(10), "🌹")
+        val compositeItem = EmojiItem("🌹 🌷", "🌹", "🌷")
+
+        assertTrue(isSingleRecentEmoji(repeatedInsertion))
+        assertFalse(isSingleRecentEmoji(compositeItem))
+    }
+
+    @Test fun selectedCompositeItemsMoveToTheFrontOfTheirOwnSectionOnly() {
+        val first = EmojiItem("🌹", "🌹")
+        val second = EmojiItem("🌹🌷", "🌹🌷")
+        val third = EmojiItem("🌸🌼", "🌸🌼")
+        assertEquals(listOf(third, first, second), reorderCompositeEmojiItems(listOf(first, second, third), listOf(emojiItemOrderKey(third))))
+    }
+
     @Test fun spacedEmojiSequencesGetVisibleSeparatorsWithoutChangingInsertedText() {
         val packageText = "🌹🌹🌹🌹🌹"
         assertEquals("🌹 🌹 🌹 🌹 🌹", spacedEmojiSequence(packageText))
