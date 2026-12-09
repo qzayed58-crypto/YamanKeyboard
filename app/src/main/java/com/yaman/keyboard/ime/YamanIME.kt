@@ -23,6 +23,7 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
+import android.view.inputmethod.InputMethodManager
 import android.widget.Toast
 import androidx.core.content.ContextCompat
 import com.google.android.material.snackbar.Snackbar
@@ -480,6 +481,26 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
 
     // onStartInputView refreshes after the editor is known; rendering here too duplicates first-show work.
     override fun onCreateInputView(): View = KeyboardRootView(this, this).also { root = it }
+
+    override fun onViewClicked(focusChanged: Boolean) {
+        super.onViewClicked(focusChanged)
+        requestShowForEditorTap()
+    }
+
+    override fun onUpdateEditorToolType(toolType: Int) {
+        super.onUpdateEditorToolType(toolType)
+        requestShowForEditorTap()
+    }
+
+    private fun requestShowForEditorTap() {
+        if (imeDestroyed || currentInputConnection == null || isInputViewShown) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            requestShowSelf(InputMethodManager.SHOW_IMPLICIT)
+        } else {
+            @Suppress("DEPRECATION")
+            showWindow(true)
+        }
+    }
 
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
         super.onStartInputView(info, restarting)
