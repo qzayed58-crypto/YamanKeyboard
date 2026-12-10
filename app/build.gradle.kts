@@ -23,6 +23,7 @@ android {
 
     androidResources {
         noCompress += "gz"
+        noCompress += "bin"
         ignoreAssetsPattern = "!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~:!chinese_pinyin.tsv:!chinese_words.txt:!japanese_readings.tsv:!japanese_words.txt:!korean_suggestions.txt:!suggestion_words_tr.txt:!suggestion_words_id.txt"
     }
 
