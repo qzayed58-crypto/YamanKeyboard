@@ -134,10 +134,16 @@ internal fun suggestionReplacementPlan(
     afterCursor: String,
     suggestion: String,
     language: Lang = Lang.EN,
+    japaneseQuery: JapaneseSuggestionQuery? = null,
 ): SuggestionReplacementPlan {
     val prefix = suggestionPrefix(beforeCursor, language)
     val contextBefore = if (prefix.isEmpty()) beforeCursor else beforeCursor.dropLast(prefix.length)
-    if (language == Lang.ZH) return SuggestionReplacementPlan(prefix, contextBefore, suggestion)
+    if (language == Lang.JA && japaneseQuery != null) {
+        return SuggestionReplacementPlan(japaneseQuery.prefix, japaneseQuery.contextBefore, suggestion)
+    }
+    if (language == Lang.ZH || language == Lang.JA) {
+        return SuggestionReplacementPlan(prefix, contextBefore, suggestion)
+    }
     val needsLeadingSpace = prefix.isEmpty() && beforeCursor.isNotEmpty() &&
         !beforeCursor.last().isWhitespace() && beforeCursor.last() !in "([{\""
     val needsTrailingSpace = afterCursor.firstOrNull()?.isWhitespace() != true

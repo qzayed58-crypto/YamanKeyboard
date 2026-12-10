@@ -8,10 +8,8 @@ class CommaSpacingPolicyTest {
     @Test fun appendsSpaceAfterThePrimaryCommaInEveryKeyboardLanguage() {
         Lang.values().forEach { language ->
             val comma = if (language == Lang.AR) "،" else ","
-            assertTrue(
-                "$language should append a space after its primary comma",
-                CommaSpacingPolicy.shouldInsertTrailingSpace(comma, null),
-            )
+            val insertsSpace = CommaSpacingPolicy.shouldInsertTrailingSpace(comma, null, language)
+            assertTrue("$language should append a space after its primary comma", insertsSpace)
         }
     }
 
@@ -22,6 +20,13 @@ class CommaSpacingPolicyTest {
                 CommaSpacingPolicy.shouldInsertTrailingSpace(comma, "next"),
             )
         }
+    }
+
+    @Test fun japaneseBottomRowCommaAndJapaneseCommaAddOneSpaceWithoutChangingPunctuation() {
+        assertTrue(CommaSpacingPolicy.shouldInsertTrailingSpace(",", null, Lang.JA))
+        assertTrue(CommaSpacingPolicy.shouldInsertTrailingSpace("、", null, Lang.JA))
+        assertFalse(CommaSpacingPolicy.shouldInsertTrailingSpace("、", " next", Lang.JA))
+        assertFalse(CommaSpacingPolicy.shouldInsertTrailingSpace("，", null, Lang.JA))
     }
 
     @Test fun doesNotDuplicateSpaceWhenWhitespaceAlreadyFollows() {

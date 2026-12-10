@@ -6,6 +6,8 @@ internal class ProgressiveSuggestionCandidates {
     private var previousContext: String? = null
     private var previousPrefix = ""
     private var previousCandidates: List<String> = emptyList()
+    private var japaneseHistoryContext: String? = null
+    private val japaneseCandidatesByPrefix = linkedMapOf<String, List<String>>()
 
     fun apply(
         language: Lang,
@@ -21,6 +23,15 @@ internal class ProgressiveSuggestionCandidates {
             return candidates.take(maxSuggestions.coerceAtLeast(0))
         }
 
+        if (language == Lang.JA) {
+            if (japaneseHistoryContext != context) {
+                japaneseCandidatesByPrefix.clear()
+                japaneseHistoryContext = context
+            }
+        } else {
+            clearJapaneseHistory()
+        }
+
         if (language == Lang.ZH) {
             return applyChinese(prefix, context, candidates, maxSuggestions, matchesPrefix)
         }
@@ -30,15 +41,24 @@ internal class ProgressiveSuggestionCandidates {
             previousContext = context
             previousPrefix = ""
             previousCandidates = candidates
+            if (language == Lang.JA) rememberJapaneseCandidates("", candidates)
             return candidates.take(maxSuggestions.coerceAtLeast(0))
         }
 
         val normalizedPrefix = normalizeSuggestionText(prefix, language)
+        val sameInputContext = previousLanguage == language && previousContext == context
         val continuesPreviousInput = previousLanguage == language &&
             previousContext == context &&
             normalizedPrefix.startsWith(previousPrefix)
-        val retained = if (continuesPreviousInput) {
-            previousCandidates.filter { matchesPrefix(it, prefix) }
+        val backsUpJapaneseInput = language == Lang.JA && sameInputContext && normalizedPrefix.isNotEmpty() &&
+            previousPrefix.startsWith(normalizedPrefix)
+        val canReuseJapaneseCandidates = language == Lang.JA && sameInputContext &&
+            (continuesPreviousInput || backsUpJapaneseInput || normalizedPrefix == previousPrefix)
+        val historicalCandidates = if (canReuseJapaneseCandidates) {
+            japaneseCandidatesByPrefix[normalizedPrefix].orEmpty()
+        } else emptyList()
+        val retained = if (continuesPreviousInput || backsUpJapaneseInput || canReuseJapaneseCandidates) {
+            (historicalCandidates + previousCandidates).filter { matchesPrefix(it, prefix) }
         } else emptyList()
         val ordered = linkedMapOf<String, String>()
         (retained + candidates).forEach { candidate ->
@@ -50,7 +70,24 @@ internal class ProgressiveSuggestionCandidates {
         previousContext = context
         previousPrefix = normalizedPrefix
         previousCandidates = result
+        if (language == Lang.JA) rememberJapaneseCandidates(normalizedPrefix, result)
         return result
+    }
+
+    private fun rememberJapaneseCandidates(prefix: String, candidates: List<String>) {
+        val ordered = linkedMapOf<String, String>()
+        (japaneseCandidatesByPrefix[prefix].orEmpty() + candidates).forEach { candidate ->
+            ordered.putIfAbsent(suggestionIdentityKey(candidate, Lang.JA), candidate)
+        }
+        japaneseCandidatesByPrefix[prefix] = ordered.values.take(MAX_JAPANESE_CANDIDATE_HISTORY)
+        while (japaneseCandidatesByPrefix.size > MAX_JAPANESE_PREFIX_HISTORY) {
+            japaneseCandidatesByPrefix.entries.firstOrNull()?.key?.let(japaneseCandidatesByPrefix::remove) ?: break
+        }
+    }
+
+    private fun clearJapaneseHistory() {
+        japaneseHistoryContext = null
+        japaneseCandidatesByPrefix.clear()
     }
 
     /** Chinese slots are stable: center, physical right, physical left, then the top row. */
@@ -108,5 +145,11 @@ internal class ProgressiveSuggestionCandidates {
         previousContext = null
         previousPrefix = ""
         previousCandidates = emptyList()
+        clearJapaneseHistory()
+    }
+
+    private companion object {
+        const val MAX_JAPANESE_CANDIDATE_HISTORY = 32
+        const val MAX_JAPANESE_PREFIX_HISTORY = 64
     }
 }

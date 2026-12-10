@@ -128,7 +128,9 @@ class KeyboardView(context: android.content.Context) : View(context) {
     private fun popupOptions(key: Key): List<String> {
         val uppercase = shift != ShiftState.OFF && layout.id != "ar"
         val display: (String) -> String = { if (uppercase) displayCase(it) else it }
-        val baseCharacter = display((key.action as? KeyAction.Text)?.text ?: key.label)
+        val rawBaseCharacter = (key.action as? KeyAction.Text)?.text ?: key.label
+        if (layout.id == "ja") return JapaneseKanaVariantPolicy.optionsFor(rawBaseCharacter)
+        val baseCharacter = display(rawBaseCharacter)
         return key.popup.map(display).filterNot { it == baseCharacter }.distinct()
     }
 
@@ -148,6 +150,19 @@ class KeyboardView(context: android.content.Context) : View(context) {
         val p = pressed ?: return@Runnable
         if (isLetterKey(p.key)) {
             longPressHandled = true
+            if (layout.id == "ja") {
+                popupItems = popupOptions(p.key)
+                languagePopupIds = emptyList()
+                if (popupItems.isNotEmpty()) {
+                    popupIndex = 0
+                    val total = popupItems.size * popupItemW
+                    popupLeft = (p.rect.centerX() - total / 2).coerceIn(0f, (width - total).coerceAtLeast(0f))
+                    popupTop = (p.rect.top - keyH - dp(6f)).coerceAtLeast(0f)
+                    performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                }
+                invalidate()
+                return@Runnable
+            }
             val location = IntArray(2)
             getLocationInWindow(location)
             val letter = (p.key.action as KeyAction.Text).text
@@ -590,6 +605,7 @@ class KeyboardView(context: android.content.Context) : View(context) {
         return when (layout.id) {
             "ar" -> text.length == 1 && text[0] in '\u0621'..'\u064A'
             "en", "id" -> text.length == 1 && text[0].lowercaseChar() in 'a'..'z'
+            "ja" -> JapaneseKanaVariantPolicy.hasVariants(text)
             else -> false
         }
     }
@@ -664,13 +680,15 @@ class KeyboardView(context: android.content.Context) : View(context) {
                     spaceSwipeTargetLabel = null
                 }
                 if (longPressTarget != null || kr.key.popup.isNotEmpty() || isLetterKey(kr.key)) {
-                    val delay = if (longPressTarget != null && longPressAction != null) {
-                        KeyLongPressSettings.longPressStartDelayMs(
+                    val delay = when {
+                        layout.id == "ja" && isLetterKey(kr.key) -> JapaneseKanaVariantPolicy.LONG_PRESS_DELAY_MS
+                        longPressTarget != null && longPressAction != null -> KeyLongPressSettings.longPressStartDelayMs(
                             longPressTarget,
                             longPressAction,
                             undoDeletedTextEnabled,
                         )
-                    } else KeyLongPressSettings.STANDARD_LONG_PRESS_DELAY_MS
+                        else -> KeyLongPressSettings.STANDARD_LONG_PRESS_DELAY_MS
+                    }
                     h.postDelayed(longPress, delay)
                 }
                 invalidate()

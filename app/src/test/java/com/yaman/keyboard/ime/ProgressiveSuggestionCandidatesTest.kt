@@ -52,6 +52,17 @@ class ProgressiveSuggestionCandidatesTest {
     }
 
     @Test
+    fun japaneseBackspaceRestoresCandidatesFromTheEarlierPrefix() {
+        val state = ProgressiveSuggestionCandidates()
+        val japaneseMatches: (String, String) -> Boolean = { candidate, prefix -> candidate.startsWith(prefix) }
+        val earlier = listOf("かき", "かく", "かさ")
+
+        assertEquals(earlier, state.apply(Lang.JA, "", "か", earlier, 7, japaneseMatches))
+        assertEquals(listOf("かき"), state.apply(Lang.JA, "", "かき", listOf("かき"), 7, japaneseMatches))
+        assertEquals(earlier, state.apply(Lang.JA, "", "か", emptyList(), 7, japaneseMatches))
+    }
+
+    @Test
     fun chineseProgressionKeepsSingleHanziOnlyAndClearsResultsForIncompleteOrInvalidSyllables() {
         val index = ChinesePinyinIndex(
             listOf(

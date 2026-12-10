@@ -1,6 +1,7 @@
 package com.yaman.keyboard.ime
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -12,6 +13,19 @@ class SuggestionReplacementTest {
             assertEquals(0, plan.contextBefore.length)
             assertEquals("على ", plan.textToCommit)
         }
+    }
+
+    @Test fun japaneseSuggestionReplacementAddsNoSpacesAndUsesTheAcceptedWordBoundary() {
+        val state = JapaneseSuggestionInputState()
+        state.recordAccepted("前", "今日")
+        val before = "前今日か"
+        val query = state.query(before)!!
+        val plan = suggestionReplacementPlan(before, "", "漢字", Lang.JA, query)
+
+        assertEquals("か", plan.prefix)
+        assertEquals("前今日", plan.contextBefore)
+        assertEquals("漢字", plan.textToCommit)
+        assertFalse(plan.textToCommit.contains(' '))
     }
 
     @Test fun replacesOnlyTheCurrentSearchWordAndKeepsSurroundingText() {

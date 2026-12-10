@@ -252,6 +252,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private var translationKoreanRenderedText = ""
     private val japaneseRomajiComposer = JapaneseRomajiComposer()
     private var japaneseRenderedText = ""
+    private val japaneseSuggestionInputState = JapaneseSuggestionInputState()
     private val translationJapaneseRomajiComposer = JapaneseRomajiComposer()
     private var translationJapaneseRenderedText = ""
     private val arabicDialectProfile = linkedMapOf<String, Int>()
@@ -552,6 +553,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             pendingChineseContext = null
             resetChineseSuggestionPaging()
             resetJapaneseComposition()
+            japaneseSuggestionInputState.reset()
             resetJapaneseTranslationComposition()
             resetKoreanComposition()
             resetKoreanTranslationComposition()
@@ -893,6 +895,16 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                     return
                 }
                 if (lang == Lang.JA) finishJapaneseHostComposition(ic)
+                if (lang == Lang.JA && action.text in JapaneseKanaVariantPolicy.markKeys) {
+                    val replacement = replacePreviousJapaneseKanaWithVoiceMark(action.text, ic)
+                    if (replacement != null) {
+                        recordManualSuggestionKey(action, replacement)
+                        if (shift == ShiftState.ON) shift = ShiftState.OFF
+                        autoCap()
+                        refresh()
+                    }
+                    return
+                }
                 if (lang == Lang.KO) resetKoreanComposition()
                 if (lang == Lang.ZH && pinyinBaseForToneVariant(action.text) != null) {
                     val replaced = replaceHostPinyinTone(action.text)
@@ -908,7 +920,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 if (t.length == 1 && t in listOf(",", ".", "!", "?", ":", ";", "،", "؛", "؟") &&
                     ic.getTextBeforeCursor(1, 0)?.toString() == " ") ic.deleteSurroundingText(1, 0)
                 ic.commitText(t, 1)
-                if (CommaSpacingPolicy.shouldInsertTrailingSpace(t, ic.getTextAfterCursor(1, 0))) {
+                if (CommaSpacingPolicy.shouldInsertTrailingSpace(t, ic.getTextAfterCursor(1, 0), lang)) {
                     ic.commitText(" ", 1)
                 }
                 if (lang == Lang.ZH && boundary) {
@@ -999,6 +1011,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 suggestionAttemptSuppression.resetAttempt()
                 finishJapaneseHostComposition(ic)
                 resetJapaneseComposition()
+                japaneseSuggestionInputState.reset()
                 resetJapaneseTranslationComposition()
                 resetKoreanComposition()
                 resetKoreanTranslationComposition()
@@ -1165,6 +1178,24 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             }
         }
         resetJapaneseComposition()
+    }
+
+    private fun replacePreviousJapaneseKanaWithVoiceMark(mark: String, ic: InputConnection): String? {
+        if (lang != Lang.JA || !ic.getSelectedText(0).isNullOrEmpty()) return null
+        val previous = ic.getTextBeforeCursor(1, 0)?.toString().orEmpty()
+        val replacement = JapaneseKanaVariantPolicy.applyMark(previous, mark) ?: return null
+        ic.beginBatchEdit()
+        val success = try {
+            replaceJapaneseCompositionText(
+                previous = previous,
+                finalized = replacement,
+                deletePrevious = { ic.deleteSurroundingText(previous.length, 0) },
+                commitText = { value -> ic.commitText(value, 1) },
+            )
+        } finally {
+            ic.endBatchEdit()
+        }
+        return replacement.takeIf { success }
     }
 
     private fun resetJapaneseComposition() {
@@ -2716,7 +2747,8 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         }
         val before = ArabicWordExclusionPolicyProvider.current().removeBlockedWords(rawBefore)
         val japaneseRomajiPrefix = activeJapaneseRomajiQuery(before, translationInputActive)
-        val activePrefix = japaneseRomajiPrefix ?: suggestionPrefix(before, lang)
+        val japaneseSuggestionQuery = if (lang == Lang.JA && !translationInputActive && !aiPromptActive) japaneseSuggestionInputState.query(before) else null
+        val activePrefix = japaneseRomajiPrefix ?: japaneseSuggestionQuery?.prefix ?: suggestionPrefix(before, lang)
         val initialSuggestionRow = !hasInputText
         val activeChineseQuery = if (lang == Lang.ZH) ChinesePinyinIndex.canonicalInputKey(activePrefix) else null
         if (activeChineseQuery != chineseSuggestionQuery) {
@@ -2732,6 +2764,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             maxSuggestions = if (translationInputActive || aiPromptActive) 4 else null,
             hasInputText = hasInputText,
             japaneseRomajiPrefix = japaneseRomajiPrefix,
+            japaneseSuggestionQuery = japaneseSuggestionQuery,
         )
         if (translationInputActive) return wordSuggestions
         val emojiContext = EmojiContextSuggestions.context(before, lang)
@@ -2777,13 +2810,15 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         maxSuggestions: Int? = null,
         hasInputText: Boolean? = null,
         japaneseRomajiPrefix: String? = null,
+        japaneseSuggestionQuery: JapaneseSuggestionQuery? = null,
     ): List<String> {
         if (!KeyboardLanguagePolicy.isEnabled(lang.id, prefs.enabledKeyboardLanguages)) return emptyList()
         val exclusionPolicy = ArabicWordExclusionPolicyProvider.current()
         val safeBefore = exclusionPolicy.removeBlockedWords(before)
-        val prefix = suggestionPrefix(safeBefore, lang)
+        val prefix = japaneseSuggestionQuery?.prefix ?: suggestionPrefix(safeBefore, lang)
         val lookupPrefix = japaneseRomajiPrefix ?: prefix
-        val context = if (prefix.isEmpty()) safeBefore else safeBefore.dropLast(prefix.length)
+        val context = japaneseSuggestionQuery?.contextBefore
+            ?: if (prefix.isEmpty()) safeBefore else safeBefore.dropLast(prefix.length)
         val contextWords = suggestionContextWords(context, lang)
         val activePrefixes = activeDialectPrefixes(contextWords, acceptedArabicSuggestionTrail, acceptedArabicPhrasePrefixes)
         if (acceptedArabicPhrasePrefixes.isNotEmpty() && activePrefixes.isEmpty()) clearAcceptedDialectSuggestions()
@@ -2984,7 +3019,8 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         if (ic.getSelectedText(0)?.isNotEmpty() == true) return
         val before = suggestionTextBeforeCursor(ic)
         val after = ic.getTextAfterCursor(1, 0)?.toString().orEmpty()
-        val prefix = suggestionPrefix(before, lang)
+        val japaneseQuery = if (lang == Lang.JA) japaneseSuggestionInputState.query(before) else null
+        val prefix = japaneseQuery?.prefix ?: suggestionPrefix(before, lang)
         val activeChineseContinuation = if (lang == Lang.ZH && activePanel == null) {
             val contextBeforePinyin = if (prefix.isEmpty()) before else before.dropLast(prefix.length)
             pendingChinesePinyinSelection?.takeIf { contextBeforePinyin.trimEnd().endsWith(it.character) }
@@ -2997,7 +3033,9 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             ?.let { chinesePinyinLearning.preferredNextSyllable(it.inputKey) }
         val isChineseContinuationWord = activeChineseContinuation != null && prefix.isEmpty() &&
             word.startsWith(activeChineseContinuation.character) && word.codePointCount(0, word.length) > 1
-        val plan = if (isChineseContinuationWord) {
+        val plan = if (lang == Lang.JA && japaneseQuery != null) {
+            suggestionReplacementPlan(before, after, word, lang, japaneseQuery)
+        } else if (isChineseContinuationWord) {
             val selection = activeChineseContinuation!!
             chineseContinuationReplacementPlan(before, selection.character, word)
                 ?: suggestionReplacementPlan(before, after, word, lang)
@@ -3015,6 +3053,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             ic.endBatchEdit()
         }
         remember(word, plan.contextBefore)
+        if (lang == Lang.JA) japaneseSuggestionInputState.recordAccepted(plan.contextBefore, word)
         if (lang == Lang.ZH) {
             rememberChinesePinyinSelection(
                 word = word,
