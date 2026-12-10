@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the deterministic mmap-friendly Chinese Pinyin v2 index."""
+"""Build the deterministic mmap-friendly Chinese Pinyin v3 index."""
 from __future__ import annotations
 
 import argparse
@@ -10,7 +10,7 @@ from collections import defaultdict
 from pathlib import Path
 
 MAGIC = b"YCPX"
-VERSION = 2
+VERSION = 3
 HEADER = struct.Struct(">4s7I")
 RECORD = struct.Struct(">HH")
 U32 = struct.Struct(">I")
@@ -24,15 +24,17 @@ def _record(character: bytes, reading: bytes) -> bytes:
     return RECORD.pack(len(character), len(reading)) + character + reading
 
 
-def _pinyin(reading: str) -> tuple[str, int] | None:
-    """Parse exactly one canonical ASCII Pinyin syllable with numeric tone."""
-    normalized = reading.lower().replace("ü", "v")
-    if not normalized or not normalized[-1:].isdigit() or normalized[-1] not in "12345":
-        return None
-    base = normalized[:-1]
-    if not base or not base.isascii() or any(char not in "abcdefghijklmnopqrstuvwxyzv" for char in base):
-        return None
-    return base, int(normalized[-1])
+def _pinyin(reading: str) -> list[tuple[str, int]] | None:
+    """Parse canonical ASCII Pinyin syllables with one tone per Hanzi."""
+    result = []
+    for token in reading.lower().replace("ü", "v").split(" "):
+        if not token or not token[-1:].isdigit() or token[-1] not in "12345":
+            return None
+        base = token[:-1]
+        if not base or not base.isascii() or any(char not in "abcdefghijklmnopqrstuvwxyzv" for char in base):
+            return None
+        result.append((base, int(token[-1])))
+    return result or None
 
 
 def _ids(values: list[int]) -> bytes:
@@ -46,7 +48,7 @@ def _key_bytes(text: str) -> bytes:
     return struct.pack(">H", len(value)) + value
 
 
-def _is_han(character: str) -> bool:
+def _is_han_character(character: str) -> bool:
     if len(character) != 1:
         return False
     codepoint = ord(character)
@@ -59,6 +61,10 @@ def _is_han(character: str) -> bool:
             (0x30000, 0x3134F), (0x31350, 0x323AF), (0x2F800, 0x2FA1F),
         )
     )
+
+
+def _is_han(word: str) -> bool:
+    return bool(word) and all(_is_han_character(character) for character in word)
 
 
 def build(source: bytes) -> bytes:
@@ -78,22 +84,23 @@ def build(source: bytes) -> bytes:
             raise ValueError("Chinese Pinyin source has an invalid row")
         character, reading = fields
         parsed = _pinyin(reading)
-        if not _is_han(character) or parsed is None:
-            raise ValueError("Chinese Pinyin source must contain one Hanzi and one tone-numbered syllable")
+        if not _is_han(character) or parsed is None or len(character) != len(parsed):
+            raise ValueError("Chinese Pinyin source must align every Hanzi with one tone-numbered syllable")
         if (character, reading) in seen_rows:
             raise ValueError("Chinese Pinyin source contains a duplicate character-reading pair")
         seen_rows.add((character, reading))
-        base, tone = parsed
         records.append(_record(character.encode("utf-8"), reading.encode("ascii")))
 
-        first_letter = base[0]
+        flattened = "".join(base for base, _tone in parsed)
+        first_letter = flattened[0]
         letters[ord(first_letter) - 97].append(record_id)
-        if len(base) >= 2:
-            first_two = base[:2]
+        if len(flattened) >= 2:
+            first_two = flattened[:2]
             a, b = first_two
             bigrams[(ord(a) - 97) * 26 + ord(b) - 97].append(record_id)
-        first[character].append(record_id)
-        following[(character, base, tone)].append(record_id)
+        first[character[0]].append(record_id)
+        for hanzi, (base, tone) in zip(character, parsed):
+            following[(hanzi, base, tone)].append(record_id)
 
     metadata = bytearray()
     for values in letters + bigrams:

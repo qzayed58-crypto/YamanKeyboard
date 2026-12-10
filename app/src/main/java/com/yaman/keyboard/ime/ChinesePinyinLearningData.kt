@@ -18,6 +18,8 @@ internal class ChinesePinyinLearningData(
     private val wordsByPinyin = LinkedHashMap<String, LinkedHashMap<String, Int>>()
     private val nextSyllablesByPinyin = LinkedHashMap<String, LinkedHashMap<String, Int>>()
     private val contextChoicesByContext = LinkedHashMap<String, LinkedHashMap<String, Int>>()
+    private val contextSentenceCounts = LinkedHashMap<String, Int>()
+    private val pendingContextChoices = LinkedHashMap<String, String>()
     private var clearedAt = 0L
 
     fun rememberChoice(input: String, word: String): Boolean {
@@ -38,8 +40,26 @@ internal class ChinesePinyinLearningData(
     fun rememberContextChoice(context: String, character: String): Boolean {
         val key = safeContextKey(context) ?: return false
         if (!isValidContextChoice(key, character)) return false
-        rememberRanked(contextChoicesByContext, key, character)
+        pendingContextChoices[key] = character
         return true
+    }
+
+    /** Finalizes one sentence; a context choice becomes learnable only on its second sentence occurrence. */
+    fun completeSentence(): Boolean {
+        if (pendingContextChoices.isEmpty()) return false
+        val completed = pendingContextChoices.toMap()
+        pendingContextChoices.clear()
+        completed.forEach { (context, character) ->
+            val previous = contextSentenceCounts.remove(context) ?: 0
+            if (previous > 0) rememberRanked(contextChoicesByContext, context, character)
+            contextSentenceCounts[context] = (previous + 1).coerceAtMost(1000)
+        }
+        while (contextSentenceCounts.size > maxKeys) contextSentenceCounts.remove(contextSentenceCounts.keys.first())
+        return true
+    }
+
+    fun discardPendingSentence() {
+        pendingContextChoices.clear()
     }
 
     fun suggestionsForContext(
@@ -87,6 +107,8 @@ internal class ChinesePinyinLearningData(
         wordsByPinyin.clear()
         nextSyllablesByPinyin.clear()
         contextChoicesByContext.clear()
+        contextSentenceCounts.clear()
+        pendingContextChoices.clear()
         clearedAt = 0L
         var rejected = false
         val root = runCatching { JSONObject(serialized ?: "{}") }.getOrNull() ?: return serialized != null
@@ -99,12 +121,15 @@ internal class ChinesePinyinLearningData(
         val words = root.optJSONObject("words")
         val next = root.optJSONObject("next")
         val contexts = root.optJSONObject("contexts")
+        val contextCounts = root.optJSONObject("contextSentenceCounts")
         if (root.has("words") && words == null) rejected = true
         if (root.has("next") && next == null) rejected = true
         if (root.has("contexts") && contexts == null) rejected = true
+        if (root.has("contextSentenceCounts") && contextCounts == null) rejected = true
         rejected = readChoices(words, wordsByPinyin) || rejected
         rejected = readChoices(next, nextSyllablesByPinyin, nextSyllableValues = true) || rejected
         rejected = readContextChoices(contexts) || rejected
+        rejected = readContextSentenceCounts(contextCounts) || rejected
         return rejected
     }
 
@@ -112,6 +137,7 @@ internal class ChinesePinyinLearningData(
         .put("words", choicesAsJson(wordsByPinyin))
         .put("next", choicesAsJson(nextSyllablesByPinyin))
         .put("contexts", choicesAsJson(contextChoicesByContext))
+        .put("contextSentenceCounts", JSONObject(contextSentenceCounts as Map<*, *>))
         .put("clearedAt", clearedAt)
         .toString()
 
@@ -119,7 +145,31 @@ internal class ChinesePinyinLearningData(
         wordsByPinyin.clear()
         nextSyllablesByPinyin.clear()
         contextChoicesByContext.clear()
+        contextSentenceCounts.clear()
+        pendingContextChoices.clear()
         clearedAt = maxOf(System.currentTimeMillis(), clearedAt + 1)
+    }
+
+    private fun readContextSentenceCounts(source: JSONObject?): Boolean {
+        if (source == null) return false
+        var rejected = false
+        val valid = mutableListOf<Pair<String, Int>>()
+        val keys = source.keys()
+        while (keys.hasNext()) {
+            val rawContext = keys.next()
+            val context = safeContextKey(rawContext)
+            val rawCount = source.opt(rawContext) as? Number
+            val count = rawCount?.toDouble()
+            if (context == null || count == null || !count.isFinite() || count % 1.0 != 0.0 || count !in 1.0..1000.0) {
+                rejected = true
+                continue
+            }
+            valid += context to count.toInt()
+        }
+        if (valid.size > maxKeys) rejected = true
+        valid.sortedWith(compareByDescending<Pair<String, Int>> { it.second }.thenBy { it.first })
+            .take(maxKeys).forEach { (context, count) -> contextSentenceCounts[context] = count }
+        return rejected
     }
 
     private fun readContextChoices(source: JSONObject?): Boolean {

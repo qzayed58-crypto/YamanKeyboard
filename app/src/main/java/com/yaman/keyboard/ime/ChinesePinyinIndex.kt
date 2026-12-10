@@ -13,6 +13,7 @@ private data class ParsedPinyin(
     val letters: String,
     val tonesAtLetters: Map<Int, Int>,
     val syllables: List<PinyinSyllable>,
+    val toneMarkIndices: Set<Int> = emptySet(),
 ) {
     val hasExplicitTone: Boolean get() = tonesAtLetters.isNotEmpty()
 }
@@ -48,9 +49,9 @@ internal class ChinesePinyinIndex private constructor(
     private val byTwoLetters = if (mappedBackend == null) buildBigramIndex(entries) else arrayOfNulls<MutableList<Entry>>(26 * 26)
 
     private fun entryFor(index: Int, record: ChinesePinyinRecord): Entry? {
-        if (!isSingleHanCharacter(record.word) || !isLearnableSuggestionWord(record.word, Lang.ZH)) return null
+        if (!isLearnableSuggestionWord(record.word, Lang.ZH)) return null
         val reading = parseReading(record.pinyin) ?: return null
-        if (reading.letters.isEmpty() || reading.syllables.size != 1) return null
+        if (reading.letters.isEmpty() || reading.syllables.size != record.word.codePointCount(0, record.word.length)) return null
         return Entry(
             record.word,
             reading,
@@ -158,9 +159,9 @@ internal class ChinesePinyinIndex private constructor(
         personalWords: List<String> = emptyList(),
     ): ChinesePinyinSuggestionPage {
         val query = parsePinyin(input) ?: return ChinesePinyinSuggestionPage(emptyList(), false)
-        if (query.letters.isEmpty()) return ChinesePinyinSuggestionPage(emptyList(), false)
-        val isInitialLetter = query.letters.length == 1 && !query.hasExplicitTone
-        if (!isInitialLetter && query.letters.length < 2) return ChinesePinyinSuggestionPage(emptyList(), false)
+        if (query.letters.isEmpty() || query.letters.length > MAX_TYPED_PINYIN_LETTERS) {
+            return ChinesePinyinSuggestionPage(emptyList(), false)
+        }
         val limit = pageSize.coerceIn(1, 7)
         val safeOffset = offset.coerceAtLeast(0)
         val pool = candidatePool(query.letters) ?: return ChinesePinyinSuggestionPage(emptyList(), false)
@@ -186,7 +187,7 @@ internal class ChinesePinyinIndex private constructor(
         ).map(Entry::word)
         if (ordered.isEmpty()) return ChinesePinyinSuggestionPage(emptyList(), false)
         val personal = personalWords.firstOrNull { word ->
-            isSingleHanCharacter(word) && ordered.any {
+            isLearnableSuggestionWord(word, Lang.ZH) && ordered.any {
                 suggestionIdentityKey(it, Lang.ZH) == suggestionIdentityKey(word, Lang.ZH)
             }
         }
@@ -197,9 +198,9 @@ internal class ChinesePinyinIndex private constructor(
 
     fun selectedSyllableFor(word: String, input: String): ChinesePinyinSyllable? {
         val query = parsePinyin(input) ?: return null
-        if (query.letters.isEmpty() || query.letters.length > 1) return null
+        if (query.letters.isEmpty() || query.letters.length > MAX_TYPED_PINYIN_LETTERS) return null
         val entry = entriesForWord(word)
-            .filter { it.reading.letters.startsWith(query.letters) && it.reading.syllables.size == 1 }
+            .filter { it.reading.letters.startsWith(query.letters) }
             .filter { toneConstraintsMatch(query, it.reading) }
             .minByOrNull(Entry::sourceOrder) ?: return null
         return syllableAt(entry, 0)
@@ -217,9 +218,9 @@ internal class ChinesePinyinIndex private constructor(
     /** The index reading for a chosen word when the typed Pinyin is a valid prefix of it. */
     fun readingForPrefix(word: String, input: String): List<ChinesePinyinSyllable>? {
         val query = parsePinyin(input) ?: return null
-        if (query.letters.isEmpty() || query.letters.length > 1) return null
+        if (query.letters.isEmpty() || query.letters.length > MAX_TYPED_PINYIN_LETTERS) return null
         val entry = entriesForWord(word)
-            .filter { it.reading.letters.startsWith(query.letters) && it.reading.syllables.size == 1 }
+            .filter { it.reading.letters.startsWith(query.letters) }
             .filter { toneConstraintsMatch(query, it.reading) }
             .minByOrNull(Entry::sourceOrder) ?: return null
         return entry.reading.syllables.indices.map { syllableAt(entry, it) }
@@ -278,6 +279,7 @@ internal class ChinesePinyinIndex private constructor(
             '\u030c' to 3, // caron
             '\u0300' to 4, // grave
         )
+        private const val MAX_TYPED_PINYIN_LETTERS = 10
 
         private fun exactMatchesWithToneVariety(exact: List<Entry>, limit: Int): List<Entry> {
             if (exact.isEmpty() || limit <= 0) return emptyList()
@@ -315,11 +317,7 @@ internal class ChinesePinyinIndex private constructor(
         }
 
         private fun hasMatchingOccurrence(query: ParsedPinyin, reading: ParsedPinyin): Boolean {
-            if (reading.syllables.size != 1 || query.letters.isEmpty()) return false
-            if (query.letters.length == 1 && !query.hasExplicitTone) {
-                return reading.letters.firstOrNull() == query.letters.first()
-            }
-            if (query.letters.length < 2 || reading.letters != query.letters) return false
+            if (query.letters.isEmpty() || !reading.letters.startsWith(query.letters)) return false
             return toneConstraintsMatch(query, reading)
         }
 
@@ -327,7 +325,13 @@ internal class ChinesePinyinIndex private constructor(
             if (!query.hasExplicitTone) return true
             return query.tonesAtLetters.all { (letterIndex, tone) ->
                 val readingIndex = matchOffset + letterIndex
-                reading.syllables.firstOrNull { readingIndex in it.start until it.endExclusive }?.tone == tone
+                val syllable = reading.syllables.firstOrNull { readingIndex in it.start until it.endExclusive }
+                    ?: return@all false
+                val syllableLetters = reading.letters.substring(syllable.start, syllable.endExclusive)
+                syllable.tone == tone && (
+                    letterIndex !in query.toneMarkIndices ||
+                        readingIndex - syllable.start == pinyinToneTargetIndex(syllableLetters)
+                    )
             }
         }
 
@@ -350,10 +354,10 @@ internal class ChinesePinyinIndex private constructor(
 
         private fun parseReading(raw: String): ParsedPinyin? {
             val tokens = raw.trim().split(Regex("[\\s'’\\-]+")).filter(String::isNotEmpty)
-            if (tokens.size != 1) return null
             val letters = StringBuilder()
             val syllables = ArrayList<PinyinSyllable>(tokens.size)
             val tones = linkedMapOf<Int, Int>()
+            val toneMarks = linkedSetOf<Int>()
             for (token in tokens) {
                 val syllable = parsePinyin(token) ?: return null
                 if (syllable.letters.isEmpty()) return null
@@ -363,24 +367,43 @@ internal class ChinesePinyinIndex private constructor(
                 val tone = syllable.tonesAtLetters.values.lastOrNull() ?: 0
                 syllables += PinyinSyllable(start, end, tone)
                 syllable.tonesAtLetters.forEach { (index, value) -> tones[start + index] = value }
+                syllable.toneMarkIndices.forEach { toneMarks += start + it }
             }
-            return ParsedPinyin(letters.toString(), tones, syllables)
+            return ParsedPinyin(letters.toString(), tones, syllables, toneMarks)
         }
 
         private fun parsePinyin(raw: String): ParsedPinyin? {
             val source = raw.trim()
             if (source.isEmpty()) return null
+            val tokens = source.split(Regex("[\\s'’\\-]+")).filter(String::isNotEmpty)
+            if (tokens.isEmpty()) return null
+            val letters = StringBuilder()
+            val tones = linkedMapOf<Int, Int>()
+            val toneMarks = linkedSetOf<Int>()
+            tokens.forEach { token ->
+                val parsed = parsePinyinToken(token) ?: return null
+                val offset = letters.length
+                letters.append(parsed.letters)
+                parsed.tonesAtLetters.forEach { (index, tone) -> tones[offset + index] = tone }
+                parsed.toneMarkIndices.forEach { toneMarks += offset + it }
+            }
+            return ParsedPinyin(letters.toString(), tones, emptyList(), toneMarks)
+        }
+
+        private fun parsePinyinToken(source: String): ParsedPinyin? {
             val normalized = Normalizer.normalize(source.lowercase(Locale.ROOT), Normalizer.Form.NFD)
             val letters = StringBuilder()
             val tones = linkedMapOf<Int, Int>()
-            val toneMarkIndices = mutableListOf<Int>()
+            val toneMarks = linkedSetOf<Int>()
             var numericToneSeen = false
             var lastLetterIndex = -1
             for (char in normalized) {
                 when {
                     char.isWhitespace() || char == '\'' || char == '’' || char == '-' -> return null
                     char in '1'..'5' -> {
-                        if (numericToneSeen || normalized.lastOrNull() != char || lastLetterIndex != letters.lastIndex || tones.isNotEmpty()) return null
+                        if (numericToneSeen || normalized.lastOrNull() != char || lastLetterIndex != letters.lastIndex ||
+                            tones.containsKey(lastLetterIndex)
+                        ) return null
                         tones[lastLetterIndex] = char.digitToInt()
                         numericToneSeen = true
                     }
@@ -395,7 +418,7 @@ internal class ChinesePinyinIndex private constructor(
                             char in TONE_MARKS -> {
                                 if (letters[lastLetterIndex] !in "aeiouv" || tones.containsKey(lastLetterIndex)) return null
                                 tones[lastLetterIndex] = TONE_MARKS.getValue(char)
-                                toneMarkIndices += lastLetterIndex
+                                toneMarks += lastLetterIndex
                             }
                             else -> return null
                         }
@@ -409,9 +432,7 @@ internal class ChinesePinyinIndex private constructor(
                 }
             }
             if (letters.isEmpty() || letters.any { it !in 'a'..'z' && it != 'v' }) return null
-            val toneMarkIndex = toneMarkIndices.singleOrNull()
-            if (toneMarkIndices.size > 1 || (toneMarkIndex != null && toneMarkIndex != pinyinToneTargetIndex(source))) return null
-            return ParsedPinyin(letters.toString(), tones, emptyList())
+            return ParsedPinyin(letters.toString(), tones, emptyList(), toneMarks)
         }
     }
 }
@@ -439,7 +460,7 @@ private fun placeChinesePersonalization(
     val result = mutableListOf<String>()
     val seen = hashSetOf<String>()
     fun add(candidate: String) {
-        if (!isSingleHanCharacter(candidate) || !isLearnableSuggestionWord(candidate, Lang.ZH) || SharedSuggestionPolicy.containsBlockedWord(candidate)) return
+        if (!isLearnableSuggestionWord(candidate, Lang.ZH) || SharedSuggestionPolicy.containsBlockedWord(candidate)) return
         if (seen.add(suggestionIdentityKey(candidate, Lang.ZH))) result += candidate
     }
     preferredFirst?.let(::add)

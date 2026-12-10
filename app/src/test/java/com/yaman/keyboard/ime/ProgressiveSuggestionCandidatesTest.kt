@@ -2,6 +2,7 @@ package com.yaman.keyboard.ime
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ProgressiveSuggestionCandidatesTest {
@@ -63,7 +64,7 @@ class ProgressiveSuggestionCandidatesTest {
     }
 
     @Test
-    fun chineseProgressionKeepsSingleHanziOnlyAndClearsResultsForIncompleteOrInvalidSyllables() {
+    fun chineseProgressionKeepsWordsAndClearsResultsForInvalidSyllables() {
         val index = ChinesePinyinIndex(
             listOf(
                 ChinesePinyinRecord("你", "ni3"),
@@ -78,10 +79,10 @@ class ProgressiveSuggestionCandidatesTest {
         val complete = state.apply(Lang.ZH, "", "ni", index.suggest("ni"), 7, matchesPinyin)
         val invalid = state.apply(Lang.ZH, "", "nix", index.suggest("nix"), 7, matchesPinyin)
 
-        assertEquals(listOf("你", "泥", "", "", "", "", ""), initial)
-        assertEquals(listOf("你", "泥", "", "", "", "", ""), complete)
+        assertEquals(listOf("你", "泥", "你好", "", "", "", ""), initial)
+        assertEquals(listOf("你", "泥", "你好", "", "", "", ""), complete)
+        assertTrue(complete.contains("你好"))
         assertEquals(emptyList<String>(), invalid)
-        assertFalse(complete.contains("你好"))
     }
 
     @Test

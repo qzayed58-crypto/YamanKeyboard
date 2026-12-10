@@ -23,7 +23,7 @@ internal object LanguagePackManifestPolicy {
     private const val MAX_WORD_ENTRIES = 1_000_000
 
     private fun isValidWordEntry(word: String, language: Lang): Boolean =
-        if (language == Lang.ZH) isSingleHanCharacter(word) else isLearnableSuggestionWord(word, language)
+        isLearnableSuggestionWord(word, language)
 
     fun parse(
         bytes: ByteArray,

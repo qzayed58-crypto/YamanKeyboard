@@ -9,7 +9,7 @@ import java.nio.ByteOrder
 import java.nio.channels.FileChannel
 import java.security.MessageDigest
 
-/** Random-access reader for the precomputed YCPX v2 mmap asset. */
+/** Random-access reader for the precomputed YCPX v3 mmap asset. */
 internal class ChinesePinyinBinaryReader private constructor(
     private val buffer: ByteBuffer,
     val size: Int,
@@ -86,7 +86,7 @@ internal class ChinesePinyinBinaryReader private constructor(
         private const val LETTER_BUCKET_COUNT = 26
         private const val BIGRAM_BUCKET_COUNT = 26 * 26
         private const val MAGIC = 0x59435058
-        private const val VERSION = 2
+        private const val VERSION = 3
 
         fun openBundled(context: Context): ChinesePinyinBinaryReader {
             val prefix = "${ChineseLanguagePackPolicy.ASSET_DIRECTORY}/"

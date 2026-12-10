@@ -16,9 +16,9 @@ class BinaryIndexTest(unittest.TestCase):
         self.assertEqual((MAGIC, VERSION, 2), (magic, version, count), "binary header mismatch")
 
     def test_binary_prefix_tones_and_context_source_records(self):
-        raw = build("你\tni3\n好\thao3\n尼\tni2\n".encode())
+        raw = build("你\tni3\n好\thao3\n尼\tni2\n你好\tni3 hao3\n".encode())
         magic, version, count, offsets, metadata, records, metadata_len, records_len = HEADER.unpack_from(raw)
-        self.assertEqual((MAGIC, VERSION, 3), (magic, version, count))
+        self.assertEqual((MAGIC, VERSION, 4), (magic, version, count))
         positions = [U32.unpack_from(raw, offsets + 4*i)[0] for i in range(count+1)]
         rows = []
         for pos, end in zip(positions, positions[1:]):
@@ -27,9 +27,16 @@ class BinaryIndexTest(unittest.TestCase):
             self.assertEqual(end, payload+wl+rl)
         self.assertTrue(any(reading.startswith("ni3") for _, reading in rows))
         self.assertTrue(any("hao3" in reading for _, reading in rows))
+        self.assertIn(("你好", "ni3 hao3"), rows)
         self.assertEqual(records+records_len, len(raw))
         # Metadata includes precomputed letter/bigram and context posting tables.
         self.assertGreater(metadata_len, (26+676)*4)
+
+    def test_each_hanzi_must_have_one_attested_tone_numbered_syllable(self):
+        with self.assertRaises(ValueError):
+            build("你好\tni3\n".encode())
+        with self.assertRaises(ValueError):
+            build("你好\tni3 hao3 le5\n".encode())
 
     def test_embedded_asset_matches_manifest_without_printing_content(self):
         data = (ASSET / "chinese_pinyin.bin").read_bytes()

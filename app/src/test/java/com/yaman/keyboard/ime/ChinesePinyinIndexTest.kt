@@ -39,30 +39,31 @@ class ChinesePinyinIndexTest {
         assertEquals(listOf("妈", "麻", "马", "骂", "吗", "码", "猫"), index.suggest("m", maxSuggestions = 9))
     }
 
-    @Test fun completeSyllableMatchesExactlyAndDoesNotCompleteLongerSyllables() {
-        assertEquals(listOf("妈", "麻", "马", "骂", "吗", "码"), index.suggest("ma"))
-        assertFalse(index.suggest("ma").contains("猫"))
+    @Test fun pinyinPrefixMatchesLongerSyllablesAndWords() {
+        assertEquals(listOf("妈", "麻", "马", "骂", "吗", "码", "猫"), index.suggest("ma"))
+        assertTrue(index.suggest("ma").contains("猫"))
         assertEquals(listOf("十"), index.suggest("shi"))
         assertFalse(index.suggest("shi").contains("上"))
-        assertEquals(listOf("书"), index.suggest("shu"))
-        assertFalse(index.suggest("shu").contains("双"))
-        assertEquals(listOf("出"), index.suggest("chu"))
-        assertFalse(index.suggest("chu").contains("春"))
+        assertEquals(listOf("书", "双"), index.suggest("shu"))
+        assertTrue(index.suggest("shu").contains("双"))
+        assertEquals(listOf("出", "春"), index.suggest("chu"))
+        assertTrue(index.suggest("chu").contains("春"))
         assertEquals(emptyList<String>(), index.suggest("mab"))
         assertEquals(emptyList<String>(), index.suggest("shia"))
-        assertEquals(emptyList<String>(), index.suggest("nihao"))
-        assertFalse(index.suggest("ni").contains("你好"))
+        assertTrue(index.suggest("nihao").contains("你好"))
+        assertTrue(index.suggest("ni").contains("你好"))
+        assertTrue(index.suggest("niha").contains("你好"))
     }
 
     @Test fun explicitToneNumberOrMarkFiltersToTheExactTone() {
-        assertEquals(listOf("妈"), index.suggest("ma1"))
+        assertEquals(listOf("妈", "猫"), index.suggest("ma1"))
         assertEquals(listOf("麻"), index.suggest("ma2"))
         assertEquals(listOf("马", "码"), index.suggest("ma3"))
         assertEquals(listOf("骂"), index.suggest("ma4"))
         assertEquals(listOf("吗"), index.suggest("ma5"))
         assertEquals(listOf("马", "码"), index.suggest("mǎ"))
         assertEquals(listOf("泥"), index.suggest("ní"))
-        assertEquals(listOf("你"), index.suggest("nǐ"))
+        assertEquals(listOf("你", "你好"), index.suggest("nǐ"))
         assertEquals(listOf("骂"), index.suggest("mà"))
     }
 
@@ -75,6 +76,18 @@ class ChinesePinyinIndexTest {
         assertEquals(emptyList<String>(), index.suggest("ma6"))
     }
 
+    @Test fun pinyinSearchSupportsTenLettersAndToneFilteringAcrossSyllables() {
+        val word = "甲乙丙丁戊"
+        val longIndex = ChinesePinyinIndex(
+            listOf(ChinesePinyinRecord(word, "li1 li1 li1 li1 li1")),
+        )
+
+        assertEquals(listOf(word), longIndex.suggest("lilililili"))
+        assertEquals(listOf(word), longIndex.suggest("li li li li li"))
+        assertEquals(listOf(word), longIndex.suggest("li1 li1"))
+        assertTrue(longIndex.suggest("lililililia").isEmpty())
+    }
+
     @Test fun distinctReadingsForOneHanziAreSearchableWithoutDuplicatingTheCharacter() {
         assertEquals(listOf("行"), index.suggest("xing"))
         assertEquals(listOf("行"), index.suggest("hang2"))
@@ -82,9 +95,11 @@ class ChinesePinyinIndexTest {
         assertEquals(emptyList<String>(), index.suggest("xing3"))
     }
 
-    @Test fun candidateRowsContainOneHanziOnlyAndPersonalLearningPromotesOnlyMatchingCharacters() {
+    @Test fun candidateRowsKeepValidMultiCharacterWordsAndPersonalLearningPromotesMatches() {
         assertFalse(index.suggest("ma").contains("你好"))
         assertFalse(index.suggest("ma").contains("MixA"))
+        assertTrue(index.suggest("ni").contains("你好"))
+        assertTrue(index.suggest("nihao").contains("你好"))
         val ordinary = index.suggest("ma")
         val personalized = index.suggest("ma", personalWords = listOf("码"))
         assertEquals("码", personalized.first())
@@ -124,7 +139,7 @@ class ChinesePinyinIndexTest {
 
     @Test fun selectedCharacterCanResolveItsAttestedReadingFromAnInitialLetter() {
         assertEquals(ChinesePinyinSyllable("ma", 3), index.selectedSyllableFor("马", "m"))
-        assertEquals(null, index.selectedSyllableFor("马", "ma"))
+        assertEquals(ChinesePinyinSyllable("ma", 3), index.selectedSyllableFor("马", "ma"))
     }
 
     @Test fun exactMatchingAndSuppressionRespectWholeSingleSyllableAndTone() {
@@ -133,8 +148,9 @@ class ChinesePinyinIndexTest {
         assertFalse(index.isExactSingleSyllableMatch("你", "ní"))
         assertFalse(index.isExactSingleSyllableMatch("你好", "ni"))
         assertTrue(index.matchesSuggestionInput("你", "ni"))
-        assertFalse(index.matchesSuggestionInput("你好", "ni"))
-        assertEquals(listOf("麻", "马", "骂", "吗", "码"), index.suggest("ma", suppressedCandidates = setOf("妈")))
+        assertTrue(index.matchesSuggestionInput("你好", "ni"))
+        assertTrue(index.matchesSuggestionInput("你好", "niha"))
+        assertEquals(listOf("麻", "马", "骂", "吗", "码", "猫"), index.suggest("ma", suppressedCandidates = setOf("妈")))
     }
 
     @Test fun umlautVColonAndToneVariantHelpersUseStandardPinyinForms() {
@@ -183,12 +199,13 @@ class ChinesePinyinIndexTest {
             ChinesePinyinRecord("泥", "ni2"),
             ChinesePinyinRecord("行", "xing2"),
             ChinesePinyinRecord("行", "hang2"),
+            ChinesePinyinRecord("你好", "ni3 hao3"),
         )
         val listIndex = ChinesePinyinIndex(records)
         val mappedIndex = mappedIndex(records)
         val learned = mapOf(suggestionIdentityKey("泥", Lang.ZH) to 9)
 
-        listOf("m", "ma", "ma3", "n", "ní", "xing", "hang2", "mab").forEach { input ->
+        listOf("m", "ma", "ma3", "n", "ní", "xing", "hang2", "nihao", "ni3 hao3", "mab").forEach { input ->
             assertEquals(listIndex.suggest(input), mappedIndex.suggest(input))
             assertEquals(listIndex.suggest(input, learned = learned), mappedIndex.suggest(input, learned = learned))
         }
@@ -203,16 +220,21 @@ class ChinesePinyinIndexTest {
         val first = linkedMapOf<String, MutableList<Int>>()
         val following = linkedMapOf<ChinesePinyinBinaryReader.FollowingKey, MutableList<Int>>()
         records.forEachIndexed { id, record ->
-            val tone = record.pinyin.last().digitToInt()
-            val syllable = record.pinyin.dropLast(1).replace('ü', 'v')
-            letters[syllable.first() - 'a'] += id
-            if (syllable.length >= 2) {
-                val a = syllable[0] - 'a'
-                val b = syllable[1] - 'a'
+            val syllables = record.pinyin.split(' ').map { reading ->
+                reading.dropLast(1).replace('ü', 'v') to reading.last().digitToInt()
+            }
+            val flattened = syllables.joinToString("") { it.first }
+            letters[flattened.first() - 'a'] += id
+            if (flattened.length >= 2) {
+                val a = flattened[0] - 'a'
+                val b = flattened[1] - 'a'
                 bigrams[a * 26 + b] += id
             }
-            first.getOrPut(record.word) { mutableListOf() } += id
-            following.getOrPut(ChinesePinyinBinaryReader.FollowingKey(record.word, syllable, tone)) { mutableListOf() } += id
+            val characters = record.word.codePoints().toArray().map { String(Character.toChars(it)) }
+            first.getOrPut(characters.first()) { mutableListOf() } += id
+            characters.zip(syllables).forEach { (character, reading) ->
+                following.getOrPut(ChinesePinyinBinaryReader.FollowingKey(character, reading.first, reading.second)) { mutableListOf() } += id
+            }
         }
         fun putIds(output: ByteBuffer, ids: Collection<Int>) {
             output.putInt(ids.size)
@@ -229,7 +251,7 @@ class ChinesePinyinIndexTest {
         val recordsPosition = metadataPosition + metadataSize
         val recordsSize = encoded.sumOf { 4 + it.first.size + it.second.size }
         val buffer = ByteBuffer.allocate(recordsPosition + recordsSize).order(ByteOrder.BIG_ENDIAN)
-        buffer.putInt(0x59435058).putInt(2).putInt(records.size).putInt(offsetsPosition)
+        buffer.putInt(0x59435058).putInt(3).putInt(records.size).putInt(offsetsPosition)
             .putInt(metadataPosition).putInt(recordsPosition).putInt(metadataSize).putInt(recordsSize)
         var position = recordsPosition
         encoded.forEach { (word, reading) ->

@@ -6,24 +6,24 @@
     "postings": "precomputed first Pinyin letter, first two Pinyin letters, Hanzi character, and character+exact syllable+tone",
     "record_layout": "absolute uint32 offset table; uint16 Hanzi/read lengths + UTF-8 payload",
     "record_order": "TSV source order",
-    "version": 2
+    "version": 3
   },
-  "data_model": "One Hanzi per candidate; each Pinyin reading and tone is a separate record.",
+  "data_model": "One Hanzi word (one or more characters) per candidate; each attested tone-numbered Pinyin reading is a separate record.",
   "files": {
     "chinese_pinyin.bin": {
-      "bytes": 904027,
-      "entries": 17327,
-      "sha256": "a02a304caa8088acc820ecd35b18cdaf8c60a83f1c4e7cda9167a01969d53bae"
+      "bytes": 2122153,
+      "entries": 43587,
+      "sha256": "493e8ab49a4fb8f2a8714636da593a4e1e20692e34f1026541cc5cdb47edd5e4"
     },
     "chinese_pinyin.tsv": {
-      "bytes": 157431,
-      "entries": 17327,
-      "sha256": "3130b3403f47587c5827de66d0a6930686a926b5fc75b234fba8c71b8d2f301f"
+      "bytes": 668027,
+      "entries": 43587,
+      "sha256": "b1b33fce1dfc5753b78492a014e93a52a06e2e7a622ee1b6a55e3c3635a6ff8a"
     },
     "chinese_words.txt": {
-      "bytes": 45350,
-      "entries": 11267,
-      "sha256": "375ff5f2cd6776da55e9c29235b4d9f8fa6ca98b9910fa52a5db6684c0316025"
+      "bytes": 250913,
+      "entries": 37715,
+      "sha256": "300134406c81934664714a3b39bb4c2fbb4b3a978d8e83ea31b12e651b735aa3"
     }
   },
   "generator": "tools/build_chinese_language_pack.py",
@@ -37,18 +37,31 @@
       "bytes": 2033,
       "sha256": "b4c0ae8ef04f7059f96ce5bbe0467f9fe6f6d81bbe13517701dfeb961fb4d0b6"
     },
+    "NOTICE-WORDFREQ.md": {
+      "bytes": 3011,
+      "sha256": "487dafca805d4ca20f4e3038e26204dbc898d447e5b62a7fa5032c2c57584036"
+    },
     "NOTICE.txt": {
-      "bytes": 2386,
-      "sha256": "155a27b8922aae95c5f601e55819eeea9dd150da3822063a83d7eb2d8bb841de"
+      "bytes": 2549,
+      "sha256": "107a502f3f24b6b64142040a558d81c0c641e14dda0e780a706ce78cb516f5f3"
     }
   },
   "notes": [
-    "Each candidate is exactly one Hanzi character; multi-character words and predictive completions are not included.",
-    "Each TSV row contains one Hanzi and one tone-numbered Pinyin syllable. Distinct attested readings of the same Hanzi are separate rows; exact duplicate pairs are removed.",
+    "Each candidate is a real CC-CEDICT Hanzi headword; multi-character headwords are included only when Wordfreq places them at or above the documented frequency cutoff.",
+    "Each TSV row contains one Hanzi word and one tone-numbered Pinyin syllable per Hanzi code point. Distinct attested readings are separate rows; exact duplicate pairs are removed.",
+    "Independently useful single-character particles and classifiers are retained; predictable pronoun+的 and numeral+classifier phrases are excluded rather than generated as vocabulary.",
     "Traditional-only code points are omitted when a simplified counterpart is attested; CC-CEDICT simplified forms are retained when a character is also polysemous or used in more than one script context.",
-    "chinese_words.txt is the unique Hanzi list ordered by aggregate Wordfreq Chinese unigram frequency, with Unicode Hanyu Pinlu as a fallback ranking source.",
-    "Glosses, definitions, the HSK checklist, and source passages are not redistributed."
+    "chinese_words.txt is ordered by actual Wordfreq word-frequency bucket; eligible single-character entries absent from Wordfreq use aggregate character frequency, Unicode Hanyu Pinlu, then stable CC-CEDICT order.",
+    "Glosses, definitions, the HSK checklist, and source passages are not redistributed.",
+    "Wordfreq-derived data is under CC BY-SA 4.0. Attribution to Robyn Speer and the SUBTLEX authors is included; SUBTLEX is freely available as stated in NOTICE-WORDFREQ.md."
   ],
+  "selection": {
+    "multi_character_words": "CC-CEDICT headwords overlapping simplified-Hanzi Wordfreq large_zh entries in cB bucket 0..600, with every Pinyin syllable attested by Unicode Unihan.",
+    "multi_character_words_included": 26448,
+    "single_character_words": "All eligible simplified Hanzi with an attested Mandarin reading.",
+    "target_multi_character_words": 20000,
+    "wordfreq_max_bucket": 600
+  },
   "sources": [
     {
       "bytes": 17756698,

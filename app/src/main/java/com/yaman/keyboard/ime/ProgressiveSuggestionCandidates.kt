@@ -121,7 +121,7 @@ internal class ProgressiveSuggestionCandidates {
         val used = slots.filterNotNull().mapTo(hashSetOf()) { suggestionIdentityKey(it, Lang.ZH) }
         for (candidate in candidates) {
             if (slots.all { it != null }) break
-            if (!isSingleHanCharacter(candidate) || !isLearnableSuggestionWord(candidate, Lang.ZH) ||
+            if (!isLearnableSuggestionWord(candidate, Lang.ZH) ||
                 SharedSuggestionPolicy.containsBlockedWord(candidate) || !matchesPrefix(candidate, prefix)
             ) continue
             val key = suggestionIdentityKey(candidate, Lang.ZH)

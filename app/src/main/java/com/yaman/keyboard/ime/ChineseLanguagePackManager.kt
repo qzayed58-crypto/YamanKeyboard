@@ -19,7 +19,7 @@ internal object ChineseLanguagePackManager {
         if (spec.bytes != null && bytes.size.toLong() != spec.bytes) throw IOException("Chinese Pinyin-file size mismatch")
         if (ChineseLanguagePackPolicy.sha256(bytes) != spec.sha256) throw IOException("Chinese Pinyin-file checksum mismatch")
         if (bytes.last() != '\n'.code.toByte()) throw IOException("Chinese Pinyin file is missing its final line ending")
-        val pattern = Regex("[a-zv]+[1-5]")
+        val pattern = Regex("[a-zv]+[1-5](?: [a-zv]+[1-5])*")
         val seen = if (requireUniqueEntries) hashSetOf<String>() else null
         val records = mutableListOf<ChinesePinyinRecord>()
         val count = ByteArrayInputStream(bytes).bufferedReader(Charsets.UTF_8).useLines { lines ->
@@ -29,7 +29,9 @@ internal object ChineseLanguagePackManager {
                 val tab = line.indexOf('\t')
                 if (tab <= 0 || line.indexOf('\t', tab + 1) >= 0) throw IOException("Chinese Pinyin file contains an invalid entry")
                 val word = line.substring(0, tab); val pinyin = line.substring(tab + 1)
-                if (!isSingleHanCharacter(word) || !pattern.matches(pinyin)) throw IOException("Chinese Pinyin file contains an invalid entry")
+                if (!isLearnableSuggestionWord(word, Lang.ZH) || !pattern.matches(pinyin) ||
+                    word.codePointCount(0, word.length) != pinyin.count { it == ' ' } + 1
+                ) throw IOException("Chinese Pinyin file contains an invalid entry")
                 if (includeWord(word)) records += ChinesePinyinRecord(word, pinyin)
                 n++
             }

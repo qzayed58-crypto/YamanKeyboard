@@ -22,18 +22,61 @@ class ChinesePinyinLearningDataTest {
         assertEquals(0, JSONObject(learning.serialize()).getJSONObject("contexts").length())
         assertTrue(learning.rememberContextChoice("我", "们"))
         assertFalse(learning.rememberContextChoice("你好", "们"))
+        assertTrue(learning.completeSentence())
+        assertEquals(0, JSONObject(learning.serialize()).getJSONObject("contexts").length())
+        assertTrue(learning.rememberContextChoice("我", "们"))
+        assertTrue(learning.completeSentence())
+        assertEquals("们", JSONObject(learning.serialize()).getJSONObject("contexts").getJSONObject("我").keys().next())
     }
 
     @Test fun contextChoicesReplaceFallbacksGraduallyAndStaySeparateByContext() {
         val learning = ChinesePinyinLearningData()
         assertTrue(learning.rememberContextChoice("我", "不"))
+        assertTrue(learning.completeSentence())
+        assertEquals(ChinesePinyinLearningData.defaultSuggestionsForContext("我"), learning.suggestionsForContext("我"))
+        assertTrue(learning.rememberContextChoice("我", "不"))
+        assertTrue(learning.completeSentence())
         assertEquals(listOf("不", "们", "很", "是", "没", "爱", "去"), learning.suggestionsForContext("我"))
         assertEquals(ChinesePinyinLearningData.defaultSuggestionsForContext("你"), learning.suggestionsForContext("你"))
         assertTrue(learning.rememberContextChoice("我", "很"))
+        assertTrue(learning.completeSentence())
         assertEquals(listOf("很", "不", "们", "是", "没", "爱", "去"), learning.suggestionsForContext("我"))
         assertTrue(learning.rememberContextChoice("好", "甲"))
+        assertTrue(learning.completeSentence())
+        assertEquals(ChinesePinyinLearningData.defaultSuggestionsForContext("好"), learning.suggestionsForContext("好"))
+        assertTrue(learning.rememberContextChoice("好", "甲"))
+        assertTrue(learning.completeSentence())
         assertEquals("甲", learning.suggestionsForContext("好").first())
         assertEquals("们", learning.suggestionsForContext("你").first())
+    }
+
+    @Test fun onlyTheLastChoiceInOneSentenceCountsAndTheSecondSentenceCanCompleteAfterRestart() {
+        val learning = ChinesePinyinLearningData()
+        assertTrue(learning.rememberContextChoice("好", "甲"))
+        assertTrue(learning.rememberContextChoice("好", "乙"))
+        assertTrue(learning.completeSentence())
+        assertTrue(learning.suggestionsForContext("好", fallback = emptyList()).isEmpty())
+
+        val restored = ChinesePinyinLearningData()
+        assertFalse(restored.load(learning.serialize()))
+        assertTrue(restored.rememberContextChoice("好", "乙"))
+        assertTrue(restored.completeSentence())
+        assertEquals(listOf("乙"), restored.suggestionsForContext("好", fallback = emptyList()))
+    }
+
+    @Test fun discardedSentenceDoesNotCountTowardTheSecondContextOccurrence() {
+        val learning = ChinesePinyinLearningData()
+        assertTrue(learning.rememberContextChoice("好", "甲"))
+        learning.discardPendingSentence()
+        assertFalse(learning.completeSentence())
+        assertEquals(ChinesePinyinLearningData.defaultSuggestionsForContext("好"), learning.suggestionsForContext("好"))
+
+        assertTrue(learning.rememberContextChoice("好", "甲"))
+        assertTrue(learning.completeSentence())
+        assertEquals(ChinesePinyinLearningData.defaultSuggestionsForContext("好"), learning.suggestionsForContext("好"))
+        assertTrue(learning.rememberContextChoice("好", "甲"))
+        assertTrue(learning.completeSentence())
+        assertEquals("甲", learning.suggestionsForContext("好").first())
     }
 
     @Test fun contextLearningAcceptsOnlyTheLastSingleHanziKey() {
@@ -41,6 +84,10 @@ class ChinesePinyinLearningDataTest {
         assertFalse(learning.rememberContextChoice("你好", "甲"))
         assertEquals(ChinesePinyinLearningData.defaultSuggestionsForContext("你好"), learning.suggestionsForContext("你好"))
         assertTrue(learning.rememberContextChoice("好", "甲"))
+        assertTrue(learning.completeSentence())
+        assertEquals(ChinesePinyinLearningData.defaultSuggestionsForContext("好"), learning.suggestionsForContext("好"))
+        assertTrue(learning.rememberContextChoice("好", "甲"))
+        assertTrue(learning.completeSentence())
         assertEquals("甲", learning.suggestionsForContext("好").first())
 
         val malformedContext = JSONObject().put(
@@ -54,7 +101,10 @@ class ChinesePinyinLearningDataTest {
     @Test fun contextHistoryKeepsTheLatestSevenAndSurvivesLocalSerialization() {
         val learning = ChinesePinyinLearningData()
         val selected = listOf("甲", "乙", "丙", "丁", "戊", "己", "庚", "辛")
-        selected.forEach { assertTrue(learning.rememberContextChoice("好", it)) }
+        selected.forEach {
+            assertTrue(learning.rememberContextChoice("好", it))
+            assertTrue(learning.completeSentence())
+        }
         assertEquals(selected.takeLast(7).asReversed(), learning.suggestionsForContext("好"))
 
         val restored = ChinesePinyinLearningData()

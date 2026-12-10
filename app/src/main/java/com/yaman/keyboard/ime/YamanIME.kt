@@ -549,6 +549,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         val keepGoogleSearch = GoogleSearchSession.active && isGoogleSearchHost
         val keepAiPanel = activePanel == "ai" && restarting && activeEditorIdentity == editorIdentity
         if (!restarting || activeEditorIdentity != editorIdentity) {
+            chinesePinyinLearning.discardPendingSentence()
             pendingChinesePinyinSelection = null
             pendingChineseContext = null
             resetChineseSuggestionPaging()
@@ -670,6 +671,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         inputViewRefreshGeneration++
         cancelSpaceSpeechToText()
         harakat = false
+        chinesePinyinLearning.discardPendingSentence()
         finishJapaneseHostComposition(currentInputConnection)
         finishJapaneseTranslationComposition()
         resetKoreanComposition()
@@ -821,6 +823,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 KeyAction.ToggleSymbolShift -> symbolShifted = !symbolShifted
                 KeyAction.SwitchLanguage -> {
                     finishJapaneseTranslationComposition()
+                    if (lang == Lang.ZH) chinesePinyinLearning.discardPendingSentence()
                     lang = Lang.fromId(KeyboardLanguagePolicy.nextLanguage(lang.id, prefs.enabledKeyboardLanguages, prefs.availableKeyboardLanguages))
                     japanesePage = 0
                     pendingChinesePinyinSelection = null
@@ -923,7 +926,8 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 if (CommaSpacingPolicy.shouldInsertTrailingSpace(t, ic.getTextAfterCursor(1, 0), lang)) {
                     ic.commitText(" ", 1)
                 }
-                if (lang == Lang.ZH && boundary) {
+                if (lang == Lang.ZH && isChineseSentenceEnding(t)) finishChineseLearningSentence()
+                if (lang == Lang.ZH && (boundary || isChineseSentenceEnding(t))) {
                     pendingChinesePinyinSelection = null
                     pendingChineseContext = null
                 }
@@ -976,6 +980,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                     if (pendingContext != null && suggestionPrefix(remaining, Lang.ZH).isEmpty() &&
                         !remaining.endsWith(pendingContext)
                     ) {
+                        chinesePinyinLearning.discardPendingSentence()
                         pendingChinesePinyinSelection = null
                         pendingChineseContext = null
                     }
@@ -985,6 +990,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 finishJapaneseHostComposition(ic)
                 resetJapaneseComposition()
                 learnCompletedWord()
+                if (lang == Lang.ZH) finishChineseLearningSentence()
                 recordManualSuggestionKey(action, "\n")
                 resetKoreanComposition()
                 handleEnter()
@@ -1015,6 +1021,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 resetJapaneseTranslationComposition()
                 resetKoreanComposition()
                 resetKoreanTranslationComposition()
+                if (lang == Lang.ZH) chinesePinyinLearning.discardPendingSentence()
                 lang = Lang.fromId(KeyboardLanguagePolicy.nextLanguage(lang.id, prefs.enabledKeyboardLanguages, prefs.availableKeyboardLanguages))
                 japanesePage = 0
                 pendingChinesePinyinSelection = null
@@ -1402,6 +1409,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         resetJapaneseTranslationComposition()
         resetKoreanComposition()
         resetKoreanTranslationComposition()
+        if (lang == Lang.ZH) chinesePinyinLearning.discardPendingSentence()
         pendingChinesePinyinSelection = null
         pendingChineseContext = null
         lang = selectedLanguage
@@ -1864,6 +1872,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             KeyAction.ToggleSymbolPage -> { symbolPage = 1 - symbolPage; symbolShifted = false }
             KeyAction.ToggleSymbolShift -> symbolShifted = !symbolShifted
             KeyAction.SwitchLanguage -> {
+                if (lang == Lang.ZH) chinesePinyinLearning.discardPendingSentence()
                 lang = Lang.fromId(KeyboardLanguagePolicy.nextLanguage(lang.id, prefs.enabledKeyboardLanguages, prefs.availableKeyboardLanguages))
                 japanesePage = 0
                 symbols = false
@@ -1907,6 +1916,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             KeyAction.ToggleSymbolPage -> { symbolPage = 1 - symbolPage; symbolShifted = false }
             KeyAction.ToggleSymbolShift -> symbolShifted = !symbolShifted
             KeyAction.SwitchLanguage -> {
+                if (lang == Lang.ZH) chinesePinyinLearning.discardPendingSentence()
                 lang = Lang.fromId(KeyboardLanguagePolicy.nextLanguage(lang.id, prefs.enabledKeyboardLanguages, prefs.availableKeyboardLanguages))
                 japanesePage = 0
                 symbols = false
@@ -2291,6 +2301,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                         finishJapaneseTranslationComposition()
                         resetJapaneseComposition()
                         resetJapaneseTranslationComposition()
+                        if (lang == Lang.ZH) chinesePinyinLearning.discardPendingSentence()
                         lang = Lang.fromId(prefs.defaultLanguage)
                     }
                     if (key == "enabled_keyboard_languages" && lang.id !in prefs.enabledKeyboardLanguages) {
@@ -2298,6 +2309,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                         finishJapaneseTranslationComposition()
                         resetJapaneseComposition()
                         resetJapaneseTranslationComposition()
+                        if (lang == Lang.ZH) chinesePinyinLearning.discardPendingSentence()
                         lang = Lang.fromId(prefs.defaultLanguage)
                         symbols = false
                         shift = ShiftState.OFF
@@ -2569,6 +2581,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             resetJapaneseTranslationComposition()
             resetKoreanComposition()
             resetKoreanTranslationComposition()
+            if (lang == Lang.ZH) chinesePinyinLearning.discardPendingSentence()
             pendingChinesePinyinSelection = null
             pendingChineseContext = null
             lang = Lang.fromId(prefs.defaultLanguage)
@@ -2600,6 +2613,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         val v = root ?: return
         val current = prefs
         if (lang.id !in current.availableKeyboardLanguages) {
+            if (lang == Lang.ZH) chinesePinyinLearning.discardPendingSentence()
             lang = Lang.fromId(current.defaultLanguage)
             symbols = false
             japanesePage = 0
@@ -3060,7 +3074,6 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 pinyinInput = prefix,
                 continuation = activeChineseContinuation,
                 preferredNext = preferredNext,
-                isContinuationWord = isChineseContinuationWord,
                 selectedContext = activeChineseContext,
             )
         } else {
@@ -3076,7 +3089,6 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         pinyinInput: String,
         continuation: ChinesePinyinSelection?,
         preferredNext: ChinesePinyinNextChoice?,
-        isContinuationWord: Boolean,
         selectedContext: String?,
     ) {
         val engine = suggestionEngineFor(Lang.ZH, prefs)
@@ -3087,61 +3099,16 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         var changed = false
         if (canLearn) {
             if (pinyinInput.isNotBlank()) changed = chinesePinyinLearning.rememberChoice(pinyinInput, word) || changed
-            if (selectedContext != null && isSingleHanCharacter(word)) {
-                changed = chinesePinyinLearning.rememberContextChoice(selectedContext, word) || changed
-            }
+            val context = selectedContext ?: continuation?.character
+            if (context != null && isSingleHanCharacter(word)) chinesePinyinLearning.rememberContextChoice(context, word)
 
-            if (continuation != null) {
-                when {
-                    pinyinInput.isNotBlank() -> {
-                        val nextCharacter = chineseCharacterAt(word, 0)
-                        if (nextCharacter != null) {
-                            changed = chinesePinyinLearning.rememberNextSyllable(continuation.inputKey, pinyinInput, nextCharacter) || changed
-                            changed = chinesePinyinLearning.rememberChoice(continuation.inputKey, continuation.character + word) || changed
-                        }
-                    }
-                    pinyinInput.isEmpty() && followingSelection != null -> {
-                        changed = chinesePinyinLearning.rememberNextSyllable(
-                            continuation.inputKey, followingSelection.inputKey, word,
-                        ) || changed
-                        changed = chinesePinyinLearning.rememberChoice(continuation.inputKey, continuation.character + word) || changed
-                    }
-                    pinyinInput.isEmpty() && isContinuationWord -> {
-                        changed = chinesePinyinLearning.rememberChoice(continuation.inputKey, word) || changed
-                        val reading = engine?.chinesePinyinReadingForPrefix(word, continuation.inputKey).orEmpty()
-                        val secondCharacter = chineseCharacterAt(word, 1)
-                        if (reading.size > 1 && secondCharacter != null) {
-                            changed = chinesePinyinLearning.rememberNextSyllable(
-                                continuation.inputKey,
-                                reading[1].letters,
-                                secondCharacter,
-                            ) || changed
-                        }
-                    }
-                }
-            }
-
-            if (pinyinInput.isNotBlank() && word.codePointCount(0, word.length) > 1) {
-                val reading = engine?.chinesePinyinReadingForPrefix(word, pinyinInput).orEmpty()
-                val secondCharacter = chineseCharacterAt(word, 1)
-                if (reading.size > 1 && secondCharacter != null) {
-                    val firstSyllable = reading.first().letters
-                    changed = chinesePinyinLearning.rememberChoice(firstSyllable, word) || changed
-                    changed = chinesePinyinLearning.rememberNextSyllable(
-                        firstSyllable,
-                        reading[1].letters,
-                        secondCharacter,
-                    ) || changed
-                }
-            }
         }
         if (changed) persistChinesePinyinLearning()
 
-        val nextContextCharacter = when {
-            isSingleHanCharacter(word) -> word
-            word == "你好" -> chineseCharacterAt(word, 1)
-            else -> null
-        }
+        val lastHanziIndex = word.codePointCount(0, word.length) - 1
+        val nextContextCharacter = if (lastHanziIndex >= 0 && isLearnableSuggestionWord(word, Lang.ZH)) {
+            chineseCharacterAt(word, lastHanziIndex)
+        } else null
         pendingChineseContext = if (nextContextCharacter != null &&
             !SharedSuggestionPolicy.containsBlockedWord(word) &&
             !ArabicWordExclusionPolicyProvider.current().isBlockedWord(word)
@@ -3156,6 +3123,14 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             continuation != null && pinyinInput.isEmpty() && isSingleHanCharacter(word) -> followingSelection
             else -> null
         }
+    }
+
+    private fun finishChineseLearningSentence() {
+        if (!prefs.learnWords || isSensitiveInput()) {
+            chinesePinyinLearning.discardPendingSentence()
+            return
+        }
+        if (chinesePinyinLearning.completeSentence()) persistChinesePinyinLearning()
     }
 
     private fun chineseFollowingSelection(
@@ -3286,6 +3261,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private fun isWordBoundary(text: String): Boolean = text.any {
         it.isWhitespace() || it in ".,!?:;،؛؟()[]{}"
     }
+    private fun isChineseSentenceEnding(text: String): Boolean = text.any { it in "。！？.!?；;" }
 
     private fun remember(word: String, contextBefore: String = "") = synchronized(YamanSync.identityLock) {
         if (!prefs.learnWords || isSensitiveInput()) return
@@ -3574,6 +3550,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             KeyAction.SwitchLanguage -> {
                 finishJapaneseTranslationComposition()
                 resetJapaneseTranslationComposition()
+                if (lang == Lang.ZH) chinesePinyinLearning.discardPendingSentence()
                 lang = Lang.fromId(KeyboardLanguagePolicy.nextLanguage(lang.id, prefs.enabledKeyboardLanguages, prefs.availableKeyboardLanguages))
                 japanesePage = 0
                 symbols = false

@@ -47,6 +47,16 @@ HAN_RANGES = (
 )
 UNIHAN_READING_FIELDS = ("kTGHZ2013", "kMandarin", "kHanyuPinyin", "kXHC1983", "kHanyuPinlu")
 UNIHAN_FILES = {"Unihan_Readings.txt", "Unihan_Variants.txt"}
+MAX_WORD_FREQ_BUCKET = 600
+TARGET_MULTI_CHARACTER_WORDS = 20_000
+COUNT_CLASSIFIERS = (
+    "公斤", "公里", "小时", "分钟", "个", "只", "本", "件", "张", "条", "杯", "瓶", "辆", "位", "名",
+    "家", "间", "次", "双", "台", "部", "套", "页", "把", "封", "支", "根", "块", "片", "粒", "所",
+    "栋", "座", "艘", "头", "群", "匹", "段", "层", "岁", "首", "篇", "口", "升", "斤", "米", "元", "点",
+)
+POSSESSIVE_PRONOUNS = frozenset(("我", "你", "他", "她", "它", "咱", "我们", "你们", "他们", "她们", "它们", "咱们", "自己"))
+LEXICAL_PLURAL_PRONOUNS = frozenset(("我们", "你们", "他们", "她们", "它们", "咱们"))
+GRAMMATICAL_SUFFIX_EXCEPTIONS = frozenset(("除了", "为了", "算了", "好了", "随着", "接着", "沿着", "错过", "路过"))
 
 
 def sha256(data: bytes) -> str:
@@ -108,6 +118,22 @@ def _is_han_character(character: str) -> bool:
 
 def _is_han(text: str) -> bool:
     return bool(text) and all(_is_han_character(character) for character in text)
+
+
+def _is_generated_composition(word: str) -> bool:
+    """Reject predictable possessive and numeral+measure-phrase candidates."""
+    if any(word == pronoun + "的" for pronoun in POSSESSIVE_PRONOUNS):
+        return True
+    if word not in GRAMMATICAL_SUFFIX_EXCEPTIONS:
+        if (word.endswith("们") and word not in LEXICAL_PLURAL_PRONOUNS) or word.endswith(("了", "着", "过")):
+            return True
+        if word.endswith("的") and len(word) > 2:
+            return True
+    match = re.match(r"^([零〇一二三四五六七八九十百千万亿两0-9]+)(.+)$", word)
+    if not match:
+        return False
+    remainder = match.group(2)
+    return any(remainder.startswith(classifier) for classifier in COUNT_CLASSIFIERS)
 
 
 def parse_cedict(data: bytes) -> list[tuple[str, str, str]]:
@@ -248,9 +274,10 @@ def build_payloads(
     wordfreq_data: bytes,
     unihan_data: bytes,
     *,
+    minimum_multi_word_words: int = TARGET_MULTI_CHARACTER_WORDS,
     blocked_words=None,
 ) -> dict[str, bytes]:
-    """Create unique single-character files with one row per attested reading."""
+    """Create a frequency-ranked Hanzi word list and a Pinyin reading per row."""
     blocked_words = load_blocked_word_keys() if blocked_words is None else blocked_words
     cedict_rows = parse_cedict(cedict_data)
     unihan = parse_unihan(unihan_data)
@@ -304,39 +331,41 @@ def build_payloads(
         if not is_blocklisted_word(character, blocked_words)
     }
 
-    reading_order: dict[tuple[str, str], tuple[int, int, int]] = {}
-
-    def add_reading(character: str, raw: str, priority: int, source_order: int, token_order: int) -> None:
-        if character not in allowed_chars:
-            return
-        syllable = normalize_pinyin_syllable(raw)
-        if syllable is None:
-            return
-        if priority == 0 and syllable[:-1] not in valid_pinyin_syllables:
-            return
-        key = (character, syllable)
-        reading_order.setdefault(key, (priority, source_order, token_order))
-
+    readings_by_word: dict[str, dict[str, tuple[int, int]]] = {}
     cedict_character_order: dict[str, int] = {}
     for entry_order, (simplified, _traditional, pinyin) in enumerate(cedict_rows):
         tokens = _tone_tokens(pinyin)
         if len(simplified) != len(tokens):
             raise ValueError("CC-CEDICT simplified form and Pinyin syllables do not align")
-        for token_order, (character, token) in enumerate(zip(simplified, tokens)):
+        normalized = [normalize_pinyin_syllable(token) for token in tokens]
+        if any(item is None or item[:-1] not in valid_pinyin_syllables for item in normalized):
+            continue
+        reading = " ".join(item for item in normalized if item is not None)
+        for character in simplified:
             cedict_character_order.setdefault(character, entry_order)
-            add_reading(character, token, 0, entry_order, token_order)
+        if len(simplified) == 1:
+            character = simplified
+            if character in allowed_chars:
+                readings_by_word.setdefault(character, {}).setdefault(reading, (0, entry_order))
+            continue
+        rank = word_ranks.get(simplified)
+        if (
+            rank is None or rank > MAX_WORD_FREQ_BUCKET or not all(character in allowed_chars for character in simplified)
+            or is_blocklisted_word(simplified, blocked_words) or _is_generated_composition(simplified)
+        ):
+            continue
+        readings_by_word.setdefault(simplified, {}).setdefault(reading, (0, entry_order))
 
     for unihan_order, character in enumerate(sorted(allowed_chars, key=ord)):
         properties = unihan.get(character, {})
         for field_order, field in enumerate(UNIHAN_READING_FIELDS, start=1):
             value = properties.get(field, "")
             for token_order, token in enumerate(_unihan_reading_tokens(field, value)):
-                add_reading(character, token, field_order, unihan_order, token_order)
+                syllable = normalize_pinyin_syllable(token)
+                if syllable is not None:
+                    readings_by_word.setdefault(character, {}).setdefault(syllable, (field_order, unihan_order * 100 + token_order))
 
-    readings_by_character: dict[str, list[str]] = {}
-    for character, reading in reading_order:
-        readings_by_character.setdefault(character, []).append(reading)
-    selected_chars = set(readings_by_character)
+    selected_words = set(readings_by_word)
 
     char_frequencies = wordfreq_character_frequencies({
         word: rank for word, rank in corpus_words.items()
@@ -344,7 +373,7 @@ def build_payloads(
     pinlu_scores = {
         character: _pinlu_frequency(properties.get("kHanyuPinlu", ""))
         for character, properties in unihan.items()
-        if character in selected_chars and properties.get("kHanyuPinlu")
+        if character in allowed_chars and properties.get("kHanyuPinlu")
     }
 
     def character_rank(character: str):
@@ -355,26 +384,47 @@ def build_payloads(
             return (1, -pinlu_scores[character], source_order, ord(character))
         return (2, source_order, ord(character))
 
-    ordered_chars = sorted(selected_chars, key=character_rank)
-    character_bytes = ("\n".join(ordered_chars) + "\n").encode("utf-8")
-    char_order = {character: index for index, character in enumerate(ordered_chars)}
-    ordered_readings = sorted(
-        reading_order,
-        key=lambda item: (char_order[item[0]], reading_order[item], item[1]),
-    )
-    tsv = ("\n".join(f"{character}\t{reading}" for character, reading in ordered_readings) + "\n").encode("utf-8")
+    def word_rank(word: str):
+        if word in word_ranks:
+            return (0, word_ranks[word], word)
+        if len(word) == 1:
+            return (1, *character_rank(word), word)
+        return (2, 0, word)
+
+    ordered_words = sorted(selected_words, key=word_rank)
+    word_bytes = ("\n".join(ordered_words) + "\n").encode("utf-8")
+    ordered_readings = [
+        (word, reading)
+        for word in ordered_words
+        for reading, _source in sorted(readings_by_word[word].items(), key=lambda item: (item[1], item[0]))
+    ]
+    tsv = ("\n".join(f"{word}\t{reading}" for word, reading in ordered_readings) + "\n").encode("utf-8")
+    multi_word_count = sum(len(word) > 1 for word in ordered_words)
+    if multi_word_count < minimum_multi_word_words:
+        raise ValueError(
+            f"frequency-ranked Chinese vocabulary has {multi_word_count} multi-character words; "
+            f"at least {minimum_multi_word_words} are required"
+        )
 
     payloads = {
-        "chinese_words.txt": character_bytes,
+        "chinese_words.txt": word_bytes,
         "chinese_pinyin.tsv": tsv,
         "NOTICE.txt": NOTICE_FILE.read_bytes(),
+        "NOTICE-WORDFREQ.md": (DATA_DIR / "NOTICE-WORDFREQ.md").read_bytes(),
         "LICENSE-CC-BY-SA-4.0.txt": CC_LICENSE_FILE.read_bytes(),
         "LICENSE-UNICODE-3.0.txt": UNICODE_LICENSE_FILE.read_bytes(),
     }
     manifest = {
         "language": "Chinese (Simplified)",
         "generator": "tools/build_chinese_language_pack.py",
-        "data_model": "One Hanzi per candidate; each Pinyin reading and tone is a separate record.",
+        "data_model": "One Hanzi word (one or more characters) per candidate; each attested tone-numbered Pinyin reading is a separate record.",
+        "selection": {
+            "single_character_words": "All eligible simplified Hanzi with an attested Mandarin reading.",
+            "multi_character_words": f"CC-CEDICT headwords overlapping simplified-Hanzi Wordfreq large_zh entries in cB bucket 0..{MAX_WORD_FREQ_BUCKET}, with every Pinyin syllable attested by Unicode Unihan.",
+            "wordfreq_max_bucket": MAX_WORD_FREQ_BUCKET,
+            "target_multi_character_words": minimum_multi_word_words,
+            "multi_character_words_included": multi_word_count,
+        },
         "sources": [
             {
                 "name": "CC-CEDICT formatted release",
@@ -402,11 +452,13 @@ def build_payloads(
             },
         ],
         "notes": [
-            "Each candidate is exactly one Hanzi character; multi-character words and predictive completions are not included.",
-            "Each TSV row contains one Hanzi and one tone-numbered Pinyin syllable. Distinct attested readings of the same Hanzi are separate rows; exact duplicate pairs are removed.",
+            "Each candidate is a real CC-CEDICT Hanzi headword; multi-character headwords are included only when Wordfreq places them at or above the documented frequency cutoff.",
+            "Each TSV row contains one Hanzi word and one tone-numbered Pinyin syllable per Hanzi code point. Distinct attested readings are separate rows; exact duplicate pairs are removed.",
+            "Independently useful single-character particles and classifiers are retained; predictable pronoun+的 and numeral+classifier phrases are excluded rather than generated as vocabulary.",
             "Traditional-only code points are omitted when a simplified counterpart is attested; CC-CEDICT simplified forms are retained when a character is also polysemous or used in more than one script context.",
-            "chinese_words.txt is the unique Hanzi list ordered by aggregate Wordfreq Chinese unigram frequency, with Unicode Hanyu Pinlu as a fallback ranking source.",
+            "chinese_words.txt is ordered by actual Wordfreq word-frequency bucket; eligible single-character entries absent from Wordfreq use aggregate character frequency, Unicode Hanyu Pinlu, then stable CC-CEDICT order.",
             "Glosses, definitions, the HSK checklist, and source passages are not redistributed.",
+            "Wordfreq-derived data is under CC BY-SA 4.0. Attribution to Robyn Speer and the SUBTLEX authors is included; SUBTLEX is freely available as stated in NOTICE-WORDFREQ.md.",
         ],
         "files": {
             name: {
@@ -415,12 +467,12 @@ def build_payloads(
                 "entries": len(data.decode("utf-8").splitlines()) if name.endswith((".txt", ".tsv")) else None,
             }
             for name, data in payloads.items()
-            if name not in ("NOTICE.txt", "LICENSE-CC-BY-SA-4.0.txt", "LICENSE-UNICODE-3.0.txt")
+            if name not in ("NOTICE.txt", "NOTICE-WORDFREQ.md", "LICENSE-CC-BY-SA-4.0.txt", "LICENSE-UNICODE-3.0.txt")
         },
         "licenses": {
             name: {"bytes": len(data), "sha256": sha256(data)}
             for name, data in payloads.items()
-            if name in ("NOTICE.txt", "LICENSE-CC-BY-SA-4.0.txt", "LICENSE-UNICODE-3.0.txt")
+            if name in ("NOTICE.txt", "NOTICE-WORDFREQ.md", "LICENSE-CC-BY-SA-4.0.txt", "LICENSE-UNICODE-3.0.txt")
         },
     }
     payloads["manifest.json"] = (json.dumps(manifest, ensure_ascii=False, sort_keys=True, indent=2) + "\n").encode("utf-8")

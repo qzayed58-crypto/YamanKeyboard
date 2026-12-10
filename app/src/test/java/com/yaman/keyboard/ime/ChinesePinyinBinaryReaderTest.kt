@@ -12,7 +12,7 @@ class ChinesePinyinBinaryReaderTest {
         val metadataSize=(26+676)*4+8; val offsetsPos=32; val metadataPos=offsetsPos+12; val recordsPos=metadataPos+metadataSize
         val size=recordsPos+4+wordA.size+readA.size+4+wordB.size+readB.size
         val bytes=ByteBuffer.allocate(size).order(ByteOrder.BIG_ENDIAN)
-        bytes.putInt(0x59435058).putInt(2).putInt(2).putInt(offsetsPos).putInt(metadataPos).putInt(recordsPos).putInt(metadataSize).putInt(size-recordsPos)
+        bytes.putInt(0x59435058).putInt(3).putInt(2).putInt(offsetsPos).putInt(metadataPos).putInt(recordsPos).putInt(metadataSize).putInt(size-recordsPos)
         val second=recordsPos+4+wordA.size+readA.size; bytes.putInt(recordsPos).putInt(second).putInt(size)
         repeat(26+676){bytes.putInt(0)}; bytes.putInt(0).putInt(0)
         bytes.putShort(wordA.size.toShort()).putShort(readA.size.toShort()).put(wordA).put(readA)
