@@ -5094,6 +5094,7 @@ private val specialColor get() = colors.special
                 setTextColor(mutedColor)
             }, LayoutParams(LayoutParams.MATCH_PARENT, dp(72)))
         }
+        val searchMode = clipboardSearchQuery.isNotBlank()
         matchingIndices.forEach { index ->
             val (text, pinned) = lastClipRows[index]
             val card = LinearLayout(context).apply {
@@ -5106,10 +5107,12 @@ private val specialColor get() = colors.special
                 orientation = HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
-                isClickable = true
-                isFocusable = false
-                contentDescription = label("لصق النص المنسوخ", "Paste copied text")
-                setOnClickListener { listener.onUiAction("clip_paste", index.toString()) }
+                if (searchMode) {
+                    isClickable = true
+                    isFocusable = false
+                    contentDescription = label("لصق النص المنسوخ", "Paste copied text")
+                    setOnClickListener { listener.onUiAction("clip_paste", index.toString()) }
+                }
             }
             val pin = TextView(context).apply { this.text = if (pinned) "📌" else ""; gravity = Gravity.CENTER; setTextColor(textColor) }
             itemRow.addView(pin, LayoutParams(dp(26), dp(34)))
@@ -5119,6 +5122,7 @@ private val specialColor get() = colors.special
                 setTextColor(textColor)
                 maxLines = 2
                 gravity = if (isArabic) Gravity.RIGHT or Gravity.CENTER_VERTICAL else Gravity.LEFT or Gravity.CENTER_VERTICAL
+                if (!searchMode) setOnClickListener { listener.onUiAction("clip_paste", index.toString()) }
             }
             itemRow.addView(value, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(3), 0, dp(3), 0) })
             val menu = actionButton("⋮", specialColor, textColor) { expandedClipIndex = if (expandedClipIndex == index) null else index; renderBody() }

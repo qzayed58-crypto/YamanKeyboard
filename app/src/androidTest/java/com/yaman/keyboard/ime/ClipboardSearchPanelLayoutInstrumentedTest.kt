@@ -106,6 +106,7 @@ class ClipboardSearchPanelLayoutInstrumentedTest {
             scenario.onActivity {
                 searchInput = checkNotNull(root.clipboardSearchInputForTesting)
                 searchInput.requestFocus()
+                searchInput.setText("Paste")
                 assertTrue("The clipboard search field should be focused before selecting a result", searchInput.hasFocus())
                 val card = checkNotNull(root.clipboardRowsContainerForTesting).getChildAt(0) as LinearLayout
                 val resultRow = card.getChildAt(0) as LinearLayout
@@ -116,6 +117,38 @@ class ClipboardSearchPanelLayoutInstrumentedTest {
 
                 assertEquals("The tap should route to the selected clipboard index", "clip_paste" to "0", actions.lastOrNull { it.first == "clip_paste" })
                 assertTrue("Selecting a result should not steal focus from clipboard search", searchInput.hasFocus())
+            }
+        } finally {
+            runCatching { scenario.close() }
+        }
+    }
+
+    @Test(timeout = 30_000L)
+    fun normalClipboardRowsKeepTheOriginalTextOnlyPasteTarget() {
+        val scenario = ActivityScenario.launch(GoogleSearchTestHostActivity::class.java)
+        lateinit var root: KeyboardRootView
+        val actions = mutableListOf<Pair<String, String>>()
+        try {
+            scenario.onActivity { activity ->
+                root = KeyboardRootView(activity, object : KeyboardRootView.Listener {
+                    override fun onKey(action: KeyAction) = Unit
+                    override fun onUiAction(action: String, value: String) { actions += action to value }
+                })
+                activity.setContentView(root)
+                render(root, listOf("Regular clipboard item" to false))
+                root.setPanel("clip")
+            }
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+            scenario.onActivity {
+                val row = (checkNotNull(root.clipboardRowsContainerForTesting).getChildAt(0) as LinearLayout)
+                    .getChildAt(0) as LinearLayout
+                val text = row.getChildAt(1) as TextView
+                assertFalse("The regular-mode row should keep its previous non-clickable container", row.isClickable)
+                assertTrue("Only the copied-text label remains the paste target in regular mode", text.isClickable)
+
+                text.performClick()
+
+                assertEquals("Regular-mode tapping should still dispatch the same clipboard paste", "clip_paste" to "0", actions.lastOrNull { it.first == "clip_paste" })
             }
         } finally {
             runCatching { scenario.close() }
