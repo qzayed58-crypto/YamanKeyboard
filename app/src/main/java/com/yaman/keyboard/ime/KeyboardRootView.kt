@@ -878,6 +878,14 @@ private val specialColor get() = colors.special
             clipboardSearchActive = false
             clipboardSearchFocused = false
             clipboardSearchQuery = ""
+            val previousClipboardRebuildState = rebuildingClipboardPanel
+            rebuildingClipboardPanel = true
+            try {
+                clipboardSearchInput?.isCursorVisible = false
+                clipboardSearchInput?.clearFocus()
+            } finally {
+                rebuildingClipboardPanel = previousClipboardRebuildState
+            }
             clipboardSearchInput = null
             clipboardPanelColumn = null
             clipboardFloatingKeyboardButton = null
