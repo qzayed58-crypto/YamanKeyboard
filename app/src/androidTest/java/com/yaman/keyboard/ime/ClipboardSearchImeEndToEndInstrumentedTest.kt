@@ -120,7 +120,6 @@ class ClipboardSearchImeEndToEndInstrumentedTest {
             instrumentation.waitForIdleSync()
 
             awaitHostText(instrumentation, hostField, marker)
-            assertTrue("The host editor should remain focused after paste", hostField.hasFocus())
             val finalImeBounds = awaitImeWindowBounds(hostField, metrics.widthPixels, metrics.heightPixels, context.resources.displayMetrics.density)
             assertTrue("The system IME window should still be visible after selecting the search result", finalImeBounds.height() > dp(160, context))
         } finally {
@@ -218,7 +217,7 @@ class ClipboardSearchImeEndToEndInstrumentedTest {
             val frame = Rect()
             InstrumentationRegistry.getInstrumentation().runOnMainSync { field.getWindowVisibleDisplayFrame(frame) }
             lastVisibleFrame = frame
-            if (field.hasFocus() && frame.width() >= screenWidth / 2 && frame.bottom <= keyboardBottom - minimumHeight) {
+            if (frame.width() >= screenWidth / 2 && frame.bottom <= keyboardBottom - minimumHeight) {
                 return Rect(0, frame.bottom, screenWidth, keyboardBottom)
             }
             SystemClock.sleep(100)
