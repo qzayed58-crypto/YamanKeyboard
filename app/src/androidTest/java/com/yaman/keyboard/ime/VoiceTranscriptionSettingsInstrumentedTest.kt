@@ -143,9 +143,62 @@ class VoiceTranscriptionSettingsInstrumentedTest {
         }
     }
 
-    private fun renderRoot(root: KeyboardRootView, provider: String = "android") {
+    @Test(timeout = 30_000L)
+    fun systemVoiceButtonModesHideForGroqAndReturnUnchangedForAndroid() {
+        val scenario = ActivityScenario.launch(GoogleSearchTestHostActivity::class.java)
+        lateinit var root: KeyboardRootView
+        var previousMode: String? = null
+        var hadSavedMode = false
+        var preferenceCaptured = false
+        try {
+            scenario.onActivity { activity ->
+                val localPreferences = activity.getSharedPreferences(KeyboardPreferences.FILE, Context.MODE_PRIVATE)
+                hadSavedMode = localPreferences.contains(SystemVoiceButtonMode.PREFERENCE_KEY)
+                previousMode = localPreferences.getString(SystemVoiceButtonMode.PREFERENCE_KEY, null)
+                preferenceCaptured = true
+                KeyboardPreferences.set(
+                    activity,
+                    SystemVoiceButtonMode.PREFERENCE_KEY,
+                    SystemVoiceButtonMode.HOLD_TO_TALK.storedValue,
+                )
+                val savedMode = KeyboardPreferences.read(activity).systemVoiceButtonMode
+                root = KeyboardRootView(activity, object : KeyboardRootView.Listener {
+                    override fun onKey(action: KeyAction) = Unit
+                    override fun onUiAction(action: String, value: String) = Unit
+                })
+                activity.setContentView(root)
+                renderRoot(root, provider = "groq", systemVoiceButtonMode = savedMode)
+                root.setPanel("set")
+            }
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+            scenario.onActivity { activity ->
+                assertTrue("Groq should hide system-only button modes", runCatching { findExactText(root, "Press and hold") }.isFailure)
+
+                val savedMode = KeyboardPreferences.read(activity).systemVoiceButtonMode
+                renderRoot(root, provider = "android", systemVoiceButtonMode = savedMode)
+                root.setPanel("set")
+                assertEquals("The local Android mode should reappear unchanged", "Press and hold", findExactText(root, "Press and hold").text.toString())
+            }
+        } finally {
+            if (preferenceCaptured) runCatching {
+                scenario.onActivity { activity ->
+                    val editor = activity.getSharedPreferences(KeyboardPreferences.FILE, Context.MODE_PRIVATE).edit()
+                    if (hadSavedMode) editor.putString(SystemVoiceButtonMode.PREFERENCE_KEY, previousMode)
+                    else editor.remove(SystemVoiceButtonMode.PREFERENCE_KEY)
+                    editor.commit()
+                }
+            }
+            runCatching { scenario.close() }
+        }
+    }
+
+    private fun renderRoot(
+        root: KeyboardRootView,
+        provider: String = "android",
+        systemVoiceButtonMode: SystemVoiceButtonMode = SystemVoiceButtonMode.CONTINUOUS,
+    ) {
         root.render(
-            prefs = KeyboardPreferences(appLanguage = "en"),
+            prefs = KeyboardPreferences(appLanguage = "en", systemVoiceButtonMode = systemVoiceButtonMode),
             layout = KeyboardLayouts.english,
             shift = ShiftState.OFF,
             enterLabel = "Enter",

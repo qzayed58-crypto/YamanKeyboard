@@ -33,6 +33,7 @@ data class KeyboardPreferences(
     val backspaceLongPressSpeed: Int = 10,
     val enterBlankLineCount: Int = KeyLongPressSettings.DEFAULT_BLANK_LINE_COUNT,
     val clipboardHistoryLimit: Int = ClipboardHistoryCapacity.DEFAULT_LIMIT,
+    val systemVoiceButtonMode: SystemVoiceButtonMode = SystemVoiceButtonMode.CONTINUOUS,
     val keyboardBackgroundImagePath: String = "",
     val keyboardBackgroundColor: Int? = null,
     val keyboardBackgroundImageAllSurfaces: Boolean = false,
@@ -108,6 +109,9 @@ data class KeyboardPreferences(
                 ),
                 clipboardHistoryLimit = ClipboardHistoryCapacity.normalize(
                     p.getInt(ClipboardHistoryCapacity.PREFERENCE_KEY, ClipboardHistoryCapacity.DEFAULT_LIMIT),
+                ),
+                systemVoiceButtonMode = SystemVoiceButtonMode.fromStored(
+                    p.getString(SystemVoiceButtonMode.PREFERENCE_KEY, null),
                 ),
                 keyboardBackgroundImagePath = p.getString(KEYBOARD_BACKGROUND_IMAGE_PATH, "") ?: "",
                 keyboardBackgroundColor = color(KeyboardAppearancePreferences.KEYBOARD_BACKGROUND_COLOR),
@@ -203,6 +207,10 @@ data class KeyboardPreferences(
                 ClipboardHistoryCapacity.PREFERENCE_KEY -> e.putInt(
                     key,
                     ClipboardHistoryCapacity.normalize(value.toIntOrNull() ?: ClipboardHistoryCapacity.DEFAULT_LIMIT),
+                )
+                SystemVoiceButtonMode.PREFERENCE_KEY -> e.putString(
+                    key,
+                    SystemVoiceButtonMode.fromStored(value).storedValue,
                 )
                 "default_language" -> {
                     val available = KeyboardLanguageAvailability.availableLanguageIds()
