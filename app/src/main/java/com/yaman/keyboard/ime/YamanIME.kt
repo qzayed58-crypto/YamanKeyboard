@@ -1997,13 +1997,17 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                         toggleDictation(target, systemMode)
                     }
                 } else if (value == "google") {
-                    if (activePanel == "ai") cancelAiRequest()
-                    if (activePanel == "translate") cancelTranslation()
-                    clipboardReturnPanel = null
-                    activePanel = "google"
-                    googleSearchSuggestions = GoogleSearchSuggestionsPolicy.snapshot(currentSuggestions(prefs.copy(sevenSuggestions = true)))
-                    googleSearchHostIdentity = activeEditorIdentity
-                    GoogleSearchSession.begin()
+                    if (ToolbarSearchTogglePolicy.shouldCloseSearch(activePanel, googleSearchUiActive)) {
+                        closeGoogleSearch(refreshUi = false)
+                    } else {
+                        if (activePanel == "ai") cancelAiRequest()
+                        if (activePanel == "translate") cancelTranslation()
+                        clipboardReturnPanel = null
+                        activePanel = "google"
+                        googleSearchSuggestions = GoogleSearchSuggestionsPolicy.snapshot(currentSuggestions(prefs.copy(sevenSuggestions = true)))
+                        googleSearchHostIdentity = activeEditorIdentity
+                        GoogleSearchSession.begin()
+                    }
                 } else if (value == "clip") {
                     if (activePanel == "clip") {
                         activePanel = clipboardReturnPanel
@@ -4797,7 +4801,13 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     }
 
     private fun visibleClips(): List<ClipEntry> = sortedClipboardEntriesCache ?: clips
-        .sortedWith(compareByDescending<ClipEntry> { it.pinned }.thenByDescending { it.time })
+        .let {
+            ClipboardHistoryDisplayPolicy.topEntries(
+                entries = it,
+                comparator = compareByDescending<ClipEntry> { entry -> entry.pinned }
+                    .thenByDescending { entry -> entry.time },
+            )
+        }
         .also { sortedClipboardEntriesCache = it }
 
     private fun visibleClipboardRows(): List<Pair<String, Boolean>> = clipboardRowsSnapshotCache ?: visibleClips()

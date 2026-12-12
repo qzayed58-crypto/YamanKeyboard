@@ -34,7 +34,7 @@ data class KeyboardPreferences(
     val enterBlankLineCount: Int = KeyLongPressSettings.DEFAULT_BLANK_LINE_COUNT,
     val clipboardHistoryLimit: Int = ClipboardHistoryCapacity.DEFAULT_LIMIT,
     val systemVoiceButtonMode: SystemVoiceButtonMode = SystemVoiceButtonMode.CONTINUOUS,
-    val clipboardAutoReturn: Boolean = false,
+    val clipboardAutoReturn: Boolean = ClipboardPastePanelPolicy.DEFAULT_AUTO_RETURN,
     val keyboardBackgroundImagePath: String = "",
     val keyboardBackgroundColor: Int? = null,
     val keyboardBackgroundImageAllSurfaces: Boolean = false,
@@ -114,7 +114,10 @@ data class KeyboardPreferences(
                 systemVoiceButtonMode = SystemVoiceButtonMode.fromStored(
                     p.getString(SystemVoiceButtonMode.PREFERENCE_KEY, null),
                 ),
-                clipboardAutoReturn = p.getBoolean(ClipboardPastePanelPolicy.PREFERENCE_KEY, false),
+                clipboardAutoReturn = p.getBoolean(
+                    ClipboardPastePanelPolicy.PREFERENCE_KEY,
+                    ClipboardPastePanelPolicy.DEFAULT_AUTO_RETURN,
+                ),
                 keyboardBackgroundImagePath = p.getString(KEYBOARD_BACKGROUND_IMAGE_PATH, "") ?: "",
                 keyboardBackgroundColor = color(KeyboardAppearancePreferences.KEYBOARD_BACKGROUND_COLOR),
                 keyboardBackgroundImageAllSurfaces = p.getBoolean(

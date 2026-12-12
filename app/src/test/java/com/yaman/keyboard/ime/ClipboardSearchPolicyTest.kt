@@ -59,8 +59,8 @@ class ClipboardSearchPolicyTest {
         ))
     }
 
-    @Test fun returningToAnOriginatingPanelRemainsSupported() {
-        assertTrue(ClipboardPastePanelPolicy.shouldReturnToKeyboard(
+    @Test fun originatingPanelDoesNotOverrideAutomaticReturnWhenDisabled() {
+        assertFalse(ClipboardPastePanelPolicy.shouldReturnToKeyboard(
             autoReturn = false,
             returnPanel = "translate",
         ))
@@ -68,7 +68,15 @@ class ClipboardSearchPolicyTest {
 
     @Test fun automaticReturnDefaultsOffAndIsNotSyncable() {
         assertFalse(KeyboardPreferences().clipboardAutoReturn)
+        assertFalse(ClipboardPastePanelPolicy.DEFAULT_AUTO_RETURN)
+        assertEquals("clipboard_auto_return", ClipboardPastePanelPolicy.PREFERENCE_KEY)
         assertFalse(ImeSyncPolicy.isSyncablePreference(ClipboardPastePanelPolicy.PREFERENCE_KEY))
+    }
+
+    @Test fun toolbarSearchToggleClosesOnlyAnOpenIndependentSearchSession() {
+        assertTrue(ToolbarSearchTogglePolicy.shouldCloseSearch(activePanel = "google", searchSessionActive = true))
+        assertFalse(ToolbarSearchTogglePolicy.shouldCloseSearch(activePanel = "google", searchSessionActive = false))
+        assertFalse(ToolbarSearchTogglePolicy.shouldCloseSearch(activePanel = "clip", searchSessionActive = true))
     }
 
     @Test fun clipboardBodyHeightIncludesTheToolbarWithinSixtyPercentScreenCap() {

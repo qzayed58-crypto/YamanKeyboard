@@ -40,11 +40,39 @@ internal object ClipboardSearchPolicy {
 
 internal object ClipboardPastePanelPolicy {
     const val PREFERENCE_KEY = "clipboard_auto_return"
+    const val DEFAULT_AUTO_RETURN = false
 
+    @Suppress("UNUSED_PARAMETER")
     fun shouldReturnToKeyboard(
         autoReturn: Boolean,
         returnPanel: String?,
-    ): Boolean = autoReturn || returnPanel != null
+    ): Boolean = autoReturn
+}
+
+internal object ClipboardHistoryDisplayPolicy {
+    const val INITIAL_VISIBLE_COUNT = 10
+
+    fun <T> topEntries(entries: List<T>, comparator: Comparator<T>): List<T> {
+        val indexedOrder = Comparator<Int> { left, right ->
+            val order = comparator.compare(entries[left], entries[right])
+            if (order != 0) order else left.compareTo(right)
+        }
+        val candidates = java.util.PriorityQueue<Int>(INITIAL_VISIBLE_COUNT, indexedOrder.reversed())
+        for (index in entries.indices) {
+            if (candidates.size < INITIAL_VISIBLE_COUNT) {
+                candidates.add(index)
+            } else if (indexedOrder.compare(index, candidates.peek()) < 0) {
+                candidates.poll()
+                candidates.add(index)
+            }
+        }
+        return candidates.toList().sortedWith(indexedOrder).map(entries::get)
+    }
+}
+
+internal object ToolbarSearchTogglePolicy {
+    fun shouldCloseSearch(activePanel: String?, searchSessionActive: Boolean): Boolean =
+        activePanel == "google" && searchSessionActive
 }
 
 internal object ClipboardPanelLayoutPolicy {
