@@ -236,6 +236,12 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
     private var rebuildingClipboardPanel = false
     private var clipboardSearchQuery = ""
     private var clipboardSearchInput: EditText? = null
+    private var normalizedClipboardRowsSource: List<Pair<String, Boolean>>? = null
+    private var normalizedClipboardTexts: List<String> = emptyList()
+    private var clipboardRowViewsSource: List<Pair<String, Boolean>>? = null
+    private var clipboardRowViewsPanel: LinearLayout? = null
+    private var clipboardRowViews: List<View> = emptyList()
+    private var clipboardNoResultsView: View? = null
     private var quranHistoryButton: FrameLayout? = null
     private var quranHistoryIcon: ImageView? = null
     private var quranResults: LinearLayout? = null
@@ -255,12 +261,14 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
     private var emojiContentScrollListener: View.OnScrollChangeListener? = null
     private var displayedEmojiCategory: String? = null
     private var expandedClipIndex: Int? = null
+    private var expandedClipTextIndex: Int? = null
     private var clipboardReturnPanel: String? = null
     private var clipboardPanelScroll: ScrollView? = null
     private var clipboardPanelContent: LinearLayout? = null
     private var clipboardRowsContainer: LinearLayout? = null
     private var renderedClipboardRows: List<Pair<String, Boolean>>? = null
     private var renderedExpandedClipIndex: Int? = null
+    private var renderedExpandedClipTextIndex: Int? = null
     private var renderedClipboardUndoPending: Boolean? = null
     private var renderedClipboardUndoSecondsRemaining: Long = -1L
     private var renderedClipboardSearchQuery: String? = null
@@ -1169,6 +1177,12 @@ private val specialColor get() = colors.special
         clipboardSearchFocused = true
     }
 
+    fun updateClipboardSearchSuggestions(suggestions: List<String>) {
+        if (selectedPanel != "clip" || !clipboardSearchActive) return
+        suggestionsNow = suggestions
+        renderSuggestions()
+    }
+
     fun replaceClipboardSearchPinyinTone(base: String, tone: String): Boolean {
         val input = clipboardSearchInput ?: return false
         val editable = input.text
@@ -1999,7 +2013,8 @@ private val specialColor get() = colors.special
         val content = clipboardPanelContent ?: return
         val scroll = clipboardPanelScroll ?: return
         val undoSecondsRemaining = (clipboardUndoRemainingMillis + 999L) / 1000L
-        if (!force && renderedClipboardRows == lastClipRows && renderedExpandedClipIndex == expandedClipIndex &&
+        if (!force && renderedClipboardRows === lastClipRows && renderedExpandedClipIndex == expandedClipIndex &&
+            renderedExpandedClipTextIndex == expandedClipTextIndex &&
             renderedClipboardUndoPending == clipboardUndoPending &&
             renderedClipboardUndoSecondsRemaining == undoSecondsRemaining
         ) {
@@ -2020,8 +2035,9 @@ private val specialColor get() = colors.special
         } finally {
             rebuildingClipboardPanel = false
         }
-        renderedClipboardRows = lastClipRows.toList()
+        renderedClipboardRows = lastClipRows
         renderedExpandedClipIndex = expandedClipIndex
+        renderedExpandedClipTextIndex = expandedClipTextIndex
         renderedClipboardUndoPending = clipboardUndoPending
         renderedClipboardUndoSecondsRemaining = undoSecondsRemaining
         renderedClipboardSearchQuery = clipboardSearchQuery
@@ -2170,7 +2186,22 @@ private val specialColor get() = colors.special
             (if (!heightMode && selectedPanel == "quran" && quranSearchFocused) baseHeight else 0) +
             (if (!heightMode && selectedPanel == "clip" && clipboardSearchFocused) baseHeight else 0) +
             (if (!heightMode && selectedPanel == "calculator") dp(24) else 0)
-        body.layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, baseHeight + extraHeight)
+        val requestedBodyHeight = baseHeight + extraHeight
+        val bodyHeight = if (!heightMode && selectedPanel == "clip") {
+            val fixedHeaderHeight =
+                (if (suggestions.visibility == VISIBLE) dp(30) else 0) +
+                    (if (toolbar.visibility == VISIBLE) dp(50) else 0) +
+                    (if (translationBar.visibility == VISIBLE) dp(40) else 0) +
+                    (if (translationStatusView.visibility == VISIBLE) dp(22) else 0)
+            ClipboardPanelLayoutPolicy.bodyHeight(
+                screenHeightPx = resources.displayMetrics.heightPixels,
+                fixedHeaderHeightPx = fixedHeaderHeight,
+                requestedBodyHeightPx = requestedBodyHeight,
+            )
+        } else {
+            requestedBodyHeight
+        }
+        body.layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, bodyHeight)
         if (!heightMode && selectedPanel == "clip") {
             renderClipboardOnlyBody()
             return
@@ -2486,10 +2517,29 @@ private val specialColor get() = colors.special
                 if (start != end) editable.delete(minOf(start, end), maxOf(start, end))
                 else if (start > 0) editable.delete(start - 1, start)
             }
-            KeyAction.Enter -> Unit
+            KeyAction.Enter -> submitClipboardSearch()
             else -> listener.onKey(action)
         }
     }
+
+    private fun submitClipboardSearch() {
+        val input = clipboardSearchInput ?: return
+        clipboardSearchFocused = false
+        clipboardSearchActive = false
+        input.isCursorVisible = false
+        val wasRebuilding = rebuildingClipboardPanel
+        rebuildingClipboardPanel = true
+        try {
+            input.clearFocus()
+        } finally {
+            rebuildingClipboardPanel = wasRebuilding
+        }
+        updateClipboardKeyboardVisibility()
+        renderBody()
+        listener.onUiAction("clipboard_search_close")
+    }
+
+    internal fun submitClipboardSearchForTesting() = submitClipboardSearch()
 
     private fun renderQuranResults(catalog: QuranCatalog?, preserveScroll: Boolean = false) {
         val container = quranResults ?: return
@@ -2969,13 +3019,25 @@ private val specialColor get() = colors.special
 
         panel.addView(settingsSectionHeading(label("الحافظة", "Clipboard")), LayoutParams(LayoutParams.MATCH_PARENT, dp(34)))
         panel.addView(
-            settingCard(SettingCard(
-                ClipboardHistoryCapacity.PREFERENCE_KEY,
-                "▤",
-                label("مساحة الحافظة", "Clipboard capacity"),
-                clipboardCapacityLabel(lastPrefs.clipboardHistoryLimit),
-            )),
-            LayoutParams(LayoutParams.MATCH_PARENT, dp(82)).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) },
+            clipboardSectionFrame(
+                titleText = label("مساحة الحافظة", "Clipboard capacity"),
+                content = settingCard(SettingCard(
+                    ClipboardHistoryCapacity.PREFERENCE_KEY,
+                    "▤",
+                    label("مساحة الحافظة", "Clipboard capacity"),
+                    clipboardCapacityLabel(lastPrefs.clipboardHistoryLimit),
+                )),
+                contentHeight = dp(82),
+            ),
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) },
+        )
+        panel.addView(
+            clipboardSectionFrame(
+                titleText = label("الرجوع التلقائي", "Automatic return"),
+                content = clipboardAutoReturnToggleCard(),
+                contentHeight = dp(74),
+            ),
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) },
         )
 
         panel.addView(settingsSectionHeading(label("المظهر", "Appearance")), LayoutParams(LayoutParams.MATCH_PARENT, dp(34)))
@@ -3308,6 +3370,18 @@ private val specialColor get() = colors.special
         typeface = Typeface.DEFAULT_BOLD
         setPadding(dp(6), dp(4), dp(6), 0)
     }
+
+    private fun clipboardSectionFrame(titleText: String, content: View, contentHeight: Int): View =
+        LinearLayout(context).apply {
+            orientation = VERTICAL
+            layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+            setPadding(dp(7), dp(5), dp(7), dp(7))
+            background = roundedStroke(keyColor, 14, withAlpha(textColor, 24), dp(1))
+            addView(settingsSectionHeading(titleText), LayoutParams(LayoutParams.MATCH_PARENT, dp(34)))
+            addView(content, LayoutParams(LayoutParams.MATCH_PARENT, contentHeight).apply {
+                setMargins(dp(2), dp(2), dp(2), 0)
+            })
+        }
 
     private fun appearanceSettingsPanel(panel: LinearLayout) {
         settingsSubpanelHeader(panel, label("ألوان لوحة المفاتيح", "Keyboard colors")) {
@@ -3890,6 +3964,39 @@ private val specialColor get() = colors.special
             initialChecked = lastPrefs.sevenSuggestions,
             contentDescriptionText = label("سبعة اقتراحات", "Seven suggestions"),
             onCheckedChange = { checked -> listener.onUiAction("setting", "seven_suggestions|$checked") },
+        )
+        card.addView(toggle, LayoutParams(dp(72), dp(48)))
+        card.addView(info, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(6), 0, dp(4), 0) })
+        card.setOnClickListener { toggle.performClick() }
+        return card
+    }
+
+    private fun clipboardAutoReturnToggleCard(): View {
+        val card = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            setPadding(dp(10), dp(6), dp(10), dp(6))
+            background = roundedStroke(keyColor, 14, withAlpha(textColor, 20), dp(1))
+            isClickable = true
+            isFocusable = true
+        }
+        val info = LinearLayout(context).apply {
+            orientation = VERTICAL
+            gravity = Gravity.RIGHT or Gravity.CENTER_VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+        }
+        info.addView(title(label("الرجوع التلقائي للكيبورد", "Return to keyboard automatically")).apply {
+            textSize = 14f
+            typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            gravity = Gravity.RIGHT or Gravity.CENTER_VERTICAL
+            textAlignment = View.TEXT_ALIGNMENT_GRAVITY
+        }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+
+        val toggle = SettingsToggleView(
+            initialChecked = lastPrefs.clipboardAutoReturn,
+            contentDescriptionText = label("الرجوع التلقائي للكيبورد", "Return to keyboard automatically"),
+            onCheckedChange = { checked -> listener.onUiAction("setting", "clipboard_auto_return|$checked") },
         )
         card.addView(toggle, LayoutParams(dp(72), dp(48)))
         card.addView(info, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(6), 0, dp(4), 0) })
@@ -5006,6 +5113,7 @@ private val specialColor get() = colors.special
     }
 
     private fun clipboardPanel(panel: LinearLayout) {
+        var clipboardSearchWasFocusedOnTouchDown = false
         val headerActions = LinearLayout(context).apply {
             orientation = HORIZONTAL
             layoutDirection = View.LAYOUT_DIRECTION_LTR
@@ -5043,12 +5151,24 @@ private val specialColor get() = colors.special
                 isCursorVisible = hasFocus
                 listener.onUiAction(if (hasFocus) "clipboard_search_open" else "clipboard_search_close")
             }
+            setOnTouchListener { _, event ->
+                if (event.actionMasked == android.view.MotionEvent.ACTION_DOWN) {
+                    clipboardSearchWasFocusedOnTouchDown = clipboardSearchFocused
+                }
+                false
+            }
+            setOnClickListener {
+                val wasAlreadySearching = clipboardSearchWasFocusedOnTouchDown && clipboardSearchFocused
+                clipboardSearchWasFocusedOnTouchDown = false
+                if (wasAlreadySearching) submitClipboardSearch()
+            }
             addTextChangedListener(object : android.text.TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
                 override fun afterTextChanged(s: android.text.Editable?) {
                     clipboardSearchQuery = s?.toString().orEmpty()
                     renderClipboardRows(clipboardRowsContainer)
+                    renderedClipboardSearchQuery = clipboardSearchQuery
                     listener.onUiAction("clipboard_search_changed", JSONObject().put("query", clipboardSearchQuery).toString())
                 }
             })
@@ -5072,9 +5192,45 @@ private val specialColor get() = colors.special
         renderClipboardRows(rows)
     }
 
+    private fun dispatchClipboardPaste(index: Int) {
+        listener.onUiAction("clip_paste", index.toString())
+    }
+
+    private fun ensureNormalizedClipboardTexts() {
+        if (normalizedClipboardRowsSource !== lastClipRows) {
+            normalizedClipboardTexts = ClipboardSearchPolicy.normalizedTexts(lastClipRows)
+            normalizedClipboardRowsSource = lastClipRows
+        }
+    }
+
+    private fun updateClipboardRowVisibility() {
+        if (clipboardRowViews.isEmpty()) return
+        ensureNormalizedClipboardTexts()
+        val query = ClipboardSearchPolicy.normalizedQuery(clipboardSearchQuery)
+        var hasMatches = false
+        clipboardRowViews.forEachIndexed { index, row ->
+            val matches = ClipboardSearchPolicy.matchesNormalizedText(normalizedClipboardTexts[index], query)
+            hasMatches = hasMatches || matches
+            val visibility = if (matches) View.VISIBLE else View.GONE
+            if (row.visibility != visibility) row.visibility = visibility
+        }
+        val noResultsVisibility = if (hasMatches) View.GONE else View.VISIBLE
+        if (clipboardNoResultsView?.visibility != noResultsVisibility) {
+            clipboardNoResultsView?.visibility = noResultsVisibility
+        }
+    }
+
     private fun renderClipboardRows(panel: LinearLayout?) {
         panel ?: return
+        if (clipboardRowViewsPanel === panel && clipboardRowViewsSource === lastClipRows) {
+            updateClipboardRowVisibility()
+            return
+        }
         panel.removeAllViews()
+        clipboardRowViewsPanel = panel
+        clipboardRowViewsSource = lastClipRows
+        clipboardRowViews = emptyList()
+        clipboardNoResultsView = null
         if (lastClipRows.isEmpty()) {
             val emptyText = if (clipboardUndoPending) {
                 label(
@@ -5093,23 +5249,20 @@ private val specialColor get() = colors.special
             if (clipboardUndoPending) addClipboardUndoActions(panel)
             return
         }
-        val matchingIndices = ClipboardSearchPolicy.matchingIndices(lastClipRows, clipboardSearchQuery)
-        if (matchingIndices.isEmpty()) {
-            panel.addView(TextView(context).apply {
-                text = label("لا توجد نصوص منسوخة تطابق البحث.", "No copied text matches this search.")
-                textSize = 13f
-                gravity = Gravity.CENTER
-                setTextColor(mutedColor)
-            }, LayoutParams(LayoutParams.MATCH_PARENT, dp(72)))
-        }
+        ensureNormalizedClipboardTexts()
+        val query = ClipboardSearchPolicy.normalizedQuery(clipboardSearchQuery)
+        var hasMatches = false
+        val rowViews = ArrayList<View>(lastClipRows.size)
         val searchMode = clipboardSearchQuery.isNotBlank()
-        matchingIndices.forEach { index ->
-            val (text, pinned) = lastClipRows[index]
+        lastClipRows.forEachIndexed { index, (text, pinned) ->
+            val matches = ClipboardSearchPolicy.matchesNormalizedText(normalizedClipboardTexts[index], query)
+            hasMatches = hasMatches || matches
             val card = LinearLayout(context).apply {
                 orientation = VERTICAL
                 layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
-                setPadding(dp(7), dp(4), dp(7), dp(4))
+                setPadding(dp(7), dp(2), dp(7), dp(2))
                 background = rounded(keyColor, 9)
+                visibility = if (matches) View.VISIBLE else View.GONE
             }
             val itemRow = LinearLayout(context).apply {
                 orientation = HORIZONTAL
@@ -5123,30 +5276,80 @@ private val specialColor get() = colors.special
                 }
             }
             val pin = TextView(context).apply { this.text = if (pinned) "📌" else ""; gravity = Gravity.CENTER; setTextColor(textColor) }
-            itemRow.addView(pin, LayoutParams(dp(26), dp(34)))
+            itemRow.addView(pin, LayoutParams(dp(26), dp(30)))
+            val expandedText = expandedClipTextIndex == index
             val value = TextView(context).apply {
                 this.text = text
                 textSize = 14f
                 setTextColor(textColor)
-                maxLines = 2
+                maxLines = if (expandedText) Int.MAX_VALUE else 1
+                ellipsize = if (expandedText) null else android.text.TextUtils.TruncateAt.END
                 gravity = if (isArabic) Gravity.RIGHT or Gravity.CENTER_VERTICAL else Gravity.LEFT or Gravity.CENTER_VERTICAL
-                if (!searchMode) setOnClickListener { listener.onUiAction("clip_paste", index.toString()) }
+                minHeight = dp(30)
+                if (!searchMode) setOnClickListener { dispatchClipboardPaste(index) }
             }
-            itemRow.addView(value, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(3), 0, dp(3), 0) })
+            itemRow.addView(value, LayoutParams(
+                0,
+                if (expandedText) LayoutParams.WRAP_CONTENT else dp(30),
+                1f,
+            ).apply { setMargins(dp(3), 0, dp(3), 0) })
             val menu = actionButton("⋮", specialColor, textColor) { expandedClipIndex = if (expandedClipIndex == index) null else index; renderBody() }
-            itemRow.addView(menu, LayoutParams(dp(38), dp(34)).apply { setMargins(dp(2), 0, dp(2), 0) })
+            itemRow.addView(menu, LayoutParams(dp(38), dp(30)).apply { setMargins(dp(2), 0, dp(2), 0) })
             val delete = actionButton("×", Color.TRANSPARENT, textColor) { listener.onUiAction("clip_delete", index.toString()) }
-            itemRow.addView(delete, LayoutParams(dp(34), dp(34)))
+            itemRow.addView(delete, LayoutParams(dp(34), dp(30)))
+            val expand = TextView(context).apply {
+                this.text = if (expandedText) "⌃" else "⌄"
+                textSize = 22f
+                gravity = Gravity.CENTER
+                includeFontPadding = false
+                setTextColor(textColor)
+                visibility = if (expandedText) View.VISIBLE else View.GONE
+                contentDescription = label("توسيع النص المنسوخ", "Expand copied text")
+                isClickable = true
+                isFocusable = true
+                setOnClickListener {
+                    expandedClipTextIndex = if (expandedClipTextIndex == index) null else index
+                    renderBody()
+                }
+            }
+            fun updateExpandVisibility() {
+                val layout = value.layout
+                val hasHiddenText = layout != null &&
+                    (0 until layout.lineCount).any { layout.getEllipsisCount(it) > 0 }
+                val shouldShow = expandedClipTextIndex == index || hasHiddenText
+                val nextVisibility = if (shouldShow) View.VISIBLE else View.GONE
+                if (expand.visibility != nextVisibility) expand.visibility = nextVisibility
+                val nowExpanded = expandedClipTextIndex == index
+                expand.text = if (nowExpanded) "⌃" else "⌄"
+                expand.contentDescription = if (nowExpanded) {
+                    label("طي النص المنسوخ", "Collapse copied text")
+                } else {
+                    label("توسيع النص المنسوخ", "Expand copied text")
+                }
+            }
+            value.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> updateExpandVisibility() }
+            value.post { updateExpandVisibility() }
+            itemRow.addView(expand, LayoutParams(dp(28), dp(30)))
             card.addView(itemRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
             if (expandedClipIndex == index) {
                 val actions = LinearLayout(context).apply { orientation = HORIZONTAL; layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR }
-                actions.addView(actionButton(label("لصق", "Paste"), specialColor, textColor) { listener.onUiAction("clip_paste", index.toString()) }, LayoutParams(0, dp(34), 1f).apply { setMargins(dp(2), dp(3), dp(2), 0) })
+                actions.addView(actionButton(label("لصق", "Paste"), specialColor, textColor) { dispatchClipboardPaste(index) }, LayoutParams(0, dp(34), 1f).apply { setMargins(dp(2), dp(3), dp(2), 0) })
                 actions.addView(actionButton(label("حذف", "Delete"), specialColor, textColor) { listener.onUiAction("clip_delete", index.toString()) }, LayoutParams(0, dp(34), 1f).apply { setMargins(dp(2), dp(3), dp(2), 0) })
                 actions.addView(actionButton(if (pinned) label("إلغاء التثبيت", "Unpin") else label("تثبيت في الأعلى", "Pin to top"), specialColor, textColor) { listener.onUiAction("clip_pin", index.toString()) }, LayoutParams(0, dp(34), 1f).apply { setMargins(dp(2), dp(3), dp(2), 0) })
                 card.addView(actions)
             }
-            panel.addView(card, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { setMargins(0, 0, 0, dp(5)) })
+            panel.addView(card, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { setMargins(0, 0, 0, dp(4)) })
+            rowViews += card
         }
+        clipboardRowViews = rowViews
+        clipboardNoResultsView = TextView(context).apply {
+            text = label("لا توجد نصوص منسوخة تطابق البحث.", "No copied text matches this search.")
+            textSize = 13f
+            gravity = Gravity.CENTER
+            setTextColor(mutedColor)
+            visibility = if (hasMatches) View.GONE else View.VISIBLE
+        }
+        panel.addView(clipboardNoResultsView, LayoutParams(LayoutParams.MATCH_PARENT, dp(72)))
         if (clipboardUndoPending) {
             panel.addView(TextView(context).apply {
                 text = label(

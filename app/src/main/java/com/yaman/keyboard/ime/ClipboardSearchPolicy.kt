@@ -6,18 +6,56 @@ import java.util.Locale
 /** Local-only matching for the private clipboard history panel. */
 internal object ClipboardSearchPolicy {
     const val SUGGESTION_LIMIT = 4
+    private val NONSPACING_MARKS = Regex("\\p{Mn}+")
 
     fun matchingIndices(items: List<Pair<String, Boolean>>, query: String): List<Int> {
-        val needle = normalize(query).trim()
-        if (needle.isEmpty()) return items.indices.toList()
-        return items.indices.filter { index -> normalize(items[index].first).contains(needle) }
+        return matchingIndices(items, normalizedTexts(items), query)
     }
+
+    fun normalizedTexts(items: List<Pair<String, Boolean>>): List<String> = items.map { normalize(it.first) }
+
+    fun matchingIndices(
+        items: List<Pair<String, Boolean>>,
+        normalizedTexts: List<String>,
+        query: String,
+    ): List<Int> {
+        val needle = normalizedQuery(query)
+        if (needle.isEmpty()) return items.indices.toList()
+        return items.indices.filter { index -> matchesNormalizedText(normalizedTexts[index], needle) }
+    }
+
+    fun normalizedQuery(query: String): String = normalize(query).trim()
+
+    fun matchesNormalizedText(normalizedText: String, normalizedQuery: String): Boolean =
+        normalizedQuery.isEmpty() || normalizedText.contains(normalizedQuery)
 
     fun suggestions(values: List<String>): List<String> =
         values.asSequence().filter(String::isNotBlank).distinct().take(SUGGESTION_LIMIT).toList()
 
     private fun normalize(value: String): String = Normalizer.normalize(value, Normalizer.Form.NFD)
         .replace("ـ", "")
-        .replace(Regex("\\p{Mn}+"), "")
+        .replace(NONSPACING_MARKS, "")
         .lowercase(Locale.ROOT)
+}
+
+internal object ClipboardPastePanelPolicy {
+    const val PREFERENCE_KEY = "clipboard_auto_return"
+
+    fun shouldReturnToKeyboard(
+        autoReturn: Boolean,
+        returnPanel: String?,
+    ): Boolean = autoReturn || returnPanel != null
+}
+
+internal object ClipboardPanelLayoutPolicy {
+    const val MAX_TOTAL_SCREEN_FRACTION = 0.60f
+
+    fun bodyHeight(
+        screenHeightPx: Int,
+        fixedHeaderHeightPx: Int,
+        requestedBodyHeightPx: Int,
+    ): Int {
+        val maxBodyHeight = (screenHeightPx * MAX_TOTAL_SCREEN_FRACTION).toInt() - fixedHeaderHeightPx
+        return requestedBodyHeightPx.coerceAtMost(maxBodyHeight.coerceAtLeast(0))
+    }
 }

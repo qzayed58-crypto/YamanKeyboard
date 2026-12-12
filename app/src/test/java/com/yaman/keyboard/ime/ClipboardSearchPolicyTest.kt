@@ -1,6 +1,7 @@
 package com.yaman.keyboard.ime
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -20,10 +21,73 @@ class ClipboardSearchPolicyTest {
         assertEquals(listOf(0), ClipboardSearchPolicy.matchingIndices(items, "بسم الله"))
     }
 
+    @Test fun precomputedNormalizationKeepsSearchResultsEquivalentForArabicLatinAndBlankQueries() {
+        val items = listOf(
+            "بِسْمِ اللَّـهِ" to false,
+            "Alpha NOTE" to true,
+            "ملاحظة أخرى" to false,
+            "alpha copy" to false,
+        )
+        val normalized = ClipboardSearchPolicy.normalizedTexts(items)
+        listOf("بسم الله", "ALPHA", "ملاحظة", "  ", "missing").forEach { query ->
+            assertEquals(
+                "Cached text normalization keeps the same history order for query: $query",
+                ClipboardSearchPolicy.matchingIndices(items, query),
+                ClipboardSearchPolicy.matchingIndices(items, normalized, query),
+            )
+        }
+    }
+
     @Test fun searchSuggestionsKeepFourNonblankDistinctEntries() {
         assertEquals(listOf("one", "two", "three", "four"), ClipboardSearchPolicy.suggestions(
             listOf("one", "", "two", "one", "three", "four", "five"),
         ))
         assertTrue(ClipboardSearchPolicy.suggestions(emptyList()).isEmpty())
+    }
+
+    @Test fun automaticReturnIsOffByDefaultSoClipboardPasteKeepsThePanelOpen() {
+        assertFalse(ClipboardPastePanelPolicy.shouldReturnToKeyboard(
+            autoReturn = false,
+            returnPanel = null,
+        ))
+    }
+
+    @Test fun enablingAutomaticReturnReturnsToKeyboardAfterAnyClipboardPaste() {
+        assertTrue(ClipboardPastePanelPolicy.shouldReturnToKeyboard(
+            autoReturn = true,
+            returnPanel = null,
+        ))
+    }
+
+    @Test fun returningToAnOriginatingPanelRemainsSupported() {
+        assertTrue(ClipboardPastePanelPolicy.shouldReturnToKeyboard(
+            autoReturn = false,
+            returnPanel = "translate",
+        ))
+    }
+
+    @Test fun automaticReturnDefaultsOffAndIsNotSyncable() {
+        assertFalse(KeyboardPreferences().clipboardAutoReturn)
+        assertFalse(ImeSyncPolicy.isSyncablePreference(ClipboardPastePanelPolicy.PREFERENCE_KEY))
+    }
+
+    @Test fun clipboardBodyHeightIncludesTheToolbarWithinSixtyPercentScreenCap() {
+        val bodyHeight = ClipboardPanelLayoutPolicy.bodyHeight(
+            screenHeightPx = 1_000,
+            fixedHeaderHeightPx = 80,
+            requestedBodyHeightPx = 700,
+        )
+        assertEquals(520, bodyHeight)
+        assertEquals(600, bodyHeight + 80)
+    }
+
+    @Test fun clipboardBodyNeverExceedsTheSixtyPercentCapOnShortScreens() {
+        val bodyHeight = ClipboardPanelLayoutPolicy.bodyHeight(
+            screenHeightPx = 400,
+            fixedHeaderHeightPx = 120,
+            requestedBodyHeightPx = 300,
+        )
+        assertEquals(120, bodyHeight)
+        assertEquals(240, bodyHeight + 120)
     }
 }

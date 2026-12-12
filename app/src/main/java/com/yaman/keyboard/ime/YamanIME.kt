@@ -200,6 +200,11 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         handlePrimaryClipboardChanged()
     }
     private val clips = mutableListOf<ClipEntry>()
+    private var sortedClipboardEntriesCache: List<ClipEntry>? = null
+    private var clipboardRowsSnapshotCache: List<Pair<String, Boolean>>? = null
+    private var clipboardSearchSuggestionUpdate: Runnable? = null
+    private var clipboardSearchSuggestionGeneration = 0L
+    private val clipboardSearchSuggestionDelayMillis = 50L
     private val clipboardDeleteUndoState = ClipboardDeleteUndoState()
     private var clipboardDeleteUndoExpiry: Runnable? = null
     private val recentEmojis = mutableListOf<String>()
@@ -677,6 +682,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
 
     override fun onFinishInputView(finishingInput: Boolean) {
         inputViewRefreshGeneration++
+        cancelClipboardSearchSuggestionUpdate()
         cancelSpaceSpeechToText()
         harakat = false
         chinesePinyinLearning.discardPendingSentence()
@@ -706,6 +712,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         if (keyCode == KeyEvent.KEYCODE_BACK && activePanel == "clip") {
             if (root?.dismissClipboardDeleteConfirmation() == true) return true
+            cancelClipboardSearchSuggestionUpdate()
             activePanel = clipboardReturnPanel
             clipboardReturnPanel = null
             refresh()
@@ -721,6 +728,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     override fun onDestroy() {
         imeDestroyed = true
         inputViewRefreshGeneration++
+        cancelClipboardSearchSuggestionUpdate()
         runCatching { localPrefs.unregisterOnSharedPreferenceChangeListener(backgroundImagePreferenceListener) }
         clearClipboardSuggestionExpiry()
         clearClipboardDeleteUndoExpiry()
@@ -1937,6 +1945,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
 
     override fun onUiAction(action: String, value: String) {
         if (action != "clipboard_suggestion") discardIgnoredClipboardSuggestion()
+        var shouldRefresh = true
         var showOfflineNotice = false
         var restoreImeAfterClipboardSearchPaste = false
         val leavesVoiceDestination = (action == "tool" && value != "mic") || action == "ai_close" ||
@@ -1975,6 +1984,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             }
             "tool" -> {
                 if (value != "clip" || activePanel == "clip") {
+                    cancelClipboardSearchSuggestionUpdate()
                     clipboardSearchActive = false
                     clipboardSearchSuggestions = emptyList()
                 }
@@ -2056,17 +2066,20 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 refresh()
             }
             "clipboard_search_open" -> {
+                cancelClipboardSearchSuggestionUpdate()
                 clipboardSearchActive = true
                 clipboardSearchSuggestions = clipboardSuggestionsForQuery("")
             }
             "clipboard_search_close" -> {
+                cancelClipboardSearchSuggestionUpdate()
                 clipboardSearchActive = false
                 clipboardSearchSuggestions = emptyList()
             }
             "clipboard_search_changed" -> {
                 val query = runCatching { JSONObject(value).optString("query") }.getOrDefault("")
                 clipboardSearchActive = true
-                clipboardSearchSuggestions = clipboardSuggestionsForQuery(query)
+                scheduleClipboardSearchSuggestionUpdate(query)
+                shouldRefresh = false
             }
             "clipboard_search_suggestion" -> root?.applyClipboardSearchSuggestion(value)
             "google_suggestion" -> root?.applyGoogleSearchSuggestion(value)
@@ -2412,10 +2425,11 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 var insertedIntoApiKey = false
                 var insertedIntoHost = false
                 var insertedIntoReturnPanel = false
+                var pastedIntoShortcutEditor = false
                 clipAt(value.toIntOrNull())?.let { entry ->
                     insertedIntoApiKey = root?.insertClipboardTextIntoOpenApiKeyField(entry.text) == true
                     if (!insertedIntoApiKey) {
-                        val pastedIntoShortcutEditor = root?.appendClipboardTextToShortcutEditor(entry.text) == true
+                        pastedIntoShortcutEditor = root?.appendClipboardTextToShortcutEditor(entry.text) == true
                         if (pastedIntoShortcutEditor) {
                             insertedIntoHost = true
                             root?.setPanel(null)
@@ -2461,22 +2475,38 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                         Toast.LENGTH_SHORT,
                     ).show()
                 } else if (pasteOutcome.shouldDismissClipboard) {
-                    activePanel = null
+                    activePanel = if (ClipboardPastePanelPolicy.shouldReturnToKeyboard(
+                            autoReturn = prefs.clipboardAutoReturn,
+                            returnPanel = clipboardReturnPanel,
+                        )
+                    ) null else "clip"
                     clipboardReturnPanel = null
                 }
                 if (pasteOutcome.insertionSucceeded) {
+                    if (activePanel != "clip") {
+                        cancelClipboardSearchSuggestionUpdate()
+                        clipboardSearchActive = false
+                        clipboardSearchSuggestions = emptyList()
+                    }
                     restoreImeAfterClipboardSearchPaste = clipboardSearchWasActive &&
-                        committedIntoHostInputConnection && pasteOutcome.shouldDismissClipboard
-                    clipboardSearchActive = false
-                    clipboardSearchSuggestions = emptyList()
+                        committedIntoHostInputConnection && pasteOutcome.shouldDismissClipboard && activePanel == null
                 }
             }
             "clip_pin" -> {
                 val entry = clipAt(value.toIntOrNull())
-                entry?.pinned = !(entry?.pinned ?: false)
+                if (entry != null) {
+                    entry.pinned = !entry.pinned
+                    invalidateVisibleClipboardCache()
+                }
                 saveClips(); activePanel = "clip"
             }
-            "clip_delete" -> { clipAt(value.toIntOrNull())?.let { clips.remove(it) }; saveClips(); activePanel = "clip" }
+            "clip_delete" -> {
+                clipAt(value.toIntOrNull())?.let {
+                    clips.remove(it)
+                    invalidateVisibleClipboardCache()
+                }
+                saveClips(); activePanel = "clip"
+            }
             "clip_delete_all" -> root?.showClipboardDeleteConfirmation()
             "clip_delete_all_confirmed" -> beginClipboardDelete()
             "clip_undo_delete" -> undoClipboardDelete()
@@ -2549,11 +2579,12 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             "close_panel" -> {
                 activePanel = null
                 clipboardReturnPanel = null
+                cancelClipboardSearchSuggestionUpdate()
                 clipboardSearchActive = false
                 clipboardSearchSuggestions = emptyList()
             }
         }
-        refresh()
+        if (shouldRefresh) refresh()
         if (restoreImeAfterClipboardSearchPaste) {
             root?.postOnAnimation { requestShowForEditorTap() }
         }
@@ -2641,7 +2672,9 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         refresh()
     }
 
-    private fun enterLabel(): String = if (googleSearchUiActive) {
+    private fun enterLabel(): String = if (googleSearchUiActive ||
+        (activePanel == "clip" && root?.clipboardSearchInputFocused == true)
+    ) {
         if (uiLanguage == "ar") "بحث" else "Search"
     } else EnterButtonPolicy.label(
         translationPanelOpen = activePanel == "translate",
@@ -2677,7 +2710,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 else -> currentSuggestions(current, hasInputText)
             },
         )
-        v.render(current, layout, shift, enterLabel(), lang, candidates, visibleClips().map { it.text to it.pinned },
+        v.render(current, layout, shift, enterLabel(), lang, candidates, visibleClipboardRows(),
             recentEmojis.toList(), quranHistory.toList(), translationDraft, translationSelectionStart, translationSelectionEnd,
             translationStatus, dictationActive, dictationTarget, harakatPopupOpen = harakat,
             chineseSuggestionsHasMore = chineseSuggestionHasMore,
@@ -2851,6 +2884,29 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 else -> defaultSuggestionCount(lang)
             })
         return SharedSuggestionPolicy.filterSuggestions(candidates)
+    }
+
+    private fun cancelClipboardSearchSuggestionUpdate() {
+        clipboardSearchSuggestionGeneration++
+        clipboardSearchSuggestionUpdate?.let(mainHandler::removeCallbacks)
+        clipboardSearchSuggestionUpdate = null
+    }
+
+    private fun scheduleClipboardSearchSuggestionUpdate(query: String) {
+        cancelClipboardSearchSuggestionUpdate()
+        val generation = clipboardSearchSuggestionGeneration
+        val update = Runnable {
+            if (generation != clipboardSearchSuggestionGeneration) return@Runnable
+            clipboardSearchSuggestionUpdate = null
+            if (imeDestroyed || !clipboardSearchActive || activePanel != "clip") return@Runnable
+            val suggestions = clipboardSuggestionsForQuery(query)
+            clipboardSearchSuggestions = suggestions
+            root?.updateClipboardSearchSuggestions(
+                ArabicWordExclusionPolicyProvider.current().filterSuggestions(suggestions),
+            )
+        }
+        clipboardSearchSuggestionUpdate = update
+        mainHandler.postDelayed(update, clipboardSearchSuggestionDelayMillis)
     }
 
     private fun clipboardSuggestionsForQuery(query: String): List<String> {
@@ -4735,7 +4791,19 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         return isSensitiveInputType(type)
     }
 
-    private fun visibleClips(): List<ClipEntry> = clips.sortedWith(compareByDescending<ClipEntry> { it.pinned }.thenByDescending { it.time })
+    private fun invalidateVisibleClipboardCache() {
+        sortedClipboardEntriesCache = null
+        clipboardRowsSnapshotCache = null
+    }
+
+    private fun visibleClips(): List<ClipEntry> = sortedClipboardEntriesCache ?: clips
+        .sortedWith(compareByDescending<ClipEntry> { it.pinned }.thenByDescending { it.time })
+        .also { sortedClipboardEntriesCache = it }
+
+    private fun visibleClipboardRows(): List<Pair<String, Boolean>> = clipboardRowsSnapshotCache ?: visibleClips()
+        .map { it.text to it.pinned }
+        .also { clipboardRowsSnapshotCache = it }
+
     private fun clipAt(index: Int?): ClipEntry? = index?.let { visibleClips().getOrNull(it) }
 
     private fun clearClipboardSuggestionExpiry() {
@@ -4815,7 +4883,10 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 historyChanged = true
                 trimClipboardHistoryToCapacity()
             }
-            if (historyChanged) saveClips()
+            if (historyChanged) {
+                invalidateVisibleClipboardCache()
+                saveClips()
+            }
 
             val timestamp = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) description.timestamp else 0L
             val ageAtObservationMillis = if (timestamp > 0L) {
@@ -4853,7 +4924,9 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     }
 
     private fun trimClipboardHistoryToCapacity() {
+        val previousSize = clips.size
         ClipboardHistoryCapacity.trimToLimit(clips, prefs.clipboardHistoryLimit) { it.pinned }
+        if (clips.size != previousSize) invalidateVisibleClipboardCache()
     }
 
     private fun serializeClipboardEntries(entries: List<ClipEntry>): String {
@@ -4872,14 +4945,18 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
 
     private fun mergeClipboardEntries(entries: List<ClipEntry>) {
         val currentByText = clips.associateBy { it.text }
+        var changed = false
         entries.forEach { entry ->
             val current = currentByText[entry.text]
             if (current == null) {
                 clips += entry
-            } else if (entry.pinned) {
+                changed = true
+            } else if (entry.pinned && !current.pinned) {
                 current.pinned = true
+                changed = true
             }
         }
+        if (changed) invalidateVisibleClipboardCache()
     }
 
     private fun beginClipboardDelete() {
@@ -4889,6 +4966,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         clipboardDeleteUndoState.begin(serializeClipboardEntries(snapshotEntries), System.currentTimeMillis())
         saveClipboardDeleteUndoPersistence()
         clips.clear()
+        invalidateVisibleClipboardCache()
         saveClips()
         lastClipboardFingerprint = null
         clipboardSuggestionState.onClipboardUnavailable()
@@ -4978,6 +5056,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 .getOrDefault(emptySet()),
         )
         clips.addAll(parseClipboardEntries(localPrefs.getString("clipboard_history", "[]")))
+        invalidateVisibleClipboardCache()
         val loadedClipboardCount = clips.size
         trimClipboardHistoryToCapacity()
         if (clips.size != loadedClipboardCount) saveClips()
