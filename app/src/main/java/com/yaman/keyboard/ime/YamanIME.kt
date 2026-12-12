@@ -178,6 +178,14 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private var permissionRequestInProgress = false
     private var pendingSpaceDictationSetting = false
     private var speechRestartRunnable: Runnable? = null
+    private var systemVoiceSessionMode: SystemVoiceButtonMode? = null
+    private var systemVoiceButtonHoldActive = false
+    private var systemVoiceButtonHoldReleased = false
+    private val systemVoiceButtonHoldSegments = mutableListOf<String>()
+    private var systemVoiceButtonHoldTarget = TARGET_HOST
+    private var systemVoiceButtonHoldEditorIdentity: String? = null
+    private var systemVoiceButtonHoldPanel: String? = null
+    private var systemVoiceButtonHoldFinalizeTimeout: Runnable? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private val backgroundImagePreferenceListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (key == KeyboardPreferences.KEYBOARD_BACKGROUND_IMAGE_PATH && !imeDestroyed) {
@@ -1970,7 +1978,13 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                     clipboardSearchSuggestions = emptyList()
                 }
                 if (value == "mic") {
-                    toggleDictation(if (googleSearchUiActive) TARGET_SEARCH else TARGET_HOST)
+                    val target = if (googleSearchUiActive) TARGET_SEARCH else TARGET_HOST
+                    val systemMode = if (selectedVoiceProvider() == VoiceTranscriptionProvider.ANDROID) {
+                        prefs.systemVoiceButtonMode
+                    } else null
+                    if (systemMode != SystemVoiceButtonMode.HOLD_TO_TALK || dictationActive) {
+                        toggleDictation(target, systemMode)
+                    }
                 } else if (value == "google") {
                     if (activePanel == "ai") cancelAiRequest()
                     if (activePanel == "translate") cancelTranslation()
@@ -2000,6 +2014,9 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                     if (id == "clip") savePrimaryClip()
                 }
             }
+            "system_voice_button_hold_start" -> startSystemVoiceButtonHold()
+            "system_voice_button_hold_end" -> finishSystemVoiceButtonHoldOnRelease()
+            "system_voice_button_hold_cancel" -> cancelSystemVoiceButtonHold()
             "google_search_close" -> closeGoogleSearch(refreshUi = false)
             "google_search_insert_selected_text" -> insertSelectedSearchTextIntoHost(value)
             "keyboard_background_pick" -> runCatching {
@@ -2390,12 +2407,14 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             "clip_paste" -> {
                 suggestionSuppression.resetManualProgress()
                 var insertedIntoApiKey = false
+                var insertedIntoHost = false
                 var insertedIntoReturnPanel = false
                 clipAt(value.toIntOrNull())?.let { entry ->
                     insertedIntoApiKey = root?.insertClipboardTextIntoOpenApiKeyField(entry.text) == true
                     if (!insertedIntoApiKey) {
                         val pastedIntoShortcutEditor = root?.appendClipboardTextToShortcutEditor(entry.text) == true
                         if (pastedIntoShortcutEditor) {
+                            insertedIntoHost = true
                             root?.setPanel(null)
                         } else {
                             when (clipboardReturnPanel) {
@@ -2413,19 +2432,38 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                                 }
                                 else -> {
                                     val input = currentInputConnection
-                                    val before = input?.getTextBeforeCursor(120, 0)?.toString().orEmpty()
-                                    if (input?.commitText(entry.text, 1) == true) learnPastedText(entry.text, before)
+                                    val before = runCatching {
+                                        input?.getTextBeforeCursor(120, 0)?.toString().orEmpty()
+                                    }.getOrDefault("")
+                                    insertedIntoHost = ClipboardPastePolicy.commitHostText(
+                                        sensitiveInput = isSensitiveInput(),
+                                        commitText = { input?.commitText(entry.text, 1) == true },
+                                        learnAfterSuccess = { learnPastedText(entry.text, before) },
+                                    )
                                 }
                             }
                         }
                     }
                 }
-                if (!insertedIntoApiKey && !insertedIntoReturnPanel) {
+                val pasteOutcome = ClipboardPasteOutcome(
+                    insertedIntoApiKey = insertedIntoApiKey,
+                    insertedIntoHost = insertedIntoHost,
+                    insertedIntoReturnPanel = insertedIntoReturnPanel,
+                )
+                if (pasteOutcome.shouldKeepClipboardOpen) {
+                    Toast.makeText(
+                        this,
+                        if (uiLanguage == "ar") "تعذّر إدراج النص؛ بقيت الحافظة مفتوحة للمحاولة مرة أخرى." else "Could not insert the text; the clipboard stays open so you can retry.",
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                } else if (pasteOutcome.shouldDismissClipboard) {
                     activePanel = null
                     clipboardReturnPanel = null
                 }
-                clipboardSearchActive = false
-                clipboardSearchSuggestions = emptyList()
+                if (pasteOutcome.insertionSucceeded) {
+                    clipboardSearchActive = false
+                    clipboardSearchSuggestions = emptyList()
+                }
             }
             "clip_pin" -> {
                 val entry = clipAt(value.toIntOrNull())
@@ -3987,7 +4025,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         updateVoiceSettingsPopup()
     }
 
-    private fun toggleDictation(target: String) {
+    private fun toggleDictation(target: String, systemMode: SystemVoiceButtonMode? = null) {
         if (voiceTranscriptionInFlight) {
             Toast.makeText(this, if (uiLanguage == "ar") "انتظر انتهاء تفريغ التسجيل الحالي." else "Wait for the current transcription to finish.", Toast.LENGTH_SHORT).show()
             return
@@ -4001,7 +4039,11 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         }
         if (dictationActive) {
             if (dictationTarget == target) stopDictation()
-            else { dictationTarget = target; restartSpeechRecognizer() }
+            else {
+                dictationTarget = target
+                systemVoiceSessionMode = systemMode
+                restartSpeechRecognizer()
+            }
             return
         }
         if (target != TARGET_AI && isSensitiveInput()) {
@@ -4010,6 +4052,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         }
         dictationTarget = target
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            systemVoiceSessionMode = null
             permissionRequestInProgress = true
             runCatching {
                 startActivity(
@@ -4024,13 +4067,20 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             return
         }
         when (val provider = selectedVoiceProvider()) {
-            VoiceTranscriptionProvider.ANDROID -> beginDictation()
-            VoiceTranscriptionProvider.GROQ -> beginCloudDictation(provider, target)
+            VoiceTranscriptionProvider.ANDROID -> {
+                systemVoiceSessionMode = systemMode
+                beginDictation()
+            }
+            VoiceTranscriptionProvider.GROQ -> {
+                systemVoiceSessionMode = null
+                beginCloudDictation(provider, target)
+            }
         }
     }
 
     private fun beginDictation() {
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+            systemVoiceSessionMode = null
             Toast.makeText(this, if (uiLanguage == "ar") "لا تتوفر خدمة التعرف على الكلام." else "Speech recognition is unavailable.", Toast.LENGTH_LONG).show()
             return
         }
@@ -4239,9 +4289,97 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             dictationActive = false
             speechRecognizer?.destroy()
             speechRecognizer = null
+            systemVoiceSessionMode = null
+            clearSystemVoiceButtonHoldState()
             Toast.makeText(this, if (uiLanguage == "ar") "تعذّر بدء الإملاء الصوتي." else "Could not start voice typing.", Toast.LENGTH_LONG).show()
             refresh()
         }
+    }
+
+    private fun startSystemVoiceButtonHold() {
+        if (selectedVoiceProvider() != VoiceTranscriptionProvider.ANDROID ||
+            prefs.systemVoiceButtonMode != SystemVoiceButtonMode.HOLD_TO_TALK ||
+            dictationActive || voiceAudioRecorder != null || voiceTranscriptionInFlight
+        ) return
+        systemVoiceButtonHoldSegments.clear()
+        systemVoiceButtonHoldActive = true
+        systemVoiceButtonHoldReleased = false
+        systemVoiceButtonHoldTarget = if (googleSearchUiActive) TARGET_SEARCH else TARGET_HOST
+        systemVoiceButtonHoldEditorIdentity = activeEditorIdentity
+        systemVoiceButtonHoldPanel = activePanel
+        toggleDictation(systemVoiceButtonHoldTarget, SystemVoiceButtonMode.HOLD_TO_TALK)
+        if (!dictationActive) {
+            systemVoiceSessionMode = null
+            clearSystemVoiceButtonHoldState()
+        }
+    }
+
+    private fun finishSystemVoiceButtonHoldOnRelease() {
+        if (!systemVoiceButtonHoldActive || systemVoiceButtonHoldReleased) return
+        systemVoiceButtonHoldActive = false
+        systemVoiceButtonHoldReleased = true
+        if (!dictationActive) {
+            finishSystemVoiceButtonHold()
+            return
+        }
+        speechRestartRunnable?.let(mainHandler::removeCallbacks)
+        val wasWaitingForRestart = speechRestartRunnable != null
+        speechRestartRunnable = null
+        if (wasWaitingForRestart) {
+            finishSystemVoiceButtonHold()
+            return
+        }
+        val stopped = runCatching { speechRecognizer?.stopListening() }.isSuccess
+        if (!stopped) {
+            finishSystemVoiceButtonHold()
+            return
+        }
+        systemVoiceButtonHoldFinalizeTimeout?.let(mainHandler::removeCallbacks)
+        val timeout = Runnable {
+            if (systemVoiceButtonHoldReleased) finishSystemVoiceButtonHold()
+        }
+        systemVoiceButtonHoldFinalizeTimeout = timeout
+        mainHandler.postDelayed(timeout, 2500L)
+    }
+
+    private fun cancelSystemVoiceButtonHold() {
+        if (!systemVoiceButtonHoldActive && !systemVoiceButtonHoldReleased) return
+        clearSystemVoiceButtonHoldState()
+        systemVoiceSessionMode = null
+        stopDictation()
+    }
+
+    private fun finishSystemVoiceButtonHold() {
+        if (!systemVoiceButtonHoldReleased) return
+        val recognized = systemVoiceButtonHoldSegments.joinToString(" ").trim()
+        val target = systemVoiceButtonHoldTarget
+        val editorIdentity = systemVoiceButtonHoldEditorIdentity
+        val panel = systemVoiceButtonHoldPanel
+        val destinationCurrent = isVoiceDestinationCurrent(target, editorIdentity, panel)
+        clearSystemVoiceButtonHoldState()
+        systemVoiceSessionMode = null
+        stopDictation(refreshUi = false)
+        if (recognized.isNotBlank() && destinationCurrent) {
+            onSpeechText(recognized, target)
+        } else if (recognized.isNotBlank()) {
+            Toast.makeText(
+                this,
+                if (uiLanguage == "ar") "تغيّر الحقل؛ أُهمل التفريغ لمنع إدراجه في مكان آخر." else "The input changed; the transcript was discarded to prevent inserting it elsewhere.",
+                Toast.LENGTH_LONG,
+            ).show()
+        }
+        refresh()
+    }
+
+    private fun clearSystemVoiceButtonHoldState() {
+        systemVoiceButtonHoldFinalizeTimeout?.let(mainHandler::removeCallbacks)
+        systemVoiceButtonHoldFinalizeTimeout = null
+        systemVoiceButtonHoldActive = false
+        systemVoiceButtonHoldReleased = false
+        systemVoiceButtonHoldSegments.clear()
+        systemVoiceButtonHoldTarget = TARGET_HOST
+        systemVoiceButtonHoldEditorIdentity = null
+        systemVoiceButtonHoldPanel = null
     }
 
     private fun createRecognitionListener() = object : RecognitionListener {
@@ -4252,14 +4390,49 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         override fun onEndOfSpeech() { }
         override fun onError(error: Int) {
             if (!dictationActive) return
+            if (systemVoiceSessionMode == SystemVoiceButtonMode.HOLD_TO_TALK) {
+                if (systemVoiceButtonHoldReleased) {
+                    finishSystemVoiceButtonHold()
+                } else if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
+                    scheduleSpeechRestart(250L)
+                } else {
+                    clearSystemVoiceButtonHoldState()
+                    systemVoiceSessionMode = null
+                    stopDictation()
+                    if (error != SpeechRecognizer.ERROR_CLIENT) {
+                        Toast.makeText(this@YamanIME, if (uiLanguage == "ar") "تعذّر التعرّف على الكلام." else "Speech recognition failed.", Toast.LENGTH_SHORT).show()
+                    }
+                }
+                return
+            }
+            if (systemVoiceSessionMode == SystemVoiceButtonMode.SINGLE_TAP) {
+                stopDictation()
+                return
+            }
             val delay = if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) 250L else 1200L
             scheduleSpeechRestart(delay)
         }
         override fun onResults(results: Bundle?) {
             if (!dictationActive) return
             val recognized = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
-            if (recognized.isNotBlank()) onSpeechText(recognized)
-            scheduleSpeechRestart(250)
+            when (SystemVoiceSessionPolicy.afterResult(systemVoiceSessionMode, systemVoiceButtonHoldReleased)) {
+                SystemVoiceResultAction.RESTART -> {
+                    if (recognized.isNotBlank()) onSpeechText(recognized)
+                    scheduleSpeechRestart(250)
+                }
+                SystemVoiceResultAction.INSERT_ONCE_AND_STOP -> {
+                    if (recognized.isNotBlank()) onSpeechText(recognized)
+                    stopDictation()
+                }
+                SystemVoiceResultAction.COLLECT_AND_RESTART -> {
+                    if (recognized.isNotBlank()) systemVoiceButtonHoldSegments += recognized.trim()
+                    scheduleSpeechRestart(250)
+                }
+                SystemVoiceResultAction.FINALIZE_HOLD -> {
+                    if (recognized.isNotBlank()) systemVoiceButtonHoldSegments += recognized.trim()
+                    finishSystemVoiceButtonHold()
+                }
+            }
         }
         override fun onPartialResults(partialResults: Bundle?) { }
         override fun onEvent(eventType: Int, params: Bundle?) { }
@@ -4267,7 +4440,10 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
 
     private fun scheduleSpeechRestart(delayMs: Long) {
         speechRestartRunnable?.let(mainHandler::removeCallbacks)
-        val task = Runnable { if (dictationActive) startSpeechSession() }
+        val task = Runnable {
+            speechRestartRunnable = null
+            if (dictationActive) startSpeechSession()
+        }
         speechRestartRunnable = task
         mainHandler.postDelayed(task, delayMs)
     }
@@ -4288,6 +4464,8 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         voiceAudioRecorder = null
         voiceRecordingApiKey = null
         dictationActive = false
+        systemVoiceSessionMode = null
+        clearSystemVoiceButtonHoldState()
         speechRestartRunnable?.let(mainHandler::removeCallbacks)
         speechRestartRunnable = null
         runCatching { speechRecognizer?.stopListening() }

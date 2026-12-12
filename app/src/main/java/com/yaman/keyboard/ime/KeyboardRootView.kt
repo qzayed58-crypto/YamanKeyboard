@@ -1258,10 +1258,12 @@ private val specialColor get() = colors.special
             ),
             isArabic = isArabic,
             theme = "${lastPrefs.theme}:${appearanceColors.toolGlyph}:${appearanceColors.suggestionBackground}:${lastPrefs.keyboardBackgroundImageAllSurfaces}:${keyboardBackgroundBitmap != null}",
-            micListening = micListening,
+            micListening = micListening && !isSystemVoiceHoldMode(),
             keyboardLayoutId = keyboardLayout.id,
             expandedSuggestionsVisible = expandedSuggestionsVisible,
             chineseSuggestionsHasMore = chineseSuggestionsHasMore,
+            systemVoiceButtonMode = lastPrefs.systemVoiceButtonMode,
+            voiceProvider = voiceProvider,
         )
         if (!toolbarRenderCache.shouldRender(signature)) {
             if (expandedSuggestionsVisible) updateExpandedSuggestionViews()
@@ -1302,13 +1304,17 @@ private val specialColor get() = colors.special
             val recording = id == "mic" && micListening
             val frame = FrameLayout(context).apply {
                 tag = id
-                contentDescription = names[id]
+                contentDescription = if (id == "mic" && isSystemVoiceHoldMode()) {
+                    label("اضغط باستمرار للإملاء الصوتي", "Press and hold for voice typing")
+                } else names[id]
                 isClickable = true
                 isFocusable = true
                 if (id == "mic") isSoundEffectsEnabled = false
                 setOnClickListener {
                     if (id == "set" && selectedPanel != "set") settingsSubpanel = null
-                    listener.onUiAction("tool", id)
+                    if (id != "mic" || !isSystemVoiceHoldMode() || micListening) {
+                        listener.onUiAction("tool", id)
+                    }
                 }
                 if (selected) background = rounded(accent, 12)
                 else setBackgroundColor(Color.TRANSPARENT)
@@ -1326,10 +1332,14 @@ private val specialColor get() = colors.special
             }
             val iconSize = if (id == "mic") dp(38) else dp(25)
             frame.addView(icon, FrameLayout.LayoutParams(iconSize, iconSize, Gravity.CENTER))
-            frame.setOnLongClickListener {
-                if (Build.VERSION.SDK_INT < 24) return@setOnLongClickListener false
-                val payload = ClipData.newPlainText("yaman-tool", id)
-                frame.startDragAndDrop(payload, DragShadowBuilder(frame), id, 0)
+            if (id == "mic" && isSystemVoiceHoldMode()) {
+                installSystemVoiceButtonHold(frame)
+            } else {
+                frame.setOnLongClickListener {
+                    if (Build.VERSION.SDK_INT < 24) return@setOnLongClickListener false
+                    val payload = ClipData.newPlainText("yaman-tool", id)
+                    frame.startDragAndDrop(payload, DragShadowBuilder(frame), id, 0)
+                }
             }
             frame.setOnDragListener { view, event ->
                 when (event.action) {
@@ -1470,12 +1480,16 @@ private val specialColor get() = colors.special
         toolbar.addView(more, LayoutParams(dp(36), dp(36)).apply { setMargins(dp(1), dp(7), dp(1), dp(7)) })
 
         val mic = FrameLayout(context).apply {
-            contentDescription = label("الإملاء الصوتي", "Voice typing")
+            contentDescription = if (isSystemVoiceHoldMode()) {
+                label("اضغط باستمرار للإملاء الصوتي", "Press and hold for voice typing")
+            } else label("الإملاء الصوتي", "Voice typing")
             isClickable = true
             isFocusable = true
             isSoundEffectsEnabled = false
             background = oval(if (micListening) Color.parseColor("#E5484D") else withAlpha(accent, 76))
-            setOnClickListener { listener.onUiAction("tool", "mic") }
+            setOnClickListener {
+                if (!isSystemVoiceHoldMode() || micListening) listener.onUiAction("tool", "mic")
+            }
         }
         val micIcon = ImageView(context).apply {
             setImageResource(com.yaman.keyboard.R.drawable.ic_tool_microphone)
@@ -1483,7 +1497,56 @@ private val specialColor get() = colors.special
             contentDescription = null
         }
         mic.addView(micIcon, FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER))
+        if (isSystemVoiceHoldMode()) installSystemVoiceButtonHold(mic)
         toolbar.addView(mic, LayoutParams(dp(46), dp(46)).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) })
+    }
+
+    private fun isSystemVoiceHoldMode(): Boolean =
+        SystemVoiceButtonSettingsPolicy.isVisible(voiceProvider) &&
+            lastPrefs.systemVoiceButtonMode == SystemVoiceButtonMode.HOLD_TO_TALK
+
+    private fun installSystemVoiceButtonHold(view: View) {
+        var startTask: Runnable? = null
+        val gesture = SystemVoiceButtonHoldGesture()
+        view.setOnTouchListener { touchedView, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    gesture.onDown()
+                    touchedView.isPressed = true
+                    val task = Runnable {
+                        if (touchedView.isPressed && touchedView.isAttachedToWindow && gesture.onLongPress()) {
+                            touchedView.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                            touchedView.background = oval(Color.parseColor("#E5484D"))
+                            listener.onUiAction("system_voice_button_hold_start")
+                        }
+                    }
+                    startTask = task
+                    touchedView.postDelayed(task, ViewConfiguration.getLongPressTimeout().toLong())
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    startTask?.let(touchedView::removeCallbacks)
+                    startTask = null
+                    touchedView.isPressed = false
+                    if (gesture.onRelease() == SystemVoiceHoldGestureAction.RELEASE) {
+                        listener.onUiAction("system_voice_button_hold_end")
+                    }
+                    touchedView.background = oval(withAlpha(accent, 76))
+                    true
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    startTask?.let(touchedView::removeCallbacks)
+                    startTask = null
+                    touchedView.isPressed = false
+                    if (gesture.onCancel() == SystemVoiceHoldGestureAction.CANCEL) {
+                        listener.onUiAction("system_voice_button_hold_cancel")
+                    }
+                    touchedView.background = oval(withAlpha(accent, 76))
+                    true
+                }
+                else -> true
+            }
+        }
     }
 
     private fun renderSuggestions() {
@@ -2813,6 +2876,14 @@ private val specialColor get() = colors.special
             "appearance_background_palette" -> { appearanceColorPalettePanel(panel); return }
             QuranDisplayStyles.PREFERENCE_KEY -> { quranDisplayStylesPanel(panel); return }
             QuranTextStyles.PREFERENCE_KEY -> { quranTextStylesPanel(panel); return }
+            "system_voice_button" -> {
+                if (SystemVoiceButtonSettingsPolicy.isVisible(voiceProvider)) systemVoiceButtonSettingsPanel(panel)
+                else {
+                    settingsSubpanel = null
+                    settingsPanel(panel)
+                }
+                return
+            }
             null -> Unit
             else -> { settingsChoices(panel, settingsSubpanel!!); return }
         }
@@ -2842,6 +2913,18 @@ private val specialColor get() = colors.special
             )),
             LayoutParams(LayoutParams.MATCH_PARENT, dp(82)).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) },
         )
+        if (SystemVoiceButtonSettingsPolicy.isVisible(voiceProvider)) {
+            panel.addView(settingsSectionHeading(label("زر الصوت", "Voice button")), LayoutParams(LayoutParams.MATCH_PARENT, dp(34)))
+            panel.addView(
+                settingCard(SettingCard(
+                    "system_voice_button",
+                    "♫",
+                    label("زر الصوت", "Voice button"),
+                    systemVoiceButtonModeTitle(lastPrefs.systemVoiceButtonMode),
+                )),
+                LayoutParams(LayoutParams.MATCH_PARENT, dp(82)).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) },
+            )
+        }
         panel.addView(settingsSectionHeading(label("إعدادات لوحة المفاتيح", "Keyboard settings")), LayoutParams(LayoutParams.MATCH_PARENT, dp(34)))
         panel.addView(
             settingCard(SettingCard("key_height", "↕", label("ارتفاع المفاتيح", "Key height"), lastPrefs.keyHeight.toString())),
@@ -2926,6 +3009,84 @@ private val specialColor get() = colors.special
             setTextColor(mutedColor)
             setPadding(dp(8), dp(6), dp(8), dp(8))
         }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+    }
+
+    private fun systemVoiceButtonModeTitle(mode: SystemVoiceButtonMode): String = when (mode) {
+        SystemVoiceButtonMode.CONTINUOUS -> label("استمرار تلقائي", "Automatic continuation")
+        SystemVoiceButtonMode.SINGLE_TAP -> label("نقرة واحدة", "Single tap")
+        SystemVoiceButtonMode.HOLD_TO_TALK -> label("ضغط مطوّل", "Press and hold")
+    }
+
+    private fun systemVoiceButtonSettingsPanel(panel: LinearLayout) {
+        settingsSubpanelHeader(panel, label("زر الصوت", "Voice button")) {
+            settingsSubpanel = null
+            settingsParentSubpanel = null
+            renderBody()
+        }
+        panel.addView(title(label(
+            "هذه الخيارات تخص زر الإملاء عبر نظام Android فقط. لا يبدأ التسجيل إلا بإيماءة منك.",
+            "These options apply only to Android system voice typing. Recording never starts without your gesture.",
+        )).apply {
+            textSize = 12f
+            setTextColor(mutedColor)
+            setPadding(dp(6), dp(2), dp(6), dp(8))
+        }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+
+        val choices = SystemVoiceButtonSettingsPolicy.availableModes(voiceProvider).map { mode ->
+            val titleText = when (mode) {
+                SystemVoiceButtonMode.CONTINUOUS -> label("استمرار تلقائي", "Automatic continuation")
+                SystemVoiceButtonMode.SINGLE_TAP -> label("نقرة واحدة", "Single tap")
+                SystemVoiceButtonMode.HOLD_TO_TALK -> label("ضغط مطوّل", "Press and hold")
+            }
+            val description = when (mode) {
+                SystemVoiceButtonMode.CONTINUOUS -> label(
+                    "يبدأ بالنقرة، ويعاود الاستماع بعد كل تفريغ حتى توقفه.",
+                    "Tap to start; it listens again after each transcript until you stop it.",
+                )
+                SystemVoiceButtonMode.SINGLE_TAP -> label(
+                    "يفرّغ عبارة واحدة ثم يتوقف.",
+                    "Transcribes one utterance, then stops.",
+                )
+                SystemVoiceButtonMode.HOLD_TO_TALK -> label(
+                    "يسجّل ما دمت ضاغطًا، ويدرج التفريغ عند رفع إصبعك.",
+                    "Records while you hold the button and inserts the transcript when you release it.",
+                )
+            }
+            Triple(mode, titleText, description)
+        }
+        choices.forEach { (mode, titleText, description) ->
+            val selected = lastPrefs.systemVoiceButtonMode == mode
+            val option = LinearLayout(context).apply {
+                orientation = VERTICAL
+                layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+                gravity = if (isArabic) Gravity.RIGHT or Gravity.CENTER_VERTICAL else Gravity.LEFT or Gravity.CENTER_VERTICAL
+                setPadding(dp(10), dp(7), dp(10), dp(7))
+                background = roundedStroke(keyColor, 12, if (selected) accent else withAlpha(textColor, 20), dp(if (selected) 2 else 1))
+                isClickable = true
+                isFocusable = true
+                contentDescription = "$titleText. $description${if (selected) label("، محدد", ", selected") else ""}"
+            }
+            option.addView(title(titleText).apply {
+                textSize = 14f
+                typeface = Typeface.DEFAULT_BOLD
+            }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+            option.addView(title(description).apply {
+                textSize = 11f
+                setTextColor(mutedColor)
+            }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+            if (selected) option.addView(title("✓").apply {
+                textSize = 18f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(accent)
+                gravity = Gravity.CENTER
+            }, LayoutParams(dp(24), dp(24)))
+            option.setOnClickListener {
+                listener.onUiAction("setting", "${SystemVoiceButtonMode.PREFERENCE_KEY}|${mode.storedValue}")
+            }
+            panel.addView(option, LayoutParams(LayoutParams.MATCH_PARENT, dp(76)).apply {
+                setMargins(dp(4), dp(3), dp(4), dp(3))
+            })
+        }
     }
 
     private fun quranDisplayStylesPanel(panel: LinearLayout) {
@@ -4941,7 +5102,15 @@ private val specialColor get() = colors.special
                 setPadding(dp(7), dp(4), dp(7), dp(4))
                 background = rounded(keyColor, 9)
             }
-            val itemRow = LinearLayout(context).apply { orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR }
+            val itemRow = LinearLayout(context).apply {
+                orientation = HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+                isClickable = true
+                isFocusable = false
+                contentDescription = label("لصق النص المنسوخ", "Paste copied text")
+                setOnClickListener { listener.onUiAction("clip_paste", index.toString()) }
+            }
             val pin = TextView(context).apply { this.text = if (pinned) "📌" else ""; gravity = Gravity.CENTER; setTextColor(textColor) }
             itemRow.addView(pin, LayoutParams(dp(26), dp(34)))
             val value = TextView(context).apply {
@@ -4950,7 +5119,6 @@ private val specialColor get() = colors.special
                 setTextColor(textColor)
                 maxLines = 2
                 gravity = if (isArabic) Gravity.RIGHT or Gravity.CENTER_VERTICAL else Gravity.LEFT or Gravity.CENTER_VERTICAL
-                setOnClickListener { listener.onUiAction("clip_paste", index.toString()) }
             }
             itemRow.addView(value, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(3), 0, dp(3), 0) })
             val menu = actionButton("⋮", specialColor, textColor) { expandedClipIndex = if (expandedClipIndex == index) null else index; renderBody() }

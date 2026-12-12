@@ -86,6 +86,42 @@ class ClipboardSearchPanelLayoutInstrumentedTest {
         }
     }
 
+    @Test(timeout = 30_000L)
+    fun tappingClipboardResultRowDispatchesPasteWithoutStealingSearchFocus() {
+        val scenario = ActivityScenario.launch(GoogleSearchTestHostActivity::class.java)
+        lateinit var root: KeyboardRootView
+        lateinit var searchInput: EditText
+        val actions = mutableListOf<Pair<String, String>>()
+        try {
+            scenario.onActivity { activity ->
+                root = KeyboardRootView(activity, object : KeyboardRootView.Listener {
+                    override fun onKey(action: KeyAction) = Unit
+                    override fun onUiAction(action: String, value: String) { actions += action to value }
+                })
+                activity.setContentView(root)
+                render(root, listOf("Paste this result" to false))
+                root.setPanel("clip")
+            }
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+            scenario.onActivity {
+                searchInput = checkNotNull(root.clipboardSearchInputForTesting)
+                searchInput.requestFocus()
+                assertTrue("The clipboard search field should be focused before selecting a result", searchInput.hasFocus())
+                val card = checkNotNull(root.clipboardRowsContainerForTesting).getChildAt(0) as LinearLayout
+                val resultRow = card.getChildAt(0) as LinearLayout
+                assertTrue("The complete result row should be clickable", resultRow.isClickable)
+                assertFalse("The result row must not become a focus target", resultRow.isFocusable)
+
+                resultRow.performClick()
+
+                assertEquals("The tap should route to the selected clipboard index", "clip_paste" to "0", actions.lastOrNull { it.first == "clip_paste" })
+                assertTrue("Selecting a result should not steal focus from clipboard search", searchInput.hasFocus())
+            }
+        } finally {
+            runCatching { scenario.close() }
+        }
+    }
+
     private fun render(root: KeyboardRootView, clipboardRows: List<Pair<String, Boolean>>) {
         root.render(
             prefs = KeyboardPreferences(appLanguage = "ar"),
