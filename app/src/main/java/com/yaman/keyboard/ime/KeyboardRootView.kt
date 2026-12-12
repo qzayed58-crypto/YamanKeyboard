@@ -877,8 +877,15 @@ private val specialColor get() = colors.special
         if (panel != "clip") {
             clipboardSearchActive = false
             clipboardSearchFocused = false
-            clipboardSearchInput?.clearFocus()
             clipboardSearchQuery = ""
+            val previousClipboardRebuildState = rebuildingClipboardPanel
+            rebuildingClipboardPanel = true
+            try {
+                clipboardSearchInput?.isCursorVisible = false
+                clipboardSearchInput?.clearFocus()
+            } finally {
+                rebuildingClipboardPanel = previousClipboardRebuildState
+            }
             clipboardSearchInput = null
             clipboardPanelColumn = null
             clipboardFloatingKeyboardButton = null
