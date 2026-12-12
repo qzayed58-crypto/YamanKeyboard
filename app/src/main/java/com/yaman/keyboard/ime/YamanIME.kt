@@ -1938,6 +1938,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     override fun onUiAction(action: String, value: String) {
         if (action != "clipboard_suggestion") discardIgnoredClipboardSuggestion()
         var showOfflineNotice = false
+        var restoreImeAfterClipboardSearchPaste = false
         val leavesVoiceDestination = (action == "tool" && value != "mic") || action == "ai_close" ||
             action == "translation_clear" || action == "close_panel" || action == "google_search_close"
         if (leavesVoiceDestination) {
@@ -2406,6 +2407,8 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             }
             "clip_paste" -> {
                 suggestionSuppression.resetManualProgress()
+                val clipboardSearchWasActive = clipboardSearchActive
+                var committedIntoHostInputConnection = false
                 var insertedIntoApiKey = false
                 var insertedIntoHost = false
                 var insertedIntoReturnPanel = false
@@ -2440,6 +2443,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                                         commitText = { input?.commitText(entry.text, 1) == true },
                                         learnAfterSuccess = { learnPastedText(entry.text, before) },
                                     )
+                                    committedIntoHostInputConnection = insertedIntoHost
                                 }
                             }
                         }
@@ -2461,6 +2465,8 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                     clipboardReturnPanel = null
                 }
                 if (pasteOutcome.insertionSucceeded) {
+                    restoreImeAfterClipboardSearchPaste = clipboardSearchWasActive &&
+                        committedIntoHostInputConnection && pasteOutcome.shouldDismissClipboard
                     clipboardSearchActive = false
                     clipboardSearchSuggestions = emptyList()
                 }
@@ -2548,6 +2554,9 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             }
         }
         refresh()
+        if (restoreImeAfterClipboardSearchPaste) {
+            root?.postOnAnimation { requestShowForEditorTap() }
+        }
         if (showOfflineNotice) showOfflineTranslationNotice()
     }
 
