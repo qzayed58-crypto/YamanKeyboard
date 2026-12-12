@@ -8,7 +8,6 @@ import android.content.Context
 import android.graphics.Rect
 import android.os.Bundle
 import android.os.SystemClock
-import android.provider.Settings
 import android.util.DisplayMetrics
 import android.view.InputDevice
 import android.view.MotionEvent
@@ -59,11 +58,18 @@ class ClipboardSearchImeEndToEndInstrumentedTest {
                 .commit()
             clipboard.setPrimaryClip(ClipData.newPlainText("clipboard search test", marker))
             shell(instrumentation, "ime enable $component")
-            shell(instrumentation, "ime set $component")
+            val imeSelectionOutput = shell(instrumentation, "ime set $component")
+            var activeIme = ""
+            val imeSelectionDeadline = SystemClock.elapsedRealtime() + 5_000L
+            while (SystemClock.elapsedRealtime() < imeSelectionDeadline) {
+                activeIme = shell(instrumentation, "settings get secure default_input_method").trim()
+                if (activeIme == component) break
+                SystemClock.sleep(100)
+            }
             assertEquals(
-                "YamanIME must be the active system input method for this end-to-end test",
+                "YamanIME must be active for this end-to-end test; ime set output=$imeSelectionOutput",
                 component,
-                Settings.Secure.getString(context.contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD),
+                activeIme,
             )
 
             scenario = ActivityScenario.launch(GoogleSearchTestHostActivity::class.java)
