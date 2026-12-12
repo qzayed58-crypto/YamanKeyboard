@@ -877,6 +877,7 @@ private val specialColor get() = colors.special
         if (panel != "clip") {
             clipboardSearchActive = false
             clipboardSearchFocused = false
+            clipboardSearchInput?.clearFocus()
             clipboardSearchQuery = ""
             clipboardSearchInput = null
             clipboardPanelColumn = null
