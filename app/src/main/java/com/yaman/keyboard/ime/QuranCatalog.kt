@@ -27,7 +27,7 @@ data class QuranVerse(
         val isSimple = QuranTextStyles.isSimple(quranTextStyle)
         val selectedText = if (isSimple) displayText else text
         val selectedSurahName = if (isSimple) displaySurahName else surahName
-        val normalizedText = QuranTextNormalization.normalizeDivineName(selectedText)
+        val normalizedText = QuranTextNormalization.normalizeDivineNameForInsertion(selectedText)
         return "{ $normalizedText } 【$selectedSurahName/الآية«$ayahNumber»】"
     }
     val searchableText: String by lazy(LazyThreadSafetyMode.NONE) { QuranSearch.normalizeArabic(text) }

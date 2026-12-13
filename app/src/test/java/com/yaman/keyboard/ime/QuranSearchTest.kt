@@ -60,7 +60,43 @@ class QuranSearchTest {
 
     @Test fun selectedVerseUsesTheExactInsertionFormat() {
         val verse = QuranVerse(1, "الفاتحة", 1, "الحمد لله رب العالمين")
-        assertEquals("{ الحمد للَّه رب العالمين } 【الفاتحة/الآية«1»】", verse.insertionText)
+        assertEquals("{ الحمد لله رب العالمين } 【الفاتحة/الآية«1»】", verse.insertionText)
+    }
+
+    @Test fun insertionKeepsOnlyTheHaaVowelForAllahAndAttachedWawAllah() {
+        val examples = listOf(
+            "ٱللَّٰهُ" to "اللهُ",
+            "ٱللَّٰهَ" to "اللهَ",
+            "ٱللَّٰهِ" to "اللهِ",
+            "وَٱللَّٰهُ" to "واللهُ",
+            "وَٱللَّٰهَ" to "واللهَ",
+            "وَٱللَّٰهِ" to "واللهِ",
+        )
+
+        examples.forEach { (input, expected) ->
+            val verse = QuranVerse(1, "الفاتحة", 1, input, input, "الفاتحة")
+            listOf(QuranTextStyles.UTHMANI, QuranTextStyles.SIMPLE).forEach { style ->
+                val insertedBody = verse.insertionTextFor(style)
+                    .substringAfter("{ ").substringBefore(" }")
+                assertEquals(expected, insertedBody)
+            }
+        }
+    }
+
+    @Test fun insertionDropsShaddaOnHaaButKeepsItsVowel() {
+        val input = "\u0671\u0644\u0644\u0651\u064E\u0670\u0647\u0651\u064F"
+        val verse = QuranVerse(1, "الفاتحة", 1, input)
+        val insertedBody = verse.insertionText.substringAfter("{ ").substringBefore(" }")
+
+        assertEquals("اللهُ", insertedBody)
+    }
+
+    @Test fun insertionLeavesNonDivineNameWordsUntouched() {
+        val text = "يُضْلِلْهُ وَٱللَّهْوِ"
+        val verse = QuranVerse(1, "الفاتحة", 1, text)
+        val insertedBody = verse.insertionText.substringAfter("{ ").substringBefore(" }")
+
+        assertEquals(text, insertedBody)
     }
 
     @Test fun insertionUsesSelectedOrthographyWhileSearchRemainsUthmani() {
@@ -101,11 +137,11 @@ class QuranSearchTest {
         )
 
         assertEquals(
-            "{ اللَّهُ ٱلرَّحْمَٰنُ } 【ٱلْبَقَرَة/الآية«159»】",
+            "{ اللهُ ٱلرَّحْمَٰنُ } 【ٱلْبَقَرَة/الآية«159»】",
             verse.insertionTextFor(QuranTextStyles.UTHMANI),
         )
         assertEquals(
-            "{ اللَّهُ الرَّحْمَانُ } 【البقرة/الآية«159»】",
+            "{ اللهُ الرَّحْمَانُ } 【البقرة/الآية«159»】",
             verse.insertionTextFor(QuranTextStyles.SIMPLE),
         )
     }

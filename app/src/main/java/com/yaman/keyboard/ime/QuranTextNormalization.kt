@@ -12,13 +12,52 @@ internal object QuranTextNormalization {
     private const val HAA = '\u0647'
     private const val SHADDA = '\u0651'
     private const val FATHA = '\u064e'
+    private const val DAMMA = '\u064f'
+    private const val KASRA = '\u0650'
 
     private val wordPattern = Regex("\\S+")
     private val fullNamePrefixes = setOf("", "ء", "أب", "ب", "ت", "ف", "و", "وت")
     private val contractedNamePrefixes = setOf("", "ف", "و")
+    private val insertionHaaVowels = setOf('\u064B', '\u064C', '\u064D', FATHA, DAMMA, KASRA)
 
     fun normalizeDivineName(text: String): String = wordPattern.replace(text) { match ->
         normalizeToken(match.value)
+    }
+
+    fun normalizeDivineNameForInsertion(text: String): String = wordPattern.replace(text) { match ->
+        normalizeTokenForInsertion(match.value)
+    }
+
+    private fun normalizeTokenForInsertion(token: String): String {
+        val baseIndices = mutableListOf<Int>()
+        val baseLetters = StringBuilder(token.length)
+        token.forEachIndexed { index, character ->
+            if (!isCombiningMark(character)) {
+                baseIndices += index
+                baseLetters.append(if (character == ALEF_WASLA) ALEF else character)
+            }
+        }
+
+        val letters = baseLetters.toString()
+        val nameStart = when {
+            letters.endsWith("الله") && letters.dropLast(4) in fullNamePrefixes -> letters.length - 4
+            letters.endsWith("لله") && letters.dropLast(3) in contractedNamePrefixes -> letters.length - 3
+            else -> return token
+        }
+        val haaIndex = baseIndices.last()
+        val haaMarksEnd = marksEnd(token, haaIndex)
+        val haaVowel = token.substring(haaIndex + 1, haaMarksEnd)
+            .firstOrNull { it in insertionHaaVowels }
+        val alifIndex = if (letters.endsWith("الله")) baseIndices[nameStart] else null
+
+        return buildString(token.length) {
+            token.forEachIndexed { index, character ->
+                if (!isCombiningMark(character)) {
+                    append(if (index == alifIndex && character == ALEF_WASLA) ALEF else character)
+                    if (index == haaIndex && haaVowel != null) append(haaVowel)
+                }
+            }
+        }
     }
 
     private fun normalizeToken(token: String): String {

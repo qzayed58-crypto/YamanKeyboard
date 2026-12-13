@@ -18,14 +18,15 @@ class QuranTextNormalizationTest {
         assertEquals(expected, QuranTextNormalization.normalizeDivineName(input))
     }
 
-    @Test fun removesDaggerAlifFromDivineNameAndInsertsTheNormalizedText() {
+    @Test fun removesDaggerAlifFromDivineNameAndInsertsOnlyHaaVowel() {
         val input = "\u0671\u0644\u0644\u0651\u064E\u0670\u0647\u0650"
         val expected = "\u0627\u0644\u0644\u0651\u064E\u0647\u0650"
+        val insertionExpected = "\u0627\u0644\u0644\u0647\u0650"
         val normalized = QuranTextNormalization.normalizeDivineName(input)
         val verse = QuranVerse(2, "البقرة", 159, normalized)
 
         assertEquals(expected, normalized)
-        assertEquals("{ $expected } 【البقرة/الآية«159»】", verse.insertionText)
+        assertEquals("{ $insertionExpected } 【البقرة/الآية«159»】", verse.insertionText)
     }
 
     @Test fun removesDaggerAlefFromAllahAndLeavesOnlyLamShaddaFatha() {
