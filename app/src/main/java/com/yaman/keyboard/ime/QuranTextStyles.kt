@@ -1,6 +1,6 @@
 package com.yaman.keyboard.ime
 
-/** Selects only the Quran's displayed orthography; Uthmani remains the authoritative source text. */
+/** Selects Quran display and insertion orthography; Uthmani remains the search source. */
 object QuranTextStyles {
     const val PREFERENCE_KEY = "quran_text_style"
     const val UTHMANI = "uthmani"

@@ -60,18 +60,54 @@ class QuranSearchTest {
 
     @Test fun selectedVerseUsesTheExactInsertionFormat() {
         val verse = QuranVerse(1, "الفاتحة", 1, "الحمد لله رب العالمين")
-        assertEquals("{ الحمد لله رب العالمين } 【الفاتحة/الآية«1»】", verse.insertionText)
+        assertEquals("{ الحمد للَّه رب العالمين } 【الفاتحة/الآية«1»】", verse.insertionText)
     }
 
-    @Test fun orthographicDisplayDoesNotChangeSearchOrInsertedSourceText() {
+    @Test fun insertionUsesSelectedOrthographyWhileSearchRemainsUthmani() {
         val uthmaniText = "ٱلسَّمَٰوَٰتِ"
         val simpleText = "السَّمَاوَاتِ"
-        val verse = QuranVerse(2, "البقرة", 29, uthmaniText, simpleText)
+        val verse = QuranVerse(2, "ٱلْبَقَرَة", 29, uthmaniText, simpleText, "البقرة")
 
         assertEquals(simpleText, verse.displayText)
         assertEquals(uthmaniText, verse.text)
-        assertEquals("{ $uthmaniText } 【البقرة/الآية«29»】", verse.insertionText)
+        assertEquals("{ $uthmaniText } 【ٱلْبَقَرَة/الآية«29»】", verse.insertionTextFor(QuranTextStyles.UTHMANI))
+        assertEquals("{ $simpleText } 【البقرة/الآية«29»】", verse.insertionTextFor(QuranTextStyles.SIMPLE))
         assertEquals(QuranSearch.normalizeArabic(uthmaniText), verse.searchableText)
+    }
+
+    @Test fun displayedMaddTextIsExactlyTheTextInsertedForEachOrthography() {
+        val uthmaniText = "ٱلٓمٓ"
+        val simpleText = QuranTextNormalization.addMaddMarks("الم", listOf(1, 2))
+        val verse = QuranVerse(2, "ٱلْبَقَرَة", 1, uthmaniText, simpleText, "البقرة")
+        val uthmaniInsertedBody = verse.insertionTextFor(QuranTextStyles.UTHMANI)
+            .substringAfter("{ ").substringBefore(" }")
+        val simpleInsertedBody = verse.insertionTextFor(QuranTextStyles.SIMPLE)
+            .substringAfter("{ ").substringBefore(" }")
+
+        assertEquals(uthmaniText, uthmaniInsertedBody)
+        assertEquals(simpleText, verse.displayText)
+        assertEquals(verse.displayText, simpleInsertedBody)
+        assertEquals("الٓمٓ", simpleInsertedBody)
+    }
+
+    @Test fun divineNameIsTheSameInBothInsertionStylesWithoutDaggerAlif() {
+        val verse = QuranVerse(
+            2,
+            "ٱلْبَقَرَة",
+            159,
+            "ٱللَّٰهُ ٱلرَّحْمَٰنُ",
+            "اللَّٰهُ الرَّحْمَانُ",
+            "البقرة",
+        )
+
+        assertEquals(
+            "{ اللَّهُ ٱلرَّحْمَٰنُ } 【ٱلْبَقَرَة/الآية«159»】",
+            verse.insertionTextFor(QuranTextStyles.UTHMANI),
+        )
+        assertEquals(
+            "{ اللَّهُ الرَّحْمَانُ } 【البقرة/الآية«159»】",
+            verse.insertionTextFor(QuranTextStyles.SIMPLE),
+        )
     }
 
     @Test fun historyMovesDuplicatesToFrontAndKeepsOnlyTwenty() {

@@ -5,7 +5,7 @@ import android.util.Xml
 import org.xmlpull.v1.XmlPullParser
 import java.util.Locale
 
-/** Uthmani text remains authoritative for search and insertion; Simple text is display-only. */
+/** Uthmani remains the search source; verse insertion follows the selected orthography. */
 data class QuranSurah(
     val number: Int,
     val name: String,
@@ -19,9 +19,17 @@ data class QuranVerse(
     val ayahNumber: Int,
     val text: String,
     val displayText: String = text,
+    val displaySurahName: String = surahName,
 ) {
     val referenceKey: String get() = "$surahNumber:$ayahNumber"
-    val insertionText: String get() = "{ $text } 【$surahName/الآية«$ayahNumber»】"
+    val insertionText: String get() = insertionTextFor(QuranTextStyles.UTHMANI)
+    fun insertionTextFor(quranTextStyle: String?): String {
+        val isSimple = QuranTextStyles.isSimple(quranTextStyle)
+        val selectedText = if (isSimple) displayText else text
+        val selectedSurahName = if (isSimple) displaySurahName else surahName
+        val normalizedText = QuranTextNormalization.normalizeDivineName(selectedText)
+        return "{ $normalizedText } 【$selectedSurahName/الآية«$ayahNumber»】"
+    }
     val searchableText: String by lazy(LazyThreadSafetyMode.NONE) { QuranSearch.normalizeArabic(text) }
     val searchableSurahName: String by lazy(LazyThreadSafetyMode.NONE) { QuranSearch.normalizeArabic(surahName) }
 }
@@ -52,6 +60,7 @@ class QuranCatalog private constructor(
             val verses = mutableListOf<QuranVerse>()
             var currentSurahNumber = 0
             var currentSurahName = ""
+            var currentDisplaySurahName = ""
             context.assets.open("tanzil_quran_uthmani.xml").use { input ->
                 parser.setInput(input, "UTF-8")
                 while (parser.eventType != XmlPullParser.END_DOCUMENT) {
@@ -61,9 +70,9 @@ class QuranCatalog private constructor(
                                 currentSurahNumber = parser.getAttributeValue(null, "index")?.toIntOrNull() ?: 0
                                 currentSurahName = parser.getAttributeValue(null, "name").orEmpty()
                                 if (currentSurahNumber > 0 && currentSurahName.isNotBlank()) {
-                                    val displayName = simpleDisplayText.surahNames[currentSurahNumber]
+                                    currentDisplaySurahName = simpleDisplayText.surahNames[currentSurahNumber]
                                         ?: error("Missing Simple Tanzil surah $currentSurahNumber")
-                                    surahs += QuranSurah(currentSurahNumber, currentSurahName, 0, displayName)
+                                    surahs += QuranSurah(currentSurahNumber, currentSurahName, 0, currentDisplaySurahName)
                                 }
                             }
                             "aya" -> {
@@ -81,6 +90,7 @@ class QuranCatalog private constructor(
                                         ayahNumber,
                                         text,
                                         QuranTextNormalization.normalizeDivineName(displayText),
+                                        currentDisplaySurahName,
                                     )
                                 }
                             }
@@ -108,6 +118,7 @@ class QuranCatalog private constructor(
             parser.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, false)
             val surahNames = mutableMapOf<Int, String>()
             val verses = mutableMapOf<String, String>()
+            val maddPositions = parseSimpleMaddPositions(context)
             var currentSurahNumber = 0
             context.assets.open("tanzil_quran_simple.xml").use { input ->
                 parser.setInput(input, "UTF-8")
@@ -128,7 +139,11 @@ class QuranCatalog private constructor(
                                 val text = parser.getAttributeValue(null, "text").orEmpty()
                                 if (currentSurahNumber > 0 && ayahNumber > 0 && text.isNotBlank()) {
                                     val referenceKey = "$currentSurahNumber:$ayahNumber"
-                                    require(verses.put(referenceKey, text) == null) {
+                                    val textWithMadd = QuranTextNormalization.addMaddMarks(
+                                        text,
+                                        maddPositions[referenceKey].orEmpty(),
+                                    )
+                                    require(verses.put(referenceKey, textWithMadd) == null) {
                                         "Duplicate Simple Tanzil verse $referenceKey"
                                     }
                                 }
@@ -139,7 +154,31 @@ class QuranCatalog private constructor(
                 }
             }
             require(surahNames.size == 114 && verses.size == 6236) { "Unexpected Tanzil Simple Quran asset" }
+            require(verses.keys.containsAll(maddPositions.keys)) { "Madd map contains unknown Quran verse references" }
             return SimpleDisplayText(surahNames, verses)
+        }
+
+        /** Positions are zero-based Arabic letter indices derived from the CC0 al-quran.fr v1.6 source. */
+        private fun parseSimpleMaddPositions(context: Context): Map<String, List<Int>> {
+            val positions = mutableMapOf<String, List<Int>>()
+            context.assets.open("quran_simple_madd_marks.txt").bufferedReader(Charsets.UTF_8).useLines { lines ->
+                lines.forEach { rawLine ->
+                    val line = rawLine.trim()
+                    if (line.isEmpty() || line.startsWith("#")) return@forEach
+                    val parts = line.split('|', limit = 2)
+                    require(parts.size == 2) { "Malformed Quran madd map row" }
+                    val letterIndices = parts[1].split(',').map { value ->
+                        value.toIntOrNull() ?: error("Malformed Quran madd letter index")
+                    }
+                    require(letterIndices.isNotEmpty() && letterIndices.all { it >= 0 }) {
+                        "Invalid Quran madd letter indices"
+                    }
+                    require(positions.put(parts[0], letterIndices) == null) {
+                        "Duplicate Quran madd map reference ${parts[0]}"
+                    }
+                }
+            }
+            return positions
         }
     }
 }

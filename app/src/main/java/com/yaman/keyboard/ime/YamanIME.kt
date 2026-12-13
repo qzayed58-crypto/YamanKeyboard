@@ -2617,7 +2617,10 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 if (!isSensitiveInput()) {
                     val verse = runCatching { QuranCatalog.load(this).verse(value) }.getOrNull()
                     val input = currentInputConnection
-                    if (verse != null && input?.commitText(verse.insertionText, 1) == true) {
+                    val quranTextStyle = QuranTextStyles.normalize(
+                        localPrefs.getString(QuranTextStyles.PREFERENCE_KEY, null),
+                    )
+                    if (verse != null && input?.commitText(verse.insertionTextFor(quranTextStyle), 1) == true) {
                         suggestionSuppression.resetManualProgress()
                         synchronized(YamanSync.identityLock) {
                             val updatedHistory = QuranSearch.addToHistory(quranHistory, verse.referenceKey)

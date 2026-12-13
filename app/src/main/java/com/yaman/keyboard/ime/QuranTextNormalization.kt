@@ -2,8 +2,8 @@ package com.yaman.keyboard.ime
 
 /**
  * Normalizes only the written form of the divine name in loaded Quran text.
- * The Tanzil source asset remains untouched; each haa's Quranic vowel and all
- * text outside the name are preserved.
+ * The Tanzil source asset remains untouched; the second lam keeps shadda and
+ * fatha without dagger alif, each haa's Quranic vowel and all other text remain.
  */
 internal object QuranTextNormalization {
     private const val ALEF_WASLA = '\u0671'
@@ -12,6 +12,8 @@ internal object QuranTextNormalization {
     private const val HAA = '\u0647'
     private const val SHADDA = '\u0651'
     private const val FATHA = '\u064e'
+    private const val DAGGER_ALIF = '\u0670'
+    private const val MADDAH_ABOVE = '\u0653'
 
     private val wordPattern = Regex("\\S+")
     private val fullNamePrefixes = setOf("", "ء", "أب", "ب", "ت", "ف", "و", "وت")
@@ -19,6 +21,36 @@ internal object QuranTextNormalization {
 
     fun normalizeDivineName(text: String): String = wordPattern.replace(text) { match ->
         normalizeToken(match.value)
+    }
+
+    fun addMaddMarks(text: String, letterIndices: List<Int>): String {
+        if (letterIndices.isEmpty()) return text
+        val letterCount = text.count { Character.isLetter(it) }
+        require(letterIndices.all { it in 0 until letterCount }) { "Madd position is outside Quran text" }
+        val requestedCounts = letterIndices.groupingBy { it }.eachCount()
+        return buildString(text.length + letterIndices.size) {
+            var index = 0
+            var letterIndex = -1
+            while (index < text.length) {
+                val character = text[index]
+                append(character)
+                if (!Character.isLetter(character)) {
+                    index++
+                    continue
+                }
+                letterIndex++
+                index++
+                var existingMaddCount = 0
+                while (index < text.length && isCombiningMark(text[index])) {
+                    if (text[index] == MADDAH_ABOVE) existingMaddCount++
+                    append(text[index])
+                    index++
+                }
+                repeat(((requestedCounts[letterIndex] ?: 0) - existingMaddCount).coerceAtLeast(0)) {
+                    append(MADDAH_ABOVE)
+                }
+            }
+        }
     }
 
     private fun normalizeToken(token: String): String {
@@ -47,7 +79,7 @@ internal object QuranTextNormalization {
         val normalizedLamMarks = buildString(lamMarks.length + 2) {
             append(SHADDA)
             append(FATHA)
-            lamMarks.filterNotTo(this) { it == SHADDA || it == FATHA }
+            lamMarks.filterNotTo(this) { it == SHADDA || it == FATHA || it == DAGGER_ALIF }
         }
         val normalizedHaaMarks = haaMarks.filterNot { it == SHADDA }
         val changeAlif = alifIndex != null && token[alifIndex] == ALEF_WASLA
