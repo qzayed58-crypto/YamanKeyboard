@@ -143,6 +143,15 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     }
     private var inputViewRefreshGeneration = 0L
     private var editorShowRetryGeneration = 0L
+    private var pendingFirstShowRefresh: Runnable? = null
+    private var pendingSecondaryStartupWork: Runnable? = null
+    private var deferredStartupWorkStarted = false
+    private var deferredPanelDataGeneration = 0L
+    private var deferredPanelDataLoadInProgress = false
+    private var clipboardHistoryLoaded = false
+    private var clipboardHistoryLoading = false
+    private var clipboardSavePending = false
+    private var visibleClipboardLimit = ClipboardHistoryDisplayPolicy.INITIAL_VISIBLE_COUNT
     private var speechRecognizer: SpeechRecognizer? = null
     private var dictationActive = false
     private var spaceSpeechRecognizer: SpeechRecognizer? = null
@@ -363,13 +372,20 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     }
 
     private data class ClipEntry(val text: String, var pinned: Boolean = false, val time: Long = System.currentTimeMillis())
+    private data class DeferredPanelData(
+        val clips: List<ClipEntry>,
+        val undoSnapshot: String?,
+        val undoExpiresAt: Long,
+        val storedRecentEmojis: List<String>,
+        val recentEmojis: List<String>,
+        val quranHistory: List<String>,
+    )
 
     override fun onCreate() {
         super.onCreate()
         ArabicWordExclusionPolicyProvider.load(this)
         clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
         clipboard.addPrimaryClipChangedListener(clipboardChangedListener)
-        scheduleBackgroundStartupWork()
         localPrefs.registerOnSharedPreferenceChangeListener(backgroundImagePreferenceListener)
         synchronized(YamanSync.identityLock) {
             // Register the listener and load the initial account profile under the same gate. This
@@ -401,7 +417,6 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 localPrefs.edit().putString("recent_translate_targets", targetLanguage).apply()
             }
         }
-        loadSuggestionEngineInBackground()
         active = WeakReference(this)
     }
 
@@ -605,10 +620,6 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             restarting = restarting,
             sameEditor = activeEditorIdentity == editorIdentity,
         )
-        if (keepTranslationPanel) {
-            val selectionCollapsed = currentInputConnection?.getSelectedText(0)?.toString() == ""
-            clearTranslationDraftAfterHostSent(selectionCollapsed)
-        }
         lang = Lang.fromId(prefs.defaultLanguage)
         suggestionToolbarDismissed = false
         val cls = info.inputType and InputType.TYPE_MASK_CLASS
@@ -635,7 +646,6 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             shift = ShiftState.OFF
         }
         activeEditorIdentity = editorIdentity
-        autoCap()
         val sensitiveEditor = isSensitiveInputType(info.inputType)
         val showBaseKeyboardImmediately = !permissionRequestInProgress && !dictationActive &&
             !googleSearchUiActive && activePanel == null
@@ -648,23 +658,63 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 lang = lang,
                 harakatPopupOpen = harakat,
             )
-            scheduleFirstShowRefresh(refreshGeneration, editorIdentity, sensitiveEditor)
         } else {
-            capturePrimaryClip(updateSuggestion = false, inputIsSensitive = sensitiveEditor)
-            clipboardSuggestionState.onKeyboardAppeared(allowSuggestion = !sensitiveEditor)
-            if (clipboardSuggestionState.visibleText == null) clearClipboardSuggestionExpiry()
             refresh()
         }
+        scheduleFirstShowRefresh(refreshGeneration, editorIdentity, sensitiveEditor, keepTranslationPanel)
     }
 
-    private fun scheduleFirstShowRefresh(generation: Long, editorIdentity: String, sensitiveEditor: Boolean) {
-        mainHandler.postDelayed({
-            if (imeDestroyed || generation != inputViewRefreshGeneration || activeEditorIdentity != editorIdentity) return@postDelayed
+    private fun scheduleFirstShowRefresh(
+        generation: Long,
+        editorIdentity: String,
+        sensitiveEditor: Boolean,
+        reconcileTranslationPanel: Boolean,
+    ) {
+        pendingFirstShowRefresh?.let(mainHandler::removeCallbacks)
+        lateinit var refreshAfterFirstFrame: Runnable
+        refreshAfterFirstFrame = Runnable {
+            if (pendingFirstShowRefresh !== refreshAfterFirstFrame) return@Runnable
+            pendingFirstShowRefresh = null
+            mainHandler.removeCallbacks(refreshAfterFirstFrame)
+            if (imeDestroyed || generation != inputViewRefreshGeneration || activeEditorIdentity != editorIdentity) return@Runnable
+            if (reconcileTranslationPanel) {
+                val selectionCollapsed = runCatching {
+                    currentInputConnection?.getSelectedText(0)?.toString() == ""
+                }.getOrDefault(false)
+                clearTranslationDraftAfterHostSent(selectionCollapsed)
+            }
+            autoCap()
             capturePrimaryClip(updateSuggestion = false, inputIsSensitive = sensitiveEditor)
             clipboardSuggestionState.onKeyboardAppeared(allowSuggestion = !sensitiveEditor)
             if (clipboardSuggestionState.visibleText == null) clearClipboardSuggestionExpiry()
             refresh()
-        }, FIRST_SHOW_REFRESH_DELAY_MS)
+            startDeferredStartupWork()
+        }
+        pendingFirstShowRefresh = refreshAfterFirstFrame
+        root?.runAfterNextKeyboardDraw {
+            if (pendingFirstShowRefresh === refreshAfterFirstFrame &&
+                !imeDestroyed && generation == inputViewRefreshGeneration && activeEditorIdentity == editorIdentity
+            ) {
+                mainHandler.postDelayed(refreshAfterFirstFrame, FIRST_SHOW_REFRESH_DELAY_MS)
+            }
+        }
+        mainHandler.postDelayed(refreshAfterFirstFrame, FIRST_SHOW_REFRESH_FALLBACK_DELAY_MS)
+    }
+
+    private fun startDeferredStartupWork() {
+        if (deferredStartupWorkStarted || imeDestroyed) return
+        deferredStartupWorkStarted = true
+        loadSuggestionEngineInBackground()
+        lateinit var secondaryWork: Runnable
+        secondaryWork = Runnable {
+            if (pendingSecondaryStartupWork !== secondaryWork) return@Runnable
+            pendingSecondaryStartupWork = null
+            if (imeDestroyed) return@Runnable
+            loadDeferredPanelDataInBackground()
+            scheduleBackgroundStartupWork()
+        }
+        pendingSecondaryStartupWork = secondaryWork
+        mainHandler.postDelayed(secondaryWork, SECONDARY_STARTUP_DELAY_MS)
     }
 
     override fun onUpdateSelection(
@@ -708,6 +758,9 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     override fun onFinishInputView(finishingInput: Boolean) {
         inputViewRefreshGeneration++
         editorShowRetryGeneration++
+        pendingFirstShowRefresh?.let(mainHandler::removeCallbacks)
+        pendingFirstShowRefresh = null
+        root?.cancelPendingKeyboardDrawCallback()
         cancelClipboardSearchSuggestionUpdate()
         cancelSpaceSpeechToText()
         harakat = false
@@ -755,6 +808,11 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         imeDestroyed = true
         inputViewRefreshGeneration++
         editorShowRetryGeneration++
+        pendingFirstShowRefresh?.let(mainHandler::removeCallbacks)
+        pendingFirstShowRefresh = null
+        pendingSecondaryStartupWork?.let(mainHandler::removeCallbacks)
+        pendingSecondaryStartupWork = null
+        root?.cancelPendingKeyboardDrawCallback()
         cancelClipboardSearchSuggestionUpdate()
         runCatching { localPrefs.unregisterOnSharedPreferenceChangeListener(backgroundImagePreferenceListener) }
         clearClipboardSuggestionExpiry()
@@ -2042,6 +2100,9 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                     } else {
                         clipboardReturnPanel = if (googleSearchUiActive && activePanel == "google") "google" else activePanel
                         activePanel = "clip"
+                        visibleClipboardLimit = ClipboardHistoryDisplayPolicy.INITIAL_VISIBLE_COUNT
+                        invalidateVisibleClipboardCache()
+                        loadDeferredPanelDataInBackground()
                         savePrimaryClip()
                         scheduleClipboardDeleteUndoExpiry()
                     }
@@ -2113,6 +2174,14 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 shouldRefresh = false
             }
             "clipboard_search_suggestion" -> root?.applyClipboardSearchSuggestion(value)
+            "clipboard_load_more" -> {
+                if (!clipboardHistoryLoaded) {
+                    loadDeferredPanelDataInBackground()
+                } else if (ClipboardHistoryDisplayPolicy.hasMore(clips, visibleClipboardLimit)) {
+                    visibleClipboardLimit = ClipboardHistoryDisplayPolicy.nextVisibleLimit(visibleClipboardLimit, clips.size)
+                    invalidateVisibleClipboardCache()
+                }
+            }
             "google_suggestion" -> root?.applyGoogleSearchSuggestion(value)
             "google_search_voice" -> toggleDictation(TARGET_SEARCH)
             "ai_close" -> {
@@ -2524,6 +2593,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 }
             }
             "clip_pin" -> {
+                if (!clipboardHistoryLoaded) return
                 val entry = clipAt(value.toIntOrNull())
                 if (entry != null) {
                     entry.pinned = !entry.pinned
@@ -2532,13 +2602,14 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 saveClips(); activePanel = "clip"
             }
             "clip_delete" -> {
+                if (!clipboardHistoryLoaded) return
                 clipAt(value.toIntOrNull())?.let {
                     clips.remove(it)
                     invalidateVisibleClipboardCache()
                 }
                 saveClips(); activePanel = "clip"
             }
-            "clip_delete_all" -> root?.showClipboardDeleteConfirmation()
+            "clip_delete_all" -> if (clipboardHistoryLoaded) root?.showClipboardDeleteConfirmation()
             "clip_delete_all_confirmed" -> beginClipboardDelete()
             "clip_undo_delete" -> undoClipboardDelete()
             "clip_delete_now" -> permanentlyDeleteClipboardSnapshot()
@@ -2770,7 +2841,9 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             hasActiveInputText = hasInputText,
             clipboardReturnPanel = clipboardReturnPanel,
             clipboardUndoPending = clipboardDeleteUndoState.isPending,
-            clipboardUndoRemainingMillis = clipboardDeleteUndoState.remainingMillis(System.currentTimeMillis()))
+            clipboardUndoRemainingMillis = clipboardDeleteUndoState.remainingMillis(System.currentTimeMillis()),
+            clipboardHasMore = clipboardHistoryLoaded && ClipboardHistoryDisplayPolicy.hasMore(clips, visibleClips().size),
+            clipboardHistoryLoading = clipboardHistoryLoading)
         v.setGoogleSearchMode(googleSearchUiActive)
         v.setPanel(activePanel)
         v.setExpandedSuggestionMode(
@@ -4836,6 +4909,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 entries = it,
                 comparator = compareByDescending<ClipEntry> { entry -> entry.pinned }
                     .thenByDescending { entry -> entry.time },
+                visibleLimit = visibleClipboardLimit,
             )
         }
         .also { sortedClipboardEntriesCache = it }
@@ -4960,7 +5034,12 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     }
 
     private fun saveClips() {
+        if (!clipboardHistoryLoaded) {
+            clipboardSavePending = true
+            return
+        }
         localPrefs.edit().putString("clipboard_history", serializeClipboardEntries(clips)).apply()
+        clipboardSavePending = false
     }
 
     private fun trimClipboardHistoryToCapacity() {
@@ -5000,7 +5079,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     }
 
     private fun beginClipboardDelete() {
-        if (clips.isEmpty()) return
+        if (!clipboardHistoryLoaded || clips.isEmpty()) return
         val pendingEntries = clipboardDeleteUndoState.snapshotJson?.let(::parseClipboardEntries).orEmpty()
         val snapshotEntries = (pendingEntries + clips).distinctBy { it.text }
         clipboardDeleteUndoState.begin(serializeClipboardEntries(snapshotEntries), System.currentTimeMillis())
@@ -5095,34 +5174,97 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             runCatching { localPrefs.getStringSet("suppressed_suggestions", emptySet()).orEmpty() }
                 .getOrDefault(emptySet()),
         )
-        clips.addAll(parseClipboardEntries(localPrefs.getString("clipboard_history", "[]")))
-        invalidateVisibleClipboardCache()
-        val loadedClipboardCount = clips.size
-        trimClipboardHistoryToCapacity()
-        if (clips.size != loadedClipboardCount) saveClips()
-        val undoSnapshot = localPrefs.getString(CLIPBOARD_DELETE_UNDO_SNAPSHOT_KEY, null)
-        val undoExpiresAt = localPrefs.getLong(CLIPBOARD_DELETE_UNDO_EXPIRES_AT_KEY, 0L)
-        if (clipboardDeleteUndoState.restorePersisted(undoSnapshot, undoExpiresAt, System.currentTimeMillis())) {
-            scheduleClipboardDeleteUndoExpiry()
-        } else {
-            clearClipboardDeleteUndoPersistence()
-        }
-        loadRecentEmojiHistory()
-        val storedQuranHistory = runCatching {
-            val a = JSONArray(localPrefs.getString("quran_history", "[]"))
-            (0 until a.length()).map { a.getString(it) }
-        }.getOrDefault(emptyList())
-        val normalizedQuranHistory = storedQuranHistory.asReversed().fold(emptyList<String>()) { current, key ->
-            QuranSearch.addToHistory(current, key)
-        }
-        quranHistory.addAll(normalizedQuranHistory)
         loadLearnedData()
         loadChinesePinyinLearning()
         loadLearnedEmojiContexts()
         if (dialectCorpusReady) loadArabicDialectLearning()
     }
 
+    private fun loadDeferredPanelDataInBackground() {
+        if (imeDestroyed || clipboardHistoryLoaded || deferredPanelDataLoadInProgress) return
+        deferredPanelDataLoadInProgress = true
+        clipboardHistoryLoading = true
+        val generation = ++deferredPanelDataGeneration
+        if (activePanel == "clip") refresh()
+        try {
+            startupTaskExecutor.execute {
+                val storedClipJson = runCatching { localPrefs.getString("clipboard_history", "[]") }.getOrNull()
+                val storedUndoSnapshot = runCatching { localPrefs.getString(CLIPBOARD_DELETE_UNDO_SNAPSHOT_KEY, null) }.getOrNull()
+                val storedUndoExpiresAt = runCatching { localPrefs.getLong(CLIPBOARD_DELETE_UNDO_EXPIRES_AT_KEY, 0L) }.getOrDefault(0L)
+                val storedRecentEmojis = parseStoredStringArray(
+                    runCatching { localPrefs.getString("recent_emojis", "[]") }.getOrNull(),
+                )
+                val normalizedRecentEmojis = storedRecentEmojis.filter(::isSingleRecentEmoji).distinct().take(48)
+                val storedQuranHistory = parseStoredStringArray(
+                    runCatching { localPrefs.getString("quran_history", "[]") }.getOrNull(),
+                )
+                val normalizedQuranHistory = storedQuranHistory.asReversed().fold(emptyList<String>()) { current, key ->
+                    QuranSearch.addToHistory(current, key)
+                }
+                val loaded = DeferredPanelData(
+                    clips = parseClipboardEntries(storedClipJson),
+                    undoSnapshot = storedUndoSnapshot,
+                    undoExpiresAt = storedUndoExpiresAt,
+                    storedRecentEmojis = storedRecentEmojis,
+                    recentEmojis = normalizedRecentEmojis,
+                    quranHistory = normalizedQuranHistory,
+                )
+                mainHandler.post {
+                    if (imeDestroyed || generation != deferredPanelDataGeneration) return@post
+                    deferredPanelDataLoadInProgress = false
+                    mergeClipboardEntries(loaded.clips)
+                    val sizeBeforeTrim = clips.size
+                    clipboardHistoryLoaded = true
+                    clipboardHistoryLoading = false
+                    trimClipboardHistoryToCapacity()
+                    val wasTrimmed = clips.size != sizeBeforeTrim
+                    val currentRecentEmojis = recentEmojis.toList()
+                    recentEmojis.clear()
+                    recentEmojis.addAll((currentRecentEmojis + loaded.recentEmojis).distinct().take(48))
+                    val currentQuranHistory = quranHistory.toList()
+                    val mergedQuranHistory = currentQuranHistory.asReversed().fold(loaded.quranHistory) { current, key ->
+                        QuranSearch.addToHistory(current, key)
+                    }
+                    quranHistory.clear()
+                    quranHistory.addAll(mergedQuranHistory)
+                    if (currentQuranHistory.isNotEmpty()) {
+                        localPrefs.edit().putString("quran_history", JSONArray(mergedQuranHistory).toString()).apply()
+                    }
+                    if (recentEmojis != loaded.storedRecentEmojis) {
+                        localPrefs.edit().putString("recent_emojis", JSONArray(recentEmojis).toString()).apply()
+                    }
+                    if (clipboardDeleteUndoState.restorePersisted(
+                            loaded.undoSnapshot,
+                            loaded.undoExpiresAt,
+                            System.currentTimeMillis(),
+                        )
+                    ) {
+                        scheduleClipboardDeleteUndoExpiry()
+                    } else {
+                        clearClipboardDeleteUndoPersistence()
+                    }
+                    if (wasTrimmed || clipboardSavePending) saveClips()
+                    if (activePanel == "clip" || activePanel == "quran" || activePanel == "emoji") refresh()
+                }
+            }
+        } catch (_: java.util.concurrent.RejectedExecutionException) {
+            deferredPanelDataLoadInProgress = false
+            clipboardHistoryLoading = false
+            if (activePanel == "clip") refresh()
+        }
+    }
+
+    private fun parseStoredStringArray(serialized: String?): List<String> = runCatching {
+        val array = JSONArray(serialized ?: "[]")
+        (0 until array.length()).map { array.getString(it) }
+    }.getOrDefault(emptyList())
+
     private fun reloadSyncedLocalData() {
+        if (deferredPanelDataLoadInProgress && !clipboardHistoryLoaded) {
+            deferredPanelDataGeneration++
+            deferredPanelDataLoadInProgress = false
+            clipboardHistoryLoading = false
+        }
         suggestionSuppression.load(
             runCatching { localPrefs.getStringSet("suppressed_suggestions", emptySet()).orEmpty() }
                 .getOrDefault(emptySet()),
@@ -5152,6 +5294,9 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         loadChinesePinyinLearning()
         loadLearnedEmojiContexts()
         if (dialectCorpusReady) loadArabicDialectLearning()
+        if (!clipboardHistoryLoaded && (deferredStartupWorkStarted || activePanel in setOf("clip", "quran", "emoji"))) {
+            loadDeferredPanelDataInBackground()
+        }
     }
 
     private fun loadRecentEmojiAndQuranHistory() {
@@ -5456,6 +5601,8 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         private val AI_WORD_LIMITS = setOf(30, 50, 75, 100, 150)
         private const val TARGET_TRANSLATION = "translation"
         private const val FIRST_SHOW_REFRESH_DELAY_MS = 16L
+        private const val FIRST_SHOW_REFRESH_FALLBACK_DELAY_MS = 250L
+        private const val SECONDARY_STARTUP_DELAY_MS = 250L
         private const val OFFLINE_NOTICE_DURATION_MS = 2_000L
         private const val CLIPBOARD_DELETE_UNDO_SNAPSHOT_KEY = "clipboard_delete_undo_snapshot"
         private const val CLIPBOARD_DELETE_UNDO_EXPIRES_AT_KEY = "clipboard_delete_undo_expires_at"

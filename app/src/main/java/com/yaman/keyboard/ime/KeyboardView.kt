@@ -46,6 +46,17 @@ class KeyboardView(context: android.content.Context) : View(context) {
     }
 
     var listener: Listener? = null
+    private var afterNextDraw: (() -> Unit)? = null
+
+    fun runAfterNextDraw(callback: () -> Unit) {
+        afterNextDraw = callback
+        invalidate()
+    }
+
+    fun cancelAfterNextDraw() {
+        afterNextDraw = null
+    }
+
     var layout: KeyboardLayout = KeyboardLayouts.english
         set(v) {
             val changed = field !== v
@@ -445,6 +456,10 @@ class KeyboardView(context: android.content.Context) : View(context) {
                 textPaint.typeface = Typeface.create("sans-serif", Typeface.BOLD)
                 drawMarkLabel(canvas, cell.mark, cell.bounds.centerX(), cell.bounds.centerY(), (preferences.fontSize * 1.6f).coerceAtLeast(30f), cell.bounds)
             }
+        }
+        afterNextDraw?.let { callback ->
+            afterNextDraw = null
+            post { callback() }
         }
     }
 

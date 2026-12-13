@@ -98,4 +98,33 @@ class ClipboardSearchPolicyTest {
         assertEquals(120, bodyHeight)
         assertEquals(240, bodyHeight + 120)
     }
+
+    @Test fun clipboardPagingShowsTenThenAddsOneHundredUntilHistoryEnds() {
+        listOf(0, 10, 11, 100, 101, 250, 350).forEach { total ->
+            val entries = (0 until total).toList()
+            val comparator = compareByDescending<Int> { it }
+            var visibleLimit = ClipboardHistoryDisplayPolicy.INITIAL_VISIBLE_COUNT
+            while (true) {
+                val visible = ClipboardHistoryDisplayPolicy.topEntries(entries, comparator, visibleLimit)
+                assertEquals("Visible page size for $total entries at limit $visibleLimit", minOf(total, visibleLimit), visible.size)
+                assertEquals(
+                    "Visible entries are the newest ordered items for $total entries at limit $visibleLimit",
+                    (total - 1 downTo (total - visible.size)).toList(),
+                    visible,
+                )
+                val hasMore = ClipboardHistoryDisplayPolicy.hasMore(entries, visible.size)
+                assertEquals("More button state for $total entries at limit $visibleLimit", total > visibleLimit, hasMore)
+                if (!hasMore) break
+                visibleLimit += ClipboardHistoryDisplayPolicy.ADDITIONAL_PAGE_SIZE
+            }
+        }
+    }
+
+    @Test fun clipboardPageLimitAddsOneHundredAndStopsAtTheHistorySize() {
+        assertEquals(110, ClipboardHistoryDisplayPolicy.nextVisibleLimit(10, 250))
+        assertEquals(210, ClipboardHistoryDisplayPolicy.nextVisibleLimit(110, 250))
+        assertEquals(250, ClipboardHistoryDisplayPolicy.nextVisibleLimit(210, 250))
+        assertEquals(11, ClipboardHistoryDisplayPolicy.nextVisibleLimit(10, 11))
+        assertEquals(0, ClipboardHistoryDisplayPolicy.nextVisibleLimit(10, 0))
+    }
 }

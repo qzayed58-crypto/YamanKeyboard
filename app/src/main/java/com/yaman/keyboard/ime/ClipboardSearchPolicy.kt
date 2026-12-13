@@ -51,15 +51,21 @@ internal object ClipboardPastePanelPolicy {
 
 internal object ClipboardHistoryDisplayPolicy {
     const val INITIAL_VISIBLE_COUNT = 10
+    const val ADDITIONAL_PAGE_SIZE = 100
 
-    fun <T> topEntries(entries: List<T>, comparator: Comparator<T>): List<T> {
+    fun <T> topEntries(
+        entries: List<T>,
+        comparator: Comparator<T>,
+        visibleLimit: Int = INITIAL_VISIBLE_COUNT,
+    ): List<T> {
+        if (entries.isEmpty() || visibleLimit <= 0) return emptyList()
         val indexedOrder = Comparator<Int> { left, right ->
             val order = comparator.compare(entries[left], entries[right])
             if (order != 0) order else left.compareTo(right)
         }
-        val candidates = java.util.PriorityQueue<Int>(INITIAL_VISIBLE_COUNT, indexedOrder.reversed())
+        val candidates = java.util.PriorityQueue<Int>(visibleLimit, indexedOrder.reversed())
         for (index in entries.indices) {
-            if (candidates.size < INITIAL_VISIBLE_COUNT) {
+            if (candidates.size < visibleLimit) {
                 candidates.add(index)
             } else if (indexedOrder.compare(index, candidates.peek()) < 0) {
                 candidates.poll()
@@ -68,6 +74,13 @@ internal object ClipboardHistoryDisplayPolicy {
         }
         return candidates.toList().sortedWith(indexedOrder).map(entries::get)
     }
+
+    fun hasMore(entries: List<*>, visibleCount: Int): Boolean = entries.size > visibleCount.coerceAtLeast(0)
+
+    fun nextVisibleLimit(currentVisibleLimit: Int, totalEntries: Int): Int =
+        (currentVisibleLimit.coerceAtLeast(0).toLong() + ADDITIONAL_PAGE_SIZE)
+            .coerceAtMost(totalEntries.coerceAtLeast(0).toLong())
+            .toInt()
 }
 
 internal object ToolbarSearchTogglePolicy {

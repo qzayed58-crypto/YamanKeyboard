@@ -1,5 +1,6 @@
 package com.yaman.keyboard.ime
 
+import android.graphics.drawable.GradientDrawable
 import android.view.View
 import android.view.MotionEvent
 import android.view.ViewGroup
@@ -11,6 +12,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -339,8 +342,51 @@ class ClipboardSearchPanelLayoutInstrumentedTest {
         }
     }
 
+    @Test(timeout = 30_000L)
+    fun clipboardMoreButtonIsDistinctAndRequestsTheNextHundredItems() {
+        val scenario = ActivityScenario.launch(GoogleSearchTestHostActivity::class.java)
+        var root: KeyboardRootView? = null
+        var requestedAction: String? = null
+        try {
+            scenario.onActivity { activity ->
+                val view = KeyboardRootView(activity, object : KeyboardRootView.Listener {
+                    override fun onKey(action: KeyAction) = Unit
+                    override fun onUiAction(action: String, value: String) {
+                        requestedAction = action
+                    }
+                })
+                root = view
+                activity.setContentView(view)
+                render(view, listOf("Recent clipboard text" to false), clipboardHasMore = true)
+                view.setPanel("clip")
+            }
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+            scenario.onActivity {
+                val view = checkNotNull(root)
+                val moreButton = checkNotNull(view.clipboardMoreButtonForTesting)
+                val params = moreButton.layoutParams as LinearLayout.LayoutParams
+                assertEquals("The more control spans the panel width", LinearLayout.LayoutParams.MATCH_PARENT, params.width)
+                val header = checkNotNull(view.clipboardSearchInputForTesting).parent as LinearLayout
+                val mainButtonHeight = (header.getChildAt(0).layoutParams as LinearLayout.LayoutParams).height
+                assertEquals("The more control matches the height of the main clipboard button", mainButtonHeight, params.height)
+                val moreBackground = moreButton.background as GradientDrawable
+                val rowBackground = checkNotNull(view.clipboardRowsContainerForTesting).getChildAt(0).background as GradientDrawable
+                assertNotEquals("More uses a distinct background from clipboard rows", rowBackground.color?.defaultColor, moreBackground.color?.defaultColor)
+                moreButton.performClick()
+                assertEquals("clipboard_load_more", requestedAction)
+            }
+        } finally {
+            runCatching { scenario.close() }
+        }
+    }
 
-    private fun render(root: KeyboardRootView, clipboardRows: List<Pair<String, Boolean>>) {
+
+    private fun render(
+        root: KeyboardRootView,
+        clipboardRows: List<Pair<String, Boolean>>,
+        clipboardHasMore: Boolean = false,
+        clipboardHistoryLoading: Boolean = false,
+    ) {
         root.render(
             prefs = KeyboardPreferences(appLanguage = "ar"),
             layout = KeyboardLayouts.arabic,
@@ -357,6 +403,8 @@ class ClipboardSearchPanelLayoutInstrumentedTest {
             translateStatus = "",
             listening = false,
             listeningTarget = "host",
+            clipboardHasMore = clipboardHasMore,
+            clipboardHistoryLoading = clipboardHistoryLoading,
         )
     }
 
