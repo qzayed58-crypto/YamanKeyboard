@@ -142,6 +142,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         }
     }
     private var inputViewRefreshGeneration = 0L
+    private var editorShowRetryGeneration = 0L
     private var speechRecognizer: SpeechRecognizer? = null
     private var dictationActive = false
     private var spaceSpeechRecognizer: SpeechRecognizer? = null
@@ -510,19 +511,43 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
 
     override fun onStartInput(info: EditorInfo, restarting: Boolean) {
         super.onStartInput(info, restarting)
-        focusedTextEditorActive = info.inputType != InputType.TYPE_NULL
+        focusedTextEditorActive = ImeKeyboardShowPolicy.isTextEntryInputType(info.inputType)
+        if (focusedTextEditorActive) requestShowForEditorTap(info) else editorShowRetryGeneration++
     }
 
     override fun onFinishInput() {
         focusedTextEditorActive = false
+        editorShowRetryGeneration++
         super.onFinishInput()
     }
 
-    private fun requestShowForEditorTap() {
-        val editorInfo = currentInputEditorInfo ?: return
-        if (imeDestroyed || !focusedTextEditorActive || editorInfo.inputType == InputType.TYPE_NULL ||
-            currentInputConnection == null || isInputViewShown
+    private fun requestShowForEditorTap(editorInfo: EditorInfo? = currentInputEditorInfo) {
+        val generation = ++editorShowRetryGeneration
+        val activeEditorInfo = editorInfo ?: currentInputEditorInfo ?: return
+        if (imeDestroyed || !focusedTextEditorActive ||
+            !ImeKeyboardShowPolicy.isTextEntryInputType(activeEditorInfo.inputType)
         ) return
+        if (isInputViewShown) return
+        val editorIdentity = editorShowRequestIdentity(activeEditorInfo)
+        requestShowImeWindow()
+        ImeKeyboardShowPolicy.retryDelaysMs.forEach { delayMillis ->
+            mainHandler.postDelayed({
+                val currentEditor = currentInputEditorInfo
+                if (imeDestroyed || generation != editorShowRetryGeneration || !focusedTextEditorActive ||
+                    currentEditor == null || isInputViewShown ||
+                    !ImeKeyboardShowPolicy.isTextEntryInputType(currentEditor.inputType) ||
+                    editorIdentity != editorShowRequestIdentity(currentEditor)
+                ) return@postDelayed
+                requestShowImeWindow()
+            }, delayMillis)
+        }
+    }
+
+    private fun editorShowRequestIdentity(info: EditorInfo): String =
+        listOf(info.packageName.orEmpty(), info.fieldId.toString(), info.fieldName.orEmpty(), info.inputType.toString())
+            .joinToString("|")
+
+    private fun requestShowImeWindow() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             requestShowSelf(InputMethodManager.SHOW_IMPLICIT)
         } else {
@@ -613,7 +638,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         autoCap()
         val sensitiveEditor = isSensitiveInputType(info.inputType)
         val showBaseKeyboardImmediately = !permissionRequestInProgress && !dictationActive &&
-            !googleSearchUiActive && activePanel == null && root?.isBaseKeyboardPanel == true
+            !googleSearchUiActive && activePanel == null
         if (showBaseKeyboardImmediately) {
             root?.showKeyboardImmediately(
                 prefs = prefs,
@@ -682,6 +707,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
 
     override fun onFinishInputView(finishingInput: Boolean) {
         inputViewRefreshGeneration++
+        editorShowRetryGeneration++
         cancelClipboardSearchSuggestionUpdate()
         cancelSpaceSpeechToText()
         harakat = false
@@ -728,6 +754,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     override fun onDestroy() {
         imeDestroyed = true
         inputViewRefreshGeneration++
+        editorShowRetryGeneration++
         cancelClipboardSearchSuggestionUpdate()
         runCatching { localPrefs.unregisterOnSharedPreferenceChangeListener(backgroundImagePreferenceListener) }
         clearClipboardSuggestionExpiry()
@@ -2876,7 +2903,10 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 { candidate, typedPrefix -> engine.japaneseReadingMatches(candidate, typedPrefix) }
             }
         } else null
-        val candidates = (wordSuggestions + emojiSuggestions).distinct()
+        val quranMuqattaatSuggestion = if (lang == Lang.AR && activePanel == null && !dictationActive) {
+            QuranMuqattaatSuggestionPolicy.suggestionFor(activePrefix)
+        } else null
+        val candidates = (listOfNotNull(quranMuqattaatSuggestion) + wordSuggestions + emojiSuggestions).distinct()
             .filterNot(suggestionSuppression::isSuppressed)
             .filterNot {
                 suggestionAttemptSuppression.isSuppressed(it, lang, activePrefix, japaneseReadingMatcher)
