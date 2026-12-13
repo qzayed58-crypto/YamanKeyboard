@@ -28,19 +28,11 @@ class QuranTextNormalizationTest {
         assertEquals("{ $expected } 【البقرة/الآية«159»】", verse.insertionText)
     }
 
-    @Test fun addsMaddWithinWordsAndAcrossWordBoundariesWithoutChangingOtherText() {
-        val input = "قَالُوا فِي"
-        val expected = "قَالُوٓا فِيٓ"
+    @Test fun removesDaggerAlefFromAllahAndLeavesOnlyLamShaddaFatha() {
+        val input = "\u0671\u0644\u0644\u0651\u064F\u0670\u0647\u064F"
+        val expected = "\u0627\u0644\u0644\u0651\u064E\u0647\u064F"
 
-        assertEquals(expected, QuranTextNormalization.addMaddMarks(input, listOf(3, 6)))
-    }
-
-    @Test fun addsMaddToTheMarkedLettersAtTheStartOfSurahsAndDoesNotDuplicateIt() {
-        val unmarked = "الم"
-        val marked = "الٓمٓ"
-
-        assertEquals(marked, QuranTextNormalization.addMaddMarks(unmarked, listOf(1, 2)))
-        assertEquals(marked, QuranTextNormalization.addMaddMarks(marked, listOf(1, 2)))
+        assertEquals(expected, QuranTextNormalization.normalizeDivineName(input))
     }
 
     @Test fun leavesAllahummaExactlyAsItAppearsInTheSource() {
@@ -55,12 +47,12 @@ class QuranTextNormalizationTest {
         assertEquals(text, QuranTextNormalization.normalizeDivineName(text))
     }
 
-    @Test fun preservesEachQuranicHaaVowelAndRemovesOnlyHaaShadda() {
+    @Test fun preservesEachQuranicHaaVowelAndMark() {
         val input = listOf('\u064F', '\u064E', '\u0650').joinToString(" ") { vowel ->
             "\u0671\u0644\u0644\u0651\u064E\u0647${vowel}\u0651"
         }
         val expected = listOf('\u064F', '\u064E', '\u0650').joinToString(" ") { vowel ->
-            "\u0627\u0644\u0644\u0651\u064E\u0647${vowel}"
+            "\u0627\u0644\u0644\u0651\u064E\u0647${vowel}\u0651"
         }
 
         assertEquals(expected, QuranTextNormalization.normalizeDivineName(input))

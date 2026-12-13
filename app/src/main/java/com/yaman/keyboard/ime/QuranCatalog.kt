@@ -118,7 +118,7 @@ class QuranCatalog private constructor(
             parser.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, false)
             val surahNames = mutableMapOf<Int, String>()
             val verses = mutableMapOf<String, String>()
-            val maddPositions = parseSimpleMaddPositions(context)
+            val maddOverlay = QuranSimpleMaddOverlay.load(context)
             var currentSurahNumber = 0
             context.assets.open("tanzil_quran_simple.xml").use { input ->
                 parser.setInput(input, "UTF-8")
@@ -139,11 +139,8 @@ class QuranCatalog private constructor(
                                 val text = parser.getAttributeValue(null, "text").orEmpty()
                                 if (currentSurahNumber > 0 && ayahNumber > 0 && text.isNotBlank()) {
                                     val referenceKey = "$currentSurahNumber:$ayahNumber"
-                                    val textWithMadd = QuranTextNormalization.addMaddMarks(
-                                        text,
-                                        maddPositions[referenceKey].orEmpty(),
-                                    )
-                                    require(verses.put(referenceKey, textWithMadd) == null) {
+                                    val displayText = QuranSimpleMaddOverlay.apply(text, maddOverlay[referenceKey])
+                                    require(verses.put(referenceKey, displayText) == null) {
                                         "Duplicate Simple Tanzil verse $referenceKey"
                                     }
                                 }
@@ -154,32 +151,12 @@ class QuranCatalog private constructor(
                 }
             }
             require(surahNames.size == 114 && verses.size == 6236) { "Unexpected Tanzil Simple Quran asset" }
-            require(verses.keys.containsAll(maddPositions.keys)) { "Madd map contains unknown Quran verse references" }
+            require(verses.keys.containsAll(maddOverlay.keys)) {
+                "Madd overlay refers to a missing Simple Tanzil verse"
+            }
             return SimpleDisplayText(surahNames, verses)
         }
 
-        /** Positions are zero-based Arabic letter indices derived from the CC0 al-quran.fr v1.6 source. */
-        private fun parseSimpleMaddPositions(context: Context): Map<String, List<Int>> {
-            val positions = mutableMapOf<String, List<Int>>()
-            context.assets.open("quran_simple_madd_marks.txt").bufferedReader(Charsets.UTF_8).useLines { lines ->
-                lines.forEach { rawLine ->
-                    val line = rawLine.trim()
-                    if (line.isEmpty() || line.startsWith("#")) return@forEach
-                    val parts = line.split('|', limit = 2)
-                    require(parts.size == 2) { "Malformed Quran madd map row" }
-                    val letterIndices = parts[1].split(',').map { value ->
-                        value.toIntOrNull() ?: error("Malformed Quran madd letter index")
-                    }
-                    require(letterIndices.isNotEmpty() && letterIndices.all { it >= 0 }) {
-                        "Invalid Quran madd letter indices"
-                    }
-                    require(positions.put(parts[0], letterIndices) == null) {
-                        "Duplicate Quran madd map reference ${parts[0]}"
-                    }
-                }
-            }
-            return positions
-        }
     }
 }
 

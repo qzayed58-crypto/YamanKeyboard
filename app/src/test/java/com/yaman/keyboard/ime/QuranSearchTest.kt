@@ -77,7 +77,7 @@ class QuranSearchTest {
 
     @Test fun displayedMaddTextIsExactlyTheTextInsertedForEachOrthography() {
         val uthmaniText = "ٱلٓمٓ"
-        val simpleText = QuranTextNormalization.addMaddMarks("الم", listOf(1, 2))
+        val simpleText = QuranSimpleMaddOverlay.apply("الم", "2=0653;3=0653")
         val verse = QuranVerse(2, "ٱلْبَقَرَة", 1, uthmaniText, simpleText, "البقرة")
         val uthmaniInsertedBody = verse.insertionTextFor(QuranTextStyles.UTHMANI)
             .substringAfter("{ ").substringBefore(" }")
