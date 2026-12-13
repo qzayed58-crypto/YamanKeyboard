@@ -5,8 +5,10 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class QuranMuqattaatSuggestionPolicyTest {
+    private val imlaiStyle = QuranTextStyles.SIMPLE
+
     @Test
-    fun plainDisconnectedLettersReturnTheirExactUthmaniMaddForms() {
+    fun plainDisconnectedLettersReturnMaddSuggestionsInImlaiStyle() {
         val expected = linkedMapOf(
             "الم" to "ال\u0653م\u0653",
             "المص" to "ال\u0653م\u0653ص\u0653",
@@ -24,14 +26,25 @@ class QuranMuqattaatSuggestionPolicyTest {
         )
 
         expected.forEach { (plain, marked) ->
-            assertEquals("unexpected marked form for $plain", marked, QuranMuqattaatSuggestionPolicy.suggestionFor(plain))
+            assertEquals(
+                "unexpected marked form for $plain",
+                marked,
+                QuranMuqattaatSuggestionPolicy.suggestionFor(plain, imlaiStyle),
+            )
         }
     }
 
     @Test
-    fun alreadyMarkedTextAndUnmarkedTahaDoNotGetRewritten() {
-        assertNull(QuranMuqattaatSuggestionPolicy.suggestionFor("ال\u0653م\u0653"))
-        assertNull(QuranMuqattaatSuggestionPolicy.suggestionFor("طه"))
-        assertNull(QuranMuqattaatSuggestionPolicy.suggestionFor("السلام"))
+    fun uthmaniDefaultAndUnknownStylesDoNotReceiveImlaiSuggestions() {
+        assertNull(QuranMuqattaatSuggestionPolicy.suggestionFor("الم", QuranTextStyles.UTHMANI))
+        assertNull(QuranMuqattaatSuggestionPolicy.suggestionFor("الم", null))
+        assertNull(QuranMuqattaatSuggestionPolicy.suggestionFor("الم", "unknown"))
+    }
+
+    @Test
+    fun alreadyMarkedTextAndUnmarkedTahaDoNotGetRewrittenInImlaiStyle() {
+        assertNull(QuranMuqattaatSuggestionPolicy.suggestionFor("ال\u0653م\u0653", imlaiStyle))
+        assertNull(QuranMuqattaatSuggestionPolicy.suggestionFor("طه", imlaiStyle))
+        assertNull(QuranMuqattaatSuggestionPolicy.suggestionFor("السلام", imlaiStyle))
     }
 }

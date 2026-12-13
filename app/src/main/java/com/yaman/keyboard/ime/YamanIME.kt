@@ -2977,7 +2977,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             }
         } else null
         val quranMuqattaatSuggestion = if (lang == Lang.AR && activePanel == null && !dictationActive) {
-            QuranMuqattaatSuggestionPolicy.suggestionFor(activePrefix)
+            QuranMuqattaatSuggestionPolicy.suggestionFor(activePrefix, prefs.quranTextStyle)
         } else null
         val candidates = (listOfNotNull(quranMuqattaatSuggestion) + wordSuggestions + emojiSuggestions).distinct()
             .filterNot(suggestionSuppression::isSuppressed)

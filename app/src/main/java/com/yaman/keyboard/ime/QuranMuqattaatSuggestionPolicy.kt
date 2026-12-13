@@ -1,6 +1,6 @@
 package com.yaman.keyboard.ime
 
-/** Supplies the exact Uthmani madd-marked form after the plain disconnected-letter sequence is typed. */
+/** Supplies madd-marked writing suggestions only when the selected Quran text style is Imla'i. */
 internal object QuranMuqattaatSuggestionPolicy {
     private const val MAX_TYPED_PREFIX_LENGTH = 16
 
@@ -20,7 +20,8 @@ internal object QuranMuqattaatSuggestionPolicy {
         "ن" to "ن\u0653",
     )
 
-    fun suggestionFor(typedPrefix: String): String? {
+    fun suggestionFor(typedPrefix: String, quranTextStyle: String?): String? {
+        if (!QuranTextStyles.isSimple(quranTextStyle)) return null
         if (typedPrefix.isEmpty() || typedPrefix.length > MAX_TYPED_PREFIX_LENGTH) return null
         markedFormsByPlainInput[typedPrefix]?.let { return it }
         if (typedPrefix.none(::isCombiningMark)) return null
