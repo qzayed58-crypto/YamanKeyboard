@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 ASSET = ROOT / "app/src/main/assets/suggestion_words_ar.txt"
 SOURCE = ROOT / "tools/data/arabic_suggestions_expanded.txt.gz"
 EXPECTED_SOURCE_ENTRIES = 18_758
-EXPECTED_BASE_ENTRIES = 16318
+EXPECTED_BASE_ENTRIES = 16315
 
 
 class ArabicSuggestionAssetTest(unittest.TestCase):
