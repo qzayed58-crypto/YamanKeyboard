@@ -33,13 +33,38 @@ class SuggestionEngine private constructor(
     @Volatile private var indonesianMappedIndex: MappedWordPrefixIndex? = null,
     @Volatile private var koreanMappedIndex: MappedWordPrefixIndex? = null,
 ) {
-    // Build static corpus indexes once, while the IME loads this engine on its background executor.
+    // Build static indexes once, while the IME loads this engine on its background executor.
     private val englishNextWordsByContext = indexDirectContextCandidates(englishNextWords, Lang.EN)
-    private val arabicNextWordsByContext = indexDirectContextCandidates(arabicNextWords, Lang.AR)
-    private val arabicCorpusNextWordsByContext = indexDirectContextCandidates(arabicCorpusNextWords, Lang.AR)
     private val englishWordsByPrefix = indexWordsByPrefix(englishWords, Lang.EN)
-    private val arabicWordsByPrefix = indexWordsByPrefix(arabicWords, Lang.AR)
-    private val arabicCorpusWordsByPrefix = indexWordsByPrefix(arabicCorpusWords, Lang.AR)
+
+    // All bundled Arabic suggestions live in ONE pool and ONE next-words map; there are
+    // no suggestion categories/tiers at suggest time. The notes below only record where
+    // each word originally came from (classification as comments, per product decision):
+    //   pool order = main dictionary (suggestion_words_ar.txt, rank order preserved),
+    //   then corpus words (suggestion_words_ar_corpus.txt), then dialect phrase seed
+    //   words (arabic_dialect_phrases.txt), then novel words (novel_words_ar/ shards).
+    //   next-words order per context = corpus transitions (next_words_ar_corpus.json),
+    //   then static transitions (next_words_ar.json), then dialect phrase transitions.
+    // Duplicates are dropped identity-normalized, keeping the earliest occurrence.
+    // The initial-warmup engine is built with the main dictionary and static next-words
+    // only, so its pool is exactly that subset until the full load replaces it.
+    private val arabicPoolWords: List<String> = mergeArabicPoolWords(
+        arabicWords,
+        arabicCorpusWords,
+        arabicDialectSuggestions.seedWords(),
+        arabicNovelWords?.allWords().orEmpty(),
+    )
+    private val arabicNextWordsByContext: Map<String, List<String>> = mergeArabicNextWords(
+        indexDirectContextCandidates(arabicCorpusNextWords, Lang.AR),
+        indexDirectContextCandidates(arabicNextWords, Lang.AR),
+        indexDirectContextCandidates(
+            arabicDialectSuggestions.nextWordTransitions().mapKeys { (previous, _) ->
+                if (previous.isEmpty()) "^" else previous
+            },
+            Lang.AR,
+        ),
+    )
+    private val arabicWordsByPrefix = indexWordsByPrefix(arabicPoolWords, Lang.AR)
     @Volatile private var turkishWordsByPrefix = indexWordsByPrefix(
         turkishWords,
         Lang.TR,
@@ -244,7 +269,7 @@ class SuggestionEngine private constructor(
             Lang.ES -> emptyMap()
         }
         val dictionaryWords = when (language) {
-            Lang.AR -> arabicWords
+            Lang.AR -> arabicPoolWords
             Lang.EN -> englishWords
             Lang.TR -> turkishWords
             Lang.ID -> indonesianWords
@@ -326,15 +351,6 @@ class SuggestionEngine private constructor(
                 .map(RankedWord::key)
         }
 
-        var corpusSlots = 0
-        fun addCorpusDirect(candidates: Iterable<String>) {
-            if (language != Lang.AR) return
-            for (candidate in candidates) {
-                if (ordered.size >= limit || corpusSlots >= MAX_ARABIC_CORPUS_SUGGESTIONS) return
-                if (add(candidate, directContinuation = true)) corpusSlots++
-            }
-        }
-
         // Only the immediately preceding word is a contextual key. Phrase/suffix scans are
         // intentionally avoided so later words in a learned sentence cannot jump the queue.
         if (enabled && previousContextKey != null) {
@@ -346,23 +362,13 @@ class SuggestionEngine private constructor(
             addAll(countRankedDirectWords(), personal = true, directContinuation = true)
         }
 
+        // Bundled continuations come from the one next-words map (for Arabic, the merged
+        // pool map above); personal/learned words above are the user's own data, not a
+        // bundled category.
         if (previousContextKey != null) {
-            addCorpusDirect(arabicCorpusNextWordsByContext[previousContextKey].orEmpty())
             addAll(staticNextByContext[previousContextKey].orEmpty(), directContinuation = true)
-            if (language == Lang.AR && ordered.size < limit) {
-                addAll(
-                    arabicDialectSuggestions.nextWords(
-                        contextWords = listOf(contextWords.last()),
-                        prefix = prefix,
-                        sentenceStart = false,
-                        dialectProfile = dialectProfile,
-                    ).map { it.text },
-                    directContinuation = true,
-                )
-            }
         } else if (contextWords.isEmpty() && prefixKey.isEmpty()) {
             // At a sentence start with no typed prefix, show only common bundled candidates.
-            addCorpusDirect(arabicCorpusNextWordsByContext["^"].orEmpty())
             addAll(staticNextByContext["^"].orEmpty())
         }
 
@@ -372,32 +378,8 @@ class SuggestionEngine private constructor(
             if (ordered.size < limit) addAll(learned.keys.toList().asReversed(), personal = true)
         }
 
-        // Dialect seeds are also one-word prefix completions, never stored phrase remainders.
-        if (language == Lang.AR && previousContextKey == null && prefixKey.isNotEmpty() && ordered.size < limit) {
-            addAll(
-                arabicDialectSuggestions.nextWords(
-                    contextWords = emptyList(),
-                    prefix = prefix,
-                    sentenceStart = true,
-                    dialectProfile = dialectProfile,
-                ).map { it.text },
-            )
-        }
-
-        if (language == Lang.AR && prefixKey.isNotEmpty() && ordered.size < limit) {
-            for (word in wordsForPrefix(emptyList(), arabicCorpusWordsByPrefix, prefixKey, Lang.AR)) {
-                if (ordered.size >= limit || corpusSlots >= MAX_ARABIC_CORPUS_SUGGESTIONS) break
-                if (add(word)) corpusSlots++
-            }
-            if (ordered.size < limit) {
-                val excluded = suppressedCandidates + ordered.values + contextWords
-                arabicNovelWords?.candidatesForPrefix(
-                    prefix = prefix,
-                    maxCandidates = maxOf((limit - ordered.size) * 4, 8),
-                    excludedWords = excluded,
-                ).orEmpty().forEach { if (ordered.size < limit) add(it) }
-            }
-        }
+        // Prefix completions come from the one pool index below; there are no separate
+        // corpus/dialect/novel passes.
 
         // Direct continuations and prefix-matched personal words keep their ranks; the
         // dictionary only fills any remaining slots, including after a completed word.
@@ -550,7 +532,19 @@ class SuggestionEngine private constructor(
                 arabicCorpusNextWords = corpusNext,
                 arabicDialectSuggestions = arabicDialectSuggestions,
                 arabicCorpusWords = arabicCorpusWords,
-                arabicNovelWords = NovelArabicWordShardRepository { asset -> context.assets.open(asset) },
+                // Full load (background): every novel shard is decoded once here so its
+                // words join the single pool; typing never reads shards lazily anymore.
+                arabicNovelWords = NovelArabicWordShardRepository(
+                    openAsset = { asset -> context.assets.open(asset) },
+                    listShardAssets = {
+                        listOf("novel_words_ar/one", "novel_words_ar/two").flatMap { directory ->
+                            context.assets.list(directory).orEmpty()
+                                .filter { it.endsWith(".txt.gz") }
+                                .sorted()
+                                .map { "$directory/$it" }
+                        }
+                    },
+                ),
                 turkishWords = emptyList(),
                 indonesianWords = emptyList(),
                 mappedChinesePinyinReader = chinesePinyinReader,
@@ -645,6 +639,35 @@ class SuggestionEngine private constructor(
             koreanMappedIndex = koreanMappedIndex,
         )
 
+        /** One pool from every bundled Arabic word source, earliest occurrence wins. */
+        private fun mergeArabicPoolWords(vararg sources: List<String>): List<String> {
+            val seen = hashSetOf<String>()
+            return sources.asSequence().flatten()
+                .map { it.trim() }
+                .filter { it.isNotEmpty() && isLearnableSuggestionWord(it, Lang.AR) }
+                .filterNot(SharedSuggestionPolicy::containsBlockedWord)
+                .filter { seen.add(suggestionIdentityKey(it, Lang.AR)) }
+                .toList()
+        }
+
+        /** One next-words map from every bundled Arabic transition source, in source order. */
+        private fun mergeArabicNextWords(
+            vararg sources: Map<String, List<String>>,
+        ): Map<String, List<String>> {
+            val merged = linkedMapOf<String, MutableList<String>>()
+            val seenByContext = hashMapOf<String, MutableSet<String>>()
+            sources.forEach { source ->
+                source.forEach { (context, candidates) ->
+                    val seen = seenByContext.getOrPut(context) { hashSetOf() }
+                    val target = merged.getOrPut(context) { mutableListOf() }
+                    candidates.forEach { candidate ->
+                        if (seen.add(suggestionIdentityKey(candidate, Lang.AR))) target += candidate
+                    }
+                }
+            }
+            return merged
+        }
+
         private fun indexDirectContextCandidates(
             source: Map<String, List<String>>,
             language: Lang,
@@ -705,8 +728,6 @@ internal fun corpusContext(text: String): List<String> {
     return tokens.drop(lastBarrier + 1).filter { isSuggestionLanguageText(it, Lang.AR) }
         .map { it.lowercase(Locale.ROOT) }.takeLast(24)
 }
-
-private const val MAX_ARABIC_CORPUS_SUGGESTIONS = 7
 
 private fun startsWithSuggestionPrefix(candidate: String, prefix: String, language: Lang): Boolean {
     if (prefix.isEmpty()) return true

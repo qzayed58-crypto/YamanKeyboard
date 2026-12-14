@@ -159,6 +159,21 @@ class NovelArabicWordShardRepositoryTest {
         assertEquals(listOf(first, second, third, second), opened)
     }
 
+    @Test
+    fun allWordsReadsEveryListedShardOnceForTheUnifiedPool() {
+        val first = "novel_words_ar/one/0627.txt.gz"
+        val second = "novel_words_ar/two/0627_062d.txt.gz"
+        val assets = mapOf(
+            first to gzipLines(listOf("أحمد", "ابن")),
+            second to gzipLines(listOf("أحمد", "أحسن")),
+        )
+        val repository = NovelArabicWordShardRepository(
+            openAsset = { asset -> ByteArrayInputStream(assets.getValue(asset)) },
+            listShardAssets = { listOf(first, second) },
+        )
+        assertEquals(listOf("أحمد", "ابن", "أحسن"), repository.allWords())
+    }
+
     private fun gzipLines(lines: List<String>): ByteArray {
         val output = ByteArrayOutputStream()
         GZIPOutputStream(output).bufferedWriter(Charsets.UTF_8).use { writer ->

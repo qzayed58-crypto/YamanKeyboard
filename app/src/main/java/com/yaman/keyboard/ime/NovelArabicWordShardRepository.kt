@@ -5,9 +5,14 @@ import java.util.LinkedHashMap
 import java.util.Locale
 import java.util.zip.GZIPInputStream
 
-/** Reads only relevant Arabic vocabulary shards and keeps at most two decoded shards in memory. */
+/**
+ * Reads the novel vocabulary shards. Classification note only: SuggestionEngine folds
+ * every word from here into its single Arabic pool at load time via [allWords];
+ * [candidatesForPrefix] remains for direct shard lookups and tests.
+ */
 internal class NovelArabicWordShardRepository(
     private val openAsset: (String) -> InputStream,
+    private val listShardAssets: () -> List<String> = { emptyList() },
 ) {
     private data class CachedWord(val text: String, val identity: String)
 
@@ -44,6 +49,15 @@ internal class NovelArabicWordShardRepository(
             .take(maxCandidates)
             .toList()
     }
+
+    /**
+     * Every word in every shard, in shard order. Called once from the engine's
+     * background full-load path; decoding all shards there replaces the old
+     * per-prefix lazy reads during typing.
+     */
+    fun allWords(): List<String> = listShardAssets()
+        .flatMap { asset -> decodedShard(asset).map { it.text } }
+        .distinct()
 
     @Synchronized
     private fun decodedShard(relativeAsset: String): List<CachedWord> = decodedShards[relativeAsset] ?: runCatching {

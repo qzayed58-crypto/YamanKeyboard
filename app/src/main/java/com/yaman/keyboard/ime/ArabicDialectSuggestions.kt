@@ -96,6 +96,15 @@ internal class ArabicDialectSuggestions private constructor(
         phrasesByLastWord
     }
 
+    // Classification note only: these accessors expose the phrase asset's words and
+    // transitions so SuggestionEngine can fold them into its single Arabic pool.
+    /** Every distinct word appearing in the phrases, in first-appearance order. */
+    fun seedWords(): List<String> = phrases.flatMap { it.words }.distinct()
+
+    /** Previous-word -> following-word transitions; "" holds phrase-opening words. */
+    fun nextWordTransitions(): Map<String, List<String>> =
+        nextByPreviousWord.mapValues { (_, transitions) -> transitions.map { it.nextWord } }
+
     fun hasPhrasePrefix(words: List<String>): Boolean = words.map(::normalizeWord) in prefixes
 
     /** Returns one-word candidates only, ranked by context specificity and local dialect evidence. */

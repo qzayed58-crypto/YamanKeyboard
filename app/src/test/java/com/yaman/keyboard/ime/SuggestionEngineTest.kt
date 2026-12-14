@@ -896,6 +896,40 @@ class SuggestionEngineTest {
         assertTrue(result.none { ' ' in it })
     }
 
+    @Test fun arabicSuggestionsComeFromOneUnifiedPoolWithoutCategoryCaps() {
+        // Classification note only: main/corpus/dialect/novel words and corpus/static/
+        // dialect transitions are merged at load; suggest time sees one pool, one map.
+        val novel = NovelArabicWordShardRepository(
+            openAsset = { asset ->
+                val lines = when (asset) {
+                    "novel_words_ar/two/a.txt.gz" -> listOf("مخزن", "ماء")
+                    else -> emptyList()
+                }
+                java.io.ByteArrayInputStream(gzipLinesForTest(lines))
+            },
+            listShardAssets = { listOf("novel_words_ar/two/a.txt.gz") },
+        )
+        val indexed = SuggestionEngine.defaultForTests(
+            dialectSuggestions = dialectCorpus,
+            corpusNextWords = mapOf("أنا" to listOf("ماء", "مدينة", "مفتاح", "مطر", "موز")),
+            arabicCorpusWords = listOf("مكتبة"),
+            novelArabicWords = novel,
+            arabicWords = listOf("أنا", "مدرسة"),
+            arabicNextWords = mapOf("أنا" to listOf("مريض", "ماء")),
+        )
+        // No per-category cap: five corpus transitions plus a static one fill six slots,
+        // and the duplicate ماء appears once.
+        val continuations = indexed.suggest("", "أنا ", enabled = false, language = Lang.AR, maxSuggestions = 7)
+        assertEquals(listOf("ماء", "مدينة", "مفتاح", "مطر", "موز", "مريض"), continuations.take(6))
+        assertEquals(1, continuations.count { it == "ماء" })
+        // Prefix completions draw on every merged source from the same index:
+        // main مدرسة, corpus مكتبة, novel مخزن.
+        val completions = indexed.suggest("م", "", enabled = false, language = Lang.AR, maxSuggestions = 7)
+        assertTrue(completions.containsAll(listOf("مدرسة", "مكتبة", "مخزن")))
+        // Dialect seed words are pool words too.
+        assertTrue(indexed.suggest("و", "", enabled = false, language = Lang.AR).contains("وش"))
+    }
+
     @Test fun sharedEnglishSuggestionsHideStrongProfanityButKeepMildWordsAndNeutralConcepts() {
         val candidates = listOf(
             "fuck", "fucking", "bitch", "bitches", "shit", "whore", "slut", "adulteress",
@@ -953,5 +987,13 @@ class SuggestionEngineTest {
         assertTrue(shared.contains(neutralOne))
         assertTrue(personal.contains(neutralOne))
         assertFalse(personal.contains(blockedOne))
+    }
+
+    private fun gzipLinesForTest(lines: List<String>): ByteArray {
+        val output = java.io.ByteArrayOutputStream()
+        java.util.zip.GZIPOutputStream(output).use { gzip ->
+            gzip.write(lines.joinToString("\n").toByteArray(Charsets.UTF_8))
+        }
+        return output.toByteArray()
     }
 }
