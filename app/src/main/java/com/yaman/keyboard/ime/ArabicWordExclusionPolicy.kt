@@ -7,73 +7,144 @@ import java.util.Locale
 /** Local-only complete-token exclusion used at learning and suggestion boundaries. */
 internal class ArabicWordExclusionPolicy private constructor(
     private val blockedWordKeys: Set<String>,
+    private val requestedMaskKeys: Set<String>,
+    private val zaghbRootEnabled: Boolean,
 ) {
     data class CompletedWordMask(val original: String, val replacement: String)
 
-    fun isBlockedWord(word: String): Boolean = normalize(word).let { normalized ->
-        normalized.isNotEmpty() && normalized in blockedWordKeys
+    fun isBlockedWord(word: String): Boolean {
+        val normalized = normalize(word)
+        return normalized.isNotEmpty() && (
+            normalizeBlockedWord(word) in blockedWordKeys ||
+                (zaghbRootEnabled && isZaghbRelated(normalized)) ||
+                isBlockedMask(normalized)
+            )
     }
 
     fun containsBlockedWord(text: String): Boolean =
-        wordTokens.findAll(text).any { isBlockedWord(it.value) }
+        wordTokens.findAll(text).any { isBlockedWord(it.value) } ||
+            maskedWordTokens.findAll(text).any { isBlockedMask(it.value) }
 
-    /** Remove excluded complete tokens from stored or suggestion context, preserving boundaries. */
-    fun removeBlockedWords(text: String): String = wordTokens.replace(text) { match ->
-        if (isBlockedWord(match.value)) " " else match.value
+    /** Remove excluded complete tokens and their requested masked forms from stored contexts. */
+    fun removeBlockedWords(text: String): String {
+        val withoutBlockedWords = wordTokens.replace(text) { match ->
+            if (isBlockedWord(match.value)) " " else match.value
+        }
+        return maskedWordTokens.replace(withoutBlockedWords) { match ->
+            if (isBlockedMask(match.value)) " " else match.value
+        }
     }
 
     fun filterSuggestions(candidates: List<String>): List<String> =
         candidates.filterNot(::containsBlockedWord)
 
-    /** Return a middle-letter mask only for an exact token finalized by the SPACE key. */
+    /** Return the requested mask only for an exact token finalized by the SPACE key. */
     fun maskCompletedWordAfterSpace(textBeforeCursor: String, spacePressed: Boolean): CompletedWordMask? {
         if (!spacePressed) return null
         val match = wordTokens.findAll(textBeforeCursor).lastOrNull() ?: return null
         if (match.range.last != textBeforeCursor.lastIndex || !isBlockedWord(match.value)) return null
-        return CompletedWordMask(match.value, maskMiddleLetters(match.value))
+        return CompletedWordMask(match.value, maskRequestedWord(match.value, zaghbRootEnabled))
     }
 
-    private fun maskMiddleLetters(word: String): String {
-        val clusters = graphemeClusters(word)
-        val letterIndices = clusters.indices.filter { index -> clusters[index].any { Character.isLetter(it) } }
-        if (letterIndices.isEmpty()) return word
-        val countToMask = when {
-            letterIndices.size == 3 -> 1
-            letterIndices.size > 3 -> 2
-            else -> letterIndices.size
-        }
-        val firstToMask = (letterIndices.size - countToMask) / 2
-        val hiddenIndices = letterIndices.subList(firstToMask, firstToMask + countToMask).toSet()
-        return clusters.mapIndexed { index, cluster -> if (index in hiddenIndices) "*" else cluster }.joinToString("")
+    private fun isBlockedMask(word: String): Boolean {
+        val normalized = normalizeMask(word)
+        if (normalized in requestedMaskKeys) return true
+        if (!zaghbRootEnabled || !normalized.endsWith("**") || normalized.dropLast(2).contains('*')) return false
+        val visiblePrefix = normalized.dropLast(2)
+        val rootOffset = visiblePrefix.lastIndexOf("زغ")
+        if (rootOffset < 0) return false
+        val visibleRoot = visiblePrefix.substring(rootOffset)
+        return visibleRoot == "زغ" || visibleRoot.startsWith("زغب")
     }
 
-    private fun graphemeClusters(text: String): List<String> {
-        val iterator = BreakIterator.getCharacterInstance(Locale.ROOT)
-        iterator.setText(text)
-        val clusters = mutableListOf<String>()
-        var start = iterator.first()
-        var end = iterator.next()
-        while (end != BreakIterator.DONE) {
-            clusters += text.substring(start, end)
-            start = end
-            end = iterator.next()
+    private fun maskRequestedWord(word: String, rootEnabled: Boolean): String {
+        val normalized = normalizeBlockedWord(word)
+        return when {
+            normalizeBlockedWord(word) == EXPLICIT_CONTENT_KEY -> maskMiddleLetters(word, exactCount = 3)
+            normalized in requestedLastTwoMaskKeys || (rootEnabled && isZaghbRelated(normalized)) ->
+                maskLastLetters(word, count = 2)
+            else -> maskMiddleLetters(word)
         }
-        return clusters
     }
 
     companion object {
         const val ASSET_NAME = "arabic_word_exclusion.txt"
+        private const val EXPLICIT_CONTENT_KEY = "اباحيه"
+        private const val AJLAKH_KEY = "اجلخ"
         private val wordTokens = Regex("[\\p{L}\\p{M}]+(?:['’][\\p{L}\\p{M}]+)*")
+        private val maskedWordTokens = Regex("(?<![\\p{L}\\p{M}])[\\p{L}\\p{M}]*\\*+[\\p{L}\\p{M}]*(?![\\p{L}\\p{M}])")
+        private val arabicAlefVariants = listOf('ا', 'أ', 'إ', 'آ', 'ٱ', 'ٲ', 'ٳ', 'ٵ')
+        private val explicitContentSpellings = arabicAlefVariants.flatMap { alef ->
+            listOf("${alef}باحية", "${alef}باحيه")
+        }
+        private val requestedLastTwoMaskWords = setOf(
+            "نيك", "نيكني", "سكس", "أجلخ", "اجلخ",
+            "زغب", "أزغب", "ازغب", "مزغوب", "مزغوبة",
+        )
+        private val requestedLastTwoMaskKeys = requestedLastTwoMaskWords.map(::normalizeBlockedWord).toSet()
+
+        private fun maskMiddleLetters(word: String, exactCount: Int? = null): String {
+            val clusters = graphemeClusters(word)
+            val letterIndices = clusters.indices.filter { index -> clusters[index].any { Character.isLetter(it) } }
+            if (letterIndices.isEmpty()) return word
+            val countToMask = exactCount?.coerceAtMost(letterIndices.size) ?: when {
+                letterIndices.size == 3 -> 1
+                letterIndices.size > 3 -> 2
+                else -> letterIndices.size
+            }
+            val firstToMask = (letterIndices.size - countToMask) / 2
+            val hiddenIndices = letterIndices.subList(firstToMask, firstToMask + countToMask).toSet()
+            return clusters.mapIndexed { index, cluster -> if (index in hiddenIndices) "*" else cluster }.joinToString("")
+        }
+
+        private fun maskLastLetters(word: String, count: Int): String {
+            val clusters = graphemeClusters(word)
+            val letterIndices = clusters.indices.filter { index -> clusters[index].any { Character.isLetter(it) } }
+            if (letterIndices.isEmpty()) return word
+            val hiddenIndices = letterIndices.takeLast(count.coerceAtMost(letterIndices.size)).toSet()
+            return clusters.mapIndexed { index, cluster -> if (index in hiddenIndices) "*" else cluster }.joinToString("")
+        }
+
+        private fun graphemeClusters(text: String): List<String> {
+            val iterator = BreakIterator.getCharacterInstance(Locale.ROOT)
+            iterator.setText(text)
+            val clusters = mutableListOf<String>()
+            var start = iterator.first()
+            var end = iterator.next()
+            while (end != BreakIterator.DONE) {
+                clusters += text.substring(start, end)
+                start = end
+                end = iterator.next()
+            }
+            return clusters
+        }
 
         fun fromEntries(entries: Iterable<String>): ArabicWordExclusionPolicy {
             val keys = linkedSetOf<String>()
+            val maskKeys = linkedSetOf<String>()
+            var zaghbRootEnabled = false
             entries.forEach { entry ->
                 val word = entry.trim()
                 if (word.isEmpty() || word.any { it.isWhitespace() }) return@forEach
-                val normalized = normalize(word)
-                if (normalized.isNotEmpty()) keys += normalized
+                val normalized = normalizeBlockedWord(word)
+                if (normalized.isEmpty()) return@forEach
+                keys += normalized
+                if (isZaghbRelated(normalize(word))) zaghbRootEnabled = true
+                when {
+                    normalized == EXPLICIT_CONTENT_KEY ->
+                        explicitContentSpellings.forEach { spelling ->
+                            maskKeys += normalizeMask(maskMiddleLetters(spelling, exactCount = 3))
+                        }
+                    normalized in requestedLastTwoMaskKeys || isZaghbRelated(normalize(word)) ->
+                        maskKeys += normalizeMask(maskLastLetters(word, count = 2))
+                }
             }
-            return ArabicWordExclusionPolicy(keys)
+            if (zaghbRootEnabled) {
+                requestedLastTwoMaskWords.filter { isZaghbRelated(normalize(it)) }.forEach { word ->
+                    maskKeys += normalizeMask(maskLastLetters(word, count = 2))
+                }
+            }
+            return ArabicWordExclusionPolicy(keys, maskKeys, zaghbRootEnabled)
         }
 
         fun fromAsset(context: Context): ArabicWordExclusionPolicy {
@@ -83,9 +154,31 @@ internal class ArabicWordExclusionPolicy private constructor(
 
         fun empty(): ArabicWordExclusionPolicy = fromEntries(emptyList())
 
-        /** Ignore Arabic combining marks only; preserve spelling, letters, and token boundaries. */
+        /** Ignore diacritics; fold alef/taa only for the exact requested terms. */
+        private fun normalizeBlockedWord(word: String): String {
+            val normalized = normalize(word)
+            val foldedAlef = foldAlefVariants(normalized)
+            val foldedContent = foldedAlef.replace('ة', 'ه')
+            return when {
+                foldedContent == EXPLICIT_CONTENT_KEY -> foldedContent
+                foldedAlef == AJLAKH_KEY -> AJLAKH_KEY
+                else -> normalized
+            }
+        }
+
+        private fun normalizeMask(word: String): String = foldAlefVariants(normalize(word))
+
+        private fun foldAlefVariants(word: String): String = buildString(word.length) {
+            word.forEach { char -> append(if (char in "اأإآٱٲٳٵ") 'ا' else char) }
+        }
+
         private fun normalize(word: String): String = buildString(word.length) {
             word.forEach { char -> if (!isArabicDiacritic(char)) append(char) }
+        }
+
+        private fun isZaghbRelated(word: String): Boolean {
+            val normalized = word.replace("ـ", "")
+            return normalized.contains("زغب") || normalized.contains("مزغوب")
         }
 
         private fun isArabicDiacritic(char: Char): Boolean = when (char.code) {
@@ -106,7 +199,7 @@ internal object ArabicWordExclusionPolicyProvider {
 
     fun load(context: Context) {
         synchronized(lock) {
-            policy = ArabicWordExclusionPolicy.fromAsset(context)
+            policy = ArabicWordExclusionPolicy.fromAsset(context.applicationContext)
             loaded = true
         }
     }

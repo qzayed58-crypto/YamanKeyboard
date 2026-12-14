@@ -682,7 +682,10 @@ class SuggestionEngineTest {
     }
 
     @Test fun aSingleAlefAcceptsAllSavedAlefFormsButTheNextLetterFiltersStrictly() {
-        val indexed = SuggestionEngine.defaultForTests(arabicCorpusWords = listOf("أمل", "إيمان", "آمين", "ٱمنة"))
+        val indexed = SuggestionEngine.defaultForTests(
+            arabicCorpusWords = listOf("أمل", "إيمان", "آمين", "ٱمنة"),
+            arabicWords = emptyList(),
+        )
         val oneAlef = indexed.suggest("ا", "", enabled = false, language = Lang.AR, maxSuggestions = 4)
         val twoLetters = indexed.suggest("أم", "", enabled = false, language = Lang.AR, maxSuggestions = 7)
 

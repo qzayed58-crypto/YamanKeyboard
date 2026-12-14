@@ -13,10 +13,10 @@ class NovelArabicWordShardRepositoryTest {
         val path = "novel_words_ar/two/0627_062d.txt.gz"
         val assets = mapOf(path to gzipLines(listOf("أحمد", "أَحمد", "أحسن", "أبجد")))
         val opened = mutableListOf<String>()
-        val repository = NovelArabicWordShardRepository { asset ->
+        val repository = NovelArabicWordShardRepository(openAsset = { asset ->
             opened += asset
             ByteArrayInputStream(assets.getValue(asset))
-        }
+        })
 
         val expected = listOf("أحمد", "أَحمد", "أحسن")
         assertEquals(expected, repository.candidatesForPrefix("أَح", maxCandidates = 4))
@@ -30,7 +30,7 @@ class NovelArabicWordShardRepositoryTest {
     fun returnsOnlyFullPrefixMatchesAndHonorsCandidateLimit() {
         val path = "novel_words_ar/two/0627_062d.txt.gz"
         val assets = mapOf(path to gzipLines(listOf("أحمد", "أَحمد", "أحسن", "أحمر")))
-        val repository = NovelArabicWordShardRepository { ByteArrayInputStream(assets.getValue(it)) }
+        val repository = NovelArabicWordShardRepository(openAsset = { asset -> ByteArrayInputStream(assets.getValue(asset)) })
 
         assertEquals(listOf("أحمد", "أَحمد"), repository.candidatesForPrefix("أَحمد", maxCandidates = 4))
         assertEquals(listOf("أحمد"), repository.candidatesForPrefix("أَح", maxCandidates = 1))
@@ -41,10 +41,10 @@ class NovelArabicWordShardRepositoryTest {
         val path = "novel_words_ar/one/0627.txt.gz"
         val assets = mapOf(path to gzipLines(listOf("أحمد", "آية", "إبراهيم", "ابن", "أحمر")))
         val opened = mutableListOf<String>()
-        val repository = NovelArabicWordShardRepository { asset ->
+        val repository = NovelArabicWordShardRepository(openAsset = { asset ->
             opened += asset
             ByteArrayInputStream(assets.getValue(asset))
-        }
+        })
 
         assertEquals(listOf("أحمد", "آية", "إبراهيم"), repository.candidatesForPrefix("أ", maxCandidates = 3))
         assertEquals(listOf(path), opened)
@@ -54,7 +54,7 @@ class NovelArabicWordShardRepositoryTest {
     fun invalidOrBlockedEntriesAreNotReturned() {
         val path = "novel_words_ar/two/0645_0646.txt.gz"
         val assets = mapOf(path to gzipLines(listOf("معرص", "منير", "منير جدا")))
-        val repository = NovelArabicWordShardRepository { ByteArrayInputStream(assets.getValue(it)) }
+        val repository = NovelArabicWordShardRepository(openAsset = { asset -> ByteArrayInputStream(assets.getValue(asset)) })
 
         assertEquals(listOf("منير"), repository.candidatesForPrefix("من", maxCandidates = 4))
     }
@@ -63,7 +63,10 @@ class NovelArabicWordShardRepositoryTest {
     fun novelWordsReachTheKeyboardSuggestionRowAndRespectExactDiacritics() {
         val path = "novel_words_ar/two/0627_0628.txt.gz"
         val assets = mapOf(path to gzipLines(listOf("إبراهيم", "أَبرار")))
-        val repository = NovelArabicWordShardRepository { ByteArrayInputStream(assets.getValue(it)) }
+        val repository = NovelArabicWordShardRepository(
+            openAsset = { asset -> ByteArrayInputStream(assets.getValue(asset)) },
+            listShardAssets = { listOf(path) },
+        )
         val engine = SuggestionEngine.defaultForTests(novelArabicWords = repository)
 
         val suggestions = engine.suggest(prefix = "أب", beforeWord = "", language = Lang.AR)
@@ -76,7 +79,10 @@ class NovelArabicWordShardRepositoryTest {
     fun novelWordFillsRemainingSlotWhenBaselineCorpusAlreadyHasFourMatches() {
         val path = "novel_words_ar/two/0627_0628.txt.gz"
         val assets = mapOf(path to gzipLines(listOf("إبراهيم")))
-        val repository = NovelArabicWordShardRepository { ByteArrayInputStream(assets.getValue(it)) }
+        val repository = NovelArabicWordShardRepository(
+            openAsset = { asset -> ByteArrayInputStream(assets.getValue(asset)) },
+            listShardAssets = { listOf(path) },
+        )
         val engine = SuggestionEngine.defaultForTests(
             novelArabicWords = repository,
             arabicCorpusWords = listOf("أبجد", "أبصار", "أبناء", "أبراج"),
@@ -93,7 +99,10 @@ class NovelArabicWordShardRepositoryTest {
     fun usersLearnedWordRanksAboveBaselineAndNovelCorpusCandidates() {
         val path = "novel_words_ar/two/0627_0628.txt.gz"
         val assets = mapOf(path to gzipLines(listOf("أبرار")))
-        val repository = NovelArabicWordShardRepository { ByteArrayInputStream(assets.getValue(it)) }
+        val repository = NovelArabicWordShardRepository(
+            openAsset = { asset -> ByteArrayInputStream(assets.getValue(asset)) },
+            listShardAssets = { listOf(path) },
+        )
         val engine = SuggestionEngine.defaultForTests(
             novelArabicWords = repository,
             arabicCorpusWords = listOf("أبجد"),
@@ -115,7 +124,10 @@ class NovelArabicWordShardRepositoryTest {
         val words = listOf("أبرار", "أبراج", "أبصار", "أبناء", "أبجد", "أبهر", "أبلة", "أبكم")
         val path = "novel_words_ar/two/0627_0628.txt.gz"
         val assets = mapOf(path to gzipLines(words))
-        val repository = NovelArabicWordShardRepository { ByteArrayInputStream(assets.getValue(it)) }
+        val repository = NovelArabicWordShardRepository(
+            openAsset = { asset -> ByteArrayInputStream(assets.getValue(asset)) },
+            listShardAssets = { listOf(path) },
+        )
         val engine = SuggestionEngine.defaultForTests(novelArabicWords = repository)
 
         val broadPrefix = engine.suggest(prefix = "أب", beforeWord = "", language = Lang.AR, maxSuggestions = 7)
@@ -143,10 +155,10 @@ class NovelArabicWordShardRepositoryTest {
             third to gzipLines(listOf("كتاب")),
         )
         val opened = mutableListOf<String>()
-        val repository = NovelArabicWordShardRepository { asset ->
+        val repository = NovelArabicWordShardRepository(openAsset = { asset ->
             opened += asset
             ByteArrayInputStream(assets.getValue(asset))
-        }
+        })
 
         assertEquals(listOf("أبجد"), repository.candidatesForPrefix("أب"))
         assertEquals(listOf("منير"), repository.candidatesForPrefix("من"))

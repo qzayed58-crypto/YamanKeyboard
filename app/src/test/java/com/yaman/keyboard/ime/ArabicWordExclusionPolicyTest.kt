@@ -10,8 +10,66 @@ import org.junit.Test
 
 class ArabicWordExclusionPolicyTest {
     @Test
+    fun requestedArabicWordsAndMaskedFormsAreExcludedWithOnlySpecifiedSpellingFolds() {
+        val requested = listOf(
+            "نيك", "نيكني", "سكس", "إباحية", "أجلخ", "اجلخ",
+            "زغب", "أزغب", "ازغب", "مزغوب", "مزغوبة",
+        )
+        val policy = ArabicWordExclusionPolicy.fromEntries(requested)
+        val alefVariants = listOf('ا', 'أ', 'إ', 'آ', 'ٱ', 'ٲ', 'ٳ', 'ٵ')
+            .flatMap { alef -> listOf("${alef}باحية", "${alef}باحيه") }
+        val ajlakhVariants = listOf('ا', 'أ', 'إ', 'آ', 'ٱ', 'ٲ', 'ٳ', 'ٵ')
+            .map { alef -> "${alef}جلخ" }
+
+        alefVariants.forEach { spelling -> assertTrue("Expected spelling to be blocked: $spelling", policy.isBlockedWord(spelling)) }
+        ajlakhVariants.forEach { spelling ->
+            assertTrue("Expected alef spelling to be blocked: $spelling", policy.isBlockedWord(spelling))
+            assertTrue("Expected masked alef spelling to be blocked: $spelling", policy.isBlockedWord("${spelling.dropLast(2)}**"))
+        }
+        listOf("إِبَاحِيَّة", "اباحيه", "أ***ية", "ا***يه", "ن**", "نيك**", "س**", "أج**", "اج**", "ز**", "أز**", "از**", "مزغ**", "مزغو**")
+            .forEach { spelling -> assertTrue("Expected original or masked form to be blocked: $spelling", policy.isBlockedWord(spelling)) }
+
+        assertFalse("A different root must remain allowed", policy.isBlockedWord("رغبة"))
+        assertFalse("An unrelated word must remain allowed", policy.isBlockedWord("مباح"))
+        assertFalse("Alef folding must not expand pre-existing non-requested entries", ArabicWordExclusionPolicy.fromEntries(listOf("أمان")).isBlockedWord("امان"))
+        assertEquals(
+            listOf("آمن", "رغبة"),
+            policy.filterSuggestions(
+                listOf("نيك", "ن**", "نيكني", "نيك**", "سكس", "س**", "إباحية", "إ***ية", "أجلخ", "أج**", "اجلخ", "اج**", "زغب", "ز**", "أزغب", "أز**", "ازغب", "از**", "مزغوب", "مزغ**", "مزغوبة", "مزغو**", "آمن", "رغبة"),
+            ),
+        )
+    }
+
+    @Test
+    fun zaghbRootBlocksHamzaAndPronounSuffixFormsAndMasksTheLastTwoLetters() {
+        val policy = ArabicWordExclusionPolicy.fromEntries(listOf("زغب"))
+        val related = listOf("أزغبني", "ازغبني", "أزغبك", "ازغبك", "مُزْغُوبَة")
+
+        related.forEach { word -> assertTrue("Expected zaghb-root form to be blocked: $word", policy.isBlockedWord(word)) }
+        assertEquals("أزغب**", policy.maskCompletedWordAfterSpace("أزغبني", spacePressed = true)?.replacement)
+        assertEquals("ازغ**", policy.maskCompletedWordAfterSpace("ازغبك", spacePressed = true)?.replacement)
+        assertTrue(policy.isBlockedWord("أزغب**"))
+        assertTrue(policy.isBlockedWord("ازغ**"))
+        assertEquals(listOf("صديق", "رغبة"), policy.filterSuggestions(listOf("أزغبني", "ازغبك", "أزغب**", "ازغ**", "صديق", "رغبة")))
+        assertFalse(policy.isBlockedWord("رغبة"))
+    }
+
+    @Test
+    fun requestedWordsUseTheirSpecifiedLastTwoOrThreeMiddleLetterMasks() {
+        val policy = ArabicWordExclusionPolicy.fromEntries(listOf("نيك", "سكس", "نيكني", "إباحية", "اجلخ", "زغب"))
+
+        assertEquals("ن**", policy.maskCompletedWordAfterSpace("نيك", spacePressed = true)?.replacement)
+        assertEquals("س**", policy.maskCompletedWordAfterSpace("سكس", spacePressed = true)?.replacement)
+        assertEquals("نيك**", policy.maskCompletedWordAfterSpace("نيكني", spacePressed = true)?.replacement)
+        assertEquals("إ***ية", policy.maskCompletedWordAfterSpace("إباحية", spacePressed = true)?.replacement)
+        assertEquals("ا***يه", policy.maskCompletedWordAfterSpace("اباحيه", spacePressed = true)?.replacement)
+        assertEquals("اج**", policy.maskCompletedWordAfterSpace("اجلخ", spacePressed = true)?.replacement)
+        assertEquals("ز**", policy.maskCompletedWordAfterSpace("زغب", spacePressed = true)?.replacement)
+    }
+
+    @Test
     fun matchingIsCompleteTokenOnlyAndIgnoresArabicDiacritics() {
-        val policy = ArabicWordExclusionPolicy.fromEntries(listOf("qzx", "ثجخة"))
+            val policy = ArabicWordExclusionPolicy.fromEntries(listOf("qzx", "ثجخة"))
 
         assertTrue(policy.isBlockedWord("qzx"))
         assertTrue(policy.isBlockedWord("ثَجْخَة"))
@@ -75,6 +133,24 @@ class ArabicWordExclusionPolicyTest {
         assertTrue(learning.remember("hello", "qzx"))
         assertTrue(learning.nextWords.keys.none(policy::containsBlockedWord))
         assertTrue(learning.nextWords.values.flatMap { it.keys }.none(policy::isBlockedWord))
+    }
+
+    @Test
+    fun requestedArabicWordsAndMasksAreNeverLearnedOrKeptInContexts() {
+        val policy = ArabicWordExclusionPolicy.fromEntries(listOf("نيك", "سكس", "إباحية", "اجلخ", "زغب"))
+        val learning = LocalSuggestionLearningData(
+            language = Lang.AR,
+            wordExclusionPolicy = { policy },
+        )
+
+        assertFalse(learning.remember("نيك", "آمن"))
+        assertTrue(learning.remember("آمن", "نيك س** إ***ية"))
+        assertTrue(learning.remember("آمن", "سيء وجيد"))
+        assertTrue(learning.words.keys.none(policy::isBlockedWord))
+        assertTrue(learning.nextWords.keys.none(policy::containsBlockedWord))
+        assertTrue(learning.nextWords.values.flatMap { it.keys }.none(policy::isBlockedWord))
+        assertTrue(learning.recentNextWords.keys.none(policy::containsBlockedWord))
+        assertTrue(learning.recentNextWords.values.flatten().none(policy::isBlockedWord))
     }
 
     @Test
