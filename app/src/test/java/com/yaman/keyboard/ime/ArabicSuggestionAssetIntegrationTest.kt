@@ -18,12 +18,12 @@ class ArabicSuggestionAssetIntegrationTest {
 
         assertEquals(18_758, sourceWords.size)
         assertEquals(sourceWords.size, sourceWords.toSet().size)
-        assertEquals(16325, assetWords.size - sourceWords.size)
-        assertEquals(35083, assetWords.size)
+        assertEquals(16323, assetWords.size - sourceWords.size)
+        assertEquals(35081, assetWords.size)
         assertEquals(assetWords.size, assetWords.toSet().size)
         assertEquals(sourceWords, assetWords.takeLast(sourceWords.size))
 
-        val oldIdentityKeys = assetWords.take(16325)
+        val oldIdentityKeys = assetWords.take(16323)
             .map { suggestionIdentityKey(it, Lang.AR) }
             .toSet()
         val newIdentityKeys = sourceWords.map { suggestionIdentityKey(it, Lang.AR) }
