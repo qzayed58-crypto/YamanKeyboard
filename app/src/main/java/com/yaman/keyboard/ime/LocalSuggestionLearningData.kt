@@ -36,24 +36,34 @@ internal class LocalSuggestionLearningData(
         words[savedWord] = (oldCount + 1).coerceAtMost(1000)
 
         val rawContext = LearningPrivacyPolicy.sanitizeForLearning(contextBefore)
-        val safeContext = exclusionPolicy.removeBlockedWords(rawContext)
-        val sentenceWords = suggestionContextWords(safeContext, language, maxContextWords)
+        // A blocked, mixed-script, symbol or digit token is a barrier: no
+        // pair is ever learned across it, so stripping such a token must not
+        // silently re-attribute this word to an earlier word. Only the clean
+        // words after the last barrier form the context.
+        val rawTokens = rawContext.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+        fun isBarrier(token: String): Boolean {
+            val cleaned = token.trim { it in "\"«»()[]{}<>،؛:؛,.!?؟۔" }
+            return cleaned.isNotEmpty() && (exclusionPolicy.isBlockedWord(cleaned) ||
+                !isPlainLearningText(cleaned, language) ||
+                !isLearnableSuggestionWord(cleaned, language))
+        }
+        val lastBarrier = rawTokens.indexOfLast(::isBarrier)
+        val cleanContext = rawTokens.drop(lastBarrier + 1).joinToString(" ")
+        val sentenceWords = suggestionContextWords(cleanContext, language, maxContextWords)
+        val atSentenceStart = lastBarrier < 0
         // Reserved contexts use the existing transition fields, keeping the sync schema intact.
         recordTransition(GLOBAL_RECENT_WORDS_CONTEXT, savedWord)
-        if (sentenceWords.isEmpty()) recordTransition(SENTENCE_START_CONTEXT_PREFIX, savedWord)
-
-        // Context is the immediately preceding word only: that is the key the
-        // engine reads, and recording every longer suffix only filled the
-        // transition cap with entries that could evict the direct pair.
-        // A pair is never learned across a blocked, mixed-script, symbol or
-        // digit token: stripping such a token must not silently re-attribute
-        // this word to an earlier word.
-        val previousWord = immediatePreviousWord(rawContext)
-        if (previousWord != null && !exclusionPolicy.isBlockedWord(previousWord) &&
-            isPlainLearningText(previousWord, language) &&
-            isLearnableSuggestionWord(previousWord, language)
-        ) {
-            recordTransition(contextKey(listOf(previousWord), language), savedWord)
+        if (sentenceWords.isEmpty() && atSentenceStart) {
+            recordTransition(SENTENCE_START_CONTEXT_PREFIX, savedWord)
+        }
+        for (size in 1..sentenceWords.size) {
+            recordTransition(contextKey(sentenceWords.takeLast(size), language), savedWord)
+            if (atSentenceStart) {
+                recordTransition(
+                    SENTENCE_START_CONTEXT_PREFIX + contextKey(sentenceWords.take(size), language),
+                    savedWord,
+                )
+            }
         }
         trimTransitions()
         return true

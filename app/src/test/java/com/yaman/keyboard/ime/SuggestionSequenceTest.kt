@@ -267,8 +267,12 @@ class SuggestionSequenceTest {
     }
 
     @Test fun blockedWordsAreNeverLearnedAndNoPairCrossesThem() {
-        val learning = LocalSuggestionLearningData(Lang.AR)
         val blocked = "نيك"
+        ArabicWordExclusionPolicyProvider.setForTests(
+            ArabicWordExclusionPolicy.fromEntries(listOf(blocked)),
+        )
+        try {
+        val learning = LocalSuggestionLearningData(Lang.AR)
         assertFalse(learning.remember(blocked, "كيف"))
         assertTrue(learning.words.keys.none { it == blocked })
         assertTrue(learning.recentNextWords.values.flatten().none { it == blocked })
@@ -281,6 +285,9 @@ class SuggestionSequenceTest {
         )
         val afterHow = suggest(engine, learning, prefix = "", beforeWord = "كيف ", language = Lang.AR)
         assertFalse(afterHow.contains(blocked))
+        } finally {
+            ArabicWordExclusionPolicyProvider.setForTests(ArabicWordExclusionPolicy.empty())
+        }
     }
 
     @Test fun learnedContextSurvivesSerializationRoundTrip() {
