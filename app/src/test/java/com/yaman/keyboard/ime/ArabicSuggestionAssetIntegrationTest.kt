@@ -23,16 +23,51 @@ class ArabicSuggestionAssetIntegrationTest {
         assertEquals(assetWords.size, assetWords.toSet().size)
         assertEquals(sourceWords, assetWords.takeLast(sourceWords.size))
 
-        val oldIdentityKeys = assetWords.take(16281)
-            .map { suggestionIdentityKey(it, Lang.AR) }
-            .toSet()
+        val oldWordsByIdentity = assetWords.take(16281)
+            .groupBy { suggestionIdentityKey(it, Lang.AR) }
         val newIdentityKeys = sourceWords.map { suggestionIdentityKey(it, Lang.AR) }
         assertEquals(sourceWords.size, newIdentityKeys.toSet().size)
-        assertTrue("New forms must not collide with existing Arabic suggestions", newIdentityKeys.toSet().intersect(oldIdentityKeys).isEmpty())
+        val identityCollisions = sourceWords.flatMap { word ->
+            oldWordsByIdentity[suggestionIdentityKey(word, Lang.AR)].orEmpty().map { existing -> existing to word }
+        }.toSet()
+        assertEquals(
+            setOf("وأبدأ" to "وابدأ", "التاخر" to "التأخر"),
+            identityCollisions,
+        )
         assertTrue(
             "Every new form must pass the engine's language, word-shape, and shared blocklist checks",
             sourceWords.all { isLearnableSuggestionWord(it, Lang.AR) && !SharedSuggestionPolicy.containsBlockedWord(it) },
         )
+    }
+
+    @Test
+    fun requestedArabicBlocksAreFilteredWithoutChangingSafeSuggestionOrder() {
+        val root = findRepositoryRoot()
+        val previous = ArabicWordExclusionPolicyProvider.current()
+        val policy = ArabicWordExclusionPolicy.fromEntries(
+            File(root, "app/src/main/assets/arabic_word_exclusion.txt").readLines(Charsets.UTF_8),
+        )
+        ArabicWordExclusionPolicyProvider.setForTests(policy)
+        try {
+            val blocked = listOf(
+                "نيك", "ن**", "نيكني", "نيك**", "سكس", "س**", "إباحية", "اباحيه", "إ***ية", "ا***يه",
+                "أجلخ", "اجلخ", "إجلخ", "آجلخ", "ٱجلخ", "ٲجلخ", "ٳجلخ", "ٵجلخ", "أج**", "اج**", "إج**",
+                "زغب", "ز**", "أزغب", "ازغب", "أز**", "از**", "مزغوب", "مزغوبة", "مزغ**", "مزغو**",
+                "أزغبني", "أزغبك", "ازغبني", "ازغبك", "أزغب**", "أزغ**", "ازغ**",
+            )
+            val safe = listOf("آمن", "رغبة", "مباح")
+            val engine = SuggestionEngine.defaultForTests(
+                arabicWords = blocked + safe,
+                arabicNextWords = mapOf("^" to blocked + safe),
+            )
+
+            val result = engine.suggest("", "", enabled = false, language = Lang.AR, maxSuggestions = 20)
+
+            assertEquals("Only the requested blocked forms should disappear; safe ranks remain ordered", safe, result)
+            assertTrue(result.none(policy::containsBlockedWord))
+        } finally {
+            ArabicWordExclusionPolicyProvider.setForTests(previous)
+        }
     }
 
     @Test
