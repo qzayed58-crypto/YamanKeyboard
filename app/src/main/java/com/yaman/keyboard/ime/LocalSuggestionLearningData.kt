@@ -109,6 +109,36 @@ internal class LocalSuggestionLearningData(
         return changed
     }
 
+    /**
+     * The user deleted this word from suggestions: erase its whole learned
+     * history (as a word, as a follower, and as context) so that if he later
+     * writes it himself it is learned as a brand-new word, with fresh
+     * recency and context from that moment, never restoring the old rank.
+     */
+    fun forget(word: String) {
+        val identity = suggestionIdentityKey(word, language)
+        if (identity.isBlank()) return
+        words.keys.removeAll { suggestionIdentityKey(it, language) == identity }
+        nextWords.keys.removeAll { context ->
+            suggestionContextWords(context, language).any {
+                suggestionIdentityKey(it, language) == identity
+            }
+        }
+        nextWords.values.forEach { followers ->
+            followers.keys.removeAll { suggestionIdentityKey(it, language) == identity }
+        }
+        nextWords.entries.removeAll { it.value.isEmpty() }
+        recentNextWords.keys.removeAll { context ->
+            suggestionContextWords(context, language).any {
+                suggestionIdentityKey(it, language) == identity
+            }
+        }
+        recentNextWords.values.forEach { followers ->
+            followers.removeAll { suggestionIdentityKey(it, language) == identity }
+        }
+        recentNextWords.entries.removeAll { it.value.isEmpty() }
+    }
+
     fun clear() {
         words.clear()
         nextWords.clear()

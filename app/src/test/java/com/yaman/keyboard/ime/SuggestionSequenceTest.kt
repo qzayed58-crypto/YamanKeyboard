@@ -364,6 +364,78 @@ class SuggestionSequenceTest {
         assertEquals(1, defaultUsed.count { it == "حالك" })
     }
 
+
+    @Test fun deletedWordStaysDeletedAfterRestartUntilTypedAgainAsNewWord() {
+        val engine = SuggestionEngine.defaultForTests(
+            englishWords = emptyList(), englishNextWords = emptyMap(),
+            arabicWords = listOf("كيف", "حالك", "أنت", "أنا", "هذا"),
+            arabicNextWords = mapOf(
+                "^" to listOf("أنا", "هذا", "كيف"),
+                "كيف" to listOf("حالك", "أنت"),
+            ),
+        )
+        val learning = LocalSuggestionLearningData(Lang.AR)
+        repeat(3) { learning.remember("حالك", "كيف") }
+        learning.remember("أنت", "كيف")
+        assertEquals("حالك", suggest(engine, learning, "", "كيف ", Lang.AR).first())
+
+        // User deletes حالك from suggestions: suppression persists and the
+        // learned history is erased.
+        val suppression = SuggestionSuppressionState()
+        suppression.suppress("حالك")
+        learning.forget("حالك")
+        assertFalse(learning.words.containsKey("حالك"))
+        assertTrue(learning.nextWords.values.none { it.containsKey("حالك") })
+        assertTrue(learning.recentNextWords.values.none { it.contains("حالك") })
+
+        // Simulated restart: suppression restored from storage, word absent
+        // from context/default suggestions and from completion.
+        val restoredSuppression = SuggestionSuppressionState(suppression.hiddenCandidates())
+        val afterRestart = suggest(
+            engine, learning, "", "كيف ", Lang.AR,
+            suppressed = restoredSuppression.hiddenCandidates(),
+        )
+        assertFalse(afterRestart.contains("حالك"))
+        val completion = suggest(
+            engine, learning, "حا", "", Lang.AR,
+            suppressed = restoredSuppression.hiddenCandidates(),
+        )
+        assertFalse(completion.contains("حالك"))
+
+        // He writes it himself again: suppression clears and it is learned
+        // as a NEW word — fresh count and fresh recency, no old rank.
+        assertTrue(restoredSuppression.clear("حالك"))
+        learning.remember("حالك", "كيف")
+        assertEquals(1, learning.words["حالك"])
+        val relearned = suggest(engine, learning, "", "كيف ", Lang.AR)
+        assertEquals("حالك", relearned.first())
+        assertEquals(1, relearned.count { it == "حالك" })
+    }
+
+    @Test fun deletedDefaultNextWordStaysDeletedUntilTyped() {
+        val engine = SuggestionEngine.defaultForTests(
+            englishWords = emptyList(), englishNextWords = emptyMap(),
+            arabicWords = listOf("كيف", "حالك", "أنت", "أنا", "هذا"),
+            arabicNextWords = mapOf(
+                "^" to listOf("أنا", "هذا", "كيف"),
+                "كيف" to listOf("حالك", "أنت"),
+            ),
+        )
+        val learning = LocalSuggestionLearningData(Lang.AR)
+        assertEquals("حالك", suggest(engine, learning, "", "كيف ", Lang.AR).first())
+        val suppression = SuggestionSuppressionState(listOf("حالك"))
+        val deleted = suggest(
+            engine, learning, "", "كيف ", Lang.AR,
+            suppressed = suppression.hiddenCandidates(),
+        )
+        assertFalse(deleted.contains("حالك"))
+        // Manual typing clears it; the default returns and is now personal.
+        suppression.noteManualInput("كيف حالك ")
+        assertFalse(suppression.isSuppressed("حالك"))
+        learning.remember("حالك", "كيف")
+        assertEquals("حالك", suggest(engine, learning, "", "كيف ", Lang.AR).first())
+    }
+
     private fun suggest(
         engine: SuggestionEngine,
         learning: LocalSuggestionLearningData,

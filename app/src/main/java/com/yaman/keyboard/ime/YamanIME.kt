@@ -2694,7 +2694,15 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 replaceTranslationSuggestion(value)
             }
             "delete_suggestion" -> synchronized(YamanSync.identityLock) {
-                if (suggestionSuppression.suppress(value)) persistSuggestionSuppression()
+                // Deleted stays deleted: persistent suppression covers
+                // completion, personal/context and default suggestions, and
+                // the learned history is erased so a later manual rewrite
+                // starts as a new word instead of restoring the old rank.
+                suggestionSuppression.suppress(value)
+                suggestionLearningByLanguage.values.forEach { it.forget(value) }
+                persistSuggestionSuppression()
+                persistLearnedWords()
+                refresh()
             }
             "repeat_suggestion" -> runCatching { JSONObject(value) }.getOrNull()?.let { payload ->
                 val suggestion = payload.optString("text")
@@ -3658,7 +3666,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
 
     private fun rememberLastWordBeforeCursor(before: String) {
         val completed = LearningPrivacyPolicy.completedWordAtCursor(before, lang) ?: return
-        remember(completed.word, completed.contextBefore)
+        remember(completed.word, completed.contextBefore, manuallyTyped = true)
     }
 
     private fun learnAiPromptDraft(prompt: String, includeFinalWord: Boolean) {
@@ -3713,10 +3721,21 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     }
     private fun isChineseSentenceEnding(text: String): Boolean = text.any { it in "。！？.!?；;" }
 
-    private fun remember(word: String, contextBefore: String = "") = synchronized(YamanSync.identityLock) {
+    private fun remember(
+        word: String,
+        contextBefore: String = "",
+        manuallyTyped: Boolean = false,
+    ) = synchronized(YamanSync.identityLock) {
         if (!prefs.learnWords || isSensitiveInput()) return
         val safeWord = LearningPrivacyPolicy.sanitizeForLearning(word).trim()
         if (safeWord.isEmpty()) return
+        if (suggestionSuppression.isSuppressed(safeWord)) {
+            // A deleted word is relearned only when the user writes it
+            // himself, and then as a new word (its history was erased on
+            // deletion). Paste, dictation and taps never revive it.
+            if (!manuallyTyped) return
+            if (suggestionSuppression.clear(safeWord)) persistSuggestionSuppression()
+        }
         val exclusionPolicy = ArabicWordExclusionPolicyProvider.current()
         if (exclusionPolicy.isBlockedWord(safeWord)) return
         val safeContextBefore = exclusionPolicy.removeBlockedWords(LearningPrivacyPolicy.sanitizeForLearning(contextBefore))

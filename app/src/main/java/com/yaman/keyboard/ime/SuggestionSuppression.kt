@@ -26,6 +26,9 @@ internal class SuggestionSuppressionState(initiallySuppressed: Iterable<String> 
 
     fun isSuppressed(candidate: String): Boolean = normalize(candidate) in hidden
 
+    /** The user wrote the word himself again: it may be suggested anew. */
+    fun clear(candidate: String): Boolean = hidden.remove(normalize(candidate))
+
     fun hiddenCandidates(): Set<String> = hidden.toSet()
 
     /** Only text entered through manual key input is recorded; selection, paste and dictation do not count. */
