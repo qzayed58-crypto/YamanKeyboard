@@ -682,10 +682,7 @@ class SuggestionEngineTest {
     }
 
     @Test fun aSingleAlefAcceptsAllSavedAlefFormsButTheNextLetterFiltersStrictly() {
-        val indexed = SuggestionEngine.defaultForTests(
-            arabicCorpusWords = listOf("أمل", "إيمان", "آمين", "ٱمنة"),
-            arabicWords = emptyList(),
-        )
+        val indexed = SuggestionEngine.defaultForTests(arabicCorpusWords = listOf("أمل", "إيمان", "آمين", "ٱمنة"))
         val oneAlef = indexed.suggest("ا", "", enabled = false, language = Lang.AR, maxSuggestions = 4)
         val twoLetters = indexed.suggest("أم", "", enabled = false, language = Lang.AR, maxSuggestions = 7)
 
@@ -990,6 +987,22 @@ class SuggestionEngineTest {
         assertTrue(shared.contains(neutralOne))
         assertTrue(personal.contains(neutralOne))
         assertFalse(personal.contains(blockedOne))
+    }
+
+    @Test fun newlyEnabledLanguageInstallsIncrementallyWithoutRebuildingOthers() {
+        val running = SuggestionEngine.defaultForTests(
+            arabicWords = listOf("سلام", "كتاب"),
+            englishWords = listOf("hello"),
+        )
+        val single = SuggestionEngine.defaultForTests(
+            arabicWords = listOf("مرحبا", "مدرسة"),
+            englishWords = listOf("zebra"),
+        )
+        running.installLanguageFrom(single, Lang.AR)
+        assertTrue(running.suggest("مر", "", language = Lang.AR).contains("مرحبا"))
+        // English untouched by the Arabic install.
+        assertTrue(running.suggest("hel", "", language = Lang.EN).contains("hello"))
+        assertFalse(running.suggest("zeb", "", language = Lang.EN).contains("zebra"))
     }
 
     private fun gzipLinesForTest(lines: List<String>): ByteArray {

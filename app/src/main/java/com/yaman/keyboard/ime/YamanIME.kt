@@ -132,13 +132,13 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private val translationKeyLookupExecutor = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "yaman-translation-key-lookup").apply {
             isDaemon = true
-            priority = (Thread.NORM_PRIORITY - 1).coerceAtLeast(Thread.MIN_PRIORITY)
+            priority = Thread.NORM_PRIORITY
         }
     }
     private val startupTaskExecutor = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "yaman-ime-startup").apply {
             isDaemon = true
-            priority = (Thread.NORM_PRIORITY - 1).coerceAtLeast(Thread.MIN_PRIORITY)
+            priority = Thread.NORM_PRIORITY
         }
     }
     private var inputViewRefreshGeneration = 0L
@@ -179,7 +179,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private val voiceTranscriptionExecutor = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "yaman-voice-transcription").apply {
             isDaemon = true
-            priority = (Thread.NORM_PRIORITY - 1).coerceAtLeast(Thread.MIN_PRIORITY)
+            priority = Thread.NORM_PRIORITY
         }
     }
     private var offlineNotice: Snackbar? = null
@@ -295,12 +295,24 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private val suggestionEngineLoadExecutor = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "yaman-suggestion-engine-load").apply {
             isDaemon = true
-            priority = (Thread.NORM_PRIORITY - 1).coerceAtLeast(Thread.MIN_PRIORITY)
+            priority = Thread.NORM_PRIORITY
+        }
+    }
+    // Newly enabled languages load here immediately, never queued behind a
+    // full-engine load and never on the main thread, so keyboard appearance
+    // and typing are never delayed by suggestion loading.
+    private val priorityLanguageLoadExecutor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "yaman-priority-language-load").apply {
+            isDaemon = true
+            priority = Thread.NORM_PRIORITY
         }
     }
     private val suggestionEngineLoadLock = Any()
     private var suggestionEngineLoadInProgress = false
     private var suggestionEngineReloadRequested = false
+    // Languages just enabled: load ONLY these first, incrementally, in the
+    // background. Keyboard appearance never waits for suggestion loading.
+    private val pendingPriorityLanguageIds = mutableListOf<String>()
     private var suggestionEngineLoadFailures = 0
     private var skipNextCompletedWordAfterShortcut = false
     private val prefs get() = KeyboardPreferences.read(this)
@@ -423,8 +435,17 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         loadSuggestionEngineInBackground()
     }
 
-    private fun loadSuggestionEngineInBackground() {
+    private fun loadSuggestionEngineInBackground(priorityLanguageIds: List<String> = emptyList()) {
+        // Fast path: a language was just enabled and an engine is already
+        // running. Load ONLY that language right now on its own background
+        // thread and install it; do not queue behind, or trigger, a full
+        // reload. The keyboard view is unaffected.
+        if (priorityLanguageIds.isNotEmpty() && suggestionEngine != null) {
+            priorityLanguageLoadExecutor.execute { installPriorityLanguages(priorityLanguageIds) }
+            return
+        }
         val shouldStart = synchronized(suggestionEngineLoadLock) {
+            pendingPriorityLanguageIds.addAll(priorityLanguageIds.filter { it !in pendingPriorityLanguageIds })
             suggestionEngineGeneration++
             if (suggestionEngineLoadInProgress) {
                 suggestionEngineReloadRequested = true
@@ -441,14 +462,16 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private fun runSuggestionEngineLoadPasses() {
         var loadAgain: Boolean
         do {
-            val (loadGeneration, enabledLanguageIds) = synchronized(suggestionEngineLoadLock) {
+            val (loadGeneration, enabledLanguageIds, priorityLanguageIds) = synchronized(suggestionEngineLoadLock) {
                 suggestionEngineReloadRequested = false
-                suggestionEngineGeneration to prefs.enabledKeyboardLanguages.toSet()
+                val priority = pendingPriorityLanguageIds.toList()
+                pendingPriorityLanguageIds.clear()
+                Triple(suggestionEngineGeneration, prefs.enabledKeyboardLanguages.toSet(), priority)
             }
             // Opening/main language (lang is set from prefs.defaultLanguage at
             // creation): its suggestions load first, then each other enabled
             // language immediately after, one after another.
-            val primaryLanguage = lang
+            val primaryLanguage = priorityLanguageIds.firstOrNull()?.let { Lang.fromId(it) } ?: lang
             var optionalSuggestionSource = suggestionEngine
             if (suggestionEngine == null) {
                 val warmup = try {
@@ -471,7 +494,12 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 }
             }
 
-            try {
+            var skipFullLoad = false
+            if (suggestionEngine != null && priorityLanguageIds.isNotEmpty()) {
+                skipFullLoad = installPriorityLanguages(priorityLanguageIds, enabledLanguageIds)
+            }
+
+            if (!skipFullLoad) try {
                 // Immediately after the opening language: dialect phrases only
                 // when Arabic is enabled/opening; disabled languages never load.
                 val corpus = if (primaryLanguage == Lang.AR || Lang.AR.id in enabledLanguageIds) {
@@ -519,6 +547,71 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 }
             }
         } while (loadAgain)
+    }
+
+
+    /**
+     * Loads ONLY each newly enabled language and installs it into the running
+     * engine; already-loaded languages are never rebuilt. Background threads
+     * only — keyboard appearance never waits for this. Returns true when a
+     * full reload is unnecessary.
+     */
+    private fun installPriorityLanguages(
+        priorityLanguageIds: List<String>,
+        enabledLanguageIds: Set<String> = prefs.enabledKeyboardLanguages.toSet(),
+    ): Boolean {
+        val currentEngine = suggestionEngine ?: return false
+        var skipFullLoad = false
+            if (priorityLanguageIds.isNotEmpty()) {
+                var allInstalled = true
+                for (languageId in priorityLanguageIds) {
+                    val language = Lang.fromId(languageId)
+                    if (currentEngine.hasLanguageSuggestions(language)) continue
+                    try {
+                        val single = SuggestionEngine.loadSingleLanguage(this, language)
+                        if (!imeDestroyed && languageId in prefs.enabledKeyboardLanguages) {
+                            currentEngine.installLanguageFrom(single, language)
+                            optionalSuggestionEngine
+                                ?.takeIf { it !== currentEngine }
+                                ?.installLanguageFrom(single, language)
+                            mainHandler.post {
+                                if (!imeDestroyed) {
+                                    resetOptionalSuggestionState()
+                                    refresh()
+                                }
+                            }
+                        }
+                    } catch (failure: Exception) {
+                        allInstalled = false
+                        android.util.Log.w("YamanIME", "Could not load newly enabled language", failure)
+                    }
+                }
+                if (Lang.AR.id in priorityLanguageIds && !dialectCorpusReady &&
+                    Lang.AR.id in prefs.enabledKeyboardLanguages
+                ) {
+                    runCatching {
+                        val corpus = ArabicDialectSuggestions.load(this).also { it.prepareForKeyboard() }
+                        mainHandler.post {
+                            if (imeDestroyed) return@post
+                            synchronized(YamanSync.identityLock) {
+                                arabicDialectSuggestions = corpus
+                                dialectCorpusReady = true
+                                arabicDialectProfile.clear()
+                                favoriteArabicPhrases.clear()
+                                loadArabicDialectLearning()
+                            }
+                            refresh()
+                        }
+                    }
+                }
+                val allEnabledLoaded = enabledLanguageIds.all {
+                    currentEngine.hasLanguageSuggestions(Lang.fromId(it))
+                }
+                skipFullLoad = allInstalled && allEnabledLoaded &&
+                    (Lang.AR.id !in enabledLanguageIds || dialectCorpusReady ||
+                        Lang.AR.id in priorityLanguageIds)
+            }
+        return skipFullLoad
     }
 
     private fun isSuggestionEngineLoadCurrent(generation: Long, enabledLanguageIds: Set<String>): Boolean =
@@ -851,6 +944,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         cancelTranslation()
         translationKeyLookupExecutor.shutdownNow()
         suggestionEngineLoadExecutor.shutdownNow()
+        priorityLanguageLoadExecutor.shutdownNow()
         cancelChineseSuggestionRequest(clearResult = true)
         chineseSuggestionExecutor.shutdownNow()
         clearOfflineTranslationNotice()
@@ -2755,14 +2849,22 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             return
         }
         val loadedEngine = optionalSuggestionEngine ?: suggestionEngine
-        val needsBackgroundLoad = !dialectCorpusReady || desired.any { languageId ->
-            languageId in LanguagePackActivationPolicy.optionalLanguageIds &&
-                loadedEngine?.hasOptionalLanguageSuggestions(Lang.fromId(languageId)) != true
-        }
-        commitEnabledKeyboardLanguages(desired, reloadSuggestionEngine = needsBackgroundLoad)
+        val addedLanguageIds = desired.filter { it !in current.enabledKeyboardLanguages }
+        val needsBackgroundLoad = addedLanguageIds.any { languageId ->
+            loadedEngine?.hasLanguageSuggestions(Lang.fromId(languageId)) != true
+        } || (Lang.AR.id in addedLanguageIds && !dialectCorpusReady)
+        commitEnabledKeyboardLanguages(
+            desired,
+            reloadSuggestionEngine = needsBackgroundLoad,
+            priorityLanguageIds = addedLanguageIds,
+        )
     }
 
-    private fun commitEnabledKeyboardLanguages(enabled: List<String>, reloadSuggestionEngine: Boolean = true) {
+    private fun commitEnabledKeyboardLanguages(
+        enabled: List<String>,
+        reloadSuggestionEngine: Boolean = true,
+        priorityLanguageIds: List<String> = emptyList(),
+    ) {
         val previous = prefs.enabledKeyboardLanguages
         if (enabled == previous) {
             refresh()
@@ -2786,7 +2888,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             autoCap()
         }
         resetOptionalSuggestionState()
-        if (reloadSuggestionEngine) loadSuggestionEngineInBackground()
+        if (reloadSuggestionEngine) loadSuggestionEngineInBackground(priorityLanguageIds)
         refresh()
     }
 

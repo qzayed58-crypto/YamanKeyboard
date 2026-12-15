@@ -10,9 +10,9 @@ import java.util.PriorityQueue
 
 /** Offline suggestions with language-matched bundled vocabulary and on-device learned words. */
 class SuggestionEngine private constructor(
-    private val englishWords: List<String>,
+    @Volatile private var englishWords: List<String>,
     englishNextWords: Map<String, List<String>>,
-    private val arabicWords: List<String>,
+    @Volatile private var arabicWords: List<String>,
     arabicNextWords: Map<String, List<String>>,
     arabicCorpusNextWords: Map<String, List<String>> = emptyMap(),
     private val arabicDialectSuggestions: ArabicDialectSuggestions = ArabicDialectSuggestions.empty(),
@@ -36,8 +36,8 @@ class SuggestionEngine private constructor(
     @Volatile private var koreanMappedIndex: MappedWordPrefixIndex? = null,
 ) {
     // Build static indexes once, while the IME loads this engine on its background executor.
-    private val englishNextWordsByContext = indexDirectContextCandidates(englishNextWords, Lang.EN)
-    private val englishWordsByPrefix = indexWordsByPrefix(englishWords, Lang.EN)
+    @Volatile private var englishNextWordsByContext = indexDirectContextCandidates(englishNextWords, Lang.EN)
+    @Volatile private var englishWordsByPrefix = indexWordsByPrefix(englishWords, Lang.EN)
 
     // All bundled Arabic suggestions live in ONE pool and ONE next-words map; there are
     // no suggestion categories/tiers at suggest time. The notes below only record where
@@ -50,13 +50,13 @@ class SuggestionEngine private constructor(
     // Duplicates are dropped identity-normalized, keeping the earliest occurrence.
     // The initial-warmup engine is built with the main dictionary and static next-words
     // only, so its pool is exactly that subset until the full load replaces it.
-    private val arabicPoolWords: List<String> = mergeArabicPoolWords(
+    @Volatile private var arabicPoolWords: List<String> = mergeArabicPoolWords(
         arabicWords,
         arabicCorpusWords,
         arabicDialectSuggestions.seedWords(),
         arabicNovelWords?.allWords().orEmpty(),
     )
-    private val arabicNextWordsByContext: Map<String, List<String>> = mergeArabicNextWords(
+    @Volatile private var arabicNextWordsByContext: Map<String, List<String>> = mergeArabicNextWords(
         indexDirectContextCandidates(arabicCorpusNextWords, Lang.AR),
         indexDirectContextCandidates(arabicNextWords, Lang.AR),
         indexDirectContextCandidates(
@@ -66,7 +66,7 @@ class SuggestionEngine private constructor(
             Lang.AR,
         ),
     )
-    private val arabicWordsByPrefix = indexWordsByPrefix(arabicPoolWords, Lang.AR)
+    @Volatile private var arabicWordsByPrefix = indexWordsByPrefix(arabicPoolWords, Lang.AR)
     @Volatile private var turkishWordsByPrefix = indexWordsByPrefix(
         turkishWords,
         Lang.TR,
@@ -183,6 +183,37 @@ class SuggestionEngine private constructor(
         Lang.FR -> frenchDictionary != null || frenchWords.isNotEmpty()
         Lang.ES -> spanishDictionary != null || spanishWords.isNotEmpty()
         else -> false
+    }
+
+    /** True when this engine already serves real (non-fallback) suggestions for [language]. */
+    internal fun hasLanguageSuggestions(language: Lang): Boolean = when (language) {
+        Lang.AR -> arabicPoolWords.size > 12
+        Lang.EN -> englishWords.size > 12
+        else -> hasOptionalLanguageSuggestions(language)
+    }
+
+    /**
+     * Installs ONE already-loaded language into this engine, leaving every other
+     * language untouched. Used when a language is newly enabled: only that
+     * language loads (in the background) and becomes usable immediately,
+     * without rebuilding already-loaded languages.
+     */
+    @Synchronized
+    internal fun installLanguageFrom(source: SuggestionEngine, language: Lang) {
+        when (language) {
+            Lang.AR -> {
+                arabicWords = source.arabicWords
+                arabicPoolWords = source.arabicPoolWords
+                arabicNextWordsByContext = source.arabicNextWordsByContext
+                arabicWordsByPrefix = source.arabicWordsByPrefix
+            }
+            Lang.EN -> {
+                englishWords = source.englishWords
+                englishNextWordsByContext = source.englishNextWordsByContext
+                englishWordsByPrefix = source.englishWordsByPrefix
+            }
+            else -> installOptionalLanguageSuggestionsFrom(source, setOf(language.id))
+        }
     }
 
     /** Installs already-built optional indexes while retaining this engine's full Arabic corpus. */
@@ -508,6 +539,52 @@ class SuggestionEngine private constructor(
                 spanishDictionary = spanishDictionary,
                 chinesePinyinPackDataAvailable = chinesePinyinReader != null,
             )
+        }
+
+        /**
+         * Loads ONLY [language], completely, for incremental install into the
+         * running engine when it is newly enabled. Runs off the input thread;
+         * keyboard appearance never waits for this.
+         */
+        internal fun loadSingleLanguage(context: Context, language: Lang): SuggestionEngine {
+            val arabicFallback = listOf("أنا", "هو", "هي", "نحن", "هذا", "هذه", "كيف", "ماذا", "هل", "من", "نعم", "لا")
+            val englishFallback = listOf("the", "to", "and", "of", "a", "in", "i", "is", "for", "that", "you", "it")
+            return when (language) {
+                Lang.AR -> {
+                    val dialect = ArabicDialectSuggestions.load(context)
+                    val pool = readArabicPoolWords(context)
+                    SuggestionEngine(
+                        englishWords = englishFallback,
+                        englishNextWords = emptyMap(),
+                        arabicWords = pool ?: readWords(context, "suggestion_words_ar.txt", arabicFallback)
+                            .filter { isSuggestionLanguageText(it, Lang.AR) },
+                        arabicNextWords = readNextWords(context, "next_words_ar.json"),
+                        arabicCorpusNextWords = readNextWords(context, "next_words_ar_corpus.json"),
+                        arabicDialectSuggestions = dialect,
+                        arabicCorpusWords = if (pool != null) emptyList() else
+                            readWords(context, "suggestion_words_ar_corpus.txt", emptyList())
+                                .filter { isLearnableSuggestionWord(it, Lang.AR) }.distinct(),
+                        arabicNovelWords = if (pool != null) null else NovelArabicWordShardRepository(
+                            openAsset = { asset -> context.assets.open(asset) },
+                            listShardAssets = {
+                                listOf("novel_words_ar/one", "novel_words_ar/two").flatMap { directory ->
+                                    context.assets.list(directory).orEmpty()
+                                        .filter { it.endsWith(".txt.gz") }
+                                        .sorted()
+                                        .map { "$directory/$it" }
+                                }
+                            },
+                        ),
+                    )
+                }
+                Lang.EN -> SuggestionEngine(
+                    englishWords = readWords(context, "suggestion_words.txt", englishFallback),
+                    englishNextWords = readNextWords(context, "next_words.json"),
+                    arabicWords = arabicFallback,
+                    arabicNextWords = emptyMap(),
+                )
+                else -> loadInitialWarmup(context, setOf(language.id), language)
+            }
         }
 
         internal fun load(
