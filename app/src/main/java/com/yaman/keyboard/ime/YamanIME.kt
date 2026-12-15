@@ -418,6 +418,9 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             }
         }
         active = WeakReference(this)
+        // Start loading suggestions at service creation, not at first keyboard
+        // show, so the warmup engine is ready when the keyboard first appears.
+        loadSuggestionEngineInBackground()
     }
 
     private fun loadSuggestionEngineInBackground() {

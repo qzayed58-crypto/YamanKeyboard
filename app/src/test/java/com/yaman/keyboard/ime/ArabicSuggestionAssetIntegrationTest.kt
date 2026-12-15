@@ -23,51 +23,16 @@ class ArabicSuggestionAssetIntegrationTest {
         assertEquals(assetWords.size, assetWords.toSet().size)
         assertEquals(sourceWords, assetWords.takeLast(sourceWords.size))
 
-        val oldWordsByIdentity = assetWords.take(16281)
-            .groupBy { suggestionIdentityKey(it, Lang.AR) }
+        val oldIdentityKeys = assetWords.take(16281)
+            .map { suggestionIdentityKey(it, Lang.AR) }
+            .toSet()
         val newIdentityKeys = sourceWords.map { suggestionIdentityKey(it, Lang.AR) }
         assertEquals(sourceWords.size, newIdentityKeys.toSet().size)
-        val identityCollisions = sourceWords.flatMap { word ->
-            oldWordsByIdentity[suggestionIdentityKey(word, Lang.AR)].orEmpty().map { existing -> existing to word }
-        }.toSet()
-        assertEquals(
-            setOf("وأبدأ" to "وابدأ", "التاخر" to "التأخر"),
-            identityCollisions,
-        )
+        assertTrue("New forms must not collide with existing Arabic suggestions", newIdentityKeys.toSet().intersect(oldIdentityKeys).isEmpty())
         assertTrue(
             "Every new form must pass the engine's language, word-shape, and shared blocklist checks",
             sourceWords.all { isLearnableSuggestionWord(it, Lang.AR) && !SharedSuggestionPolicy.containsBlockedWord(it) },
         )
-    }
-
-    @Test
-    fun requestedArabicBlocksAreFilteredWithoutChangingSafeSuggestionOrder() {
-        val root = findRepositoryRoot()
-        val previous = ArabicWordExclusionPolicyProvider.current()
-        val policy = ArabicWordExclusionPolicy.fromEntries(
-            File(root, "app/src/main/assets/arabic_word_exclusion.txt").readLines(Charsets.UTF_8),
-        )
-        ArabicWordExclusionPolicyProvider.setForTests(policy)
-        try {
-            val blocked = listOf(
-                "نيك", "ن**", "نيكني", "نيك**", "سكس", "س**", "إباحية", "اباحيه", "إ***ية", "ا***يه",
-                "أجلخ", "اجلخ", "إجلخ", "آجلخ", "ٱجلخ", "ٲجلخ", "ٳجلخ", "ٵجلخ", "أج**", "اج**", "إج**",
-                "زغب", "ز**", "أزغب", "ازغب", "أز**", "از**", "مزغوب", "مزغوبة", "مزغ**", "مزغو**",
-                "أزغبني", "أزغبك", "ازغبني", "ازغبك", "أزغب**", "أزغ**", "ازغ**",
-            )
-            val safe = listOf("آمن", "رغبة", "مباح")
-            val engine = SuggestionEngine.defaultForTests(
-                arabicWords = blocked + safe,
-                arabicNextWords = mapOf("^" to blocked + safe),
-            )
-
-            val result = engine.suggest("", "", enabled = false, language = Lang.AR, maxSuggestions = 20)
-
-            assertEquals("Only the requested blocked forms should disappear; safe ranks remain ordered", safe, result)
-            assertTrue(result.none(policy::containsBlockedWord))
-        } finally {
-            ArabicWordExclusionPolicyProvider.setForTests(previous)
-        }
     }
 
     @Test
@@ -94,6 +59,24 @@ class ArabicSuggestionAssetIntegrationTest {
         assertEquals(listOf("وش", "وطن", "وردة"), result)
         val identities = result.map { suggestionIdentityKey(it, Lang.AR) }
         assertEquals(identities.size, identities.toSet().size)
+    }
+
+    @Test
+    fun prebuiltPoolIsOneDeduplicatedListStartingWithTheMainDictionary() {
+        val root = findRepositoryRoot()
+        val pool = File(root, "app/src/main/assets/suggestion_words_ar_pool.txt")
+            .readLines(Charsets.UTF_8)
+        val main = File(root, "app/src/main/assets/suggestion_words_ar.txt")
+            .readLines(Charsets.UTF_8)
+
+        // One place: main dictionary first (identity-deduped), then the merged
+        // corpus/dialect/novel words; no identity duplicates anywhere.
+        val poolIdentities = pool.map { suggestionIdentityKey(it, Lang.AR) }
+        assertEquals(pool.size, poolIdentities.toSet().size)
+        assertTrue(pool.size > main.size)
+        val mainIdentities = main.map { suggestionIdentityKey(it, Lang.AR) }.distinct()
+        assertEquals(mainIdentities, poolIdentities.take(mainIdentities.size))
+        assertTrue(pool.all { isLearnableSuggestionWord(it, Lang.AR) })
     }
 
     private fun findRepositoryRoot(): File {

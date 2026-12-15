@@ -470,7 +470,10 @@ class SuggestionEngine private constructor(
             return SuggestionEngine(
                 englishWords = readWords(context, "suggestion_words.txt", listOf("the", "to", "and", "of", "a", "in", "i", "is", "for", "that", "you", "it")),
                 englishNextWords = readNextWords(context, "next_words.json"),
-                arabicWords = readWords(
+                // One prebuilt pool file (tools/build_arabic_suggestion_pool.py) so the
+                // warmup engine already serves the full Arabic pool immediately;
+                // readWords still applies the blocked-word policy while reading.
+                arabicWords = readArabicPoolWords(context) ?: readWords(
                     context,
                     "suggestion_words_ar.txt",
                     listOf("أنا", "هو", "هي", "نحن", "هذا", "هذه", "كيف", "ماذا", "هل", "من", "نعم", "لا"),
@@ -496,10 +499,17 @@ class SuggestionEngine private constructor(
             val englishWords = readWords(context, "suggestion_words.txt", listOf("the", "to", "and", "of", "a", "in", "i", "is", "for", "that", "you", "it"))
             val englishNext = readNextWords(context, "next_words.json")
             val arabicFallback = listOf("أنا", "هو", "هي", "نحن", "هذا", "هذه", "كيف", "ماذا", "هل", "من", "نعم", "لا")
-            val arabicWords = readWords(context, "suggestion_words_ar.txt", arabicFallback)
+            // Fast path: the single prebuilt pool asset already contains the merged
+            // main+corpus+dialect-seed+novel words, so full load skips reading the
+            // corpus asset and decoding every novel shard. Blocked-word filtering
+            // still happens in readWords/merge exactly as before. Fall back to the
+            // source assets if the pool asset is missing.
+            val prebuiltPool = readArabicPoolWords(context)
+            val arabicWords = prebuiltPool ?: readWords(context, "suggestion_words_ar.txt", arabicFallback)
                 .filter { isSuggestionLanguageText(it, Lang.AR) }
-            val arabicCorpusWords = readWords(context, "suggestion_words_ar_corpus.txt", emptyList())
-                .filter { isLearnableSuggestionWord(it, Lang.AR) }.distinct()
+            val arabicCorpusWords = if (prebuiltPool != null) emptyList() else
+                readWords(context, "suggestion_words_ar_corpus.txt", emptyList())
+                    .filter { isLearnableSuggestionWord(it, Lang.AR) }.distinct()
             val arabicNext = readNextWords(context, "next_words_ar.json")
             val corpusNext = readNextWords(context, "next_words_ar_corpus.json")
             val optionalLanguageIds = LanguagePackActivationPolicy.optionalLanguageIds.toSet()
@@ -532,9 +542,8 @@ class SuggestionEngine private constructor(
                 arabicCorpusNextWords = corpusNext,
                 arabicDialectSuggestions = arabicDialectSuggestions,
                 arabicCorpusWords = arabicCorpusWords,
-                // Full load (background): every novel shard is decoded once here so its
-                // words join the single pool; typing never reads shards lazily anymore.
-                arabicNovelWords = NovelArabicWordShardRepository(
+                // Novel shards are only decoded on the fallback path (no prebuilt pool).
+                arabicNovelWords = if (prebuiltPool != null) null else NovelArabicWordShardRepository(
                     openAsset = { asset -> context.assets.open(asset) },
                     listShardAssets = {
                         listOf("novel_words_ar/one", "novel_words_ar/two").flatMap { directory ->
@@ -562,6 +571,12 @@ class SuggestionEngine private constructor(
             }
             return engine
         }
+
+        /** The one prebuilt Arabic pool, or null when the asset is absent/empty. */
+        private fun readArabicPoolWords(context: Context): List<String>? =
+            readWords(context, "suggestion_words_ar_pool.txt", emptyList())
+                .filter { isSuggestionLanguageText(it, Lang.AR) }
+                .takeIf { it.isNotEmpty() }
 
         private fun readWords(context: Context, asset: String, fallback: List<String>): List<String> = runCatching {
             context.assets.open(asset).bufferedReader().useLines { lines ->
