@@ -445,40 +445,63 @@ class SuggestionEngine private constructor(
 
         fun load(context: Context): SuggestionEngine = load(context, ArabicDialectSuggestions.load(context))
 
-        /** Load the actual active language dictionaries before the full Arabic context indexes. */
+        /**
+         * Load ONLY the opening (main/default) language first, so its suggestions are
+         * usable immediately; every other language is loaded afterwards by [load] in
+         * the background and must not delay the opening language. For Arabic that is
+         * the one prebuilt pool first (next-words context follows in [load]); for
+         * English its dictionary; for an optional language only that pack.
+         * Callers run this loader off the input thread.
+         */
         internal fun loadInitialWarmup(
             context: Context,
             enabledLanguageIds: Set<String> = emptySet(),
+            primaryLanguage: Lang = Lang.AR,
         ): SuggestionEngine {
-            // Only prepare optional packs that are active. Callers run this loader off the input thread.
-            val preloadLanguageIds = enabledLanguageIds.intersect(LanguagePackActivationPolicy.optionalLanguageIds.toSet())
-            val turkishIndex = if (Lang.TR.id in preloadLanguageIds) MappedWordPrefixIndex.openBundled(context, Lang.TR) else null
-            val indonesianIndex = if (Lang.ID.id in preloadLanguageIds) MappedWordPrefixIndex.openBundled(context, Lang.ID) else null
-            val chinesePinyinReader = if (Lang.ZH.id in preloadLanguageIds) {
-                ChinesePinyinBinaryReader.openBundled(context)
-            } else null
-            val koreanIndex = if (Lang.KO.id in preloadLanguageIds) MappedWordPrefixIndex.openBundled(context, Lang.KO) else null
-            val japaneseIndex = if (Lang.JA.id in preloadLanguageIds) {
-                JapaneseSuggestionIndex.openBundled(context)
-            } else null
-            val frenchDictionary = if (Lang.FR.id in preloadLanguageIds) {
-                RomanceLanguagePackManager.readBundledSuggestionDictionary(context, Lang.FR)
-            } else null
-            val spanishDictionary = if (Lang.ES.id in preloadLanguageIds) {
-                RomanceLanguagePackManager.readBundledSuggestionDictionary(context, Lang.ES)
-            } else null
+            val englishFallback = listOf("the", "to", "and", "of", "a", "in", "i", "is", "for", "that", "you", "it")
+            val arabicFallback = listOf("أنا", "هو", "هي", "نحن", "هذا", "هذه", "كيف", "ماذا", "هل", "من", "نعم", "لا")
+            // Opening language first and alone; non-opening languages keep only the
+            // tiny built-in fallbacks until the full load replaces this engine.
+            var englishWords = englishFallback
+            var englishNextWords: Map<String, List<String>> = emptyMap()
+            var arabicWords = arabicFallback
+            var turkishIndex: MappedWordPrefixIndex? = null
+            var indonesianIndex: MappedWordPrefixIndex? = null
+            var chinesePinyinReader: ChinesePinyinBinaryReader? = null
+            var koreanIndex: MappedWordPrefixIndex? = null
+            var japaneseIndex: JapaneseSuggestionIndex? = null
+            var frenchDictionary: RomanceSuggestionDictionary? = null
+            var spanishDictionary: RomanceSuggestionDictionary? = null
+            when (primaryLanguage) {
+                Lang.AR -> {
+                    // One prebuilt pool file (tools/build_arabic_suggestion_pool.py);
+                    // readWords still applies the blocked-word policy while reading.
+                    arabicWords = readArabicPoolWords(context) ?: readWords(
+                        context,
+                        "suggestion_words_ar.txt",
+                        arabicFallback,
+                    ).filter { isSuggestionLanguageText(it, Lang.AR) }
+                }
+                Lang.EN -> {
+                    englishWords = readWords(context, "suggestion_words.txt", englishFallback)
+                    englishNextWords = readNextWords(context, "next_words.json")
+                }
+                Lang.TR -> turkishIndex = MappedWordPrefixIndex.openBundled(context, Lang.TR)
+                Lang.ID -> indonesianIndex = MappedWordPrefixIndex.openBundled(context, Lang.ID)
+                Lang.ZH -> chinesePinyinReader = ChinesePinyinBinaryReader.openBundled(context)
+                Lang.KO -> koreanIndex = MappedWordPrefixIndex.openBundled(context, Lang.KO)
+                Lang.JA -> japaneseIndex = JapaneseSuggestionIndex.openBundled(context)
+                Lang.FR -> frenchDictionary =
+                    RomanceLanguagePackManager.readBundledSuggestionDictionary(context, Lang.FR)
+                Lang.ES -> spanishDictionary =
+                    RomanceLanguagePackManager.readBundledSuggestionDictionary(context, Lang.ES)
+            }
             return SuggestionEngine(
-                englishWords = readWords(context, "suggestion_words.txt", listOf("the", "to", "and", "of", "a", "in", "i", "is", "for", "that", "you", "it")),
-                englishNextWords = readNextWords(context, "next_words.json"),
-                // One prebuilt pool file (tools/build_arabic_suggestion_pool.py) so the
-                // warmup engine already serves the full Arabic pool immediately;
-                // readWords still applies the blocked-word policy while reading.
-                arabicWords = readArabicPoolWords(context) ?: readWords(
-                    context,
-                    "suggestion_words_ar.txt",
-                    listOf("أنا", "هو", "هي", "نحن", "هذا", "هذه", "كيف", "ماذا", "هل", "من", "نعم", "لا"),
-                ).filter { isSuggestionLanguageText(it, Lang.AR) },
-                arabicNextWords = readNextWords(context, "next_words_ar.json"),
+                englishWords = englishWords,
+                englishNextWords = englishNextWords,
+                arabicWords = arabicWords,
+                // Arabic next-words context is loaded after the pool, in [load].
+                arabicNextWords = emptyMap(),
                 turkishMappedIndex = turkishIndex,
                 indonesianMappedIndex = indonesianIndex,
                 mappedChinesePinyinReader = chinesePinyinReader,
@@ -495,23 +518,47 @@ class SuggestionEngine private constructor(
             arabicDialectSuggestions: ArabicDialectSuggestions,
             enabledLanguageIds: Set<String> = emptySet(),
             optionalSuggestionSource: SuggestionEngine? = null,
+            primaryLanguage: Lang = Lang.AR,
         ): SuggestionEngine {
-            val englishWords = readWords(context, "suggestion_words.txt", listOf("the", "to", "and", "of", "a", "in", "i", "is", "for", "that", "you", "it"))
-            val englishNext = readNextWords(context, "next_words.json")
             val arabicFallback = listOf("أنا", "هو", "هي", "نحن", "هذا", "هذه", "كيف", "ماذا", "هل", "من", "نعم", "لا")
+            // Opening language's resources are read first; the rest follow in the
+            // same background pass and never delay it (warmup already serves it).
+            fun readEnglishWords() = readWords(context, "suggestion_words.txt", listOf("the", "to", "and", "of", "a", "in", "i", "is", "for", "that", "you", "it"))
+            fun readEnglishNext() = readNextWords(context, "next_words.json")
             // Fast path: the single prebuilt pool asset already contains the merged
             // main+corpus+dialect-seed+novel words, so full load skips reading the
             // corpus asset and decoding every novel shard. Blocked-word filtering
             // still happens in readWords/merge exactly as before. Fall back to the
             // source assets if the pool asset is missing.
-            val prebuiltPool = readArabicPoolWords(context)
-            val arabicWords = prebuiltPool ?: readWords(context, "suggestion_words_ar.txt", arabicFallback)
-                .filter { isSuggestionLanguageText(it, Lang.AR) }
-            val arabicCorpusWords = if (prebuiltPool != null) emptyList() else
-                readWords(context, "suggestion_words_ar_corpus.txt", emptyList())
-                    .filter { isLearnableSuggestionWord(it, Lang.AR) }.distinct()
-            val arabicNext = readNextWords(context, "next_words_ar.json")
-            val corpusNext = readNextWords(context, "next_words_ar_corpus.json")
+            var englishWords: List<String> = emptyList()
+            var englishNext: Map<String, List<String>> = emptyMap()
+            var prebuiltPool: List<String>? = null
+            var arabicWords: List<String> = arabicFallback
+            var arabicCorpusWords: List<String> = emptyList()
+            var arabicNext: Map<String, List<String>> = emptyMap()
+            var corpusNext: Map<String, List<String>> = emptyMap()
+            fun readArabic() {
+                prebuiltPool = readArabicPoolWords(context)
+                arabicWords = prebuiltPool ?: readWords(context, "suggestion_words_ar.txt", arabicFallback)
+                    .filter { isSuggestionLanguageText(it, Lang.AR) }
+                arabicCorpusWords = if (prebuiltPool != null) emptyList() else
+                    readWords(context, "suggestion_words_ar_corpus.txt", emptyList())
+                        .filter { isLearnableSuggestionWord(it, Lang.AR) }.distinct()
+                // Pool first, next-words context after it.
+                arabicNext = readNextWords(context, "next_words_ar.json")
+                corpusNext = readNextWords(context, "next_words_ar_corpus.json")
+            }
+            fun readEnglish() {
+                englishWords = readEnglishWords()
+                englishNext = readEnglishNext()
+            }
+            if (primaryLanguage == Lang.EN) {
+                readEnglish(); readArabic()
+            } else {
+                // Arabic opening (and optional-language opening, whose pack the
+                // warmup already loaded): Arabic pool before English.
+                readArabic(); readEnglish()
+            }
             val optionalLanguageIds = LanguagePackActivationPolicy.optionalLanguageIds.toSet()
             // Optional packs remain in the APK and are opened locally as their language is enabled.
             val requiredOptionalIds = enabledLanguageIds.intersect(optionalLanguageIds)

@@ -445,10 +445,13 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 suggestionEngineReloadRequested = false
                 suggestionEngineGeneration to prefs.enabledKeyboardLanguages.toSet()
             }
+            // Opening/main language (lang is set from prefs.defaultLanguage at
+            // creation): its suggestions load first, everything else after.
+            val primaryLanguage = lang
             var optionalSuggestionSource = suggestionEngine
             if (suggestionEngine == null) {
                 val warmup = try {
-                    SuggestionEngine.loadInitialWarmup(this, enabledLanguageIds)
+                    SuggestionEngine.loadInitialWarmup(this, enabledLanguageIds, primaryLanguage)
                 } catch (failure: Exception) {
                     android.util.Log.w("YamanIME", "Could not prepare the initial suggestion warm-up", failure)
                     null
@@ -469,7 +472,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
 
             try {
                 val corpus = ArabicDialectSuggestions.load(this).also { it.prepareForKeyboard() }
-                val engine = SuggestionEngine.load(this, corpus, enabledLanguageIds, optionalSuggestionSource)
+                val engine = SuggestionEngine.load(this, corpus, enabledLanguageIds, optionalSuggestionSource, primaryLanguage)
                 mainHandler.post {
                     if (imeDestroyed || !isSuggestionEngineLoadCurrent(loadGeneration, enabledLanguageIds)) return@post
                     synchronized(YamanSync.identityLock) {
