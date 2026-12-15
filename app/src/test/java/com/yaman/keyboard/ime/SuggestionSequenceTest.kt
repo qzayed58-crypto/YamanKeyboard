@@ -205,6 +205,107 @@ class SuggestionSequenceTest {
         assertFalse(afterHow.any { it.equals("how", ignoreCase = true) })
     }
 
+
+    @Test fun arabicRecencyOrderMostRecentFollowerFirstAndReordersOnReuse() {
+        val learning = LocalSuggestionLearningData(Lang.AR)
+        learning.remember("كيف", "")
+        learning.remember("حالك", "كيف")
+        learning.remember("أنت", "كيف")
+        val engine = SuggestionEngine.defaultForTests(
+            englishWords = emptyList(), englishNextWords = emptyMap(),
+            arabicWords = emptyList(), arabicNextWords = emptyMap(),
+        )
+        assertEquals(
+            listOf("أنت", "حالك"),
+            suggest(engine, learning, prefix = "", beforeWord = "كيف ", language = Lang.AR),
+        )
+        // Writing كيف حالك again makes حالك the most recent follower again.
+        learning.remember("كيف", "")
+        learning.remember("حالك", "كيف")
+        assertEquals(
+            listOf("حالك", "أنت"),
+            suggest(engine, learning, prefix = "", beforeWord = "كيف ", language = Lang.AR),
+        )
+        // Layout: newest middle of bottom three, previous to its right (RTL
+        // child order), third to its left, the rest in the row above.
+        val rows = splitSuggestionRows(listOf("حالك", "أنت", "فعلت", "قلت", "ذهبت", "جئت", "أكلت"))
+        assertEquals(listOf("حالك", "أنت", "فعلت"), rows.expanded)
+        assertEquals(listOf("قلت", "ذهبت", "جئت", "أكلت"), rows.compact)
+        assertEquals(
+            listOf("أنت", "حالك", "فعلت"),
+            middleSuggestionChildOrder(rows.expanded, rightToLeft = true),
+        )
+    }
+
+    @Test fun arabicHamzaFormsAndDiacriticsAreLearnedAndReturnedExactly() {
+        val learning = LocalSuggestionLearningData(Lang.AR)
+        val forms = listOf("أكلت", "إلى", "آدم", "مؤمن", "سائل", "كِتَابٌ")
+        forms.forEach { form ->
+            assertTrue("must learn $form", learning.remember(form, "كيف"))
+        }
+        val engine = SuggestionEngine.defaultForTests(
+            englishWords = emptyList(), englishNextWords = emptyMap(),
+            arabicWords = emptyList(), arabicNextWords = emptyMap(),
+        )
+        val afterHow = suggest(engine, learning, prefix = "", beforeWord = "كيف ", language = Lang.AR)
+        // Most recent first, exact written form preserved, diacritics included.
+        assertEquals(forms.asReversed(), afterHow)
+        assertTrue(learning.words.keys.contains("كِتَابٌ"))
+    }
+
+    @Test fun mixedScriptSymbolAndDigitTokensAreNeverLearned() {
+        val learning = LocalSuggestionLearningData(Lang.AR)
+        assertFalse(learning.remember("كيفabc", ""))
+        assertFalse(learning.remember("كيف1", ""))
+        assertFalse(learning.remember("كيف!", ""))
+        assertFalse(learning.remember("كيف😀", ""))
+        assertTrue(learning.words.isEmpty())
+        assertTrue(learning.recentNextWords.values.all { it.isEmpty() })
+        // A pair across a mixed token is not learned either.
+        assertTrue(learning.remember("حالك", "كيفabc"))
+        assertFalse(learning.recentNextWords.containsKey("كيف"))
+    }
+
+    @Test fun blockedWordsAreNeverLearnedAndNoPairCrossesThem() {
+        val learning = LocalSuggestionLearningData(Lang.AR)
+        val blocked = "نيك"
+        assertFalse(learning.remember(blocked, "كيف"))
+        assertTrue(learning.words.keys.none { it == blocked })
+        assertTrue(learning.recentNextWords.values.flatten().none { it == blocked })
+        // The word after a blocked word must not be re-attributed to كيف.
+        assertTrue(learning.remember("حالك", "كيف $blocked"))
+        assertFalse(learning.recentNextWords["كيف"].orEmpty().contains("حالك"))
+        val engine = SuggestionEngine.defaultForTests(
+            englishWords = emptyList(), englishNextWords = emptyMap(),
+            arabicWords = listOf(blocked, "حالك"), arabicNextWords = mapOf("كيف" to listOf(blocked)),
+        )
+        val afterHow = suggest(engine, learning, prefix = "", beforeWord = "كيف ", language = Lang.AR)
+        assertFalse(afterHow.contains(blocked))
+    }
+
+    @Test fun learnedContextSurvivesSerializationRoundTrip() {
+        val learning = LocalSuggestionLearningData(Lang.AR)
+        learning.remember("كيف", "")
+        learning.remember("حالك", "كيف")
+        learning.remember("أنت", "كيف")
+        // Simulate persist + process death + reload: deep-copy the stored maps
+        // into a fresh recorder, as loadLearnedData does from preferences.
+        val restored = LocalSuggestionLearningData(
+            Lang.AR,
+            words = LinkedHashMap(learning.words),
+            nextWords = LinkedHashMap(learning.nextWords.mapValues { LinkedHashMap(it.value) }),
+            recentNextWords = LinkedHashMap(learning.recentNextWords.mapValues { it.value.toMutableList() }),
+        )
+        val engine = SuggestionEngine.defaultForTests(
+            englishWords = emptyList(), englishNextWords = emptyMap(),
+            arabicWords = emptyList(), arabicNextWords = emptyMap(),
+        )
+        assertEquals(
+            listOf("أنت", "حالك"),
+            suggest(engine, restored, prefix = "", beforeWord = "كيف ", language = Lang.AR),
+        )
+    }
+
     private fun suggest(
         engine: SuggestionEngine,
         learning: LocalSuggestionLearningData,

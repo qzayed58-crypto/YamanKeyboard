@@ -982,6 +982,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         }
         if (voiceTranscriptionInFlight) cancelVoiceTranscription()
         if (!permissionRequestInProgress) stopDictation(refreshUi = false)
+        flushLearnedWords()
         super.onFinishInputView(finishingInput)
     }
 
@@ -1071,6 +1072,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         groqAiClient?.close()
         groqAiClient = null
         GoogleSearchSession.end()
+        flushLearnedWords()
         googleSearchSuggestions = emptyList()
         googleSearchHostIdentity = null
         if (activePanel == "google") activePanel = null
@@ -3840,6 +3842,19 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         writeLearnedData(lang, editor)
         editor.apply()
         notifySyncDataChanged("learned_words_${lang.id}")
+    }
+
+    /**
+     * Learned context must survive process death: apply() alone can lose the
+     * last words if the system kills the process before its disk queue
+     * flushes, so hiding/destroying the keyboard commits synchronously.
+     */
+    private fun flushLearnedWords() = synchronized(YamanSync.identityLock) {
+        runCatching {
+            val editor = localPrefs.edit()
+            Lang.values().forEach { language -> writeLearnedData(language, editor) }
+            editor.commit()
+        }
     }
 
     private fun persistChinesePinyinLearning() = synchronized(YamanSync.identityLock) {

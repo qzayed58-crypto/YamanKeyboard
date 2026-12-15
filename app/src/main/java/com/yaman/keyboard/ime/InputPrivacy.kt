@@ -30,12 +30,17 @@ fun isPlainLearningText(text: String, language: Lang): Boolean {
         }
         true
     }
+    // Arabic: every Arabic letter form (آ أ إ ؤ ئ ة ى ٱ ...) plus diacritics
+    // (tashkeel) and internal tatweel. A token mixing in digits, symbols or
+    // another script never matches, so it is never learned. The exact
+    // written form, diacritics included, is what gets stored and suggested.
     val tokenPattern = when (language) {
         Lang.EN -> Regex("[A-Za-z]+")
         Lang.ID -> INDONESIAN_WORD_REGEX
-        else -> Regex("[\\u0621-\\u063A\\u0641-\\u064A\\u066E-\\u06D3\\u06FA-\\u06FC\\u0750-\\u077F\\u08A0-\\u08FF][\\u0621-\\u063A\\u0641-\\u064A\\u066E-\\u06D3\\u06FA-\\u06FC\\u0750-\\u077F\\u08A0-\\u08FF\\u064B-\\u065F\\u0670\\u06D6-\\u06ED]*")
+        Lang.AR -> Regex("[\\u0621-\\u063A\\u0641-\\u064A\\u066E-\\u06D3\\u06FA-\\u06FC\\u0750-\\u077F\\u08A0-\\u08FF][\\u0621-\\u063A\\u0640-\\u064A\\u066E-\\u06D3\\u06FA-\\u06FC\\u0750-\\u077F\\u08A0-\\u08FF\\u064B-\\u065F\\u0670\\u06D6-\\u06ED]*")
+        else -> languageWordRegex(language)
     }
     return text.split(Regex("\\s+")).all { token ->
-        tokenPattern.matches(token) && (language !in setOf(Lang.ID, Lang.ZH) || isSuggestionLanguageText(token, language))
+        tokenPattern.matches(token) && isSuggestionLanguageText(token, language)
     }
 }

@@ -34,6 +34,11 @@ class InputPrivacyTest {
         assertFalse(isPlainLearningText("你好A", Lang.ZH))
         assertFalse(isPlainLearningText("مرحبا1", Lang.AR))
         assertFalse(isPlainLearningText("مرحبا!", Lang.AR))
+        assertFalse(isPlainLearningText("مرحباabc", Lang.AR))
+        assertFalse(isPlainLearningText("مرحبا😀", Lang.AR))
+        // All Arabic letter forms and diacritics are plain learning text.
+        assertTrue(isPlainLearningText("أكلت إلى آدم مؤمن سائل", Lang.AR))
+        assertTrue(isPlainLearningText("كِتَابٌ", Lang.AR))
     }
 
     @Test fun completedArabicWordSurvivesDirectionalMarksAndKeepsDiacriticsDistinct() {

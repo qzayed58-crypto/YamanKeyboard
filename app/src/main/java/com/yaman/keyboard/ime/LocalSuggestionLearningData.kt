@@ -35,17 +35,25 @@ internal class LocalSuggestionLearningData(
         }
         words[savedWord] = (oldCount + 1).coerceAtMost(1000)
 
-        val safeContext = exclusionPolicy.removeBlockedWords(LearningPrivacyPolicy.sanitizeForLearning(contextBefore))
+        val rawContext = LearningPrivacyPolicy.sanitizeForLearning(contextBefore)
+        val safeContext = exclusionPolicy.removeBlockedWords(rawContext)
         val sentenceWords = suggestionContextWords(safeContext, language, maxContextWords)
         // Reserved contexts use the existing transition fields, keeping the sync schema intact.
         recordTransition(GLOBAL_RECENT_WORDS_CONTEXT, savedWord)
         if (sentenceWords.isEmpty()) recordTransition(SENTENCE_START_CONTEXT_PREFIX, savedWord)
 
-        for (size in 1..sentenceWords.size) {
-            val trailingContext = contextKey(sentenceWords.takeLast(size), language)
-            recordTransition(trailingContext, savedWord)
-            val sentenceStartContext = SENTENCE_START_CONTEXT_PREFIX + contextKey(sentenceWords.take(size), language)
-            recordTransition(sentenceStartContext, savedWord)
+        // Context is the immediately preceding word only: that is the key the
+        // engine reads, and recording every longer suffix only filled the
+        // transition cap with entries that could evict the direct pair.
+        // A pair is never learned across a blocked, mixed-script, symbol or
+        // digit token: stripping such a token must not silently re-attribute
+        // this word to an earlier word.
+        val previousWord = immediatePreviousWord(rawContext)
+        if (previousWord != null && !exclusionPolicy.isBlockedWord(previousWord) &&
+            isPlainLearningText(previousWord, language) &&
+            isLearnableSuggestionWord(previousWord, language)
+        ) {
+            recordTransition(contextKey(listOf(previousWord), language), savedWord)
         }
         trimTransitions()
         return true
@@ -107,6 +115,20 @@ internal class LocalSuggestionLearningData(
         recentNextWords.clear()
     }
 
+    /**
+     * The raw token immediately before this word, or null at a sentence
+     * boundary. Surrounding punctuation is not part of the token; a token
+     * containing symbols, digits or another script is returned as-is so the
+     * caller can refuse to learn a pair across it.
+     */
+    private fun immediatePreviousWord(contextBefore: String): String? {
+        val trimmed = contextBefore.trimEnd()
+        if (trimmed.isEmpty() || trimmed.last() in ".!?؟۔\n") return null
+        val token = trimmed.split(Regex("\\s+")).lastOrNull().orEmpty()
+            .trim { it in "\"«»()[]{}<>،؛:؛" }
+        return token.ifEmpty { null }
+    }
+
     private fun recentWordsMutable(): MutableList<String> = recentNextWords.getOrPut(GLOBAL_RECENT_WORDS_CONTEXT) { mutableListOf() }
 
     private fun recordTransition(context: String, word: String) {
@@ -119,6 +141,14 @@ internal class LocalSuggestionLearningData(
     }
 
     private fun trimTransitions() {
+        // Per-context cap: the recent list (what is actually shown) keeps the
+        // latest seven; counts beyond a generous cap only bloat storage.
+        nextWords.values.forEach { followers ->
+            while (followers.size > MAX_FOLLOWERS_PER_CONTEXT) {
+                val weakest = followers.minByOrNull { it.value }?.key ?: break
+                followers.remove(weakest)
+            }
+        }
         fun total(): Int = nextWords.values.sumOf { it.size }
         while (total() > maxTransitions) {
             data class Weakest(val context: String, val word: String, val count: Int)
@@ -143,6 +173,7 @@ internal class LocalSuggestionLearningData(
         const val DEFAULT_MAX_TRANSITIONS = 10_000
         const val DEFAULT_MAX_CONTEXT_WORDS = 8
         const val DEFAULT_RECENT_LIMIT = 7
+        const val MAX_FOLLOWERS_PER_CONTEXT = 50
     }
 }
 
