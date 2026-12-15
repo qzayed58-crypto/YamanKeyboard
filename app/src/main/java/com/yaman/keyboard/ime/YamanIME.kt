@@ -446,7 +446,8 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 suggestionEngineGeneration to prefs.enabledKeyboardLanguages.toSet()
             }
             // Opening/main language (lang is set from prefs.defaultLanguage at
-            // creation): its suggestions load first, everything else after.
+            // creation): its suggestions load first, then each other enabled
+            // language immediately after, one after another.
             val primaryLanguage = lang
             var optionalSuggestionSource = suggestionEngine
             if (suggestionEngine == null) {
@@ -471,7 +472,13 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             }
 
             try {
-                val corpus = ArabicDialectSuggestions.load(this).also { it.prepareForKeyboard() }
+                // Immediately after the opening language: dialect phrases only
+                // when Arabic is enabled/opening; disabled languages never load.
+                val corpus = if (primaryLanguage == Lang.AR || Lang.AR.id in enabledLanguageIds) {
+                    ArabicDialectSuggestions.load(this).also { it.prepareForKeyboard() }
+                } else {
+                    ArabicDialectSuggestions.empty()
+                }
                 val engine = SuggestionEngine.load(this, corpus, enabledLanguageIds, optionalSuggestionSource, primaryLanguage)
                 mainHandler.post {
                     if (imeDestroyed || !isSuggestionEngineLoadCurrent(loadGeneration, enabledLanguageIds)) return@post
