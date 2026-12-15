@@ -287,31 +287,40 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private val learnedWords: LinkedHashMap<String, Int> get() = learnedWordsByLanguage.getValue(lang)
     private val learnedNextWords: LinkedHashMap<String, LinkedHashMap<String, Int>> get() = learnedNextWordsByLanguage.getValue(lang)
     private val learnedRecentNextWords: LinkedHashMap<String, MutableList<String>> get() = learnedRecentNextWordsByLanguage.getValue(lang)
-    @Volatile private var arabicDialectSuggestions = ArabicDialectSuggestions.empty()
-    @Volatile private var suggestionEngine: SuggestionEngine? = null
-    @Volatile private var optionalSuggestionEngine: SuggestionEngine? = null
+    // Load-once residency: the engine lives process-wide in
+    // SuggestionEngineResidency.shared, never in this service instance.
+    // Hiding/showing, ending an input session, switching or disabling a
+    // language, changing settings, or the service being recreated must
+    // never unload or reload suggestions that already appeared. This
+    // instance only borrows the resident engine; installs merge into it.
+    private val suggestionResidency = SuggestionEngineResidency.shared
+    private var arabicDialectSuggestions: ArabicDialectSuggestions
+        get() = suggestionResidency.dialectSuggestions
+        set(value) { suggestionResidency.installDialect(value) }
+    private var suggestionEngine: SuggestionEngine?
+        get() = suggestionResidency.engine
+        set(value) { if (value != null) suggestionResidency.install(value) }
+    private var optionalSuggestionEngine: SuggestionEngine?
+        get() = suggestionResidency.engine
+        set(value) { if (value != null) suggestionResidency.install(value) }
     private val progressiveOptionalSuggestionCandidates = ProgressiveSuggestionCandidates()
-    @Volatile private var dialectCorpusReady = false
-    private val suggestionEngineLoadExecutor = Executors.newSingleThreadExecutor { runnable ->
-        Thread(runnable, "yaman-suggestion-engine-load").apply {
-            isDaemon = true
-            priority = Thread.NORM_PRIORITY
-        }
-    }
-    // Newly enabled languages load here immediately, never queued behind a
-    // full-engine load and never on the main thread, so keyboard appearance
-    // and typing are never delayed by suggestion loading.
-    private val priorityLanguageLoadExecutor = Executors.newSingleThreadExecutor { runnable ->
-        Thread(runnable, "yaman-priority-language-load").apply {
-            isDaemon = true
-            priority = Thread.NORM_PRIORITY
-        }
-    }
-    // Coalesces redundant load requests instead of invalidating the load
-    // already running; see SuggestionEngineLoadGate for the failure mode.
-    private val suggestionEngineLoadGate = SuggestionEngineLoadGate()
-    private var suggestionEngineLoadFailures = 0
-    @Volatile private var lastSuggestionEngineLoadAttemptMs = 0L
+    private var dialectCorpusReady: Boolean
+        get() = suggestionResidency.dialectReady
+        set(value) { /* residency flips this only when a real corpus installs */ }
+    // Process-wide executors/gate (in the residency): a recreated service
+    // coalesces into the load already running, and onDestroy never shuts
+    // these down. Newly enabled languages load on the priority executor
+    // immediately, never queued behind a full load and never on the main
+    // thread, so keyboard appearance is never delayed.
+    private val suggestionEngineLoadExecutor get() = suggestionResidency.loadExecutor
+    private val priorityLanguageLoadExecutor get() = suggestionResidency.priorityLanguageLoadExecutor
+    private val suggestionEngineLoadGate get() = suggestionResidency.loadGate
+    private var suggestionEngineLoadFailures: Int
+        get() = suggestionResidency.loadFailures
+        set(value) { suggestionResidency.loadFailures = value }
+    private var lastSuggestionEngineLoadAttemptMs: Long
+        get() = suggestionResidency.lastLoadAttemptMs
+        set(value) { suggestionResidency.lastLoadAttemptMs = value }
     private var skipNextCompletedWordAfterShortcut = false
     private val prefs get() = KeyboardPreferences.read(this)
     private val uiLanguage get() = AppLanguageResolver.resolve(
@@ -434,7 +443,40 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     }
 
     private fun loadSuggestionEngineInBackground(priorityLanguageIds: List<String> = emptyList()) {
-        if (imeDestroyed) return
+        // No imeDestroyed early-return: residency is process-wide, so even
+        // if this service instance is being recreated, completing the one
+        // load still serves the next instance. UI refreshes stay guarded.
+        val enabledLanguageIds = prefs.enabledKeyboardLanguages.toSet()
+        // Load-once: everything enabled is already resident and complete.
+        // Showing the keyboard, a new input session, a recreated service,
+        // or a settings change must never reload it again.
+        if (suggestionResidency.isFullyResident(enabledLanguageIds)) return
+        // Resident engine exists but something is incomplete (warmup only,
+        // or a language enabled later): load ONLY the missing difference,
+        // additively. Already-resident languages are never rebuilt.
+        val resident = suggestionEngine
+        if (resident != null) {
+            // A full first load is already running and will complete every
+            // enabled language; a redundant show/session request coalesces
+            // into it instead of starting duplicate additive loads. A newly
+            // enabled language (priority) still loads immediately below.
+            if (priorityLanguageIds.isEmpty() && suggestionEngineLoadGate.isInProgress()) return
+            val missing = suggestionResidency.incompleteLanguageIds(enabledLanguageIds)
+                .filter { it !in priorityLanguageIds }
+            val toLoad = (priorityLanguageIds + missing).distinct()
+                .filter { id ->
+                    !suggestionResidency.isComplete(id) ||
+                        !resident.hasLanguageSuggestions(Lang.fromId(id)) ||
+                        (id == Lang.AR.id && !dialectCorpusReady)
+                }
+            if (toLoad.isEmpty()) return
+            runCatching {
+                priorityLanguageLoadExecutor.execute { installPriorityLanguages(toLoad) }
+            }.onFailure { failure ->
+                android.util.Log.w("YamanIME", "Could not start priority language load", failure)
+            }
+            return
+        }
         // Fast path: a language was just enabled and an engine is already
         // running. Load ONLY that language right now on its own background
         // thread and install it; do not queue behind, or trigger, a full
@@ -474,7 +516,9 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private fun ensureSuggestionEngineLoading() {
         if (imeDestroyed) return
         val engine = suggestionEngine
-        if (engine != null && engine.hasLanguageSuggestions(lang)) return
+        if (engine != null && engine.hasLanguageSuggestions(lang) &&
+            suggestionResidency.isComplete(lang.id)
+        ) return
         if (suggestionEngineLoadGate.isInProgress()) return
         val now = SystemClock.uptimeMillis()
         if (now - lastSuggestionEngineLoadAttemptMs < SUGGESTION_ENGINE_LOAD_RETRY_THROTTLE_MS) return
@@ -489,19 +533,15 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         do {
             loadAgain = try {
                 runSuggestionEngineLoadPass()
-                !imeDestroyed && suggestionEngineLoadGate.finishPass()
+                suggestionEngineLoadGate.finishPass()
             } catch (failure: Exception) {
                 // Never wedge the gate shut: a pass that throws outside its
                 // inner handling must not block every later load request.
                 android.util.Log.e("YamanIME", "Suggestion engine load pass failed", failure)
                 suggestionEngineLoadGate.abort()
-                if (!imeDestroyed) {
-                    mainHandler.post {
-                        if (!imeDestroyed) {
-                            refresh()
-                            scheduleSuggestionEngineLoadRetry()
-                        }
-                    }
+                mainHandler.post {
+                    if (!imeDestroyed) refresh()
+                    scheduleSuggestionEngineLoadRetry()
                 }
                 false
             }
@@ -519,23 +559,21 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         var optionalSuggestionSource = suggestionEngine
         if (suggestionEngine == null) {
             val warmup = try {
-                SuggestionEngine.loadInitialWarmup(this, enabledLanguageIds, primaryLanguage)
+                SuggestionEngine.loadInitialWarmup(applicationContext, enabledLanguageIds, primaryLanguage)
             } catch (failure: Exception) {
                 android.util.Log.w("YamanIME", "Could not prepare the initial suggestion warm-up", failure)
                 null
             }
             if (warmup != null) {
                 optionalSuggestionSource = warmup
+                // Install into residency immediately, even if this service
+                // instance was destroyed meanwhile: the next instance in
+                // this process must find it already loaded.
+                suggestionResidency.install(warmup)
                 mainHandler.post {
                     if (imeDestroyed) return@post
-                    // Always install a finished warmup; discarding it for
-                    // being "stale" is what left suggestions empty.
-                    if (suggestionEngine == null) {
-                        optionalSuggestionEngine = warmup
-                        suggestionEngine = warmup
-                        resetOptionalSuggestionState()
-                        refresh()
-                    }
+                    resetOptionalSuggestionState()
+                    refresh()
                 }
             }
         }
@@ -549,23 +587,24 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             // Immediately after the opening language: dialect phrases only
             // when Arabic is enabled/opening; disabled languages never load.
             val corpus = if (primaryLanguage == Lang.AR || Lang.AR.id in enabledLanguageIds) {
-                ArabicDialectSuggestions.load(this).also { it.prepareForKeyboard() }
+                ArabicDialectSuggestions.load(applicationContext).also { it.prepareForKeyboard() }
             } else {
                 ArabicDialectSuggestions.empty()
             }
-            val engine = SuggestionEngine.load(this, corpus, enabledLanguageIds, optionalSuggestionSource, primaryLanguage)
+            val engine = SuggestionEngine.load(applicationContext, corpus, enabledLanguageIds, optionalSuggestionSource, primaryLanguage)
+            // Merge into residency as complete for the enabled set; the
+            // resident engine object itself is never replaced or cleared,
+            // and this happens even if this service instance was destroyed.
+            suggestionResidency.installDialect(corpus)
+            suggestionResidency.install(engine, completeLanguageIds = enabledLanguageIds)
+            suggestionEngineLoadFailures = 0
             mainHandler.post {
                 if (imeDestroyed) return@post
                 synchronized(YamanSync.identityLock) {
-                    arabicDialectSuggestions = corpus
-                    optionalSuggestionEngine = engine
-                    suggestionEngine = engine
-                    dialectCorpusReady = true
                     arabicDialectProfile.clear()
                     favoriteArabicPhrases.clear()
                     loadArabicDialectLearning()
                 }
-                suggestionEngineLoadFailures = 0
                 resetOptionalSuggestionState()
                 refresh()
                 // Enabled set moved on while loading: keep this engine and
@@ -579,8 +618,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         } catch (failure: Exception) {
             android.util.Log.e("YamanIME", "Suggestion engine initialization failed", failure)
             mainHandler.post {
-                if (imeDestroyed) return@post
-                refresh()
+                if (!imeDestroyed) refresh()
                 scheduleSuggestionEngineLoadRetry()
             }
         }
@@ -591,7 +629,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         suggestionEngineLoadFailures += 1
         val delayMs = 750L * suggestionEngineLoadFailures
         mainHandler.postDelayed({
-            if (!imeDestroyed && suggestionEngine == null) loadSuggestionEngineInBackground()
+            if (!suggestionResidency.isFullyResident(prefs.enabledKeyboardLanguages.toSet())) loadSuggestionEngineInBackground()
         }, delayMs)
     }
 
@@ -612,19 +650,20 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 var allInstalled = true
                 for (languageId in priorityLanguageIds) {
                     val language = Lang.fromId(languageId)
-                    if (currentEngine.hasLanguageSuggestions(language)) continue
+                    if (currentEngine.hasLanguageSuggestions(language) &&
+                        suggestionResidency.isComplete(languageId)
+                    ) continue
                     try {
-                        val single = SuggestionEngine.loadSingleLanguage(this, language)
-                        if (!imeDestroyed && languageId in prefs.enabledKeyboardLanguages) {
-                            currentEngine.installLanguageFrom(single, language)
-                            optionalSuggestionEngine
-                                ?.takeIf { it !== currentEngine }
-                                ?.installLanguageFrom(single, language)
-                            mainHandler.post {
-                                if (!imeDestroyed) {
-                                    resetOptionalSuggestionState()
-                                    refresh()
-                                }
+                        val single = SuggestionEngine.loadSingleLanguage(applicationContext, language)
+                        // Merge into residency unconditionally: even if the
+                        // language was disabled again or this service was
+                        // destroyed mid-load, it stays resident for instant
+                        // re-enable; it is simply not served while disabled.
+                        suggestionResidency.install(single, completeLanguageIds = setOf(languageId))
+                        mainHandler.post {
+                            if (!imeDestroyed) {
+                                resetOptionalSuggestionState()
+                                refresh()
                             }
                         }
                     } catch (failure: Exception) {
@@ -636,12 +675,12 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                     Lang.AR.id in prefs.enabledKeyboardLanguages
                 ) {
                     runCatching {
-                        val corpus = ArabicDialectSuggestions.load(this).also { it.prepareForKeyboard() }
+                        val corpus = ArabicDialectSuggestions.load(applicationContext)
+                            .also { it.prepareForKeyboard() }
+                        suggestionResidency.installDialect(corpus)
                         mainHandler.post {
                             if (imeDestroyed) return@post
                             synchronized(YamanSync.identityLock) {
-                                arabicDialectSuggestions = corpus
-                                dialectCorpusReady = true
                                 arabicDialectProfile.clear()
                                 favoriteArabicPhrases.clear()
                                 loadArabicDialectLearning()
@@ -1013,8 +1052,9 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         translationKeyManagerGeneration++
         cancelTranslation()
         translationKeyLookupExecutor.shutdownNow()
-        suggestionEngineLoadExecutor.shutdownNow()
-        priorityLanguageLoadExecutor.shutdownNow()
+        // Deliberately NOT shutting down the suggestion load executors:
+        // they are process-wide (residency) and the resident engine must
+        // survive service recreation without ever reloading.
         cancelChineseSuggestionRequest(clearResult = true)
         chineseSuggestionExecutor.shutdownNow()
         clearOfflineTranslationNotice()
@@ -2920,8 +2960,11 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         }
         val loadedEngine = optionalSuggestionEngine ?: suggestionEngine
         val addedLanguageIds = desired.filter { it !in current.enabledKeyboardLanguages }
+        // A language that was loaded before stays resident even while
+        // disabled, so re-enabling it needs no load at all.
         val needsBackgroundLoad = addedLanguageIds.any { languageId ->
-            loadedEngine?.hasLanguageSuggestions(Lang.fromId(languageId)) != true
+            loadedEngine?.hasLanguageSuggestions(Lang.fromId(languageId)) != true ||
+                !suggestionResidency.isComplete(languageId)
         } || (Lang.AR.id in addedLanguageIds && !dialectCorpusReady)
         commitEnabledKeyboardLanguages(
             desired,
