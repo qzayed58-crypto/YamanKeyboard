@@ -37,6 +37,12 @@ class SuggestionEngine private constructor(
 ) {
     // Build static indexes once, while the IME loads this engine on its background executor.
     @Volatile private var englishNextWordsByContext = indexDirectContextCandidates(englishNextWords, Lang.EN)
+    // Default continuations for a first-time user: sentence starters plus the
+    // most frequent followers in the bundled next-words data. Personal
+    // learned followers are added before these, so defaults are displaced
+    // gradually, slot by slot, as the user's own context is learned.
+    @Volatile private var englishDefaultContinuations =
+        defaultContinuations(englishNextWordsByContext, Lang.EN)
     @Volatile private var englishWordsByPrefix = indexWordsByPrefix(englishWords, Lang.EN)
 
     // All bundled Arabic suggestions live in ONE pool and ONE next-words map; there are
@@ -66,6 +72,8 @@ class SuggestionEngine private constructor(
             Lang.AR,
         ),
     )
+    @Volatile private var arabicDefaultContinuations =
+        defaultContinuations(arabicNextWordsByContext, Lang.AR)
     @Volatile private var arabicWordsByPrefix = indexWordsByPrefix(arabicPoolWords, Lang.AR)
     @Volatile private var turkishWordsByPrefix = indexWordsByPrefix(
         turkishWords,
@@ -205,11 +213,13 @@ class SuggestionEngine private constructor(
                 arabicWords = source.arabicWords
                 arabicPoolWords = source.arabicPoolWords
                 arabicNextWordsByContext = source.arabicNextWordsByContext
+                arabicDefaultContinuations = source.arabicDefaultContinuations
                 arabicWordsByPrefix = source.arabicWordsByPrefix
             }
             Lang.EN -> {
                 englishWords = source.englishWords
                 englishNextWordsByContext = source.englishNextWordsByContext
+                englishDefaultContinuations = source.englishDefaultContinuations
                 englishWordsByPrefix = source.englishWordsByPrefix
             }
             else -> installOptionalLanguageSuggestionsFrom(source, setOf(language.id))
@@ -411,6 +421,21 @@ class SuggestionEngine private constructor(
             addAll(staticNextByContext["^"].orEmpty())
         }
 
+        // Default continuations: after any completed word a first-time user
+        // still gets sensible suggestions, even when the bundled data has no
+        // entry for that previous word. Personal followers above already took
+        // the top recency slots, so each learned follower pushes one default
+        // out. Blocked words are filtered inside add().
+        if (prefixKey.isEmpty() && previousContextKey != null && ordered.size < limit) {
+            addAll(
+                when (language) {
+                    Lang.AR -> arabicDefaultContinuations
+                    Lang.EN -> englishDefaultContinuations
+                    else -> emptyList()
+                },
+            )
+        }
+
         // Personal completions are a prefix tier, never a global filler after a completed word.
         if (enabled && prefixKey.isNotEmpty() && ordered.size < limit) {
             addAll(personalRecent, personal = true)
@@ -500,6 +525,7 @@ class SuggestionEngine private constructor(
             var englishWords = englishFallback
             var englishNextWords: Map<String, List<String>> = emptyMap()
             var arabicWords = arabicFallback
+            var arabicNextWords: Map<String, List<String>> = emptyMap()
             var turkishIndex: MappedWordPrefixIndex? = null
             var indonesianIndex: MappedWordPrefixIndex? = null
             var chinesePinyinReader: ChinesePinyinBinaryReader? = null
@@ -508,9 +534,15 @@ class SuggestionEngine private constructor(
             var frenchDictionary: RomanceSuggestionDictionary? = null
             var spanishDictionary: RomanceSuggestionDictionary? = null
             when (primaryLanguage) {
-                Lang.AR -> arabicWords = readArabicPoolWords(context) ?: readWords(
-                    context, "suggestion_words_ar.txt", arabicFallback,
-                ).filter { isSuggestionLanguageText(it, Lang.AR) }
+                Lang.AR -> {
+                    arabicWords = readArabicPoolWords(context) ?: readWords(
+                        context, "suggestion_words_ar.txt", arabicFallback,
+                    ).filter { isSuggestionLanguageText(it, Lang.AR) }
+                    // The small static next-words file loads with warmup so a
+                    // first-time user has default continuations immediately;
+                    // the large corpus map joins in the full load.
+                    arabicNextWords = readNextWords(context, "next_words_ar.json")
+                }
                 Lang.EN -> {
                     englishWords = readWords(context, "suggestion_words.txt", englishFallback)
                     englishNextWords = readNextWords(context, "next_words.json")
@@ -529,7 +561,7 @@ class SuggestionEngine private constructor(
                 englishWords = englishWords,
                 englishNextWords = englishNextWords,
                 arabicWords = arabicWords,
-                arabicNextWords = emptyMap(),
+                arabicNextWords = arabicNextWords,
                 turkishMappedIndex = turkishIndex,
                 indonesianMappedIndex = indonesianIndex,
                 mappedChinesePinyinReader = chinesePinyinReader,
@@ -830,6 +862,34 @@ class SuggestionEngine private constructor(
             }
             return merged
         }
+
+        /**
+         * Sentence starters first, then followers ranked by how often they
+         * follow any word in the bundled data: the automatic suggestions a
+         * new user sees after every word until personal context replaces them.
+         */
+        private fun defaultContinuations(
+            nextByContext: Map<String, List<String>>,
+            language: Lang,
+        ): List<String> {
+            val frequency = linkedMapOf<String, Int>()
+            val display = linkedMapOf<String, String>()
+            nextByContext.forEach { (context, candidates) ->
+                candidates.forEach { candidate ->
+                    val identity = suggestionIdentityKey(candidate, language)
+                    if (identity.isBlank()) return@forEach
+                    display.putIfAbsent(identity, candidate)
+                    // Sentence starters count double: they continue anywhere.
+                    frequency[identity] = (frequency[identity] ?: 0) + if (context == "^") 2 else 1
+                }
+            }
+            return frequency.entries
+                .sortedByDescending { it.value }
+                .take(DEFAULT_CONTINUATION_LIMIT)
+                .mapNotNull { display[it.key] }
+        }
+
+        private const val DEFAULT_CONTINUATION_LIMIT = 48
 
         private fun indexDirectContextCandidates(
             source: Map<String, List<String>>,

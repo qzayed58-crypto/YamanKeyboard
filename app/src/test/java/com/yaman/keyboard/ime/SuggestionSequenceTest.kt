@@ -306,6 +306,64 @@ class SuggestionSequenceTest {
         )
     }
 
+
+    @Test fun freshUserGetsDefaultContinuationsAfterEveryWord() {
+        val engine = SuggestionEngine.defaultForTests(
+            englishWords = emptyList(), englishNextWords = emptyMap(),
+            arabicWords = listOf("كيف", "حالك", "أنت", "اليوم", "بخير", "أنا", "هذا"),
+            arabicNextWords = mapOf(
+                "^" to listOf("أنا", "هذا", "كيف"),
+                "كيف" to listOf("حالك", "أنت"),
+                "أنا" to listOf("بخير", "اليوم"),
+            ),
+        )
+        val learning = LocalSuggestionLearningData(Lang.AR)
+        // Known previous word: its bundled followers first, defaults fill rest.
+        val afterHow = suggest(engine, learning, prefix = "", beforeWord = "كيف ", language = Lang.AR)
+        assertEquals(listOf("حالك", "أنت"), afterHow.take(2))
+        assertTrue("defaults fill remaining slots", afterHow.size > 2)
+        // Unknown previous word: still automatic defaults, never empty.
+        val afterUnknown = suggest(engine, learning, prefix = "", beforeWord = "زقزقة ", language = Lang.AR)
+        assertTrue(afterUnknown.isNotEmpty())
+        assertFalse(afterUnknown.contains("زقزقة"))
+    }
+
+    @Test fun personalFollowersGraduallyDisplaceDefaults() {
+        val engine = SuggestionEngine.defaultForTests(
+            englishWords = emptyList(), englishNextWords = emptyMap(),
+            arabicWords = listOf("كيف", "حالك", "أنت", "فعلت", "اليوم", "بخير", "أنا", "هذا", "ماذا"),
+            arabicNextWords = mapOf(
+                "^" to listOf("أنا", "هذا", "ماذا"),
+                "كيف" to listOf("حالك", "أنت", "فعلت"),
+                "أنا" to listOf("بخير", "اليوم"),
+            ),
+        )
+        val learning = LocalSuggestionLearningData(Lang.AR)
+        val fresh = suggest(engine, learning, prefix = "", beforeWord = "كيف ", language = Lang.AR)
+        assertEquals("حالك", fresh.first())
+
+        // Learning one personal follower puts it first (middle of bottom
+        // three); defaults fill the remaining slots behind it.
+        learning.remember("كيف", "")
+        learning.remember("يومك", "كيف")
+        val onePersonal = suggest(engine, learning, prefix = "", beforeWord = "كيف ", language = Lang.AR)
+        assertEquals("يومك", onePersonal.first())
+        assertEquals(fresh.take(6), onePersonal.drop(1))
+
+        // Each further personal follower pushes one more default out.
+        learning.remember("أخبارك", "كيف")
+        learning.remember("صحتك", "كيف")
+        val threePersonal = suggest(engine, learning, prefix = "", beforeWord = "كيف ", language = Lang.AR)
+        assertEquals(listOf("صحتك", "أخبارك", "يومك"), threePersonal.take(3))
+        assertEquals(fresh.take(4), threePersonal.drop(3))
+
+        // Using a default makes it personal and recency-ordered.
+        learning.remember("حالك", "كيف")
+        val defaultUsed = suggest(engine, learning, prefix = "", beforeWord = "كيف ", language = Lang.AR)
+        assertEquals("حالك", defaultUsed.first())
+        assertEquals(1, defaultUsed.count { it == "حالك" })
+    }
+
     private fun suggest(
         engine: SuggestionEngine,
         learning: LocalSuggestionLearningData,
