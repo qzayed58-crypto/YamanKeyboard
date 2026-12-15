@@ -143,6 +143,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     }
     private var inputViewRefreshGeneration = 0L
     private var editorShowRetryGeneration = 0L
+    private val editorShowGuard = EditorShowGuard()
     private var pendingFirstShowRefresh: Runnable? = null
     private var pendingSecondaryStartupWork: Runnable? = null
     private var deferredStartupWorkStarted = false
@@ -622,27 +623,41 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
 
     override fun onViewClicked(focusChanged: Boolean) {
         super.onViewClicked(focusChanged)
-        requestShowForEditorTap()
+        // The only genuine user-tap signal; it overrides a previous hide.
+        requestShowForEditorTap(genuineUserTap = true)
     }
 
     override fun onUpdateEditorToolType(toolType: Int) {
         super.onUpdateEditorToolType(toolType)
-        requestShowForEditorTap()
+        // Not a tap: some hosts fire this while the window hides, and treating
+        // it as a tap re-shows the keyboard the user just dismissed.
+        requestShowForEditorTap(genuineUserTap = false)
     }
 
     override fun onStartInput(info: EditorInfo, restarting: Boolean) {
         super.onStartInput(info, restarting)
         focusedTextEditorActive = ImeKeyboardShowPolicy.isTextEntryInputType(info.inputType)
-        if (focusedTextEditorActive) requestShowForEditorTap(info) else editorShowRetryGeneration++
+        if (!focusedTextEditorActive) {
+            editorShowRetryGeneration++
+        } else if (!restarting) {
+            requestShowForEditorTap(info, genuineUserTap = false)
+        }
+        // restarting=true means the host restarted input on the same editor
+        // (common when the window hides/shows and insets change); it is not a
+        // user tap and must never re-request show by itself.
     }
 
     override fun onFinishInput() {
         focusedTextEditorActive = false
         editorShowRetryGeneration++
+        editorShowGuard.onFinishInput()
         super.onFinishInput()
     }
 
-    private fun requestShowForEditorTap(editorInfo: EditorInfo? = currentInputEditorInfo) {
+    private fun requestShowForEditorTap(
+        editorInfo: EditorInfo? = currentInputEditorInfo,
+        genuineUserTap: Boolean,
+    ) {
         val generation = ++editorShowRetryGeneration
         val activeEditorInfo = editorInfo ?: currentInputEditorInfo ?: return
         if (imeDestroyed || !focusedTextEditorActive ||
@@ -650,6 +665,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         ) return
         if (isInputViewShown) return
         val editorIdentity = editorShowRequestIdentity(activeEditorInfo)
+        if (!editorShowGuard.shouldRequestShow(editorIdentity, genuineUserTap)) return
         requestShowImeWindow()
         ImeKeyboardShowPolicy.retryDelaysMs.forEach { delayMillis ->
             mainHandler.postDelayed({
@@ -657,7 +673,8 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 if (imeDestroyed || generation != editorShowRetryGeneration || !focusedTextEditorActive ||
                     currentEditor == null || isInputViewShown ||
                     !ImeKeyboardShowPolicy.isTextEntryInputType(currentEditor.inputType) ||
-                    editorIdentity != editorShowRequestIdentity(currentEditor)
+                    editorIdentity != editorShowRequestIdentity(currentEditor) ||
+                    editorShowGuard.isSuppressed(editorIdentity)
                 ) return@postDelayed
                 requestShowImeWindow()
             }, delayMillis)
@@ -889,9 +906,20 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
 
     override fun onWindowShown() {
         super.onWindowShown()
+        editorShowGuard.onWindowShown()
         if (GoogleSearchSession.active && googleSearchHostIdentity == activeEditorIdentity) {
             refresh()
         }
+    }
+
+    override fun onWindowHidden() {
+        // Respect the hide: until a genuine tap or a different editor, host
+        // restart/tool-type callbacks must not re-show the keyboard.
+        editorShowRetryGeneration++
+        editorShowGuard.onWindowHidden(
+            currentInputEditorInfo?.let { editorShowRequestIdentity(it) } ?: activeEditorIdentity,
+        )
+        super.onWindowHidden()
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
@@ -2798,7 +2826,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         }
         if (shouldRefresh) refresh()
         if (restoreImeAfterClipboardSearchPaste) {
-            root?.postOnAnimation { requestShowForEditorTap() }
+            root?.postOnAnimation { requestShowForEditorTap(genuineUserTap = true) }
         }
         if (showOfflineNotice) showOfflineTranslationNotice()
     }
