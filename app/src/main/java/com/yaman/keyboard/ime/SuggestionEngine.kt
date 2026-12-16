@@ -34,6 +34,7 @@ class SuggestionEngine private constructor(
     @Volatile private var turkishMappedIndex: MappedWordPrefixIndex? = null,
     @Volatile private var indonesianMappedIndex: MappedWordPrefixIndex? = null,
     @Volatile private var koreanMappedIndex: MappedWordPrefixIndex? = null,
+    arabicWawOverrides: ArabicWawOverrides = ArabicWawOverrides.empty(),
 ) {
     // Build static indexes once, while the IME loads this engine on its background executor.
     @Volatile private var englishNextWordsByContext = indexDirectContextCandidates(englishNextWords, Lang.EN)
@@ -75,6 +76,17 @@ class SuggestionEngine private constructor(
     @Volatile private var arabicDefaultContinuations =
         defaultContinuations(arabicNextWordsByContext, Lang.AR)
     @Volatile private var arabicWordsByPrefix = indexWordsByPrefix(arabicPoolWords, Lang.AR)
+
+    // و-function classification, sorted once at load (background), never per keystroke:
+    // a و-initial pool word is original-و when its remainder is not a standalone pool
+    // word, plus the user-decided overrides asset (waw_original_overrides.txt).
+    // Clitic forms (و + standalone word) stay stored during the trial; the function
+    // generates و+word for the WHOLE pool, since و can precede any word.
+    @Volatile private var arabicWawOverridesState = arabicWawOverrides
+    @Volatile private var arabicPoolIdentities: Set<String> =
+        arabicPoolWords.mapTo(hashSetOf()) { suggestionIdentityKey(it, Lang.AR) }
+    @Volatile private var arabicOriginalWawWords: List<String> =
+        arabicPoolWords.filter { isOriginalWawWord(it, arabicPoolIdentities, arabicWawOverridesState) }
     @Volatile private var turkishWordsByPrefix = indexWordsByPrefix(
         turkishWords,
         Lang.TR,
@@ -215,6 +227,9 @@ class SuggestionEngine private constructor(
                 arabicNextWordsByContext = source.arabicNextWordsByContext
                 arabicDefaultContinuations = source.arabicDefaultContinuations
                 arabicWordsByPrefix = source.arabicWordsByPrefix
+                arabicWawOverridesState = source.arabicWawOverridesState
+                arabicPoolIdentities = source.arabicPoolIdentities
+                arabicOriginalWawWords = source.arabicOriginalWawWords
             }
             Lang.EN -> {
                 englishWords = source.englishWords
@@ -340,6 +355,12 @@ class SuggestionEngine private constructor(
             Lang.ES -> spanishWordsByPrefix
         }
 
+        // و-function (Arabic only): a leading و is a conjunction operator, not part of
+        // the suggested word. Suggestions are computed from the remainder over the
+        // whole pool and shown/inserted with و attached, exactly as displayed.
+        val wawPrefix = language == Lang.AR && prefixKey.startsWith("و")
+        val wawRemainder = if (wawPrefix) prefixKey.drop(1) else ""
+
         fun add(
             candidateText: String,
             personal: Boolean = false,
@@ -371,6 +392,33 @@ class SuggestionEngine private constructor(
             }
         }
 
+        // Compose و+base for the و-function. The composed form passes every filter in
+        // add() (blocked on the composed token, suppressed, exact-typed), and a
+        // suppressed/deleted base never reappears wearing و.
+        fun addWawComposed(base: String, personal: Boolean = false): Boolean {
+            val trimmed = base.trim()
+            if (trimmed.isEmpty()) return false
+            if (suggestionIdentityKey(trimmed, Lang.AR) in suppressed) return false
+            return add("و" + trimmed, personal = personal)
+        }
+
+        // Context candidates under a و prefix: a saved و-token is suggested as-is;
+        // a saved base word is suggested with و attached. In its own context this
+        // tier is mandatory-first (added before every other tier below).
+        fun addWawContextAll(candidates: Iterable<String>, personal: Boolean) {
+            for (candidate in candidates) {
+                if (ordered.size >= limit) return
+                val trimmed = candidate.trim()
+                if (trimmed.isEmpty()) continue
+                val identity = suggestionIdentityKey(trimmed, Lang.AR)
+                when {
+                    identity.startsWith("و") -> add(trimmed, personal = personal, directContinuation = true)
+                    wawRemainder.isNotEmpty() && identity.startsWith(wawRemainder) ->
+                        addWawComposed(trimmed, personal = personal)
+                }
+            }
+        }
+
         fun countRankedDirectWords(): List<String> {
             val counts = previousContextKey?.let { learnedNextWords[it] }.orEmpty()
             if (counts.isEmpty()) return emptyList()
@@ -379,13 +427,20 @@ class SuggestionEngine private constructor(
             val bestByIdentity = linkedMapOf<String, RankedWord>()
             counts.entries.forEachIndexed { sourceOrder, (key, count) ->
                 if (!isLearnableSuggestionWord(key, language)) return@forEachIndexed
-                val identity = suggestionIdentityKey(key, language)
-                if (!matchesCurrentPrefix(key) || identity in suppressed || identity == previousContextKey ||
+                // Under a و prefix a saved base word competes as و+base in its context.
+                val displayKey = if (wawPrefix && wawRemainder.isNotEmpty() &&
+                    !suggestionIdentityKey(key, language).startsWith("و") &&
+                    suggestionIdentityKey(key, language).startsWith(wawRemainder)
+                ) "و" + key.trim() else key
+                val identity = suggestionIdentityKey(displayKey, language)
+                if (!matchesCurrentPrefix(displayKey) || identity in suppressed ||
+                    suggestionIdentityKey(key, language) in suppressed ||
+                    identity == previousContextKey ||
                     (language != Lang.JA && identity == prefixKey) || identity in ordered
                 ) return@forEachIndexed
                 val existing = bestByIdentity[identity]
                 if (existing == null || count > existing.count) {
-                    bestByIdentity[identity] = RankedWord(key, count, sourceOrder)
+                    bestByIdentity[identity] = RankedWord(displayKey, count, sourceOrder)
                 }
             }
             val top = PriorityQueue<RankedWord>(limit.coerceAtLeast(1), worstFirst)
@@ -403,11 +458,15 @@ class SuggestionEngine private constructor(
         // Only the immediately preceding word is a contextual key. Phrase/suffix scans are
         // intentionally avoided so later words in a learned sentence cannot jump the queue.
         if (enabled && previousContextKey != null) {
-            addAll(
-                learnedRecentNextWords[previousContextKey].orEmpty(),
-                personal = true,
-                directContinuation = true,
-            )
+            if (wawPrefix) {
+                addWawContextAll(learnedRecentNextWords[previousContextKey].orEmpty(), personal = true)
+            } else {
+                addAll(
+                    learnedRecentNextWords[previousContextKey].orEmpty(),
+                    personal = true,
+                    directContinuation = true,
+                )
+            }
             addAll(countRankedDirectWords(), personal = true, directContinuation = true)
         }
 
@@ -415,7 +474,11 @@ class SuggestionEngine private constructor(
         // pool map above); personal/learned words above are the user's own data, not a
         // bundled category.
         if (previousContextKey != null) {
-            addAll(staticNextByContext[previousContextKey].orEmpty(), directContinuation = true)
+            if (wawPrefix) {
+                addWawContextAll(staticNextByContext[previousContextKey].orEmpty(), personal = false)
+            } else {
+                addAll(staticNextByContext[previousContextKey].orEmpty(), directContinuation = true)
+            }
         } else if (contextWords.isEmpty() && prefixKey.isEmpty()) {
             // At a sentence start with no typed prefix, show only common bundled candidates.
             addAll(staticNextByContext["^"].orEmpty())
@@ -437,7 +500,7 @@ class SuggestionEngine private constructor(
         }
 
         // Personal completions are a prefix tier, never a global filler after a completed word.
-        if (enabled && prefixKey.isNotEmpty() && ordered.size < limit) {
+        if (enabled && prefixKey.isNotEmpty() && !wawPrefix && ordered.size < limit) {
             addAll(personalRecent, personal = true)
             if (ordered.size < limit) addAll(learned.keys.toList().asReversed(), personal = true)
         }
@@ -447,7 +510,51 @@ class SuggestionEngine private constructor(
 
         // Direct continuations and prefix-matched personal words keep their ranks; the
         // dictionary only fills any remaining slots, including after a completed word.
-        if (ordered.size < limit) {
+        if (wawPrefix && ordered.size < limit) {
+            if (wawRemainder.isEmpty()) {
+                // و alone (sentence start or after a word): original-و words only,
+                // most common first. Saved context و-tokens already took their slots.
+                addAll(arabicOriginalWawWords)
+            } else {
+                // و + letter: first و is conjunction. Search the remainder over the
+                // WHOLE pool and attach و. Original-و words never appear here
+                // (وك gives وكتاب, not وكالة); they come through وو, where the
+                // remainder itself starts with و and only original-و bases qualify.
+                // User-decided inner-original bases lead that path (وولي, ووطى).
+                if (wawRemainder.startsWith("و")) {
+                    for (base in arabicWawOverridesState.innerOriginal) {
+                        if (ordered.size >= limit) break
+                        if (suggestionIdentityKey(base, Lang.AR).startsWith(wawRemainder)) {
+                            addWawComposed(base)
+                        }
+                    }
+                }
+                val bases = wordsForPrefix(arabicPoolWords, arabicWordsByPrefix, wawRemainder, Lang.AR)
+                for (base in bases) {
+                    if (ordered.size >= limit) break
+                    if (isCliticWawForm(base, arabicPoolIdentities, arabicWawOverridesState)) continue
+                    addWawComposed(base)
+                }
+                // Learned words outside their context only fill remaining slots;
+                // the closer the typed letters, the fewer pool words outrank them.
+                if (enabled && ordered.size < limit) {
+                    val learnedBases = (personalRecent + learned.keys.toList().asReversed())
+                        .distinctBy { suggestionIdentityKey(it, Lang.AR) }
+                    for (learnedWord in learnedBases) {
+                        if (ordered.size >= limit) break
+                        val trimmed = learnedWord.trim()
+                        val base = if (suggestionIdentityKey(trimmed, Lang.AR).startsWith("و")) {
+                            trimmed.drop(1)
+                        } else trimmed
+                        if (base.isNotEmpty() &&
+                            suggestionIdentityKey(base, Lang.AR).startsWith(wawRemainder)
+                        ) {
+                            addWawComposed(base, personal = true)
+                        }
+                    }
+                }
+            }
+        } else if (ordered.size < limit) {
             val dictionaryLimit = maxOf(64, (limit - ordered.size) * 16)
             val indexedDictionary = when (language) {
                 Lang.TR -> turkishMappedIndex?.candidatesForPrefix(prefixKey)?.take(dictionaryLimit)?.asIterable()
@@ -533,6 +640,7 @@ class SuggestionEngine private constructor(
             var japaneseIndex: JapaneseSuggestionIndex? = null
             var frenchDictionary: RomanceSuggestionDictionary? = null
             var spanishDictionary: RomanceSuggestionDictionary? = null
+            var wawOverrides = ArabicWawOverrides.empty()
             when (primaryLanguage) {
                 Lang.AR -> {
                     arabicWords = readArabicPoolWords(context) ?: readWords(
@@ -542,6 +650,7 @@ class SuggestionEngine private constructor(
                     // first-time user has default continuations immediately;
                     // the large corpus map joins in the full load.
                     arabicNextWords = readNextWords(context, "next_words_ar.json")
+                    wawOverrides = readArabicWawOverrides(context)
                 }
                 Lang.EN -> {
                     englishWords = readWords(context, "suggestion_words.txt", englishFallback)
@@ -570,6 +679,7 @@ class SuggestionEngine private constructor(
                 frenchDictionary = frenchDictionary,
                 spanishDictionary = spanishDictionary,
                 chinesePinyinPackDataAvailable = chinesePinyinReader != null,
+                arabicWawOverrides = wawOverrides,
             )
         }
 
@@ -607,6 +717,7 @@ class SuggestionEngine private constructor(
                                 }
                             },
                         ),
+                        arabicWawOverrides = readArabicWawOverrides(context),
                     )
                 }
                 Lang.EN -> SuggestionEngine(
@@ -660,6 +771,7 @@ class SuggestionEngine private constructor(
             var japaneseIndex: JapaneseSuggestionIndex? = null
             var frenchDictionary: RomanceSuggestionDictionary? = null
             var spanishDictionary: RomanceSuggestionDictionary? = null
+            var wawOverrides = ArabicWawOverrides.empty()
             for (language in loadOrder) {
                 when (language) {
                     Lang.AR -> {
@@ -671,6 +783,7 @@ class SuggestionEngine private constructor(
                                 .filter { isLearnableSuggestionWord(it, Lang.AR) }.distinct()
                         arabicNext = readNextWords(context, "next_words_ar.json")
                         corpusNext = readNextWords(context, "next_words_ar_corpus.json")
+                        wawOverrides = readArabicWawOverrides(context)
                     }
                     Lang.EN -> {
                         englishWords = warmupEnglish ?: readWords(context, "suggestion_words.txt", englishFallback)
@@ -728,6 +841,7 @@ class SuggestionEngine private constructor(
                 turkishMappedIndex = turkishIndex,
                 indonesianMappedIndex = indonesianIndex,
                 koreanMappedIndex = koreanIndex,
+                arabicWawOverrides = wawOverrides,
             )
             if (optionalSuggestionSource != null && reusableOptionalIds.isNotEmpty()) {
                 engine.installOptionalLanguageSuggestionsFrom(optionalSuggestionSource, reusableOptionalIds)
@@ -740,6 +854,25 @@ class SuggestionEngine private constructor(
             readWords(context, "suggestion_words_ar_pool.txt", emptyList())
                 .filter { isSuggestionLanguageText(it, Lang.AR) }
                 .takeIf { it.isNotEmpty() }
+
+        /** User-decided و classification overrides; empty when the asset is absent. */
+        private fun readArabicWawOverrides(context: Context): ArabicWawOverrides = runCatching {
+            val original = linkedSetOf<String>()
+            val both = linkedSetOf<String>()
+            val innerOriginal = mutableListOf<String>()
+            context.assets.open("waw_original_overrides.txt").bufferedReader().useLines { lines ->
+                lines.forEach { line ->
+                    val parts = line.trim().split("\t")
+                    if (parts.size != 2 || parts[0].startsWith("#")) return@forEach
+                    when (parts[1].trim()) {
+                        "original" -> original += suggestionIdentityKey(parts[0].trim(), Lang.AR)
+                        "both" -> both += suggestionIdentityKey(parts[0].trim(), Lang.AR)
+                        "inner-original" -> innerOriginal += parts[0].trim()
+                    }
+                }
+            }
+            ArabicWawOverrides(original, both, innerOriginal)
+        }.getOrDefault(ArabicWawOverrides.empty())
 
         private fun readWords(context: Context, asset: String, fallback: List<String>): List<String> = runCatching {
             context.assets.open(asset).bufferedReader().useLines { lines ->
@@ -809,6 +942,7 @@ class SuggestionEngine private constructor(
             turkishMappedIndex: MappedWordPrefixIndex? = null,
             indonesianMappedIndex: MappedWordPrefixIndex? = null,
             koreanMappedIndex: MappedWordPrefixIndex? = null,
+            arabicWawOverrides: ArabicWawOverrides = ArabicWawOverrides.empty(),
         ) = SuggestionEngine(
             englishWords,
             englishNextWords,
@@ -832,6 +966,7 @@ class SuggestionEngine private constructor(
             turkishMappedIndex = turkishMappedIndex,
             indonesianMappedIndex = indonesianMappedIndex,
             koreanMappedIndex = koreanMappedIndex,
+            arabicWawOverrides = arabicWawOverrides,
         )
 
         /** One pool from every bundled Arabic word source, earliest occurrence wins. */
@@ -941,6 +1076,47 @@ class SuggestionEngine private constructor(
                 .asIterable()
         }
     }
+}
+
+/**
+ * User-decided و classification (waw_original_overrides.txt, decided 2026-12-16):
+ * [original] identities whose و is original despite a standalone remainder,
+ * [both] identities that are original AND و+base (وزر), and [innerOriginal]
+ * base words whose و is original inside a و+base form (وولي, ووطى, وواثقة, ووحده).
+ * Classification only; suggestions still come from the one Arabic pool.
+ */
+internal data class ArabicWawOverrides(
+    val original: Set<String> = emptySet(),
+    val both: Set<String> = emptySet(),
+    val innerOriginal: List<String> = emptyList(),
+) {
+    companion object {
+        fun empty(): ArabicWawOverrides = ArabicWawOverrides()
+    }
+}
+
+/** True when [word]'s leading و belongs to the word itself, not conjunction. */
+internal fun isOriginalWawWord(
+    word: String,
+    poolIdentities: Set<String>,
+    overrides: ArabicWawOverrides,
+): Boolean {
+    val identity = suggestionIdentityKey(word, Lang.AR)
+    if (!identity.startsWith("و") || identity.length < 2) return false
+    if (identity in overrides.original || identity in overrides.both) return true
+    return identity.drop(1) !in poolIdentities
+}
+
+/** True when [word] is stored as و + a standalone word (a conjunction form). */
+internal fun isCliticWawForm(
+    word: String,
+    poolIdentities: Set<String>,
+    overrides: ArabicWawOverrides,
+): Boolean {
+    val identity = suggestionIdentityKey(word, Lang.AR)
+    if (!identity.startsWith("و") || identity.length < 2) return false
+    if (identity in overrides.original) return false
+    return identity.drop(1) in poolIdentities
 }
 
 internal fun corpusContext(text: String): List<String> {

@@ -1008,6 +1008,131 @@ class SuggestionEngineTest {
         assertFalse(running.suggest("zeb", "", language = Lang.EN).contains("zebra"))
     }
 
+
+    // و-function: و is a conjunction operator over the whole pool; suggestions are
+    // computed from what follows و and inserted attached exactly as shown.
+    private fun wawEngine() = SuggestionEngine.defaultForTests(
+        englishWords = emptyList(),
+        englishNextWords = emptyMap(),
+        arabicWords = listOf(
+            "وطن", "وكالة", "وين", "والد", "وزير", "وسام", "سام",
+            "كتاب", "كتب", "كان", "وكيل", "المدرسة", "ذهب", "إلى", "في", "على",
+            "زر", "وزر", "كيف", "حالك",
+        ),
+        arabicNextWords = emptyMap(),
+        arabicWawOverrides = ArabicWawOverrides(
+            original = setOf("وسام"),
+            both = setOf("وزر"),
+            innerOriginal = listOf("ولي", "وطى", "واثقة", "وحده"),
+        ),
+    )
+
+    @Test fun wawAloneAtSentenceStartSuggestsOriginalWawWords() {
+        val result = wawEngine().suggest("و", "", language = Lang.AR, maxSuggestions = 7)
+        assertTrue(result.containsAll(listOf("وطن", "وكالة", "وين", "والد")))
+        // وسام is original by user override even though سام is a standalone word.
+        assertTrue(result.contains("وسام"))
+        // Clitic forms are not originals.
+        assertFalse(result.contains("وكتاب"))
+    }
+
+    @Test fun wawPlusLetterSuggestsConjunctionOverWholePoolNotOriginals() {
+        val engine = wawEngine()
+        val kaf = engine.suggest("وك", "", language = Lang.AR, maxSuggestions = 7)
+        assertTrue(kaf.containsAll(listOf("وكتاب", "وكتب", "وكان")))
+        assertFalse(kaf.contains("وكالة"))
+        assertFalse(kaf.contains("وكيل"))
+        // و precedes verbs and prepositions too.
+        assertTrue(engine.suggest("وذه", "", language = Lang.AR).contains("وذهب"))
+        assertTrue(engine.suggest("وإل", "", language = Lang.AR).contains("وإلى"))
+        assertTrue(engine.suggest("وف", "", language = Lang.AR).contains("وفي"))
+        assertTrue(engine.suggest("وعل", "", language = Lang.AR).contains("وعلى"))
+        assertTrue(engine.suggest("وال", "", language = Lang.AR).contains("والمدرسة"))
+    }
+
+    @Test fun doubleWawSuggestsOriginalWawWordsWithConjunctionAttached() {
+        val result = wawEngine().suggest("وو", "", language = Lang.AR, maxSuggestions = 7)
+        assertTrue(result.containsAll(listOf("ووطن", "ووكالة")))
+        // User-decided inner-original bases are generated even when absent from pool.
+        assertTrue(result.contains("وولي"))
+        assertTrue(result.contains("ووطى"))
+        // No clitic base wearing a second و.
+        assertFalse(result.contains("ووكتاب"))
+    }
+
+    @Test fun wazarIsBothOriginalAndConjunction() {
+        val engine = wawEngine()
+        assertTrue(
+            engine.suggest("و", "", language = Lang.AR, maxSuggestions = 7).contains("وزر"),
+        )
+        assertTrue(engine.suggest("وز", "", language = Lang.AR).contains("وزر"))
+    }
+
+    @Test fun learnedWawWordComesAutomaticallyInItsContext() {
+        val engine = wawEngine()
+        val recent = mapOf("حالك" to listOf("واهلك"))
+        // After حالك, واهلك appears complete without typing و, first.
+        val after = engine.suggest(
+            "", "كيف حالك", language = Lang.AR, maxSuggestions = 7,
+            learnedRecentNextWords = recent,
+        )
+        assertEquals("واهلك", after.first())
+        // Typing واه in that context also puts it first.
+        val typed = engine.suggest(
+            "واه", "كيف حالك", language = Lang.AR, maxSuggestions = 7,
+            learnedRecentNextWords = recent,
+        )
+        assertEquals("واهلك", typed.first())
+    }
+
+    @Test fun learnedWordOutsideContextOnlyFillsWawSlots() {
+        val engine = SuggestionEngine.defaultForTests(
+            englishWords = emptyList(),
+            englishNextWords = emptyMap(),
+            arabicWords = listOf(
+                "أهلا", "أهل", "أهلية", "أهم", "أهرب", "أهداف", "أهون", "أهمل",
+            ),
+            arabicNextWords = emptyMap(),
+        )
+        val learned = mapOf("اهلك" to 5)
+        // وا has seven better pool suggestions: learned اهلك does not jump in.
+        val broad = engine.suggest(
+            "وا", "", language = Lang.AR, maxSuggestions = 7, learned = learned,
+        )
+        assertFalse(broad.contains("واهلك"))
+        // واهل approaches it: pool thins out and واهلك fills a slot, attached.
+        val close = engine.suggest(
+            "واهل", "", language = Lang.AR, maxSuggestions = 7, learned = learned,
+        )
+        assertTrue(close.contains("واهلك"))
+    }
+
+    @Test fun blockedComposedWawFormIsFiltered() {
+        ArabicWordExclusionPolicyProvider.setForTests(
+            ArabicWordExclusionPolicy.fromEntries(listOf("وكتاب")),
+        )
+        try {
+            val result = wawEngine().suggest("وك", "", language = Lang.AR, maxSuggestions = 7)
+            assertFalse(result.contains("وكتاب"))
+            assertTrue(result.contains("وكتب"))
+        } finally {
+            ArabicWordExclusionPolicyProvider.setForTests(ArabicWordExclusionPolicy.empty())
+        }
+    }
+
+    @Test fun wawSuggestionPlacementOrderIsUnchanged() {
+        // Ranked list placement (center, right/left, rows above) is untouched:
+        // splitSuggestionRows still takes the first three as the middle row.
+        val ranked = listOf("ووطن", "ووكالة", "ووالد", "ووزير", "وورد", "ووين", "ووسام")
+        val rows = splitSuggestionRows(ranked)
+        assertEquals(ranked.take(3), rows.expanded)
+        assertEquals(ranked.drop(3), rows.compact)
+        assertEquals(
+            listOf("ووكالة", "ووطن", "ووالد"),
+            middleSuggestionChildOrder(rows.expanded, rightToLeft = true),
+        )
+    }
+
     private fun gzipLinesForTest(lines: List<String>): ByteArray {
         val output = java.io.ByteArrayOutputStream()
         java.util.zip.GZIPOutputStream(output).use { gzip ->
