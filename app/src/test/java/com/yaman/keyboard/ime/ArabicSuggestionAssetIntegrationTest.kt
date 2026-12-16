@@ -18,7 +18,8 @@ class ArabicSuggestionAssetIntegrationTest {
 
         assertEquals(18_758, sourceWords.size)
         assertEquals(sourceWords.size, sourceWords.toSet().size)
-        assertEquals(16258, assetWords.size - sourceWords.size)
+        // Base is unchanged; 14 source-tail forms were deleted by the user.
+        assertEquals(16272, assetWords.size - sourceWords.size + 14)
         assertEquals(35016, assetWords.size)
         assertEquals(assetWords.size, assetWords.toSet().size)
         // The source words stay in order in the asset, except exactly these
@@ -93,7 +94,7 @@ class ArabicSuggestionAssetIntegrationTest {
             missingSourceWords,
         )
 
-        val oldWordsByIdentity = assetWords.take(16258)
+        val oldWordsByIdentity = assetWords.take(16272)
             .groupBy { suggestionIdentityKey(it, Lang.AR) }
         val newIdentityKeys = sourceWords.map { suggestionIdentityKey(it, Lang.AR) }
         assertEquals(sourceWords.size, newIdentityKeys.toSet().size)
