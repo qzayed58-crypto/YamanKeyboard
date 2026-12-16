@@ -591,6 +591,26 @@ class SuggestionEngine private constructor(
             }
             addAll(indexedDictionary)
         }
+
+        // Past-verb suffix function (Arabic): ت، تي، تم، وا، نا are generated
+        // from attested past verbs instead of storing every form. Generated
+        // forms ONLY fill slots left empty after context, personal and
+        // dictionary tiers, so they never displace an original suggestion.
+        // Blocked/suppressed/exact-typed filtering happens inside add().
+        if (language == Lang.AR && !wawPrefix && prefixKey.isNotEmpty() && ordered.size < limit) {
+            val stems = linkedSetOf<String>()
+            for (base in wordsForPrefix(arabicPoolWords, arabicWordsByPrefix, prefixKey, Lang.AR)) {
+                if (stems.size >= 20) break
+                pastVerbStem(base, arabicPoolIdentities)?.let { stems += it }
+            }
+            for (stem in stems) {
+                if (ordered.size >= limit) break
+                for (form in pastVerbSuffixForms(stem)) {
+                    if (ordered.size >= limit) break
+                    add(form)
+                }
+            }
+        }
         val sentenceStart = contextWords.isEmpty()
         return ordered.values.take(limit).map { format(SharedSuggestionPolicy.maskText(it), prefix, sentenceStart, language) }
     }
@@ -869,6 +889,7 @@ class SuggestionEngine private constructor(
             val original = linkedSetOf<String>()
             val both = linkedSetOf<String>()
             val innerOriginal = mutableListOf<String>()
+            val clitic = linkedSetOf<String>()
             context.assets.open("waw_original_overrides.txt").bufferedReader().useLines { lines ->
                 lines.forEach { line ->
                     val parts = line.trim().split("\t")
@@ -877,10 +898,11 @@ class SuggestionEngine private constructor(
                         "original" -> original += suggestionIdentityKey(parts[0].trim(), Lang.AR)
                         "both" -> both += suggestionIdentityKey(parts[0].trim(), Lang.AR)
                         "inner-original" -> innerOriginal += parts[0].trim()
+                        "clitic" -> clitic += suggestionIdentityKey(parts[0].trim(), Lang.AR)
                     }
                 }
             }
-            ArabicWawOverrides(original, both, innerOriginal)
+            ArabicWawOverrides(original, both, innerOriginal, clitic)
         }.getOrDefault(ArabicWawOverrides.empty())
 
         private fun readWords(context: Context, asset: String, fallback: List<String>): List<String> = runCatching {
@@ -1089,19 +1111,55 @@ class SuggestionEngine private constructor(
 
 /**
  * User-decided و classification (waw_original_overrides.txt, decided 2026-12-16):
- * [original] identities whose و is original despite a standalone remainder,
- * [both] identities that are original AND و+base (وزر), and [innerOriginal]
- * base words whose و is original inside a و+base form (وولي, ووطى, وواثقة, ووحده).
+ * [original] identities whose و is original (the reviewed certain list plus
+ * وقائي/وئام/وسائط and friends), [both] identities that are original AND
+ * و+base (وزر), [innerOriginal] base words whose و is original inside a
+ * و+base form (وولي, ووطى, وواثقة, ووحده, وواصلوا), and [clitic] identities
+ * the user ruled conjunction-و (وعاونهم, وضحاها, ويعاون...).
  * Classification only; suggestions still come from the one Arabic pool.
  */
 internal data class ArabicWawOverrides(
     val original: Set<String> = emptySet(),
     val both: Set<String> = emptySet(),
     val innerOriginal: List<String> = emptyList(),
+    val clitic: Set<String> = emptySet(),
 ) {
     companion object {
         fun empty(): ArabicWawOverrides = ArabicWawOverrides()
     }
+}
+
+/**
+ * True when [remainder] (a و-word without its و) is itself a meaningful word
+ * or an inflected form of one: standalone, ال+اسم, word+pronoun (ه/ها/هم/ك/
+ * كم/نا/ني/ي and dialect ش, e.g. بركاته, سلامه, بينش), noun suffixes
+ * (ات/ون/ين/ان/ة/ية), past-verb suffixes (وا/تم/تي/ت/نا, e.g. عاونهم via
+ * عاون), or a present-tense form (ي/ت/ن + stem, e.g. يضحكوا). Such a و is
+ * conjunction, never original: وبركاته and وعاونهم must not surface at و alone.
+ */
+internal fun wawRemainderIsMeaningful(remainder: String, poolIdentities: Set<String>): Boolean {
+    if (remainder.length < 2) return remainder in poolIdentities
+    if (remainder in poolIdentities) return true
+    if (remainder.startsWith("ال") && remainder.length > 3) return true
+    val suffixes = listOf(
+        "هما", "كما", "هم", "هن", "ها", "كم", "كن", "نا", "ني",
+        "ات", "ون", "ين", "ان", "ية", "وا", "تم", "تن", "تي",
+        "ه", "ك", "ي", "ش", "ة", "ت",
+    )
+    for (suffix in suffixes) {
+        if (!remainder.endsWith(suffix)) continue
+        val stem = remainder.dropLast(suffix.length)
+        if (stem.length >= 2 && (stem in poolIdentities || stem + "ة" in poolIdentities)) return true
+    }
+    // Present tense: ي/ت/ن + stem (possibly itself suffixed), e.g. يضحك, يضحكوا.
+    if (remainder[0] in "يتن" && remainder.length >= 4) {
+        val stem = remainder.drop(1)
+        if (stem in poolIdentities) return true
+        for (suffix in listOf("وا", "ون", "ين", "ان", "ه", "ها", "هم", "ك", "كم", "نا", "ني", "ش")) {
+            if (stem.endsWith(suffix) && stem.dropLast(suffix.length) in poolIdentities) return true
+        }
+    }
+    return false
 }
 
 /** True when [word]'s leading و belongs to the word itself, not conjunction. */
@@ -1112,11 +1170,12 @@ internal fun isOriginalWawWord(
 ): Boolean {
     val identity = suggestionIdentityKey(word, Lang.AR)
     if (!identity.startsWith("و") || identity.length < 2) return false
+    if (identity in overrides.clitic) return false
     if (identity in overrides.original || identity in overrides.both) return true
-    return identity.drop(1) !in poolIdentities
+    return !wawRemainderIsMeaningful(identity.drop(1), poolIdentities)
 }
 
-/** True when [word] is stored as و + a standalone word (a conjunction form). */
+/** True when [word] is stored as و + a meaningful word (a conjunction form). */
 internal fun isCliticWawForm(
     word: String,
     poolIdentities: Set<String>,
@@ -1125,7 +1184,38 @@ internal fun isCliticWawForm(
     val identity = suggestionIdentityKey(word, Lang.AR)
     if (!identity.startsWith("و") || identity.length < 2) return false
     if (identity in overrides.original) return false
-    return identity.drop(1) in poolIdentities
+    if (identity in overrides.clitic) return true
+    return wawRemainderIsMeaningful(identity.drop(1), poolIdentities)
+}
+
+/**
+ * Past-verb stem for the suffix function, conservatively: [word] must be an
+ * attested suffixed past form (فعلت/فعلتي/فعلتم/فعلوا/فعلنا) whose stem is
+ * itself a pool word, or a bare stem with an attested suffixed form in the
+ * pool. Ambiguous words generate nothing.
+ */
+internal fun pastVerbStem(word: String, poolIdentities: Set<String>): String? {
+    val identity = suggestionIdentityKey(word, Lang.AR)
+    for (suffix in listOf("تي", "تم", "وا", "نا", "ت")) {
+        if (identity.endsWith(suffix) && identity.length > suffix.length + 1) {
+            val stem = identity.dropLast(suffix.length)
+            if (stem in poolIdentities) return word.trim().dropLast(suffix.length)
+        }
+    }
+    // Bare stem: only when a suffixed form is attested (فعل -> فعلت exists).
+    if (identity.length >= 3 && listOf("ت", "وا", "نا").any { identity + it in poolIdentities }) {
+        return word.trim()
+    }
+    return null
+}
+
+/** فعلت، فعلتي، فعلتم، فعلوا (ألف الوقاية)، فعلنا — in the user's order. */
+internal fun pastVerbSuffixForms(stem: String): List<String> {
+    val base = stem.trim()
+    if (base.isEmpty()) return emptyList()
+    // دعا/مشى + وا -> دعوا/مشوا, never دعاوا.
+    val waForm = if (base.endsWith("ا") || base.endsWith("ى")) base.dropLast(1) + "وا" else base + "وا"
+    return listOf(base + "ت", base + "تي", base + "تم", waForm, base + "نا")
 }
 
 internal fun corpusContext(text: String): List<String> {

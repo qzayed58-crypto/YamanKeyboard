@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 ASSET = ROOT / "app/src/main/assets/suggestion_words_ar.txt"
 SOURCE = ROOT / "tools/data/arabic_suggestions_expanded.txt.gz"
 EXPECTED_SOURCE_ENTRIES = 18_758
-EXPECTED_BASE_ENTRIES = 16272
+EXPECTED_BASE_ENTRIES = 16258
 
 
 class ArabicSuggestionAssetTest(unittest.TestCase):
@@ -59,6 +59,10 @@ class ArabicSuggestionAssetTest(unittest.TestCase):
         deletions = {
             "وات", "واعف", "وآكده", "وأنهما", "واس",
             "وبٱليوم", "وج", "ونال", "وول",
+            # Later 2026-12-16 review (see Kotlin integration test).
+            "وذروا", "وضوحا", "واضحا", "وثقت", "وحيدا", "وضعا",
+            "واقعيا", "واقفا", "وانغ", "واتسون", "ويليام",
+            "وبوركينا", "وجوليان", "ورزازات",
         }
         self.assertNotIn("", self.asset_words)
         self.assertTrue(

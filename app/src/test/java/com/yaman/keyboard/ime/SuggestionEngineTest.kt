@@ -1133,6 +1133,89 @@ class SuggestionEngineTest {
         )
     }
 
+
+    @Test fun cliticWawFormsWithPronounRemaindersAreNotOriginal() {
+        // وبركاته/وعاونهم/وسلامه: remainder is word+pronoun, so و is
+        // conjunction and they never appear at و alone. وقائي is original.
+        val engine = SuggestionEngine.defaultForTests(
+            englishWords = emptyList(),
+            englishNextWords = emptyMap(),
+            arabicWords = listOf(
+                "وطن", "وقائي", "بركات", "وبركاته", "عاون", "وعاونهم",
+                "سلام", "وسلامه", "بين", "وبينش", "يضحك", "ويضحكوا",
+                "المؤمنات", "والمؤمنات",
+            ),
+            arabicNextWords = emptyMap(),
+            arabicWawOverrides = ArabicWawOverrides(
+                original = setOf("وقائي"),
+                clitic = setOf("وعاونهم"),
+            ),
+        )
+        val alone = engine.suggest("و", "", language = Lang.AR, maxSuggestions = 7)
+        assertTrue(alone.containsAll(listOf("وطن", "وقائي")))
+        assertFalse(alone.contains("وبركاته"))
+        assertFalse(alone.contains("وعاونهم"))
+        assertFalse(alone.contains("وسلامه"))
+        assertFalse(alone.contains("وبينش"))
+        assertFalse(alone.contains("ويضحكوا"))
+        assertFalse(alone.contains("والمؤمنات"))
+    }
+
+    @Test fun pastVerbSuffixesFillOnlyEmptySlots() {
+        // فع has one stored completion (فعلت); the suffix function fills the
+        // empty slots with فعلتي، فعلتم، فعلوا، فعلنا and displaces nothing.
+        val engine = SuggestionEngine.defaultForTests(
+            englishWords = emptyList(),
+            englishNextWords = emptyMap(),
+            arabicWords = listOf("فعل", "فعلت"),
+            arabicNextWords = emptyMap(),
+        )
+        val result = engine.suggest("فع", "", language = Lang.AR, maxSuggestions = 7)
+        assertEquals(
+            listOf("فعل", "فعلت", "فعلتي", "فعلتم", "فعلوا", "فعلنا"),
+            result,
+        )
+    }
+
+    @Test fun pastVerbSuffixesNeverDisplaceDictionaryCompletions() {
+        val engine = SuggestionEngine.defaultForTests(
+            englishWords = emptyList(),
+            englishNextWords = emptyMap(),
+            arabicWords = listOf(
+                "كتب", "كتبت", "كتاب", "كتبي", "كتبها", "كتبهم", "كتبنا", "كتبوا",
+            ),
+            arabicNextWords = emptyMap(),
+        )
+        val result = engine.suggest("كت", "", language = Lang.AR, maxSuggestions = 7)
+        assertEquals(7, result.size)
+        assertFalse(result.contains("كتبتي"))
+        assertFalse(result.contains("كتبتم"))
+    }
+
+    @Test fun pastVerbSuffixFormsUseWaqfAlifAndDropFinalAlef() {
+        assertEquals(
+            listOf("كتبت", "كتبتي", "كتبتم", "كتبوا", "كتبنا"),
+            pastVerbSuffixForms("كتب"),
+        )
+        assertEquals("دعوا", pastVerbSuffixForms("دعا")[3])
+        assertEquals("مشوا", pastVerbSuffixForms("مشى")[3])
+    }
+
+    @Test fun suppressedPastVerbSuffixFormIsNotRevived() {
+        val engine = SuggestionEngine.defaultForTests(
+            englishWords = emptyList(),
+            englishNextWords = emptyMap(),
+            arabicWords = listOf("فعل", "فعلت"),
+            arabicNextWords = emptyMap(),
+        )
+        val result = engine.suggest(
+            "فع", "", language = Lang.AR, maxSuggestions = 7,
+            suppressedCandidates = setOf("فعلوا"),
+        )
+        assertFalse(result.contains("فعلوا"))
+        assertTrue(result.contains("فعلنا"))
+    }
+
     private fun gzipLinesForTest(lines: List<String>): ByteArray {
         val output = java.io.ByteArrayOutputStream()
         java.util.zip.GZIPOutputStream(output).use { gzip ->

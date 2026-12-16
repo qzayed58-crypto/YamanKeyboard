@@ -18,8 +18,8 @@ class ArabicSuggestionAssetIntegrationTest {
 
         assertEquals(18_758, sourceWords.size)
         assertEquals(sourceWords.size, sourceWords.toSet().size)
-        assertEquals(16272, assetWords.size - sourceWords.size)
-        assertEquals(35030, assetWords.size)
+        assertEquals(16258, assetWords.size - sourceWords.size)
+        assertEquals(35016, assetWords.size)
         assertEquals(assetWords.size, assetWords.toSet().size)
         // The source words stay in order in the asset, except exactly these
         // user-decided spelling corrections (2026-12-16 و review):
@@ -54,6 +54,12 @@ class ArabicSuggestionAssetIntegrationTest {
         val deletions = setOf(
             "وات", "واعف", "وآكده", "وأنهما", "واس",
             "وبٱليوم", "وج", "ونال", "وول",
+            // Later 2026-12-16 review: ألف الإطلاق forms, names the user
+            // does not know, and ورزازات corrected to وزارات (already
+            // present, so it collapsed away).
+            "وذروا", "وضوحا", "واضحا", "وثقت", "وحيدا", "وضعا",
+            "واقعيا", "واقفا", "وانغ", "واتسون", "ويليام",
+            "وبوركينا", "وجوليان", "ورزازات",
         )
         assertTrue("Empty entry must not be in the asset", "" !in assetWords)
         assertTrue(
@@ -81,13 +87,13 @@ class ArabicSuggestionAssetIntegrationTest {
         }
         assertEquals(
             "Source words (with the 8 documented substitutions, minus the " +
-                "9 documented deletions and the empty entry) must appear " +
+                "documented deletions and the empty entry) must appear " +
                 "in the asset in order; missing/reordered: $missingSourceWords",
             emptyList<String>(),
             missingSourceWords,
         )
 
-        val oldWordsByIdentity = assetWords.take(16272)
+        val oldWordsByIdentity = assetWords.take(16258)
             .groupBy { suggestionIdentityKey(it, Lang.AR) }
         val newIdentityKeys = sourceWords.map { suggestionIdentityKey(it, Lang.AR) }
         assertEquals(sourceWords.size, newIdentityKeys.toSet().size)
