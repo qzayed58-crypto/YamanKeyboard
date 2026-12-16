@@ -1426,7 +1426,9 @@ internal fun isArabicNounForAl(
     alNounIdentities: Set<String>,
     poolIdentities: Set<String>,
 ): Boolean {
+    // Final ه is ة in dialect spelling (سلامه = سلامة): pattern-check as ة.
     val identity = suggestionIdentityKey(word, Lang.AR)
+        .let { if (it.endsWith("ه")) it.dropLast(1) + "ة" else it }
     if (identity.length < 2) return false
     if (identity in alNounIdentities) return true
     if (identity in ARABIC_NON_NOUN_FOR_AL) return false
