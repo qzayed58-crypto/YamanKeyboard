@@ -84,8 +84,13 @@ class ArabicSuggestionAssetTest(unittest.TestCase):
         # ال-function deletions: a stored ال form whose bare noun is an
         # attested ال noun was deleted (function generates it); ال لازمة
         # stays. Final ه after ال became ة (pronoun impossible after ال).
+        def identity(word):
+            return "".join(
+                "ا" if ch in "أإآٱ" else "ي" if ch == "ى" else ch
+                for ch in word.lower() if ch != "ـ"
+            )
         al_nouns = {
-            line.strip()
+            identity(line.strip())
             for line in (ROOT / "app/src/main/assets/arabic_al_nouns.txt")
             .read_text(encoding="utf-8").splitlines() if line.strip()
         }
@@ -98,9 +103,10 @@ class ArabicSuggestionAssetTest(unittest.TestCase):
                    "والدته", "والداه", "الانتباه", "الدكتوراه", "الإله"}
         def mapped(word):
             bare = word[2:]
-            if bare.endswith("ه"):
-                bare = bare[:-1] + "ة"
-            if word.startswith("ال") and word not in al_keep and bare in al_nouns:
+            bare_ta = bare[:-1] + "ة" if bare.endswith("ه") else bare
+            if word.startswith("ال") and word not in al_keep and (
+                identity(bare) in al_nouns or identity(bare_ta) in al_nouns
+            ):
                 return None
             word = substitutions.get(word, word)
             if (word.startswith("ال") or word.startswith("وال")) \

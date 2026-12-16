@@ -78,7 +78,8 @@ class ArabicSuggestionAssetIntegrationTest {
         )
         assertTrue("باليوم (correction of وبأليوم) must be present", "باليوم" in assetWords)
         val alNouns = File(root, "app/src/main/assets/arabic_al_nouns.txt")
-            .readLines(Charsets.UTF_8).map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+            .readLines(Charsets.UTF_8).map { it.trim() }.filter { it.isNotEmpty() }
+            .map { suggestionIdentityKey(it, Lang.AR) }.toSet()
         val alKeep = setOf("الذي", "التي", "الذين", "الآن", "الله", "السعودية", "الرياض")
         val rootHa = setOf(
             "الله", "الحمدلله", "والله", "الوجه", "والوجه", "الفقه", "والفقه",
@@ -90,8 +91,11 @@ class ArabicSuggestionAssetIntegrationTest {
         val mappedSourceWords = sourceWords
             .filter { it.isNotEmpty() && it !in deletions }
             .filterNot {
-                val bare = it.drop(2).let { b -> if (b.endsWith("ه")) b.dropLast(1) + "ة" else b }
-                it.startsWith("ال") && it !in alKeep && bare in alNouns
+                val bare = it.drop(2)
+                val bareTa = if (bare.endsWith("ه")) bare.dropLast(1) + "ة" else bare
+                it.startsWith("ال") && it !in alKeep &&
+                    (suggestionIdentityKey(bare, Lang.AR) in alNouns ||
+                        suggestionIdentityKey(bareTa, Lang.AR) in alNouns)
             }
             .map { substitutions[it] ?: it }
             .map {
