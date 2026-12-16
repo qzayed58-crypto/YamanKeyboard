@@ -48,7 +48,32 @@ class ArabicSuggestionAssetIntegrationTest {
                 original !in assetWords && replacement in assetWords
             },
         )
-        val mappedSourceWords = sourceWords.map { substitutions[it] ?: it }
+        // User-ordered deletions (2026-12-16 و review): these source forms
+        // were removed from the asset entirely; وبأليوم was corrected to
+        // باليوم, which already existed, so it collapsed away. The source
+        // also contains exactly one empty entry, which is not a word.
+        val deletions = setOf(
+            "وات", "واعف", "وآكده", "وأنهما", "واس",
+            "وبأليوم", "وج", "ونال", "وول",
+        )
+        assertEquals(
+            "Source must contain exactly one empty entry",
+            1,
+            sourceWords.count { it.isEmpty() },
+        )
+        assertTrue("Empty entry must not be in the asset", "" !in assetWords)
+        assertTrue(
+            "Every documented deletion must come from the source",
+            deletions.all { it in sourceWords },
+        )
+        assertTrue(
+            "Deleted forms must be absent from the asset",
+            deletions.none { it in assetWords },
+        )
+        assertTrue("باليوم (correction of وبأليوم) must be present", "باليوم" in assetWords)
+        val mappedSourceWords = sourceWords
+            .filter { it.isNotEmpty() && it !in deletions }
+            .map { substitutions[it] ?: it }
         val assetPositions = assetWords.withIndex().associate { it.value to it.index }
         var lastPosition = -1
         val missingSourceWords = mutableListOf<String>()
@@ -61,7 +86,8 @@ class ArabicSuggestionAssetIntegrationTest {
             }
         }
         assertEquals(
-            "Source words (with the 8 documented substitutions) must appear " +
+            "Source words (with the 8 documented substitutions, minus the " +
+                "9 documented deletions and the empty entry) must appear " +
                 "in the asset in order; missing/reordered: $missingSourceWords",
             emptyList<String>(),
             missingSourceWords,
@@ -80,7 +106,7 @@ class ArabicSuggestionAssetIntegrationTest {
         )
         assertTrue(
             "Every new form must pass the engine's language, word-shape, and shared blocklist checks",
-            sourceWords.all { isLearnableSuggestionWord(it, Lang.AR) && !SharedSuggestionPolicy.containsBlockedWord(it) },
+            sourceWords.filter { it.isNotEmpty() }.all { isLearnableSuggestionWord(it, Lang.AR) && !SharedSuggestionPolicy.containsBlockedWord(it) },
         )
     }
 

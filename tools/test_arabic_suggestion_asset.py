@@ -53,8 +53,33 @@ class ArabicSuggestionAssetTest(unittest.TestCase):
             ),
             "substituted originals must be gone and replacements present",
         )
+        # User-ordered deletions (2026-12-16 و review): these source forms
+        # were removed from the asset entirely; وبأليوم was corrected to
+        # باليوم, which already existed, so it collapsed away. The source
+        # also contains exactly one empty entry, which is not a word.
+        deletions = {
+            "وات", "واعف", "وآكده", "وأنهما", "واس",
+            "وبأليوم", "وج", "ونال", "وول",
+        }
+        self.assertEqual(
+            1,
+            self.source_words.count(""),
+            "source must contain exactly one empty entry",
+        )
+        self.assertNotIn("", self.asset_words)
+        self.assertTrue(
+            all(word in self.source_words for word in deletions),
+            "every documented deletion must come from the source",
+        )
+        self.assertTrue(
+            all(word not in self.asset_words for word in deletions),
+            "deleted forms must be absent from the asset",
+        )
+        self.assertIn("باليوم", self.asset_words)
         mapped_source_words = [
-            substitutions.get(word, word) for word in self.source_words
+            substitutions.get(word, word)
+            for word in self.source_words
+            if word and word not in deletions
         ]
         asset_positions = {
             word: index for index, word in enumerate(self.asset_words)
@@ -70,7 +95,8 @@ class ArabicSuggestionAssetTest(unittest.TestCase):
         self.assertEqual(
             [],
             missing_source_words,
-            "source words (with the 8 documented substitutions) must appear "
+            "source words (with the 8 documented substitutions, minus the "
+            "9 documented deletions and the empty entry) must appear "
             "in the asset in order",
         )
         self.assertTrue(ASSET.read_bytes().endswith(b"\n"))
@@ -84,6 +110,7 @@ class ArabicSuggestionAssetTest(unittest.TestCase):
         excluded_count = sum(
             blocklist_utils.is_blocklisted_word(word, blocked)
             for word in self.source_words
+            if word
         )
         self.assertEqual(0, excluded_count, f"{excluded_count} source entries are excluded")
 
