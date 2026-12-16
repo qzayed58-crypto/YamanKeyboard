@@ -1,0 +1,48 @@
+# كلمات قرر المستخدم أن واوها أصلية رغم التباسها (2026-12-16)
+# تُستشار في دالة الواو عند الفرز؛ الاقتراحات تبقى من مجموعة واحدة، وهذا ملف تصنيف فقط.
+# الصيغة: كلمة<TAB>original | both | inner-original
+# both: أصلية وعطف معاً. inner-original: قاعدة أصلية الواو داخل صيغة و+قاعدة.
+وسام	original
+وادي	original
+وحي	original
+ود	original
+وباء	original
+وداع	original
+وسم	original
+وردي	original
+وعد	original
+وحدي	original
+ورم	original
+وشم	original
+وطي	original
+وجل	original
+واحد	original
+واع	original
+ويب	original
+وحد	original
+وليد	original
+وثق	original
+وجيه	original
+وصل	original
+ودي	original
+وراك	original
+ولى	original
+ورايا	original
+وشي	original
+وري	original
+وردة	original
+وفر	original
+وراه	original
+وضع	original
+وشك	original
+والي	original
+والديه	original
+ودع	original
+ورقة	original
+وع	original
+وفت	original
+وزر	both
+ولي	inner-original
+وطى	inner-original
+واثقة	inner-original
+وحده	inner-original
