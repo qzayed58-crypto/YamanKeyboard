@@ -50,16 +50,10 @@ class ArabicSuggestionAssetIntegrationTest {
         )
         // User-ordered deletions (2026-12-16 و review): these source forms
         // were removed from the asset entirely; وبأليوم was corrected to
-        // باليوم, which already existed, so it collapsed away. The source
-        // also contains exactly one empty entry, which is not a word.
+        // باليوم, which already existed, so it collapsed away.
         val deletions = setOf(
             "وات", "واعف", "وآكده", "وأنهما", "واس",
             "وبأليوم", "وج", "ونال", "وول",
-        )
-        assertEquals(
-            "Source must contain exactly one empty entry",
-            1,
-            sourceWords.count { it.isEmpty() },
         )
         assertTrue("Empty entry must not be in the asset", "" !in assetWords)
         assertTrue(

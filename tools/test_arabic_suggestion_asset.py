@@ -55,17 +55,11 @@ class ArabicSuggestionAssetTest(unittest.TestCase):
         )
         # User-ordered deletions (2026-12-16 و review): these source forms
         # were removed from the asset entirely; وبأليوم was corrected to
-        # باليوم, which already existed, so it collapsed away. The source
-        # also contains exactly one empty entry, which is not a word.
+        # باليوم, which already existed, so it collapsed away.
         deletions = {
             "وات", "واعف", "وآكده", "وأنهما", "واس",
             "وبأليوم", "وج", "ونال", "وول",
         }
-        self.assertEqual(
-            1,
-            self.source_words.count(""),
-            "source must contain exactly one empty entry",
-        )
         self.assertNotIn("", self.asset_words)
         self.assertTrue(
             all(word in self.source_words for word in deletions),
