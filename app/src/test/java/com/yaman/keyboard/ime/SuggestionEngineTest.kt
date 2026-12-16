@@ -1049,7 +1049,8 @@ class SuggestionEngineTest {
         assertTrue(engine.suggest("وإل", "", language = Lang.AR).contains("وإلى"))
         assertTrue(engine.suggest("وف", "", language = Lang.AR).contains("وفي"))
         assertTrue(engine.suggest("وعل", "", language = Lang.AR).contains("وعلى"))
-        assertTrue(engine.suggest("وال", "", language = Lang.AR).contains("والمدرسة"))
+        assertTrue(engine.suggest("وال", "", language = Lang.AR).contains("واليوم"))
+        assertTrue(engine.suggest("والم", "", language = Lang.AR).contains("والمدرسة"))
     }
 
     @Test fun doubleWawSuggestsOriginalWawWordsWithConjunctionAttached() {
@@ -1270,7 +1271,7 @@ class SuggestionEngineTest {
             "مؤمنون", "مؤمنين", "قانون",
         ),
         arabicNextWords = emptyMap(),
-        arabicAlNouns = setOf("شمس", "يوم", "سفر"),
+        arabicAlNouns = setOf("شمس", "يوم", "سفر", "وجه"),
     )
 
     @Test fun alAloneShowsSevenDefaultsReplacedGraduallyByPersonal() {
