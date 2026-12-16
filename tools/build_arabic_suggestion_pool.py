@@ -40,6 +40,19 @@ def is_arabic_word(word: str) -> bool:
     ) and any(ch.isalpha() for ch in word)
 
 
+# Double-conjunction artifacts (user-ordered deletion, 2026-12-16): forms
+# where و was prefixed to an already و-prefixed clitic form, e.g. ووتناول
+# (و + وتناول). Three consecutive و never exist at a word's start (user
+# rule): any ووو… form is an artifact. Legitimate maximum is two:
+# و + original-و words (ووزير، ووطن، وواصل، ووجود) are kept.
+# ونادي is deleted by name at the user's order (اصلها نادي).
+DOUBLE_CLITIC_ARTIFACTS = {"ونادي", "ووتناول", "وومشيت", "ووخطي", "ووبسسس", "ووتوصيله"}
+
+
+def is_double_clitic_artifact(word: str) -> bool:
+    return word.startswith("ووو") or word in DOUBLE_CLITIC_ARTIFACTS
+
+
 def read_lines(path: Path):
     return [line.strip() for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
 
@@ -83,7 +96,7 @@ def main():
     for source in sources:
         for word in source:
             word = word.strip()
-            if not is_arabic_word(word):
+            if not is_arabic_word(word) or is_double_clitic_artifact(word):
                 continue
             key = identity(word)
             if key in seen:
