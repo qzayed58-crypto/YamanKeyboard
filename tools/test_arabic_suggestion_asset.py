@@ -58,7 +58,7 @@ class ArabicSuggestionAssetTest(unittest.TestCase):
         # باليوم, which already existed, so it collapsed away.
         deletions = {
             "وات", "واعف", "وآكده", "وأنهما", "واس",
-            "وبأليوم", "وج", "ونال", "وول",
+            "وبٱليوم", "وج", "ونال", "وول",
         }
         self.assertNotIn("", self.asset_words)
         self.assertTrue(

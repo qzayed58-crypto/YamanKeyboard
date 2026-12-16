@@ -53,7 +53,7 @@ class ArabicSuggestionAssetIntegrationTest {
         // باليوم, which already existed, so it collapsed away.
         val deletions = setOf(
             "وات", "واعف", "وآكده", "وأنهما", "واس",
-            "وبأليوم", "وج", "ونال", "وول",
+            "وبٱليوم", "وج", "ونال", "وول",
         )
         assertTrue("Empty entry must not be in the asset", "" !in assetWords)
         assertTrue(
