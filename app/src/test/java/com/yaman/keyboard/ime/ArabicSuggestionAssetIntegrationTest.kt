@@ -62,8 +62,8 @@ class ArabicSuggestionAssetIntegrationTest {
             "وذروا", "وضوحا", "واضحا", "وثقت", "وحيدا", "وضعا",
             "واقعيا", "واقفا", "وانغ", "واتسون", "ويليام",
             "وبوركينا", "وجوليان", "ورزازات",
-            # ال final plan (2026-12-16): ج delete-all + د delete 1-11,13
-            # source forms; أ forms map away via arabic_al_nouns below.
+            // ال final plan (2026-12-16): ج delete-all + د delete 1-11,13
+            // source forms; أ forms map away via arabic_al_nouns below.
             "التبغ", "الإسفلت", "الاسمنت", "التحقت", "التقت", "التقطت",
             "الص", "الت", "الح", "الد", "الز", "الع", "الل",
         )
