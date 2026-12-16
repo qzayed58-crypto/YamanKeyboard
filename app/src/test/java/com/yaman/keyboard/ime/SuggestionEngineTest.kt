@@ -1318,8 +1318,7 @@ class SuggestionEngineTest {
         // السلامه -> السلامة: pronoun impossible after ال. الوجه keeps root ه.
         val salaResult = engine.suggest("السلا", "", language = Lang.AR, maxSuggestions = 7)
         assertTrue("السلا -> $salaResult", salaResult.contains("السلامة"))
-        val r4 = engine.suggest("الوج", "", language = Lang.AR, maxSuggestions = 7)
-        assertTrue("الوج -> $r4", r4.contains("الوجه"))
+        assertTrue(engine.suggest("الفق", "", language = Lang.AR, maxSuggestions = 7).contains("الفقه"))
         assertEquals("السلامة", alComposedForm("سلامه", operator = ""))
         assertEquals("والسلامة", alComposedForm("سلامه", operator = "و"))
         assertEquals("بالسلامة", alComposedForm("سلامه", operator = "ب"))
