@@ -241,6 +241,7 @@ class SuggestionEngine private constructor(
                 arabicPoolIdentities = source.arabicPoolIdentities
                 arabicOriginalWawWords = source.arabicOriginalWawWords
                 arabicAlNounIdentities = source.arabicAlNounIdentities
+                arabicPluralSalimForms = source.arabicPluralSalimForms
             }
             Lang.EN -> {
                 englishWords = source.englishWords
@@ -395,13 +396,14 @@ class SuggestionEngine private constructor(
             candidateText: String,
             personal: Boolean = false,
             directContinuation: Boolean = false,
+            bypassPrefixCheck: Boolean = false,
         ): Boolean {
             val candidate = candidateText.trim()
             if (!isLearnableSuggestionWord(candidate, language)) return false
             if (language == Lang.JA && !JapaneseScriptPolicy.containsKanji(candidate)) return false
             if (ArabicWordExclusionPolicyProvider.current().containsBlockedWord(candidate)) return false
             val identity = suggestionIdentityKey(candidate, language)
-            if (!matchesCurrentPrefix(candidate) || identity in suppressed) return false
+            if ((!bypassPrefixCheck && !matchesCurrentPrefix(candidate)) || identity in suppressed) return false
             if (directContinuation && identity == previousContextKey) return false
             if (language != Lang.JA && prefixKey.isNotEmpty() && identity == prefixKey) return false
             if (!directContinuation && identity in typedContext) return false
@@ -518,7 +520,10 @@ class SuggestionEngine private constructor(
             for (form in forms) {
                 if (ordered.size >= limit) return
                 if (genitiveYenOnly && form.endsWith("ون")) continue
-                add(operatorPrefix + form)
+                // منقوص singulars drop their final ي in the plural
+                // (مصلي -> مصلون), so the generated form does not start
+                // with the typed singular; it is still its completion.
+                add(operatorPrefix + form, bypassPrefixCheck = true)
             }
         }
 
