@@ -1269,11 +1269,11 @@ class SuggestionEngineTest {
         arabicWords = listOf(
             "كتاب", "كتب", "كان", "مدرسة", "شمس", "سلام", "سلامه", "يوم",
             "سفر", "قهوة", "لغة", "قراءة", "ذهاب", "الذي", "التي", "الآن",
-            "يكتب", "يذهب", "في", "على", "وجه", "كبير", "كلام", "كل", "كثير",
+            "يكتب", "يذهب", "في", "على", "وجه", "فقه", "كبير", "كلام", "كل", "كثير",
             "مؤمنون", "مؤمنين", "قانون",
         ),
         arabicNextWords = emptyMap(),
-        arabicAlNouns = setOf("شمس", "يوم", "سفر", "وجه"),
+        arabicAlNouns = setOf("شمس", "يوم", "سفر", "وجه", "فقه"),
     )
 
     @Test fun alAloneShowsSevenDefaultsReplacedGraduallyByPersonal() {

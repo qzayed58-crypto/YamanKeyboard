@@ -375,7 +375,7 @@ class SuggestionEngine private constructor(
         // classified nouns, never treated as unknown stored words.
         val alOperator = when {
             language != Lang.AR -> null
-            prefixKey.startsWith("وال") -> "و"
+            prefixKey.startsWith("وال") && !prefix.trim().startsWith("وإ") -> "و"
             prefixKey.startsWith("بال") -> "ب"
             prefixKey.startsWith("ال") -> ""
             else -> null
