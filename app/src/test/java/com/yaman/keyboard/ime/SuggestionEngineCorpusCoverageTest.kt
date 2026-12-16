@@ -35,18 +35,21 @@ class SuggestionEngineCorpusCoverageTest {
         )
         val wordsByTwoLetterPrefix = words.groupBy { normalizeArabic(firstLetters(it, 2)) }
         val wordCases = wordsByTwoLetterPrefix
-            // و-initial prefixes go through the و-function and ال prefixes
-            // through the ال-function (defaults/personal/generated nouns),
-            // covered by the waw/al tests in SuggestionEngineTest, not by
-            // plain two-letter completion here.
-            .filterKeys { it.codePointCount(0, it.length) == 2 && !it.startsWith("و") && it != "ال" }
+            // و-initial prefixes go through the و-function, ب-initial prefixes
+            // through the source-backed noun function, and ال prefixes through
+            // the ال-function; those have dedicated tests rather than plain
+            // corpus two-letter completion here.
+            .filterKeys {
+                it.codePointCount(0, it.length) == 2 &&
+                    !it.startsWith("و") && !it.startsWith("ب") && it != "ال"
+            }
             .filterValues { it.size <= 4 }
             .flatMap { (prefix, candidates) ->
                 candidates.distinctBy(::normalizeArabic)
                     .filterNot { normalizeArabic(it) == prefix }
                     .map { prefix to it }
             }
-        assertTrue("Expected at least 340 distinct two-letter completions after excluding already-complete words; got ${wordCases.size}", wordCases.size >= 340)
+        assertTrue("Expected at least 320 distinct two-letter completions after excluding function prefixes and already-complete words; got ${wordCases.size}", wordCases.size >= 320)
 
         var testedWordCases = 0
         wordCases.take(500).forEach { (prefix, expectedWord) ->

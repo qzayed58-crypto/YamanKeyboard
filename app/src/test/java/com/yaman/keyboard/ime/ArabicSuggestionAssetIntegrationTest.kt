@@ -12,6 +12,10 @@ class ArabicSuggestionAssetIntegrationTest {
         val root = findRepositoryRoot()
         val assetWords = File(root, "app/src/main/assets/suggestion_words_ar.txt")
             .readLines(Charsets.UTF_8)
+        val corpusWords = File(root, "app/src/main/assets/suggestion_words_ar_corpus.txt")
+            .readLines(Charsets.UTF_8)
+        val prebuiltPool = File(root, "app/src/main/assets/suggestion_words_ar_pool.txt")
+            .readLines(Charsets.UTF_8)
         val sourceWords = GZIPInputStream(
             File(root, "tools/data/arabic_suggestions_expanded.txt.gz").inputStream(),
         ).bufferedReader(Charsets.UTF_8).useLines { it.toList() }
@@ -20,8 +24,16 @@ class ArabicSuggestionAssetIntegrationTest {
         assertEquals(sourceWords.size, sourceWords.toSet().size)
         // ال-function: stored ال forms with an attested bare noun were
         // deleted (7,891 pool / 4,975 main); the function generates them.
-        assertEquals(30369, assetWords.size)
+        assertEquals(30_371, assetWords.size)
         assertEquals(assetWords.size, assetWords.toSet().size)
+        assertEquals(12_538, corpusWords.size)
+        assertEquals(57_886, prebuiltPool.size)
+        assertTrue("the corpus spelling is corrected", "غاز" in corpusWords && "الغاز" !in corpusWords)
+        assertTrue("the main dictionary uses the corrected spellings", listOf("إلتفاف", "إلتحاق", "إلتفات").all { it in assetWords })
+        assertTrue("the old main-dictionary spellings are gone", listOf("التفاف", "التحاق", "التفات").none { it in assetWords })
+        assertTrue("الآلام is no longer mistaken for an article form of أم", "الآلام" in assetWords)
+        assertTrue("the prebuilt pool keeps إلزم as an ordinary word", "إلزم" in prebuiltPool)
+        assertTrue("the deleted pool entries are absent", listOf("الزمة", "السلكية", "الب").none { it in prebuiltPool })
         // The source words stay in order in the asset, except exactly these
         // user-decided spelling corrections (2026-12-16 و review):
         // tanween/hamza fixes and والعالمين for the nonexistent وٱلعملين.

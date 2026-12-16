@@ -1,0 +1,173 @@
+package com.yaman.keyboard.ime
+
+/** A source-backed bare noun base; the word itself is stored once in the shared Arabic pool. */
+internal data class ArabicNounPronounBase(
+    val word: String,
+    val gender: String,
+    val number: String,
+    val acceptsDefiniteArticle: Boolean,
+)
+
+/** Prefix indexes contain base references only, never prebuilt operator or pronoun forms. */
+internal data class ArabicNounFormIndex(
+    val bases: List<ArabicNounPronounBase>,
+    val baseIdentities: Set<String>,
+    val attachedStemIdentities: Set<String>,
+    val baBaseIdentities: Set<String>,
+    val baAttachedStemIdentities: Set<String>,
+    val baseWordsByPrefix: Map<String, List<ArabicNounPronounBase>>,
+    val stemsByPrefix: Map<String, List<ArabicNounPronounBase>>,
+)
+
+/** Arabic noun forms are composed at request time; no derived form is added to the pool. */
+internal object ArabicNounFormPolicy {
+    val pronounSuffixes: List<String> =
+        listOf("هم", "نا", "ي", "ها", "ه", "هما", "كم", "ك", "كن", "كما", "هن")
+
+    private val allowedNumbers = setOf("مفرد", "جمع", "غير محسوم")
+
+    /** The asset stores source-line indexes plus metadata, so each lexical root exists only once. */
+    fun parseSourceIndexLine(line: String, sourceRoots: List<String>): ArabicNounPronounBase? {
+        val columns = line.trim().split('\t')
+        if (columns.size < 3) return null
+        val sourceIndex = columns[0].toIntOrNull()?.minus(1) ?: return null
+        val word = sourceRoots.getOrNull(sourceIndex)?.trim().orEmpty()
+        val number = columns[2].trim()
+        if (word.isBlank() || number == "مثنى" || number !in allowedNumbers) return null
+        return ArabicNounPronounBase(
+            word = word,
+            gender = columns[1].trim().ifBlank { "غير محسوم" },
+            number = number,
+            acceptsDefiniteArticle = true,
+        )
+    }
+
+    /** One stored lexical entry: no prefix or suffix forms are returned here. */
+    fun generateBareForms(base: ArabicNounPronounBase): List<String> =
+        if (isEligibleBase(base)) listOf(base.word) else emptyList()
+
+    /** Compose the 11 suffixes on the bare stem only; أل is never combined with a suffix. */
+    fun generatePronounForms(base: ArabicNounPronounBase): List<String> {
+        if (!canAttachPronouns(base)) return emptyList()
+        val stem = attachedStem(base)
+        return pronounSuffixes.map { suffix -> "$stem$suffix" }
+    }
+
+    /** Compose ب directly with an eligible bare base and its attached-pronoun forms. */
+    fun generateBaForms(base: ArabicNounPronounBase): List<String> {
+        if (!canGenerateBaDirect(base)) return emptyList()
+        return buildList {
+            add("ب${base.word}")
+            addAll(generatePronounForms(base).map { "ب$it" })
+        }
+    }
+
+    /** Source-stored pronouns on definite entries are excluded; valid bare-base forms remain. */
+    fun forbiddenDefinitePronounForms(bases: Iterable<ArabicNounPronounBase>): Set<String> =
+        bases.asSequence()
+            .filter { it.acceptsDefiniteArticle && isEligibleBase(it) }
+            .flatMap { base ->
+                val stems = listOf(base.word, attachedStem(base)).distinct()
+                val prefixes = if (base.word.startsWith("ال")) {
+                    listOf("", "و", "ب", "وب")
+                } else {
+                    listOf("ال", "وال", "بال", "وبال")
+                }
+                prefixes.asSequence().flatMap { prefix ->
+                    stems.asSequence().flatMap { stem ->
+                        pronounSuffixes.asSequence().map { suffix -> "$prefix$stem$suffix" }
+                    }
+                }
+            }
+            .toSet()
+
+    /** Only lexical bases are added to the shared pool. */
+    fun generateSuggestionForms(bases: Iterable<ArabicNounPronounBase>): List<String> =
+        bases.filter(::isEligibleBase).map(ArabicNounPronounBase::word).distinct()
+
+    /** Guard lexical bases beginning with بال/وال from the legacy أل parser. */
+    fun originalArticleOperatorConfusableKeys(bases: Iterable<ArabicNounPronounBase>): Set<String> =
+        bases.asSequence()
+            .filter { it.word.startsWith("بال") || it.word.startsWith("وال") }
+            .flatMap { base ->
+                (listOf(base.word) + generatePronounForms(base) + generateBaForms(base)).asSequence()
+                    .flatMap { form -> sequenceOf(form, "و$form") }
+            }
+            .mapTo(hashSetOf()) { suggestionIdentityKey(it, Lang.AR) }
+
+    /** Base-only prefix index; attached stems are indexed as references back to their roots. */
+    fun buildIndex(bases: Iterable<ArabicNounPronounBase>): ArabicNounFormIndex {
+        val eligible = bases.filter(::isEligibleBase).distinctBy { suggestionIdentityKey(it.word, Lang.AR) }
+        val basePrefixes = linkedMapOf<String, MutableList<ArabicNounPronounBase>>()
+        val stemPrefixes = linkedMapOf<String, MutableList<ArabicNounPronounBase>>()
+        eligible.forEach { base ->
+            addPrefixes(basePrefixes, suggestionIdentityKey(base.word, Lang.AR), base)
+            addPrefixes(stemPrefixes, suggestionIdentityKey(attachedStem(base), Lang.AR), base)
+        }
+        return ArabicNounFormIndex(
+            bases = eligible,
+            baseIdentities = eligible.mapTo(hashSetOf()) { suggestionIdentityKey(it.word, Lang.AR) },
+            attachedStemIdentities = eligible.mapTo(hashSetOf()) {
+                suggestionIdentityKey(attachedStem(it), Lang.AR)
+            },
+            baBaseIdentities = eligible.filter(::canGenerateBaDirect)
+                .mapTo(hashSetOf()) { suggestionIdentityKey(it.word, Lang.AR) },
+            baAttachedStemIdentities = eligible.filter(::canAttachPronouns)
+                .mapTo(hashSetOf()) { suggestionIdentityKey(attachedStem(it), Lang.AR) },
+            baseWordsByPrefix = basePrefixes.mapValues { it.value.toList() },
+            stemsByPrefix = stemPrefixes.mapValues { it.value.distinctBy { base -> suggestionIdentityKey(base.word, Lang.AR) } },
+        )
+    }
+
+    /** Bases whose bare or attached stem could complete the typed fragment. */
+    fun candidateBases(index: ArabicNounFormIndex, typedFragment: String): List<ArabicNounPronounBase> {
+        val fragment = suggestionIdentityKey(typedFragment, Lang.AR)
+        if (fragment.isEmpty()) return emptyList()
+        val candidates = linkedMapOf<String, ArabicNounPronounBase>()
+        index.baseWordsByPrefix[fragment].orEmpty().forEach {
+            candidates.putIfAbsent(suggestionIdentityKey(it.word, Lang.AR), it)
+        }
+        index.stemsByPrefix[fragment].orEmpty().forEach {
+            candidates.putIfAbsent(suggestionIdentityKey(it.word, Lang.AR), it)
+        }
+        for (suffix in pronounSuffixes) {
+            if (!fragment.endsWith(suffix) || fragment.length <= suffix.length) continue
+            val stemPrefix = fragment.dropLast(suffix.length)
+            index.stemsByPrefix[stemPrefix].orEmpty().forEach {
+                candidates.putIfAbsent(suggestionIdentityKey(it.word, Lang.AR), it)
+            }
+            index.baseWordsByPrefix[stemPrefix].orEmpty().forEach {
+                candidates.putIfAbsent(suggestionIdentityKey(it.word, Lang.AR), it)
+            }
+        }
+        return candidates.values.toList()
+    }
+
+    fun attachedStem(base: ArabicNounPronounBase): String {
+        if (base.word.endsWith('ة')) return base.word.dropLast(1) + 'ت'
+        if (base.number == "جمع" && (base.word.endsWith("ون") || base.word.endsWith("ين"))) {
+            return base.word.dropLast(1)
+        }
+        return base.word
+    }
+
+    fun isEligibleBase(base: ArabicNounPronounBase): Boolean =
+        base.word.isNotBlank() && base.number != "مثنى" && base.number in allowedNumbers
+
+    /** Literal أل-initial source entries are not given attached pronouns or re-prefixed by ب. */
+    private fun canAttachPronouns(base: ArabicNounPronounBase): Boolean =
+        isEligibleBase(base) && !base.word.startsWith("ال")
+
+    private fun canGenerateBaDirect(base: ArabicNounPronounBase): Boolean =
+        isEligibleBase(base) && base.acceptsDefiniteArticle && !base.word.startsWith("ال")
+
+    private fun addPrefixes(
+        target: MutableMap<String, MutableList<ArabicNounPronounBase>>,
+        identity: String,
+        base: ArabicNounPronounBase,
+    ) {
+        for (length in 1..identity.length) {
+            target.getOrPut(identity.take(length)) { mutableListOf() }.add(base)
+        }
+    }
+}

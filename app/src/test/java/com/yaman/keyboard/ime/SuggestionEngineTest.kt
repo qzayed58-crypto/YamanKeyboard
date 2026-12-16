@@ -668,10 +668,9 @@ class SuggestionEngineTest {
         assertFalse(indexed.suggest("", "أنا.", enabled = false, language = Lang.AR).contains("قديم"))
     }
 
-    @Test fun realCorpusSentenceInitialWordCompletesFromTwoTypedLettersEvenWithOneMatch() {
+    @Test fun baFunctionUsesSourceRootsAfterTheFirstLetterButBareBaKeepsOrdinaryCorpusWords() {
         val indexed = SuggestionEngine.defaultForTests(arabicCorpusWords = listOf("بقالنا"))
-        val result = indexed.suggest("بق", "", enabled = false, language = Lang.AR)
-        assertEquals(listOf("بقالنا"), result)
+        assertTrue(indexed.suggest("بق", "", enabled = false, language = Lang.AR).isEmpty())
         assertTrue(indexed.suggest("ب", "", enabled = false, language = Lang.AR).contains("بقالنا"))
     }
 
