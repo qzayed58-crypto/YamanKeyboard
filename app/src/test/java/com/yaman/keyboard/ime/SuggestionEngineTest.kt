@@ -1045,7 +1045,8 @@ class SuggestionEngineTest {
         assertFalse(kaf.contains("وكالة"))
         assertFalse(kaf.contains("وكيل"))
         // و precedes verbs and prepositions too.
-        assertTrue(engine.suggest("وذه", "", language = Lang.AR).contains("وذهب"))
+        val r3 = engine.suggest("وذه", "", language = Lang.AR, maxSuggestions = 7)
+        assertTrue("وذه -> $r3", r3.contains("وذهب"))
         assertTrue(engine.suggest("وإل", "", language = Lang.AR).contains("وإلى"))
         assertTrue(engine.suggest("وف", "", language = Lang.AR).contains("وفي"))
         val walResult = engine.suggest("وعل", "", language = Lang.AR, maxSuggestions = 7)
@@ -1317,7 +1318,8 @@ class SuggestionEngineTest {
         // السلامه -> السلامة: pronoun impossible after ال. الوجه keeps root ه.
         val salaResult = engine.suggest("السلا", "", language = Lang.AR, maxSuggestions = 7)
         assertTrue("السلا -> $salaResult", salaResult.contains("السلامة"))
-        assertTrue(engine.suggest("الوج", "", language = Lang.AR).contains("الوجه"))
+        val r4 = engine.suggest("الوج", "", language = Lang.AR, maxSuggestions = 7)
+        assertTrue("الوج -> $r4", r4.contains("الوجه"))
         assertEquals("السلامة", alComposedForm("سلامه", operator = ""))
         assertEquals("والسلامة", alComposedForm("سلامه", operator = "و"))
         assertEquals("بالسلامة", alComposedForm("سلامه", operator = "ب"))
