@@ -1422,7 +1422,7 @@ class SuggestionEngineTest {
     @Test fun pluralSalimGeneratedFromSingularBareAndPrefixes() {
         val engine = pluralEngine()
         val bare = engine.suggest("مؤمن", "", language = Lang.AR, maxSuggestions = 7)
-        assertTrue(bare.containsAll(listOf("مؤمنون", "مؤمنين")))
+        assertTrue("bare مؤمن -> $bare", bare.containsAll(listOf("مؤمنون", "مؤمنين")))
         // Typing into the suffix narrows to the matching form.
         assertTrue(engine.suggest("مؤمنو", "", language = Lang.AR).contains("مؤمنون"))
         assertFalse(engine.suggest("مؤمنو", "", language = Lang.AR).contains("مؤمنين"))
@@ -1438,7 +1438,7 @@ class SuggestionEngineTest {
     @Test fun pluralSalimWithBaIsYenOnlyAndWabalMirrorsBal() {
         val engine = pluralEngine()
         val bal = engine.suggest("بالمؤمن", "", language = Lang.AR, maxSuggestions = 7)
-        assertTrue(bal.contains("بالمؤمنين"))
+        assertTrue("بالمؤمن -> $bal", bal.contains("بالمؤمنين"))
         assertFalse(bal.contains("بالمؤمنون"))
         val ba = engine.suggest("بمؤمن", "", language = Lang.AR, maxSuggestions = 7)
         assertTrue(ba.contains("بمؤمنين"))

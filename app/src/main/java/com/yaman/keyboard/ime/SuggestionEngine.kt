@@ -550,7 +550,7 @@ class SuggestionEngine private constructor(
                         // Other operator: swap it, rest exactly as saved
                         // (repeated letters preserved), genitive ين with ب.
                         add(
-                            if (savedOperator == (alOperator ?: "").length) trimmed
+                            if (identity.startsWith((alOperator ?: "") + "ال")) trimmed
                             else balYenForm((alOperator ?: "") + trimmed.drop(savedOperator)),
                             personal = personal, directContinuation = true,
                         )
