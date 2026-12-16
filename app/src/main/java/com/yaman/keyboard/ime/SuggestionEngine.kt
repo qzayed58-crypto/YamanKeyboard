@@ -36,6 +36,7 @@ class SuggestionEngine private constructor(
     @Volatile private var koreanMappedIndex: MappedWordPrefixIndex? = null,
     arabicWawOverrides: ArabicWawOverrides = ArabicWawOverrides.empty(),
     arabicAlNouns: Set<String> = emptySet(),
+    arabicPluralSalim: Map<String, Pair<String, String>> = emptyMap(),
 ) {
     // Build static indexes once, while the IME loads this engine on its background executor.
     @Volatile private var englishNextWordsByContext = indexDirectContextCandidates(englishNextWords, Lang.EN)
@@ -92,6 +93,10 @@ class SuggestionEngine private constructor(
     // form was deleted because the function generates it. ال attaches only
     // to nouns, never to a verb or preposition.
     @Volatile private var arabicAlNounIdentities: Set<String> = arabicAlNouns
+    // Plural سالم function: 2,000 classified singulars (arabic_plural_salim.txt)
+    // mapped identity -> (ون form, ين form). The function generates both;
+    // stored ون/ين forms were deleted. No ات function (separate, later).
+    @Volatile private var arabicPluralSalimForms: Map<String, Pair<String, String>> = arabicPluralSalim
     @Volatile private var turkishWordsByPrefix = indexWordsByPrefix(
         turkishWords,
         Lang.TR,
@@ -375,6 +380,9 @@ class SuggestionEngine private constructor(
         // classified nouns, never treated as unknown stored words.
         val alOperator = when {
             language != Lang.AR -> null
+            // وبال composite mirrors بال with و prepended (وبالغياب);
+            // reliance is on ال only, و/ب are not counted.
+            prefixKey.startsWith("وبال") -> "وب"
             prefixKey.startsWith("وال") && !prefix.trim().startsWith("وإ") -> "و"
             prefixKey.startsWith("بال") -> "ب"
             prefixKey.startsWith("ال") -> ""
@@ -444,14 +452,74 @@ class SuggestionEngine private constructor(
         // ب + sound masculine plural is genitive ين, never ون:
         // بالمؤمنين, not بالمؤمنون. ال alone keeps both ون/ين. Only when
         // the ين counterpart is attested (مؤمنين), so قانون/تلفون stay ون.
+        // Chars before ال in a saved token: وبال 2, وال/بال 1, ال 0, else -1.
+        fun savedAlOperatorLength(identity: String): Int = when {
+            identity.startsWith("وبال") -> 2
+            identity.startsWith("وال") || identity.startsWith("بال") -> 1
+            identity.startsWith("ال") -> 0
+            else -> -1
+        }
+
         fun balYenForm(form: String): String {
-            if (!form.startsWith("بال") || !form.endsWith("ون") || form.length < 6) return form
+            // ب present (بال or وبال) => genitive ين only, never ون:
+            // بالمؤمنين / ووبالمؤمنين. ال/وال alone keep both forms.
+            val operatorLength = when {
+                form.startsWith("وبال") -> 4
+                form.startsWith("بال") -> 3
+                else -> return form
+            }
+            if (!form.endsWith("ون") || form.length < operatorLength + 3) return form
             val yen = form.dropLast(2) + "ين"
-            val yenBare = yen.drop(3)
+            val yenBare = yen.drop(operatorLength)
+            val bareWawN = form.drop(operatorLength)
             return if (suggestionIdentityKey(yen, Lang.AR) in arabicPoolIdentities ||
                 suggestionIdentityKey(yenBare, Lang.AR) in arabicAlNounIdentities ||
-                suggestionIdentityKey(yenBare, Lang.AR) in arabicPoolIdentities
+                suggestionIdentityKey(yenBare, Lang.AR) in arabicPoolIdentities ||
+                arabicPluralSalimForms.values.any {
+                    suggestionIdentityKey(it.first, Lang.AR) == suggestionIdentityKey(bareWawN, Lang.AR)
+                }
             ) yen else form
+        }
+
+        // Plural سالم function: typing a classified singular fully suggests
+        // its ون/ين forms (مؤمن -> مؤمنون/مؤمنين), also while typing into
+        // the suffix (مؤمنو/مؤمني). Prefixes و/ال/وال keep both forms;
+        // ب/بال/وبال are genitive, ين only. Only while the cursor is in
+        // the word (a non-empty typed prefix); after a space the normal
+        // context tiers above decide. Saved context stays exact (added
+        // earlier, mandatory-first); blocked/suppressed filtering in add(),
+        // and a suppressed singular never revives wearing ون/ين.
+        fun addPluralSalim(operatorPrefix: String, remainder: String, genitiveYenOnly: Boolean) {
+            if (remainder.isEmpty() || ordered.size >= limit) return
+            val exact = arabicPluralSalimForms[remainder]
+            var singularIdentity = remainder
+            val forms = when {
+                exact != null -> listOf(exact.first, exact.second)
+                else -> {
+                    // Typed into the suffix: مؤمنو -> مؤمنون, مؤمني -> مؤمنين.
+                    var matched: List<String>? = null
+                    for (drop in 1..2) {
+                        if (remainder.length <= drop) continue
+                        val singular = remainder.dropLast(drop)
+                        val typedSuffix = remainder.takeLast(drop)
+                        val pair = arabicPluralSalimForms[singular] ?: continue
+                        matched = listOf(pair.first, pair.second).filter {
+                            suggestionIdentityKey(it, Lang.AR).drop(singular.length).startsWith(typedSuffix)
+                        }
+                        if (matched.isNotEmpty()) {
+                            singularIdentity = singular
+                            break
+                        }
+                    }
+                    matched.orEmpty()
+                }
+            }
+            if (singularIdentity in suppressed) return
+            for (form in forms) {
+                if (ordered.size >= limit) return
+                if (genitiveYenOnly && form.endsWith("ون")) continue
+                add(operatorPrefix + form)
+            }
         }
 
         // Compose (و)ال+base for the ال-function. ال attaches only to nouns:
@@ -474,17 +542,16 @@ class SuggestionEngine private constructor(
                 val trimmed = candidate.trim()
                 if (trimmed.isEmpty()) continue
                 val identity = suggestionIdentityKey(trimmed, Lang.AR)
-                val savedOperator = when {
-                    identity.startsWith("وال") || identity.startsWith("بال") -> 1
-                    identity.startsWith("ال") -> 0
-                    else -> -1
-                }
+                val savedOperator = savedAlOperatorLength(identity)
                 when {
                     savedOperator >= 0 ->
-                        // Same operator: verbatim. Other operator: swap it,
-                        // rest exactly as saved (repeated letters preserved).
+                        // Same operator: verbatim exactly as saved, never
+                        // rewritten (بالمؤمنون saved stays بالمؤمنون).
+                        // Other operator: swap it, rest exactly as saved
+                        // (repeated letters preserved), genitive ين with ب.
                         add(
-                            balYenForm((alOperator ?: "") + trimmed.drop(savedOperator)),
+                            if (savedOperator == (alOperator ?: "").length) trimmed
+                            else balYenForm((alOperator ?: "") + trimmed.drop(savedOperator)),
                             personal = personal, directContinuation = true,
                         )
                     alRemainder.isNotEmpty() && identity.startsWith(alRemainder) ->
@@ -619,11 +686,7 @@ class SuggestionEngine private constructor(
                     if (ordered.size >= limit || personalAdded >= 7) break
                     val trimmed = personalWord.trim()
                     val identity = suggestionIdentityKey(trimmed, Lang.AR)
-                    val savedOperator = when {
-                        identity.startsWith("وال") || identity.startsWith("بال") -> 1
-                        identity.startsWith("ال") -> 0
-                        else -> -1
-                    }
+                    val savedOperator = savedAlOperatorLength(identity)
                     val added = when {
                         savedOperator >= 0 ->
                             if (alRemainder.isEmpty() ||
@@ -641,8 +704,14 @@ class SuggestionEngine private constructor(
             if (previousContextKey != null && ordered.size < limit) {
                 addAlContextAll(staticNextByContext[previousContextKey].orEmpty(), personal = false)
             }
+            // Plural سالم under ال/وال/بال/وبال: المؤمنون/المؤمنين,
+            // بالمؤمنين/ووبالمؤمنين (ين only with ب).
+            addPluralSalim(
+                (alOperator ?: "") + "ال", alRemainder,
+                genitiveYenOnly = (alOperator ?: "").contains("ب"),
+            )
             if (alRemainder.isEmpty()) {
-                // ال/وال/بال alone: seven defaults, displaced slot by slot by
+                // ال/وال/بال/وبال alone: seven defaults, displaced slot by slot by
                 // the personal choices above as he uses them.
                 for (form in DEFAULT_AL_SUGGESTIONS) {
                     if (ordered.size >= limit) break
@@ -711,6 +780,10 @@ class SuggestionEngine private constructor(
                 if (previousContextKey != null && ordered.size < limit) {
                     addWawContextAll(staticNextByContext[previousContextKey].orEmpty(), personal = false)
                 }
+                // Plural سالم under و: ومؤمن -> ومؤمنون/ومؤمنين (both).
+                if (!wawRemainder.startsWith("و")) {
+                    addPluralSalim("و", wawRemainder, genitiveYenOnly = false)
+                }
                 val bases = wordsForPrefix(arabicPoolWords, arabicWordsByPrefix, wawRemainder, Lang.AR)
                 for (base in bases) {
                     if (ordered.size >= limit) break
@@ -719,6 +792,14 @@ class SuggestionEngine private constructor(
                 }
             }
         } else if (ordered.size < limit) {
+            // Plural سالم bare (مؤمن -> مؤمنون/مؤمنين) and with ب
+            // (بمؤمن -> بمؤمنين, genitive ين only).
+            if (language == Lang.AR && prefixKey.isNotEmpty()) {
+                addPluralSalim("", prefixKey, genitiveYenOnly = false)
+                if (prefixKey.startsWith("ب") && prefixKey.length > 2) {
+                    addPluralSalim("ب", prefixKey.drop(1), genitiveYenOnly = true)
+                }
+            }
             val dictionaryLimit = maxOf(64, (limit - ordered.size) * 16)
             val indexedDictionary = when (language) {
                 Lang.TR -> turkishMappedIndex?.candidatesForPrefix(prefixKey)?.take(dictionaryLimit)?.asIterable()
@@ -826,6 +907,7 @@ class SuggestionEngine private constructor(
             var spanishDictionary: RomanceSuggestionDictionary? = null
             var wawOverrides = ArabicWawOverrides.empty()
             var alNouns: Set<String> = emptySet()
+            var pluralSalim: Map<String, Pair<String, String>> = emptyMap()
             when (primaryLanguage) {
                 Lang.AR -> {
                     arabicWords = readArabicPoolWords(context) ?: readWords(
@@ -837,6 +919,7 @@ class SuggestionEngine private constructor(
                     arabicNextWords = readNextWords(context, "next_words_ar.json")
                     wawOverrides = readArabicWawOverrides(context)
                     alNouns = readArabicAlNouns(context)
+                    pluralSalim = readArabicPluralSalim(context)
                 }
                 Lang.EN -> {
                     englishWords = readWords(context, "suggestion_words.txt", englishFallback)
@@ -867,6 +950,7 @@ class SuggestionEngine private constructor(
                 chinesePinyinPackDataAvailable = chinesePinyinReader != null,
                 arabicWawOverrides = wawOverrides,
                 arabicAlNouns = alNouns,
+                arabicPluralSalim = pluralSalim,
             )
         }
 
@@ -906,6 +990,7 @@ class SuggestionEngine private constructor(
                         ),
                         arabicWawOverrides = readArabicWawOverrides(context),
                         arabicAlNouns = readArabicAlNouns(context),
+                        arabicPluralSalim = readArabicPluralSalim(context),
                     )
                 }
                 Lang.EN -> SuggestionEngine(
@@ -961,6 +1046,7 @@ class SuggestionEngine private constructor(
             var spanishDictionary: RomanceSuggestionDictionary? = null
             var wawOverrides = ArabicWawOverrides.empty()
             var alNouns: Set<String> = emptySet()
+            var pluralSalim: Map<String, Pair<String, String>> = emptyMap()
             for (language in loadOrder) {
                 when (language) {
                     Lang.AR -> {
@@ -974,6 +1060,7 @@ class SuggestionEngine private constructor(
                         corpusNext = readNextWords(context, "next_words_ar_corpus.json")
                         wawOverrides = readArabicWawOverrides(context)
                         alNouns = readArabicAlNouns(context)
+                        pluralSalim = readArabicPluralSalim(context)
                     }
                     Lang.EN -> {
                         englishWords = warmupEnglish ?: readWords(context, "suggestion_words.txt", englishFallback)
@@ -1033,6 +1120,7 @@ class SuggestionEngine private constructor(
                 koreanMappedIndex = koreanIndex,
                 arabicWawOverrides = wawOverrides,
                 arabicAlNouns = alNouns,
+                arabicPluralSalim = pluralSalim,
             )
             if (optionalSuggestionSource != null && reusableOptionalIds.isNotEmpty()) {
                 engine.installOptionalLanguageSuggestionsFrom(optionalSuggestionSource, reusableOptionalIds)
@@ -1074,6 +1162,21 @@ class SuggestionEngine private constructor(
                     .mapTo(linkedSetOf()) { suggestionIdentityKey(it, Lang.AR) }
             }
         }.getOrDefault(emptySet())
+
+        /** Classified سالم singulars -> (ون, ين); empty when absent. */
+        private fun readArabicPluralSalim(context: Context): Map<String, Pair<String, String>> = runCatching {
+            val result = linkedMapOf<String, Pair<String, String>>()
+            context.assets.open("arabic_plural_salim.txt").bufferedReader().useLines { lines ->
+                lines.forEach { line ->
+                    val parts = line.trim().split("\t")
+                    if (parts.size == 3 && parts.none { it.isBlank() }) {
+                        result[suggestionIdentityKey(parts[0].trim(), Lang.AR)] =
+                            parts[1].trim() to parts[2].trim()
+                    }
+                }
+            }
+            result
+        }.getOrDefault(emptyMap())
 
         private fun readWords(context: Context, asset: String, fallback: List<String>): List<String> = runCatching {
             context.assets.open(asset).bufferedReader().useLines { lines ->
@@ -1145,6 +1248,7 @@ class SuggestionEngine private constructor(
             koreanMappedIndex: MappedWordPrefixIndex? = null,
             arabicWawOverrides: ArabicWawOverrides = ArabicWawOverrides.empty(),
             arabicAlNouns: Set<String> = emptySet(),
+            arabicPluralSalim: Map<String, Pair<String, String>> = emptyMap(),
         ) = SuggestionEngine(
             englishWords,
             englishNextWords,
@@ -1170,6 +1274,7 @@ class SuggestionEngine private constructor(
             koreanMappedIndex = koreanMappedIndex,
             arabicWawOverrides = arabicWawOverrides,
             arabicAlNouns = arabicAlNouns.mapTo(linkedSetOf()) { suggestionIdentityKey(it, Lang.AR) },
+            arabicPluralSalim = arabicPluralSalim.mapKeys { suggestionIdentityKey(it.key, Lang.AR) },
         )
 
         /** One pool from every bundled Arabic word source, earliest occurrence wins. */

@@ -132,6 +132,26 @@ def al_ha_to_ta(word: str) -> str:
     return word
 
 
+# Plural سالم function (2026-12-16): ون/ين are generated from the 2,000
+# classified singulars (arabic_plural_salim.txt), not stored per word.
+# Stored bare/prefixed (و/ال/وال/بال/وبال/ب) ون/ين forms of classified
+# singulars are deleted from the pool; verb ون forms, numbers, duals and
+# ين-original words are not classified and stay. No ات function yet.
+def plural_salim_generated_identities():
+    forms = set()
+    path = ASSETS / "arabic_plural_salim.txt"
+    if not path.exists():
+        return forms
+    for line in path.read_text(encoding="utf-8").splitlines():
+        parts = line.strip().split("\t")
+        if len(parts) != 3:
+            continue
+        for form in parts[1:]:
+            for prefix in ("", "و", "ال", "وال", "بال", "وبال", "ب"):
+                forms.add(identity(prefix + form.strip()))
+    return forms
+
+
 def main():
     sources = [
         read_lines(ASSETS / "suggestion_words_ar.txt"),
@@ -142,6 +162,7 @@ def main():
     bare_identities = {
         identity(word.strip()) for source in sources for word in source if word.strip()
     }
+    plural_generated = plural_salim_generated_identities()
     seen = set()
     pool = []
     for source in sources:
@@ -154,6 +175,8 @@ def main():
             if not is_arabic_word(word) or is_double_clitic_artifact(word):
                 continue
             if al_generated_form(word, bare_identities):
+                continue
+            if identity(word) in plural_generated:
                 continue
             key = identity(word)
             if key in seen:

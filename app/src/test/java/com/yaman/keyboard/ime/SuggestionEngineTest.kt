@@ -1404,6 +1404,79 @@ class SuggestionEngineTest {
         assertEquals("السلامه", after.first())
     }
 
+    // Plural سالم function: ون/ين generated from classified singulars,
+    // not stored. ب/بال/وبال genitive ين only; و/ال/وال both forms.
+    private fun pluralEngine() = SuggestionEngine.defaultForTests(
+        englishWords = emptyList(),
+        englishNextWords = emptyMap(),
+        arabicWords = listOf("مؤمن", "مسلم", "كتاب", "غياب", "مصلي", "قانون", "يوم", "سلام"),
+        arabicNextWords = emptyMap(),
+        arabicAlNouns = setOf("مؤمن", "مسلم", "غياب", "يوم", "سلام"),
+        arabicPluralSalim = mapOf(
+            "مؤمن" to ("مؤمنون" to "مؤمنين"),
+            "مسلم" to ("مسلمون" to "مسلمين"),
+            "مصلي" to ("مصلون" to "مصلين"),
+        ),
+    )
+
+    @Test fun pluralSalimGeneratedFromSingularBareAndPrefixes() {
+        val engine = pluralEngine()
+        val bare = engine.suggest("مؤمن", "", language = Lang.AR, maxSuggestions = 7)
+        assertTrue(bare.containsAll(listOf("مؤمنون", "مؤمنين")))
+        // Typing into the suffix narrows to the matching form.
+        assertTrue(engine.suggest("مؤمنو", "", language = Lang.AR).contains("مؤمنون"))
+        assertFalse(engine.suggest("مؤمنو", "", language = Lang.AR).contains("مؤمنين"))
+        assertTrue(engine.suggest("ومؤمن", "", language = Lang.AR).containsAll(listOf("ومؤمنون", "ومؤمنين")))
+        assertTrue(engine.suggest("المؤمن", "", language = Lang.AR).containsAll(listOf("المؤمنون", "المؤمنين")))
+        assertTrue(engine.suggest("والمؤمن", "", language = Lang.AR).containsAll(listOf("والمؤمنون", "والمؤمنين")))
+        // منقوص: مصلي -> مصلون/مصلين, never مصليون.
+        val manqus = engine.suggest("مصلي", "", language = Lang.AR, maxSuggestions = 7)
+        assertTrue(manqus.containsAll(listOf("مصلون", "مصلين")))
+        assertFalse(manqus.contains("مصليون"))
+    }
+
+    @Test fun pluralSalimWithBaIsYenOnlyAndWabalMirrorsBal() {
+        val engine = pluralEngine()
+        val bal = engine.suggest("بالمؤمن", "", language = Lang.AR, maxSuggestions = 7)
+        assertTrue(bal.contains("بالمؤمنين"))
+        assertFalse(bal.contains("بالمؤمنون"))
+        val ba = engine.suggest("بمؤمن", "", language = Lang.AR, maxSuggestions = 7)
+        assertTrue(ba.contains("بمؤمنين"))
+        assertFalse(ba.contains("بمؤمنون"))
+        // وبال composite: وبالغياب, ووبالمؤمنين ين only.
+        assertTrue(engine.suggest("وبالغ", "", language = Lang.AR).contains("وبالغياب"))
+        val wabal = engine.suggest("وبالمؤمن", "", language = Lang.AR, maxSuggestions = 7)
+        assertTrue(wabal.contains("وبالمؤمنين"))
+        assertFalse(wabal.contains("وبالمؤمنون"))
+        assertEquals(
+            DEFAULT_AL_SUGGESTIONS.map { "وب" + it },
+            engine.suggest("وبال", "", language = Lang.AR, maxSuggestions = 7),
+        )
+    }
+
+    @Test fun pluralSalimSuppressedNotRevivedAndContextExact() {
+        val engine = pluralEngine()
+        val suppressed = engine.suggest(
+            "مؤمن", "", language = Lang.AR, maxSuggestions = 7,
+            suppressedCandidates = setOf("مؤمنون"),
+        )
+        assertFalse(suppressed.contains("مؤمنون"))
+        assertTrue(suppressed.contains("مؤمنين"))
+        val suppressedSingular = engine.suggest(
+            "مؤمن", "", language = Lang.AR, maxSuggestions = 7,
+            suppressedCandidates = setOf("مؤمن"),
+        )
+        assertFalse(suppressedSingular.contains("مؤمنون"))
+        assertFalse(suppressedSingular.contains("مؤمنين"))
+        // Saved context exact and first, even a ون form after بال as saved.
+        val recent = mapOf("في" to listOf("بالمؤمنون"))
+        val after = engine.suggest(
+            "بالمؤمن", "ذهبت في", language = Lang.AR, maxSuggestions = 7,
+            learnedRecentNextWords = recent,
+        )
+        assertEquals("بالمؤمنون", after.first())
+    }
+
     private fun gzipLinesForTest(lines: List<String>): ByteArray {
         val output = java.io.ByteArrayOutputStream()
         java.util.zip.GZIPOutputStream(output).use { gzip ->
