@@ -441,6 +441,19 @@ class SuggestionEngine private constructor(
             }
         }
 
+        // ب + sound masculine plural is genitive ين, never ون:
+        // بالمؤمنين, not بالمؤمنون. ال alone keeps both ون/ين. Only when
+        // the ين counterpart is attested (مؤمنين), so قانون/تلفون stay ون.
+        fun balYenForm(form: String): String {
+            if (!form.startsWith("بال") || !form.endsWith("ون") || form.length < 6) return form
+            val yen = form.dropLast(2) + "ين"
+            val yenBare = yen.drop(3)
+            return if (suggestionIdentityKey(yen, Lang.AR) in arabicPoolIdentities ||
+                suggestionIdentityKey(yenBare, Lang.AR) in arabicAlNounIdentities ||
+                suggestionIdentityKey(yenBare, Lang.AR) in arabicPoolIdentities
+            ) yen else form
+        }
+
         // Compose (و)ال+base for the ال-function. ال attaches only to nouns:
         // a verb or preposition base never composes. A final ه after ال is
         // ة (السلامه -> السلامة): a pronoun is impossible after ال.
@@ -449,7 +462,7 @@ class SuggestionEngine private constructor(
             if (trimmed.isEmpty()) return false
             if (suggestionIdentityKey(trimmed, Lang.AR) in suppressed) return false
             if (!isArabicNounForAl(trimmed, arabicAlNounIdentities, arabicPoolIdentities)) return false
-            return add(alComposedForm(trimmed, alOperator ?: ""), personal = personal)
+            return add(balYenForm(alComposedForm(trimmed, alOperator ?: "")), personal = personal)
         }
 
         // Saved context stays exactly as saved: an ال/وال token is suggested
@@ -471,7 +484,7 @@ class SuggestionEngine private constructor(
                         // Same operator: verbatim. Other operator: swap it,
                         // rest exactly as saved (repeated letters preserved).
                         add(
-                            (alOperator ?: "") + trimmed.drop(savedOperator),
+                            balYenForm((alOperator ?: "") + trimmed.drop(savedOperator)),
                             personal = personal, directContinuation = true,
                         )
                     alRemainder.isNotEmpty() && identity.startsWith(alRemainder) ->
@@ -616,7 +629,7 @@ class SuggestionEngine private constructor(
                             if (alRemainder.isEmpty() ||
                                 identity.drop(savedOperator + 2).startsWith(alRemainder)
                             ) {
-                                add((alOperator ?: "") + trimmed.drop(savedOperator), personal = true)
+                                add(balYenForm((alOperator ?: "") + trimmed.drop(savedOperator)), personal = true)
                             } else false
                         alRemainder.isNotEmpty() && identity.startsWith(alRemainder) ->
                             addAlComposed(trimmed, personal = true)
@@ -633,14 +646,14 @@ class SuggestionEngine private constructor(
                 // the personal choices above as he uses them.
                 for (form in DEFAULT_AL_SUGGESTIONS) {
                     if (ordered.size >= limit) break
-                    add((alOperator ?: "") + form)
+                    add(balYenForm((alOperator ?: "") + form))
                 }
             } else {
                 // Kept stored ال forms (الذي، الآن، proper names, ambiguous)
                 // in pool rank order, then generated ال+noun over the pool.
                 for (stored in wordsForPrefix(arabicPoolWords, arabicWordsByPrefix, "ال" + alRemainder, Lang.AR)) {
                     if (ordered.size >= limit) break
-                    add((alOperator ?: "") + stored.trim())
+                    add(balYenForm((alOperator ?: "") + stored.trim()))
                 }
                 for (base in wordsForPrefix(arabicPoolWords, arabicWordsByPrefix, alRemainder, Lang.AR)) {
                     if (ordered.size >= limit) break

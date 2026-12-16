@@ -1267,6 +1267,7 @@ class SuggestionEngineTest {
             "كتاب", "كتب", "كان", "مدرسة", "شمس", "سلام", "سلامه", "يوم",
             "سفر", "قهوة", "لغة", "قراءة", "ذهاب", "الذي", "التي", "الآن",
             "يكتب", "يذهب", "في", "على", "وجه", "كبير", "كلام", "كل", "كثير",
+            "مؤمنون", "مؤمنين", "قانون",
         ),
         arabicNextWords = emptyMap(),
         arabicAlNouns = setOf("شمس", "يوم", "سفر"),
@@ -1340,6 +1341,18 @@ class SuggestionEngineTest {
             learnedRecentWords = listOf("كبير", "كتاب"),
         )
         assertEquals("بالكبير", personalLetter.first())
+    }
+
+    @Test fun balPluralIsYenNeverWawN() {
+        val engine = alEngine()
+        // ب genitive: بالمؤمنين, not بالمؤمنون. ال alone: both forms natural.
+        val bal = engine.suggest("بالم", "", language = Lang.AR, maxSuggestions = 7)
+        assertTrue(bal.contains("بالمؤمنين"))
+        assertFalse(bal.contains("بالمؤمنون"))
+        val al = engine.suggest("الم", "", language = Lang.AR, maxSuggestions = 7)
+        assertTrue(al.contains("المؤمنون") || al.contains("المؤمنين"))
+        // ون that is not a plural stays: بالقانون.
+        assertTrue(engine.suggest("بالق", "", language = Lang.AR).contains("بالقانون"))
     }
 
     @Test fun wawPlusOriginalWawWordKeepsBothWaws() {
