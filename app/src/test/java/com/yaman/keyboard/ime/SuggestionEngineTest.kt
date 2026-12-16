@@ -556,7 +556,9 @@ class SuggestionEngineTest {
     @Test fun dialectSeedsOfferOnlyTheWordFollowingTheImmediatelyPreviousWord() {
         val dialectEngine = SuggestionEngine.defaultForTests(dialectCorpus)
         val firstStep = dialectEngine.suggest("و", "", enabled = true, language = Lang.AR)
-        assertEquals(4, firstStep.size)
+        // وش، وين، وضعك are original-و; والله is و+الله, conjunction, so
+        // it no longer surfaces at و alone.
+        assertEquals(3, firstStep.size)
         assertTrue(firstStep.all { ' ' !in it })
 
         val secondStep = dialectEngine.suggest("", "وش", enabled = true, language = Lang.AR)
