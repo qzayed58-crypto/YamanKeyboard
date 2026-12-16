@@ -500,9 +500,18 @@ class SuggestionEngine private constructor(
         }
 
         // Personal completions are a prefix tier, never a global filler after a completed word.
-        if (enabled && prefixKey.isNotEmpty() && !wawPrefix && ordered.size < limit) {
-            addAll(personalRecent, personal = true)
-            if (ordered.size < limit) addAll(learned.keys.toList().asReversed(), personal = true)
+        // Under a و prefix the user's own و-words (e.g. وش) still lead; learned base
+        // words fill و slots later, after the pool, in the و branch below.
+        if (enabled && prefixKey.isNotEmpty() && ordered.size < limit) {
+            val personal = personalRecent + learned.keys.toList().asReversed()
+            addAll(
+                if (wawPrefix) {
+                    personal.filter { suggestionIdentityKey(it, language).startsWith(prefixKey) }
+                } else {
+                    personal
+                },
+                personal = true,
+            )
         }
 
         // Prefix completions come from the one pool index below; there are no separate

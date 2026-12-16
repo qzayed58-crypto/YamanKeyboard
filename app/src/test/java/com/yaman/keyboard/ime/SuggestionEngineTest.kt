@@ -1015,9 +1015,9 @@ class SuggestionEngineTest {
         englishWords = emptyList(),
         englishNextWords = emptyMap(),
         arabicWords = listOf(
-            "وطن", "وكالة", "وين", "والد", "وزير", "وسام", "سام",
+            "وطن", "وكالة", "وين", "والد", "وزير", "وسام", "سام", "وزر",
             "كتاب", "كتب", "كان", "وكيل", "المدرسة", "ذهب", "إلى", "في", "على",
-            "زر", "وزر", "كيف", "حالك",
+            "زر", "كيف", "حالك",
         ),
         arabicNextWords = emptyMap(),
         arabicWawOverrides = ArabicWawOverrides(
