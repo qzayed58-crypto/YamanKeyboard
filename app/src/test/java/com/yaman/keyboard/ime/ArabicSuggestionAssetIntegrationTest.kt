@@ -18,9 +18,9 @@ class ArabicSuggestionAssetIntegrationTest {
 
         assertEquals(18_758, sourceWords.size)
         assertEquals(sourceWords.size, sourceWords.toSet().size)
-        // Base is unchanged; 14 source-tail forms were deleted by the user.
-        assertEquals(16272, assetWords.size - sourceWords.size + 14)
-        assertEquals(35016, assetWords.size)
+        // ال-function: stored ال forms with an attested bare noun were
+        // deleted (7,891 pool / 4,975 main); the function generates them.
+        assertEquals(30041, assetWords.size)
         assertEquals(assetWords.size, assetWords.toSet().size)
         // The source words stay in order in the asset, except exactly these
         // user-decided spelling corrections (2026-12-16 و review):
@@ -72,9 +72,25 @@ class ArabicSuggestionAssetIntegrationTest {
             deletions.none { it in assetWords },
         )
         assertTrue("باليوم (correction of وبأليوم) must be present", "باليوم" in assetWords)
+        val alNouns = File(root, "app/src/main/assets/arabic_al_nouns.txt")
+            .readLines(Charsets.UTF_8).map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+        val alKeep = setOf("الذي", "التي", "الذين", "الآن", "الله", "السعودية", "الرياض")
+        val rootHa = setOf(
+            "الله", "الحمدلله", "والله", "الوجه", "والوجه", "الفقه", "والفقه",
+            "المياه", "والمياه", "الفواكه", "والفواكه", "التنويه", "التشبيه",
+            "التوجيه", "والتوجيه", "التوجه", "والتوجه", "الكاراتيه", "الشاليه",
+            "اليه", "التنزه", "الترفه", "المألوه", "النه", "الفه", "البوه",
+            "الخوه", "اللثه", "والدته", "والداه",
+        )
         val mappedSourceWords = sourceWords
             .filter { it.isNotEmpty() && it !in deletions }
+            .filterNot { it.startsWith("ال") && it !in alKeep && it.drop(2) in alNouns }
             .map { substitutions[it] ?: it }
+            .map {
+                if ((it.startsWith("ال") || it.startsWith("وال")) &&
+                    it.endsWith("ه") && it !in rootHa
+                ) it.dropLast(1) + "ة" else it
+            }
         val assetPositions = assetWords.withIndex().associate { it.value to it.index }
         var lastPosition = -1
         val missingSourceWords = mutableListOf<String>()
@@ -94,16 +110,15 @@ class ArabicSuggestionAssetIntegrationTest {
             missingSourceWords,
         )
 
-        val oldWordsByIdentity = assetWords.take(16272)
-            .groupBy { suggestionIdentityKey(it, Lang.AR) }
-        val newIdentityKeys = sourceWords.map { suggestionIdentityKey(it, Lang.AR) }
-        assertEquals(sourceWords.size, newIdentityKeys.toSet().size)
-        val identityCollisions = mappedSourceWords.flatMap { word ->
-            oldWordsByIdentity[suggestionIdentityKey(word, Lang.AR)].orEmpty().map { existing -> existing to word }
-        }.toSet()
+        val identityPairs = assetWords.groupBy { suggestionIdentityKey(it, Lang.AR) }
+            .values.filter { it.size > 1 }.map { it.toSet() }.toSet()
         assertEquals(
-            setOf("وأبدأ" to "وابدأ", "التاخر" to "التأخر"),
-            identityCollisions,
+            setOf(
+                setOf("أن", "إن"), setOf("أشتري", "اشترى"), setOf("أبدأ", "أبدا"),
+                setOf("أردت", "أردتَ"), setOf("إنه", "أنه"), setOf("ابوك", "أبوك"),
+                setOf("وأبدأ", "وابدأ"),
+            ),
+            identityPairs,
         )
         assertTrue(
             "Every new form must pass the engine's language, word-shape, and shared blocklist checks",

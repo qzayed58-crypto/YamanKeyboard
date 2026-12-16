@@ -1258,6 +1258,79 @@ class SuggestionEngineTest {
         assertTrue(result.contains("فعلنا"))
     }
 
+
+    // ال-function: ال is an operator over nouns, not stored per word.
+    private fun alEngine() = SuggestionEngine.defaultForTests(
+        englishWords = emptyList(),
+        englishNextWords = emptyMap(),
+        arabicWords = listOf(
+            "كتاب", "كتب", "كان", "مدرسة", "شمس", "سلام", "سلامه", "يوم",
+            "سفر", "قهوة", "لغة", "قراءة", "ذهاب", "الذي", "التي", "الآن",
+            "يكتب", "يذهب", "في", "على", "وجه", "كبير", "كلام", "كل", "كثير",
+        ),
+        arabicNextWords = emptyMap(),
+        arabicAlNouns = setOf("شمس", "يوم", "سفر"),
+    )
+
+    @Test fun alAloneShowsSevenDefaultsReplacedGraduallyByPersonal() {
+        val engine = alEngine()
+        assertEquals(DEFAULT_AL_SUGGESTIONS, engine.suggest("ال", "", language = Lang.AR, maxSuggestions = 7))
+        val personal = engine.suggest(
+            "ال", "", language = Lang.AR, maxSuggestions = 7,
+            learnedRecentWords = listOf("الكتاب", "المدرسة"),
+        )
+        assertEquals(listOf("الكتاب", "المدرسة"), personal.take(2))
+        assertEquals(7, personal.size)
+        assertTrue(personal.contains("اليوم"))
+    }
+
+    @Test fun alPlusLetterGeneratesFromNounAndPersonalLeads() {
+        val engine = alEngine()
+        val result = engine.suggest("الك", "", language = Lang.AR, maxSuggestions = 7)
+        assertTrue(result.contains("الكتاب"))
+        val personal = engine.suggest(
+            "الك", "", language = Lang.AR, maxSuggestions = 7,
+            learnedRecentWords = listOf("كبير", "كتاب", "كلام", "كل", "كثير", "كتب", "كان", "كيف"),
+        )
+        assertEquals("الكبير", personal.first())
+        assertFalse(personal.contains("الكيف"))
+    }
+
+    @Test fun walMirrorsAlWithWawPrepended() {
+        val engine = alEngine()
+        assertEquals(
+            DEFAULT_AL_SUGGESTIONS.map { "و" + it },
+            engine.suggest("وال", "", language = Lang.AR, maxSuggestions = 7),
+        )
+        assertTrue(engine.suggest("والك", "", language = Lang.AR).contains("والكتاب"))
+        assertTrue(engine.suggest("والش", "", language = Lang.AR).contains("والشمس"))
+    }
+
+    @Test fun alNeverAttachesToVerbOrPrepositionAndHaBecomesTa() {
+        val engine = alEngine()
+        assertFalse(engine.suggest("الي", "", language = Lang.AR).contains("اليكتب"))
+        assertFalse(engine.suggest("الف", "", language = Lang.AR).contains("الفي"))
+        assertFalse(engine.suggest("الع", "", language = Lang.AR).contains("العلى"))
+        // السلامه -> السلامة: pronoun impossible after ال. الوجه keeps root ه.
+        assertTrue(engine.suggest("السلا", "", language = Lang.AR).contains("السلامة"))
+        assertTrue(engine.suggest("الوج", "", language = Lang.AR).contains("الوجه"))
+        assertEquals("السلامة", alComposedForm("سلامه", withWaw = false))
+        assertEquals("والسلامة", alComposedForm("سلامه", withWaw = true))
+    }
+
+    @Test fun keptAlFormsAndSavedContextStayExactlyAsSaved() {
+        val engine = alEngine()
+        assertTrue(engine.suggest("الذ", "", language = Lang.AR).contains("الذي"))
+        assertTrue(engine.suggest("الآ", "", language = Lang.AR).contains("الآن"))
+        val recent = mapOf("في" to listOf("السلامه"))
+        val after = engine.suggest(
+            "السلا", "ذهبت في", language = Lang.AR, maxSuggestions = 7,
+            learnedRecentNextWords = recent,
+        )
+        // Saved context verbatim, first, never rewritten to السلامة.
+        assertEquals("السلامه", after.first())
+    }
+
     private fun gzipLinesForTest(lines: List<String>): ByteArray {
         val output = java.io.ByteArrayOutputStream()
         java.util.zip.GZIPOutputStream(output).use { gzip ->

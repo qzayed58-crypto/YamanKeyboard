@@ -84,6 +84,46 @@ def novel_words():
     return words
 
 
+# ال-function (2026-12-16): ال is an operator over nouns, not stored per
+# word. A stored ال form whose bare noun exists is deleted from the pool
+# (the function generates it); ال لازمة/أصلية and proper names stay, and
+# ambiguous forms (no bare noun) stay stored for user review. A final ه
+# after ال is ة (السلامه -> السلامة): a pronoun cannot follow ال, except
+# root-ه words (الوجه، الفقه، المياه، الله).
+AL_KEEP = {
+    "الذي", "التي", "الذين", "اللاتي", "اللواتي", "اللذان", "الآن", "الله",
+    "اللهم", "الحمدلله", "السعودية", "الرياض", "اليمن", "الشام", "العراق",
+    "الحجاز", "الخليج", "المغرب", "الجزائر", "السودان", "الصومال", "الأردن",
+    "الكويت", "البحرين", "الإمارات", "القاهرة", "القدس", "المدينة", "الدمام",
+    "القصيم", "الأحساء", "المكلا", "الحديدة", "الطائف", "الخبر", "الشرقية",
+    "الغربية", "الشمالية", "الجنوبية", "العربية", "الإسلامية", "البرتغال",
+    "القطيف", "المحويت", "الضالع", "المنيا", "الإكوادور", "الدنمارك",
+    "المريخ", "الأطلسي", "الأهرام", "الباحة",
+}
+AL_ROOT_HA = {
+    "الله", "الحمدلله", "والله", "والدته", "والداه", "الوجه", "والوجه",
+    "الفقه", "والفقه", "المياه", "والمياه", "الفواكه", "والفواكه",
+    "التنويه", "التشبيه", "التوجيه", "والتوجيه", "التوجه", "والتوجه",
+    "الكاراتيه", "الشاليه", "اليه", "التنزه", "الترفه", "المألوه", "النه",
+    "الفه", "البوه", "الخوه", "اللثه",
+}
+
+
+def al_generated_form(word: str, bare_identities: set) -> bool:
+    return (
+        word.startswith("ال")
+        and identity(word) not in {identity(w) for w in AL_KEEP}
+        and identity(word[2:]) in bare_identities
+    )
+
+
+def al_ha_to_ta(word: str) -> str:
+    if (word.startswith("ال") or word.startswith("وال")) and word.endswith("ه") \
+            and word not in AL_ROOT_HA:
+        return word[:-1] + "ة"
+    return word
+
+
 def main():
     sources = [
         read_lines(ASSETS / "suggestion_words_ar.txt"),
@@ -91,12 +131,17 @@ def main():
         dialect_seed_words(),
         novel_words(),
     ]
+    bare_identities = {
+        identity(word.strip()) for source in sources for word in source if word.strip()
+    }
     seen = set()
     pool = []
     for source in sources:
         for word in source:
-            word = word.strip()
+            word = al_ha_to_ta(word.strip())
             if not is_arabic_word(word) or is_double_clitic_artifact(word):
+                continue
+            if al_generated_form(word, bare_identities):
                 continue
             key = identity(word)
             if key in seen:

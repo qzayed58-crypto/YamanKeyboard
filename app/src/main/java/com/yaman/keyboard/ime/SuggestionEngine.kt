@@ -35,6 +35,7 @@ class SuggestionEngine private constructor(
     @Volatile private var indonesianMappedIndex: MappedWordPrefixIndex? = null,
     @Volatile private var koreanMappedIndex: MappedWordPrefixIndex? = null,
     arabicWawOverrides: ArabicWawOverrides = ArabicWawOverrides.empty(),
+    arabicAlNouns: Set<String> = emptySet(),
 ) {
     // Build static indexes once, while the IME loads this engine on its background executor.
     @Volatile private var englishNextWordsByContext = indexDirectContextCandidates(englishNextWords, Lang.EN)
@@ -87,6 +88,10 @@ class SuggestionEngine private constructor(
         arabicPoolWords.mapTo(hashSetOf()) { suggestionIdentityKey(it, Lang.AR) }
     @Volatile private var arabicOriginalWawWords: List<String> =
         arabicPoolWords.filter { isOriginalWawWord(it, arabicPoolIdentities, arabicWawOverridesState) }
+    // ال-function: attested noun bases (arabic_al_nouns.txt) whose stored ال
+    // form was deleted because the function generates it. ال attaches only
+    // to nouns, never to a verb or preposition.
+    @Volatile private var arabicAlNounIdentities: Set<String> = arabicAlNouns
     @Volatile private var turkishWordsByPrefix = indexWordsByPrefix(
         turkishWords,
         Lang.TR,
@@ -230,6 +235,7 @@ class SuggestionEngine private constructor(
                 arabicWawOverridesState = source.arabicWawOverridesState
                 arabicPoolIdentities = source.arabicPoolIdentities
                 arabicOriginalWawWords = source.arabicOriginalWawWords
+                arabicAlNounIdentities = source.arabicAlNounIdentities
             }
             Lang.EN -> {
                 englishWords = source.englishWords
@@ -360,6 +366,16 @@ class SuggestionEngine private constructor(
         // whole pool and shown/inserted with و attached, exactly as displayed.
         val wawPrefix = language == Lang.AR && prefixKey.startsWith("و")
         val wawRemainder = if (wawPrefix) prefixKey.drop(1) else ""
+        // ال-function (Arabic only): ال is an operator over nouns, not stored
+        // per word. وال is composite: و is not counted, reliance is on ال
+        // only, so وال shows the same seven as ال with و prepended.
+        val walPrefix = language == Lang.AR && prefixKey.startsWith("وال")
+        val alPrefix = language == Lang.AR && (walPrefix || prefixKey.startsWith("ال"))
+        val alRemainder = when {
+            walPrefix -> prefixKey.drop(3)
+            alPrefix -> prefixKey.drop(2)
+            else -> ""
+        }
 
         fun add(
             candidateText: String,
@@ -419,6 +435,35 @@ class SuggestionEngine private constructor(
             }
         }
 
+        // Compose (و)ال+base for the ال-function. ال attaches only to nouns:
+        // a verb or preposition base never composes. A final ه after ال is
+        // ة (السلامه -> السلامة): a pronoun is impossible after ال.
+        fun addAlComposed(base: String, personal: Boolean = false): Boolean {
+            val trimmed = base.trim()
+            if (trimmed.isEmpty()) return false
+            if (suggestionIdentityKey(trimmed, Lang.AR) in suppressed) return false
+            if (!isArabicNounForAl(trimmed, arabicAlNounIdentities, arabicPoolIdentities)) return false
+            return add(alComposedForm(trimmed, walPrefix), personal = personal)
+        }
+
+        // Saved context stays exactly as saved: an ال/وال token is suggested
+        // verbatim in its own context, never rewritten or deleted. A saved
+        // bare noun composes with ال only when the typed prefix asks for it.
+        fun addAlContextAll(candidates: Iterable<String>, personal: Boolean) {
+            for (candidate in candidates) {
+                if (ordered.size >= limit) return
+                val trimmed = candidate.trim()
+                if (trimmed.isEmpty()) continue
+                val identity = suggestionIdentityKey(trimmed, Lang.AR)
+                when {
+                    identity.startsWith("وال") || identity.startsWith("ال") ->
+                        add(trimmed, personal = personal, directContinuation = true)
+                    alRemainder.isNotEmpty() && identity.startsWith(alRemainder) ->
+                        addAlComposed(trimmed, personal = personal)
+                }
+            }
+        }
+
         fun countRankedDirectWords(): List<String> {
             val counts = previousContextKey?.let { learnedNextWords[it] }.orEmpty()
             if (counts.isEmpty()) return emptyList()
@@ -458,7 +503,9 @@ class SuggestionEngine private constructor(
         // Only the immediately preceding word is a contextual key. Phrase/suffix scans are
         // intentionally avoided so later words in a learned sentence cannot jump the queue.
         if (enabled && previousContextKey != null) {
-            if (wawPrefix) {
+            if (alPrefix) {
+                addAlContextAll(learnedRecentNextWords[previousContextKey].orEmpty(), personal = true)
+            } else if (wawPrefix) {
                 addWawContextAll(learnedRecentNextWords[previousContextKey].orEmpty(), personal = true)
             } else {
                 addAll(
@@ -474,7 +521,10 @@ class SuggestionEngine private constructor(
         // pool map above); personal/learned words above are the user's own data, not a
         // bundled category.
         if (previousContextKey != null) {
-            if (wawPrefix && wawRemainder.isNotEmpty()) {
+            if (alPrefix) {
+                // Deferred: personal/default ال ranking first; static fills
+                // after it in the ال branch. Saved forms stay verbatim.
+            } else if (wawPrefix && wawRemainder.isNotEmpty()) {
                 // Deferred: personal recency for the letter after و ranks before
                 // bundled continuations; static fills after it in the و branch.
             } else if (wawPrefix) {
@@ -510,7 +560,7 @@ class SuggestionEngine private constructor(
             val personal = personalRecent + learned.keys.toList().asReversed()
             // و+letter personal words are ranked together in the و branch so
             // base and clitic forms keep one recency order.
-            if (!wawPrefix || wawRemainder.isEmpty()) {
+            if (!alPrefix && (!wawPrefix || wawRemainder.isEmpty())) {
                 addAll(
                     if (wawPrefix) {
                         personal.filter { suggestionIdentityKey(it, language).startsWith(prefixKey) }
@@ -527,7 +577,58 @@ class SuggestionEngine private constructor(
 
         // Direct continuations and prefix-matched personal words keep their ranks; the
         // dictionary only fills any remaining slots, including after a completed word.
-        if (wawPrefix && ordered.size < limit) {
+        if (alPrefix && ordered.size < limit) {
+            // Personal ال choices first, gradually replacing the seven
+            // defaults: his last chosen ال words at ال alone, and at
+            // ال+letter his last seven chosen nouns with that letter,
+            // ال prepended, word unchanged. وال mirrors ال exactly.
+            if (enabled && ordered.size < limit) {
+                val personalBases = (personalRecent + learned.keys.toList().asReversed())
+                    .distinctBy { suggestionIdentityKey(it, Lang.AR) }
+                var personalAdded = 0
+                for (personalWord in personalBases) {
+                    if (ordered.size >= limit || personalAdded >= 7) break
+                    val trimmed = personalWord.trim()
+                    val identity = suggestionIdentityKey(trimmed, Lang.AR)
+                    val added = when {
+                        identity.startsWith("وال") ->
+                            if (alRemainder.isEmpty() || identity.drop(3).startsWith(alRemainder)) {
+                                add(if (walPrefix) trimmed else trimmed.drop(1), personal = true)
+                            } else false
+                        identity.startsWith("ال") ->
+                            if (alRemainder.isEmpty() || identity.drop(2).startsWith(alRemainder)) {
+                                add(if (walPrefix) "و" + trimmed else trimmed, personal = true)
+                            } else false
+                        alRemainder.isNotEmpty() && identity.startsWith(alRemainder) ->
+                            addAlComposed(trimmed, personal = true)
+                        else -> false
+                    }
+                    if (added) personalAdded++
+                }
+            }
+            if (previousContextKey != null && ordered.size < limit) {
+                addAlContextAll(staticNextByContext[previousContextKey].orEmpty(), personal = false)
+            }
+            if (alRemainder.isEmpty()) {
+                // ال/وال alone: seven defaults, displaced slot by slot by
+                // the personal choices above as he uses them.
+                for (form in DEFAULT_AL_SUGGESTIONS) {
+                    if (ordered.size >= limit) break
+                    add(if (walPrefix) "و" + form else form)
+                }
+            } else {
+                // Kept stored ال forms (الذي، الآن، proper names, ambiguous)
+                // in pool rank order, then generated ال+noun over the pool.
+                for (stored in wordsForPrefix(arabicPoolWords, arabicWordsByPrefix, "ال" + alRemainder, Lang.AR)) {
+                    if (ordered.size >= limit) break
+                    add(if (walPrefix) "و" + stored.trim() else stored)
+                }
+                for (base in wordsForPrefix(arabicPoolWords, arabicWordsByPrefix, alRemainder, Lang.AR)) {
+                    if (ordered.size >= limit) break
+                    addAlComposed(base)
+                }
+            }
+        } else if (wawPrefix && ordered.size < limit) {
             if (wawRemainder.isEmpty()) {
                 // و alone (sentence start or after a word): original-و words only,
                 // most common first. Saved context و-tokens already took their slots.
@@ -619,7 +720,7 @@ class SuggestionEngine private constructor(
         // forms ONLY fill slots left empty after context, personal and
         // dictionary tiers, so they never displace an original suggestion.
         // Blocked/suppressed/exact-typed filtering happens inside add().
-        if (language == Lang.AR && !wawPrefix && prefixKey.isNotEmpty() && ordered.size < limit) {
+        if (language == Lang.AR && !wawPrefix && !alPrefix && prefixKey.isNotEmpty() && ordered.size < limit) {
             val stems = linkedSetOf<String>()
             for (base in wordsForPrefix(arabicPoolWords, arabicWordsByPrefix, prefixKey, Lang.AR)) {
                 if (stems.size >= 20) break
@@ -679,7 +780,7 @@ class SuggestionEngine private constructor(
             primaryLanguage: Lang = Lang.AR,
         ): SuggestionEngine {
             val englishFallback = listOf("the", "to", "and", "of", "a", "in", "i", "is", "for", "that", "you", "it")
-            val arabicFallback = listOf("أنا", "هو", "هي", "نحن", "هذا", "هذه", "كيف", "ماذا", "هل", "من", "نعم", "لا")
+            val arabicFallback = listOf("انا", "هو", "هي", "نحن", "هذا", "هذه", "كيف", "ماذا", "هل", "من", "نعم", "لا")
             var englishWords = englishFallback
             var englishNextWords: Map<String, List<String>> = emptyMap()
             var arabicWords = arabicFallback
@@ -692,6 +793,7 @@ class SuggestionEngine private constructor(
             var frenchDictionary: RomanceSuggestionDictionary? = null
             var spanishDictionary: RomanceSuggestionDictionary? = null
             var wawOverrides = ArabicWawOverrides.empty()
+            var alNouns: Set<String> = emptySet()
             when (primaryLanguage) {
                 Lang.AR -> {
                     arabicWords = readArabicPoolWords(context) ?: readWords(
@@ -702,6 +804,7 @@ class SuggestionEngine private constructor(
                     // the large corpus map joins in the full load.
                     arabicNextWords = readNextWords(context, "next_words_ar.json")
                     wawOverrides = readArabicWawOverrides(context)
+                    alNouns = readArabicAlNouns(context)
                 }
                 Lang.EN -> {
                     englishWords = readWords(context, "suggestion_words.txt", englishFallback)
@@ -731,6 +834,7 @@ class SuggestionEngine private constructor(
                 spanishDictionary = spanishDictionary,
                 chinesePinyinPackDataAvailable = chinesePinyinReader != null,
                 arabicWawOverrides = wawOverrides,
+                arabicAlNouns = alNouns,
             )
         }
 
@@ -740,7 +844,7 @@ class SuggestionEngine private constructor(
          * keyboard appearance never waits for this.
          */
         internal fun loadSingleLanguage(context: Context, language: Lang): SuggestionEngine {
-            val arabicFallback = listOf("أنا", "هو", "هي", "نحن", "هذا", "هذه", "كيف", "ماذا", "هل", "من", "نعم", "لا")
+            val arabicFallback = listOf("انا", "هو", "هي", "نحن", "هذا", "هذه", "كيف", "ماذا", "هل", "من", "نعم", "لا")
             val englishFallback = listOf("the", "to", "and", "of", "a", "in", "i", "is", "for", "that", "you", "it")
             return when (language) {
                 Lang.AR -> {
@@ -769,6 +873,7 @@ class SuggestionEngine private constructor(
                             },
                         ),
                         arabicWawOverrides = readArabicWawOverrides(context),
+                        arabicAlNouns = readArabicAlNouns(context),
                     )
                 }
                 Lang.EN -> SuggestionEngine(
@@ -788,7 +893,7 @@ class SuggestionEngine private constructor(
             optionalSuggestionSource: SuggestionEngine? = null,
             primaryLanguage: Lang = Lang.AR,
         ): SuggestionEngine {
-            val arabicFallback = listOf("أنا", "هو", "هي", "نحن", "هذا", "هذه", "كيف", "ماذا", "هل", "من", "نعم", "لا")
+            val arabicFallback = listOf("انا", "هو", "هي", "نحن", "هذا", "هذه", "كيف", "ماذا", "هل", "من", "نعم", "لا")
             val englishFallback = listOf("the", "to", "and", "of", "a", "in", "i", "is", "for", "that", "you", "it")
             // Sequential and immediate: opening language first, then each other
             // ENABLED language one after another with no idle delay. Disabled
@@ -823,6 +928,7 @@ class SuggestionEngine private constructor(
             var frenchDictionary: RomanceSuggestionDictionary? = null
             var spanishDictionary: RomanceSuggestionDictionary? = null
             var wawOverrides = ArabicWawOverrides.empty()
+            var alNouns: Set<String> = emptySet()
             for (language in loadOrder) {
                 when (language) {
                     Lang.AR -> {
@@ -835,6 +941,7 @@ class SuggestionEngine private constructor(
                         arabicNext = readNextWords(context, "next_words_ar.json")
                         corpusNext = readNextWords(context, "next_words_ar_corpus.json")
                         wawOverrides = readArabicWawOverrides(context)
+                        alNouns = readArabicAlNouns(context)
                     }
                     Lang.EN -> {
                         englishWords = warmupEnglish ?: readWords(context, "suggestion_words.txt", englishFallback)
@@ -893,6 +1000,7 @@ class SuggestionEngine private constructor(
                 indonesianMappedIndex = indonesianIndex,
                 koreanMappedIndex = koreanIndex,
                 arabicWawOverrides = wawOverrides,
+                arabicAlNouns = alNouns,
             )
             if (optionalSuggestionSource != null && reusableOptionalIds.isNotEmpty()) {
                 engine.installOptionalLanguageSuggestionsFrom(optionalSuggestionSource, reusableOptionalIds)
@@ -926,6 +1034,14 @@ class SuggestionEngine private constructor(
             }
             ArabicWawOverrides(original, both, innerOriginal, clitic)
         }.getOrDefault(ArabicWawOverrides.empty())
+
+        /** Attested noun bases for the ال-function; empty when absent. */
+        private fun readArabicAlNouns(context: Context): Set<String> = runCatching {
+            context.assets.open("arabic_al_nouns.txt").bufferedReader().useLines { lines ->
+                lines.map { it.trim() }.filter { it.isNotEmpty() }
+                    .mapTo(linkedSetOf()) { suggestionIdentityKey(it, Lang.AR) }
+            }
+        }.getOrDefault(emptySet())
 
         private fun readWords(context: Context, asset: String, fallback: List<String>): List<String> = runCatching {
             context.assets.open(asset).bufferedReader().useLines { lines ->
@@ -975,11 +1091,11 @@ class SuggestionEngine private constructor(
                 "thank you" to listOf("for", "so", "very"),
             ),
             novelArabicWords: NovelArabicWordShardRepository? = null,
-            arabicWords: List<String> = listOf("أنا", "أريد", "أحتاج", "أحب", "أذهب", "أدرس", "أعمل", "بخير", "اليوم", "هذا", "هذه", "كيف", "ماذا", "هل", "نعم", "لا"),
+            arabicWords: List<String> = listOf("انا", "أريد", "أحتاج", "أحب", "أذهب", "أدرس", "أعمل", "بخير", "اليوم", "هذا", "هذه", "كيف", "ماذا", "هل", "نعم", "لا"),
             arabicNextWords: Map<String, List<String>> = mapOf(
-                "^" to listOf("أنا", "هذا", "هذه", "كيف", "ماذا"),
-                "أنا" to listOf("بخير", "أريد", "أحب", "أحتاج", "أعمل"),
-                "شكرا لك" to listOf("جزيلا", "كثيرا", "على", "يا"),
+                "^" to listOf("انا", "هذا", "هذه", "كيف", "ماذا"),
+                "انا" to listOf("بخير", "أريد", "أحب", "أحتاج", "أعمل"),
+                "شكرا لك" to listOf("جزيلا", "كثيرا", "علي", "يا"),
             ),
             turkishWords: List<String> = emptyList(),
             indonesianWords: List<String> = emptyList(),
@@ -996,6 +1112,7 @@ class SuggestionEngine private constructor(
             indonesianMappedIndex: MappedWordPrefixIndex? = null,
             koreanMappedIndex: MappedWordPrefixIndex? = null,
             arabicWawOverrides: ArabicWawOverrides = ArabicWawOverrides.empty(),
+            arabicAlNouns: Set<String> = emptySet(),
         ) = SuggestionEngine(
             englishWords,
             englishNextWords,
@@ -1020,6 +1137,7 @@ class SuggestionEngine private constructor(
             indonesianMappedIndex = indonesianMappedIndex,
             koreanMappedIndex = koreanMappedIndex,
             arabicWawOverrides = arabicWawOverrides,
+            arabicAlNouns = arabicAlNouns.mapTo(linkedSetOf()) { suggestionIdentityKey(it, Lang.AR) },
         )
 
         /** One pool from every bundled Arabic word source, earliest occurrence wins. */
@@ -1238,6 +1356,80 @@ internal fun pastVerbSuffixForms(stem: String): List<String> {
     // دعا/مشى + وا -> دعوا/مشوا, never دعاوا.
     val waForm = if (base.endsWith("ا") || base.endsWith("ى")) base.dropLast(1) + "وا" else base + "وا"
     return listOf(base + "ت", base + "تي", base + "تم", waForm, base + "نا")
+}
+
+/** Seven defaults at ال alone, replaced gradually by the user's choices. */
+internal val DEFAULT_AL_SUGGESTIONS = listOf(
+    "اليوم", "السلام", "الذهاب", "القراءة", "القهوة", "اللغة", "السفر",
+)
+
+// Prepositions, particles, pronouns and adverbs: ال never attaches to these.
+private val ARABIC_NON_NOUN_FOR_AL = setOf(
+    "في", "علي", "الى", "الي", "من", "عن", "لدى", "عند", "بين", "بعد", "قبل",
+    "فوق", "تحت", "امام", "امام", "خلف", "وراء", "دون", "غير", "سوى", "نحو",
+    "ضد", "مع", "منذ", "حتى", "اذا", "اذا", "اذ", "ما", "لا", "لم", "لن",
+    "ان", "ان", "ان", "كان", "ليس", "هو", "هي", "انا", "انا", "نحن", "هم",
+    "هن", "انت", "انت", "انتم", "هذا", "هذه", "ذلك", "تلك", "كيف", "ماذا",
+    "هل", "نعم", "ثم", "او", "او", "بل", "لكن", "لعل", "ليت", "كل", "اي",
+    "اي", "ذو", "ذات", "لما", "كلما", "بينما", "حيث", "لدى", "لدن", "عسى",
+    "كاد", "اصبح", "اصبح", "ظل", "بات", "صار", "مازال", "لايزال", "يكون",
+    "تكون", "اكون", "نكون", "يذهب", "تذهب", "اذهب", "يكتب", "تكتب", "اكتب",
+)
+
+// Final ه that belongs to the root, not ة: الوجه، الفقه، المياه، التنويه.
+private val ARABIC_ROOT_HA_FOR_AL = setOf(
+    "الله", "وجه", "فقه", "مياه", "فواكه", "تنويه", "تشبيه", "توجيه",
+    "توجه", "تنزه", "ترفه", "كاراتيه", "شاليه", "مألوه", "لثه", "خوه",
+)
+
+/**
+ * True when [word] is a noun ال may attach to. Attested bases (a stored ال
+ * form existed and was deleted for the function) qualify outright; other
+ * words must show a noun pattern (ة/ات/ية, فاعل, فعال, فعيل, مفعل, مصدر
+ * patterns) and must not be a verb form or a preposition/particle.
+ * Conservative: ambiguous words generate nothing.
+ */
+internal fun isArabicNounForAl(
+    word: String,
+    alNounIdentities: Set<String>,
+    poolIdentities: Set<String>,
+): Boolean {
+    val identity = suggestionIdentityKey(word, Lang.AR)
+    if (identity.length < 2) return false
+    if (identity in alNounIdentities) return true
+    if (identity in ARABIC_NON_NOUN_FOR_AL) return false
+    if (identity.startsWith("ال") || identity.startsWith("و")) return false
+    // Present-tense verb: ي/ت/ن/ا + a stem that is itself a pool word.
+    if (identity[0] in "يتن" && identity.length >= 4 &&
+        identity.drop(1) in poolIdentities &&
+        !identity.endsWith("ة")
+    ) return false
+    // Attested past-verb form (فعلت/فعلوا...) is a verb, not a noun.
+    if (pastVerbStem(word, poolIdentities) != null &&
+        !identity.endsWith("ة") && !identity.endsWith("ات")
+    ) return false
+    return identity.endsWith("ة") || identity.endsWith("ات") ||
+        identity.endsWith("ية") || identity.endsWith("ون") ||
+        identity.endsWith("ين") ||
+        (identity.length == 4 && identity[1] == 'ا') || // فاعل: كاتب، عالم
+        (identity.length == 4 && identity[2] == 'ا') || // فعال: كتاب، سلام
+        (identity.length == 4 && identity[2] == 'ي') || // فعيل: كريم، جميل
+        (identity.length >= 4 && identity[0] == 'م') || // مفعل: مكتب، منزل
+        identity.startsWith("است") || identity.startsWith("ان") && identity.length >= 5 ||
+        identity.startsWith("ت") && identity.length == 5 && identity[3] == 'ي' // تفعيل: تعليم
+}
+
+/**
+ * (و)ال + noun, exactly as displayed/inserted. A final ه becomes ة because
+ * a pronoun cannot follow ال (السلامه -> السلامة), except root-ه words
+ * (الوجه، الفقه، المياه) which keep their ه.
+ */
+internal fun alComposedForm(base: String, withWaw: Boolean): String {
+    val trimmed = base.trim()
+    val noun = if (trimmed.endsWith("ه") &&
+        suggestionIdentityKey(trimmed, Lang.AR) !in ARABIC_ROOT_HA_FOR_AL
+    ) trimmed.dropLast(1) + "ة" else trimmed
+    return (if (withWaw) "وال" else "ال") + noun
 }
 
 internal fun corpusContext(text: String): List<String> {

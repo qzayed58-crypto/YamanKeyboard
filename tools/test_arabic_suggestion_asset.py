@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 ASSET = ROOT / "app/src/main/assets/suggestion_words_ar.txt"
 SOURCE = ROOT / "tools/data/arabic_suggestions_expanded.txt.gz"
 EXPECTED_SOURCE_ENTRIES = 18_758
-EXPECTED_BASE_ENTRIES = 16258
+EXPECTED_BASE_ENTRIES = 11283  # 30,041 asset - 18,758 source, after ال-function deletions
 
 
 class ArabicSuggestionAssetTest(unittest.TestCase):
@@ -74,10 +74,33 @@ class ArabicSuggestionAssetTest(unittest.TestCase):
             "deleted forms must be absent from the asset",
         )
         self.assertIn("باليوم", self.asset_words)
+        # ال-function deletions: a stored ال form whose bare noun is an
+        # attested ال noun was deleted (function generates it); ال لازمة
+        # stays. Final ه after ال became ة (pronoun impossible after ال).
+        al_nouns = {
+            line.strip()
+            for line in (ROOT / "app/src/main/assets/arabic_al_nouns.txt")
+            .read_text(encoding="utf-8").splitlines() if line.strip()
+        }
+        al_keep = {"الذي", "التي", "الذين", "الآن", "الله", "السعودية", "الرياض"}
+        root_ha = {"الله", "الحمدلله", "والله", "الوجه", "والوجه", "الفقه",
+                   "والفقه", "المياه", "والمياه", "الفواكه", "والفواكه",
+                   "التنويه", "التشبيه", "التوجيه", "والتوجيه", "التوجه",
+                   "والتوجه", "الكاراتيه", "الشاليه", "اليه", "التنزه",
+                   "الترفه", "المألوه", "النه", "الفه", "البوه", "الخوه", "اللثه",
+                   "والدته", "والداه"}
+        def mapped(word):
+            if word.startswith("ال") and word not in al_keep and word[2:] in al_nouns:
+                return None
+            word = substitutions.get(word, word)
+            if (word.startswith("ال") or word.startswith("وال")) \
+                    and word.endswith("ه") and word not in root_ha:
+                word = word[:-1] + "ة"
+            return word
         mapped_source_words = [
-            substitutions.get(word, word)
-            for word in self.source_words
+            result for word in self.source_words
             if word and word not in deletions
+            for result in [mapped(word)] if result is not None
         ]
         asset_positions = {
             word: index for index, word in enumerate(self.asset_words)
