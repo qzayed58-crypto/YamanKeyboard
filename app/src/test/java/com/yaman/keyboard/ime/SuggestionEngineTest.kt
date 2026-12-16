@@ -1097,16 +1097,56 @@ class SuggestionEngineTest {
             arabicNextWords = emptyMap(),
         )
         val learned = mapOf("اهلك" to 5)
-        // وا has seven better pool suggestions: learned اهلك does not jump in.
+        // Personal recency for the letter after و: اهلك is his used ا-word,
+        // so وا shows واهلك first, و prepended, word unchanged.
         val broad = engine.suggest(
             "وا", "", language = Lang.AR, maxSuggestions = 7, learned = learned,
         )
-        assertFalse(broad.contains("واهلك"))
-        // واهل approaches it: pool thins out and واهلك fills a slot, attached.
+        assertEquals("واهلك", broad.first())
         val close = engine.suggest(
             "واهل", "", language = Lang.AR, maxSuggestions = 7, learned = learned,
         )
         assertTrue(close.contains("واهلك"))
+    }
+
+    @Test fun wawPlusLetterShowsLastSevenPersonalWordsWithWawPrepended() {
+        val engine = wawEngine()
+        // His ك choices, most recent first: كيف leads typing ك alone.
+        val recent = listOf("كيف", "كتاب", "كتب", "كان", "كبير", "كلام", "كل", "كثير")
+        assertEquals(
+            "كيف",
+            engine.suggest("ك", "", language = Lang.AR, learnedRecentWords = recent).first(),
+        )
+        // وك: same seven, same order, و prepended, words unchanged.
+        val result = engine.suggest(
+            "وك", "", language = Lang.AR, maxSuggestions = 7, learnedRecentWords = recent,
+        )
+        assertEquals(
+            listOf("وكيف", "وكتاب", "وكتب", "وكان", "وكبير", "وكلام", "وكل"),
+            result,
+        )
+        // Eighth personal word is beyond the seven cap.
+        assertFalse(result.contains("وكثير"))
+    }
+
+    @Test fun wawPlusLetterFallsBackToDictionaryAfterPersonal() {
+        val engine = wawEngine()
+        val result = engine.suggest(
+            "وك", "", language = Lang.AR, maxSuggestions = 7,
+            learnedRecentWords = listOf("كيف"),
+        )
+        assertEquals("وكيف", result.first())
+        // Remaining slots from dictionary conjunction ranking; no originals.
+        assertTrue(result.containsAll(listOf("وكتاب", "وكتب", "وكان")))
+        assertFalse(result.contains("وكالة"))
+        // Saved clitic form never doubles و; original-و personal stays out of وك.
+        val clitic = engine.suggest(
+            "وك", "", language = Lang.AR, maxSuggestions = 7,
+            learnedRecentWords = listOf("وكيف", "وكالة"),
+        )
+        assertEquals("وكيف", clitic.first())
+        assertFalse(clitic.contains("ووكيف"))
+        assertFalse(clitic.contains("وكالة"))
     }
 
     @Test fun blockedComposedWawFormIsFiltered() {

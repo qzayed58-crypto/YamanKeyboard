@@ -474,7 +474,10 @@ class SuggestionEngine private constructor(
         // pool map above); personal/learned words above are the user's own data, not a
         // bundled category.
         if (previousContextKey != null) {
-            if (wawPrefix) {
+            if (wawPrefix && wawRemainder.isNotEmpty()) {
+                // Deferred: personal recency for the letter after و ranks before
+                // bundled continuations; static fills after it in the و branch.
+            } else if (wawPrefix) {
                 addWawContextAll(staticNextByContext[previousContextKey].orEmpty(), personal = false)
             } else {
                 addAll(staticNextByContext[previousContextKey].orEmpty(), directContinuation = true)
@@ -500,18 +503,23 @@ class SuggestionEngine private constructor(
         }
 
         // Personal completions are a prefix tier, never a global filler after a completed word.
-        // Under a و prefix the user's own و-words (e.g. وش) still lead; learned base
-        // words fill و slots later, after the pool, in the و branch below.
+        // Under a و prefix the user's own و-words (e.g. وش) still lead, except an
+        // original-و word never appears under و+letter (وكالة not under وك; it
+        // comes through وو). Personal base words rank in the و branch below.
         if (enabled && prefixKey.isNotEmpty() && ordered.size < limit) {
             val personal = personalRecent + learned.keys.toList().asReversed()
-            addAll(
-                if (wawPrefix) {
-                    personal.filter { suggestionIdentityKey(it, language).startsWith(prefixKey) }
-                } else {
-                    personal
-                },
-                personal = true,
-            )
+            // و+letter personal words are ranked together in the و branch so
+            // base and clitic forms keep one recency order.
+            if (!wawPrefix || wawRemainder.isEmpty()) {
+                addAll(
+                    if (wawPrefix) {
+                        personal.filter { suggestionIdentityKey(it, language).startsWith(prefixKey) }
+                    } else {
+                        personal
+                    },
+                    personal = true,
+                )
+            }
         }
 
         // Prefix completions come from the one pool index below; there are no separate
@@ -538,29 +546,43 @@ class SuggestionEngine private constructor(
                         }
                     }
                 }
+                // Personal recency for the letter after و: his last seven
+                // chosen/used words starting with that letter, و prepended,
+                // unchanged, in the same order typing the letter alone shows
+                // (ك -> كيف first means وك -> وكيف first). Saved context above
+                // stays mandatory-first; dictionary fills what remains.
+                if (enabled && ordered.size < limit) {
+                    val personalBases = (personalRecent + learned.keys.toList().asReversed())
+                        .distinctBy { suggestionIdentityKey(it, Lang.AR) }
+                    var personalAdded = 0
+                    for (personalWord in personalBases) {
+                        if (ordered.size >= limit || personalAdded >= 7) break
+                        val trimmed = personalWord.trim()
+                        val identity = suggestionIdentityKey(trimmed, Lang.AR)
+                        val base = when {
+                            !identity.startsWith("و") -> trimmed
+                            // Saved clitic form وكيف: base كيف, no double و.
+                            !isOriginalWawWord(trimmed, arabicPoolIdentities, arabicWawOverridesState) ->
+                                trimmed.drop(1)
+                            // Original-و base only through وو (ووطن).
+                            wawRemainder.startsWith("و") -> trimmed
+                            else -> continue
+                        }
+                        if (base.isNotEmpty() &&
+                            suggestionIdentityKey(base, Lang.AR).startsWith(wawRemainder) &&
+                            addWawComposed(base, personal = true)
+                        ) personalAdded++
+                    }
+                }
+                // Bundled continuations deferred from above fill after personal.
+                if (previousContextKey != null && ordered.size < limit) {
+                    addWawContextAll(staticNextByContext[previousContextKey].orEmpty(), personal = false)
+                }
                 val bases = wordsForPrefix(arabicPoolWords, arabicWordsByPrefix, wawRemainder, Lang.AR)
                 for (base in bases) {
                     if (ordered.size >= limit) break
                     if (isCliticWawForm(base, arabicPoolIdentities, arabicWawOverridesState)) continue
                     addWawComposed(base)
-                }
-                // Learned words outside their context only fill remaining slots;
-                // the closer the typed letters, the fewer pool words outrank them.
-                if (enabled && ordered.size < limit) {
-                    val learnedBases = (personalRecent + learned.keys.toList().asReversed())
-                        .distinctBy { suggestionIdentityKey(it, Lang.AR) }
-                    for (learnedWord in learnedBases) {
-                        if (ordered.size >= limit) break
-                        val trimmed = learnedWord.trim()
-                        val base = if (suggestionIdentityKey(trimmed, Lang.AR).startsWith("و")) {
-                            trimmed.drop(1)
-                        } else trimmed
-                        if (base.isNotEmpty() &&
-                            suggestionIdentityKey(base, Lang.AR).startsWith(wawRemainder)
-                        ) {
-                            addWawComposed(base, personal = true)
-                        }
-                    }
                 }
             }
         } else if (ordered.size < limit) {
