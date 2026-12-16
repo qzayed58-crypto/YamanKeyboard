@@ -21,13 +21,32 @@ class ArabicSuggestionAssetIntegrationTest {
         assertEquals(16272, assetWords.size - sourceWords.size)
         assertEquals(35030, assetWords.size)
         assertEquals(assetWords.size, assetWords.toSet().size)
-        assertEquals(sourceWords, assetWords.takeLast(sourceWords.size))
+        // The source tail stays in order, except exactly these user-decided
+        // spelling corrections (2026-12-16 و review): tanween/hamza fixes and
+        // والعالمين for the nonexistent وٱلعملين. Any other tail diff fails.
+        val tailWords = assetWords.takeLast(sourceWords.size)
+        val tailDiffs = sourceWords.zip(tailWords)
+            .filter { (source, asset) -> source != asset }
+            .toSet()
+        assertEquals(
+            setOf(
+                "وأيضا" to "وأيضاً",
+                "واحدا" to "واحد",
+                "وخصوصا" to "وخصوصاً",
+                "واعدة" to "وأعده",
+                "وحاليا" to "وحالياً",
+                "واب" to "وأب",
+                "وفعلا" to "وفعلاً",
+                "وٱلعملين" to "والعالمين",
+            ),
+            tailDiffs,
+        )
 
         val oldWordsByIdentity = assetWords.take(16272)
             .groupBy { suggestionIdentityKey(it, Lang.AR) }
         val newIdentityKeys = sourceWords.map { suggestionIdentityKey(it, Lang.AR) }
         assertEquals(sourceWords.size, newIdentityKeys.toSet().size)
-        val identityCollisions = sourceWords.flatMap { word ->
+        val identityCollisions = tailWords.flatMap { word ->
             oldWordsByIdentity[suggestionIdentityKey(word, Lang.AR)].orEmpty().map { existing -> existing to word }
         }.toSet()
         assertEquals(

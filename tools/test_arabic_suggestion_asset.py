@@ -26,7 +26,28 @@ class ArabicSuggestionAssetTest(unittest.TestCase):
         self.assertEqual(EXPECTED_SOURCE_ENTRIES, len(set(self.source_words)))
         self.assertEqual(EXPECTED_BASE_ENTRIES + EXPECTED_SOURCE_ENTRIES, len(self.asset_words))
         self.assertEqual(len(self.asset_words), len(set(self.asset_words)))
-        self.assertEqual(self.source_words, self.asset_words[-EXPECTED_SOURCE_ENTRIES:])
+        # Source tail in order, except exactly these user-decided spelling
+        # corrections (2026-12-16 و review); any other tail diff fails.
+        tail_diffs = {
+            (source, asset)
+            for source, asset in zip(
+                self.source_words, self.asset_words[-EXPECTED_SOURCE_ENTRIES:]
+            )
+            if source != asset
+        }
+        self.assertEqual(
+            {
+                ("وأيضا", "وأيضاً"),
+                ("واحدا", "واحد"),
+                ("وخصوصا", "وخصوصاً"),
+                ("واعدة", "وأعده"),
+                ("وحاليا", "وحالياً"),
+                ("واب", "وأب"),
+                ("وفعلا", "وفعلاً"),
+                ("وٱلعملين", "والعالمين"),
+            },
+            tail_diffs,
+        )
         self.assertTrue(ASSET.read_bytes().endswith(b"\n"))
 
     def test_source_entries_pass_the_local_complete_word_filter(self) -> None:
