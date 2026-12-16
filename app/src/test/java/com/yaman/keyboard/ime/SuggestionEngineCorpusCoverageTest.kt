@@ -35,10 +35,11 @@ class SuggestionEngineCorpusCoverageTest {
         )
         val wordsByTwoLetterPrefix = words.groupBy { normalizeArabic(firstLetters(it, 2)) }
         val wordCases = wordsByTwoLetterPrefix
-            // و-initial prefixes go through the و-function (conjunction over the
-            // whole pool; original-و words only via وو), covered by the waw tests
-            // in SuggestionEngineTest, not by plain two-letter completion here.
-            .filterKeys { it.codePointCount(0, it.length) == 2 && !it.startsWith("و") }
+            // و-initial prefixes go through the و-function and ال prefixes
+            // through the ال-function (defaults/personal/generated nouns),
+            // covered by the waw/al tests in SuggestionEngineTest, not by
+            // plain two-letter completion here.
+            .filterKeys { it.codePointCount(0, it.length) == 2 && !it.startsWith("و") && it != "ال" }
             .filterValues { it.size <= 4 }
             .flatMap { (prefix, candidates) ->
                 candidates.distinctBy(::normalizeArabic)

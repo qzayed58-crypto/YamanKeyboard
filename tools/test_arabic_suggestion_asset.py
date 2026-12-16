@@ -88,7 +88,7 @@ class ArabicSuggestionAssetTest(unittest.TestCase):
                    "التنويه", "التشبيه", "التوجيه", "والتوجيه", "التوجه",
                    "والتوجه", "الكاراتيه", "الشاليه", "اليه", "التنزه",
                    "الترفه", "المألوه", "النه", "الفه", "البوه", "الخوه", "اللثه",
-                   "والدته", "والداه"}
+                   "والدته", "والداه", "الانتباه", "الدكتوراه", "الإله"}
         def mapped(word):
             if word.startswith("ال") and word not in al_keep and word[2:] in al_nouns:
                 return None
