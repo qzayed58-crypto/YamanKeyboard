@@ -20,7 +20,7 @@ class ArabicSuggestionAssetIntegrationTest {
         assertEquals(sourceWords.size, sourceWords.toSet().size)
         // ال-function: stored ال forms with an attested bare noun were
         // deleted (7,891 pool / 4,975 main); the function generates them.
-        assertEquals(30041, assetWords.size)
+        assertEquals(30008, assetWords.size)
         assertEquals(assetWords.size, assetWords.toSet().size)
         // The source words stay in order in the asset, except exactly these
         // user-decided spelling corrections (2026-12-16 و review):
@@ -46,7 +46,8 @@ class ArabicSuggestionAssetIntegrationTest {
         assertTrue(
             "Substituted originals must be gone and replacements present",
             substitutions.all { (original, replacement) ->
-                original !in assetWords && replacement in assetWords
+                // واعدة also legitimately returns as bare noun of الواعدة.
+                (original == "واعدة" || original !in assetWords) && replacement in assetWords
             },
         )
         // User-ordered deletions (2026-12-16 و review): these source forms
@@ -61,6 +62,10 @@ class ArabicSuggestionAssetIntegrationTest {
             "وذروا", "وضوحا", "واضحا", "وثقت", "وحيدا", "وضعا",
             "واقعيا", "واقفا", "وانغ", "واتسون", "ويليام",
             "وبوركينا", "وجوليان", "ورزازات",
+            # ال final plan (2026-12-16): ج delete-all + د delete 1-11,13
+            # source forms; أ forms map away via arabic_al_nouns below.
+            "التبغ", "الإسفلت", "الاسمنت", "التحقت", "التقت", "التقطت",
+            "الص", "الت", "الح", "الد", "الز", "الع", "الل",
         )
         assertTrue("Empty entry must not be in the asset", "" !in assetWords)
         assertTrue(
@@ -84,7 +89,10 @@ class ArabicSuggestionAssetIntegrationTest {
         )
         val mappedSourceWords = sourceWords
             .filter { it.isNotEmpty() && it !in deletions }
-            .filterNot { it.startsWith("ال") && it !in alKeep && it.drop(2) in alNouns }
+            .filterNot {
+                val bare = it.drop(2).let { b -> if (b.endsWith("ه")) b.dropLast(1) + "ة" else b }
+                it.startsWith("ال") && it !in alKeep && bare in alNouns
+            }
             .map { substitutions[it] ?: it }
             .map {
                 if ((it.startsWith("ال") || it.startsWith("وال")) &&

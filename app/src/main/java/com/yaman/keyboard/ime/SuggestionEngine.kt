@@ -367,15 +367,21 @@ class SuggestionEngine private constructor(
         val wawPrefix = language == Lang.AR && prefixKey.startsWith("و")
         val wawRemainder = if (wawPrefix) prefixKey.drop(1) else ""
         // ال-function (Arabic only): ال is an operator over nouns, not stored
-        // per word. وال is composite: و is not counted, reliance is on ال
-        // only, so وال shows the same seven as ال with و prepended.
-        val walPrefix = language == Lang.AR && prefixKey.startsWith("وال")
-        val alPrefix = language == Lang.AR && (walPrefix || prefixKey.startsWith("ال"))
-        val alRemainder = when {
-            walPrefix -> prefixKey.drop(3)
-            alPrefix -> prefixKey.drop(2)
-            else -> ""
+        // per word. وال/بال are composite: the و/ب is not counted, reliance
+        // is on ال only, so وال/بال show the same seven as ال with و/ب
+        // prepended, and personal ranking is by ال across all three. The
+        // noun classification (arabic_al_nouns.txt) is shared by ال/وال/بال
+        // and reusable for later لل/فال. بال forms are generated from the
+        // classified nouns, never treated as unknown stored words.
+        val alOperator = when {
+            language != Lang.AR -> null
+            prefixKey.startsWith("وال") -> "و"
+            prefixKey.startsWith("بال") -> "ب"
+            prefixKey.startsWith("ال") -> ""
+            else -> null
         }
+        val alPrefix = alOperator != null
+        val alRemainder = if (alPrefix) prefixKey.drop(alOperator!!.length + 2) else ""
 
         fun add(
             candidateText: String,
@@ -443,7 +449,7 @@ class SuggestionEngine private constructor(
             if (trimmed.isEmpty()) return false
             if (suggestionIdentityKey(trimmed, Lang.AR) in suppressed) return false
             if (!isArabicNounForAl(trimmed, arabicAlNounIdentities, arabicPoolIdentities)) return false
-            return add(alComposedForm(trimmed, walPrefix), personal = personal)
+            return add(alComposedForm(trimmed, alOperator ?: ""), personal = personal)
         }
 
         // Saved context stays exactly as saved: an ال/وال token is suggested
@@ -455,9 +461,19 @@ class SuggestionEngine private constructor(
                 val trimmed = candidate.trim()
                 if (trimmed.isEmpty()) continue
                 val identity = suggestionIdentityKey(trimmed, Lang.AR)
+                val savedOperator = when {
+                    identity.startsWith("وال") || identity.startsWith("بال") -> 1
+                    identity.startsWith("ال") -> 0
+                    else -> -1
+                }
                 when {
-                    identity.startsWith("وال") || identity.startsWith("ال") ->
-                        add(trimmed, personal = personal, directContinuation = true)
+                    savedOperator >= 0 ->
+                        // Same operator: verbatim. Other operator: swap it,
+                        // rest exactly as saved (repeated letters preserved).
+                        add(
+                            (alOperator ?: "") + trimmed.drop(savedOperator),
+                            personal = personal, directContinuation = true,
+                        )
                     alRemainder.isNotEmpty() && identity.startsWith(alRemainder) ->
                         addAlComposed(trimmed, personal = personal)
                 }
@@ -590,14 +606,17 @@ class SuggestionEngine private constructor(
                     if (ordered.size >= limit || personalAdded >= 7) break
                     val trimmed = personalWord.trim()
                     val identity = suggestionIdentityKey(trimmed, Lang.AR)
+                    val savedOperator = when {
+                        identity.startsWith("وال") || identity.startsWith("بال") -> 1
+                        identity.startsWith("ال") -> 0
+                        else -> -1
+                    }
                     val added = when {
-                        identity.startsWith("وال") ->
-                            if (alRemainder.isEmpty() || identity.drop(3).startsWith(alRemainder)) {
-                                add(if (walPrefix) trimmed else trimmed.drop(1), personal = true)
-                            } else false
-                        identity.startsWith("ال") ->
-                            if (alRemainder.isEmpty() || identity.drop(2).startsWith(alRemainder)) {
-                                add(if (walPrefix) "و" + trimmed else trimmed, personal = true)
+                        savedOperator >= 0 ->
+                            if (alRemainder.isEmpty() ||
+                                identity.drop(savedOperator + 2).startsWith(alRemainder)
+                            ) {
+                                add((alOperator ?: "") + trimmed.drop(savedOperator), personal = true)
                             } else false
                         alRemainder.isNotEmpty() && identity.startsWith(alRemainder) ->
                             addAlComposed(trimmed, personal = true)
@@ -610,18 +629,18 @@ class SuggestionEngine private constructor(
                 addAlContextAll(staticNextByContext[previousContextKey].orEmpty(), personal = false)
             }
             if (alRemainder.isEmpty()) {
-                // ال/وال alone: seven defaults, displaced slot by slot by
+                // ال/وال/بال alone: seven defaults, displaced slot by slot by
                 // the personal choices above as he uses them.
                 for (form in DEFAULT_AL_SUGGESTIONS) {
                     if (ordered.size >= limit) break
-                    add(if (walPrefix) "و" + form else form)
+                    add((alOperator ?: "") + form)
                 }
             } else {
                 // Kept stored ال forms (الذي، الآن، proper names, ambiguous)
                 // in pool rank order, then generated ال+noun over the pool.
                 for (stored in wordsForPrefix(arabicPoolWords, arabicWordsByPrefix, "ال" + alRemainder, Lang.AR)) {
                     if (ordered.size >= limit) break
-                    add(if (walPrefix) "و" + stored.trim() else stored)
+                    add((alOperator ?: "") + stored.trim())
                 }
                 for (base in wordsForPrefix(arabicPoolWords, arabicWordsByPrefix, alRemainder, Lang.AR)) {
                     if (ordered.size >= limit) break
@@ -1420,16 +1439,16 @@ internal fun isArabicNounForAl(
 }
 
 /**
- * (و)ال + noun, exactly as displayed/inserted. A final ه becomes ة because
+ * (و/ب)ال + noun, exactly as displayed/inserted. A final ه becomes ة because
  * a pronoun cannot follow ال (السلامه -> السلامة), except root-ه words
  * (الوجه، الفقه، المياه) which keep their ه.
  */
-internal fun alComposedForm(base: String, withWaw: Boolean): String {
+internal fun alComposedForm(base: String, operator: String): String {
     val trimmed = base.trim()
     val noun = if (trimmed.endsWith("ه") &&
         suggestionIdentityKey(trimmed, Lang.AR) !in ARABIC_ROOT_HA_FOR_AL
     ) trimmed.dropLast(1) + "ة" else trimmed
-    return (if (withWaw) "وال" else "ال") + noun
+    return operator + "ال" + noun
 }
 
 internal fun corpusContext(text: String): List<String> {

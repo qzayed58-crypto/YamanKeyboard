@@ -1314,8 +1314,64 @@ class SuggestionEngineTest {
         // السلامه -> السلامة: pronoun impossible after ال. الوجه keeps root ه.
         assertTrue(engine.suggest("السلا", "", language = Lang.AR).contains("السلامة"))
         assertTrue(engine.suggest("الوج", "", language = Lang.AR).contains("الوجه"))
-        assertEquals("السلامة", alComposedForm("سلامه", withWaw = false))
-        assertEquals("والسلامة", alComposedForm("سلامه", withWaw = true))
+        assertEquals("السلامة", alComposedForm("سلامه", operator = ""))
+        assertEquals("والسلامة", alComposedForm("سلامه", operator = "و"))
+        assertEquals("بالسلامة", alComposedForm("سلامه", operator = "ب"))
+    }
+
+    @Test fun balMirrorsAlWithBaPrependedAndPersonalRankedByAl() {
+        val engine = alEngine()
+        // بال alone/letter mirrors ال with ب prepended; noun classification
+        // (arabic_al_nouns) is reused, so بال forms are generated/recognized.
+        assertEquals(
+            DEFAULT_AL_SUGGESTIONS.map { "ب" + it },
+            engine.suggest("بال", "", language = Lang.AR, maxSuggestions = 7),
+        )
+        assertTrue(engine.suggest("بالك", "", language = Lang.AR).contains("بالكتاب"))
+        assertTrue(engine.suggest("بالش", "", language = Lang.AR).contains("بالشمس"))
+        // Personal ranking is by ال: a chosen ال/وال word leads under بال.
+        val personal = engine.suggest(
+            "بال", "", language = Lang.AR, maxSuggestions = 7,
+            learnedRecentWords = listOf("والمدرسة", "الكتاب"),
+        )
+        assertEquals(listOf("بالمدرسة", "بالكتاب"), personal.take(2))
+        val personalLetter = engine.suggest(
+            "بالك", "", language = Lang.AR, maxSuggestions = 7,
+            learnedRecentWords = listOf("كبير", "كتاب"),
+        )
+        assertEquals("بالكبير", personalLetter.first())
+    }
+
+    @Test fun wawPlusOriginalWawWordKeepsBothWaws() {
+        // Dedup/collapse never removes conjunction و or ؤو: و + وطني/ورد
+        // stays ووطني/وورد, suggested through وو.
+        val engine = SuggestionEngine.defaultForTests(
+            englishWords = emptyList(),
+            englishNextWords = emptyMap(),
+            arabicWords = listOf("وطني", "ورد", "وطن", "وقت", "كتاب", "مسؤولية"),
+            arabicNextWords = emptyMap(),
+        )
+        val result = engine.suggest("وو", "", language = Lang.AR, maxSuggestions = 7)
+        assertTrue(result.contains("ووطني"))
+        assertTrue(result.contains("وورد"))
+        assertTrue(engine.suggest("ووط", "", language = Lang.AR).contains("ووطني"))
+        assertTrue(engine.suggest("وور", "", language = Lang.AR).contains("وورد"))
+    }
+
+    @Test fun personalRepeatedLettersPreservedExactlyAsTyped() {
+        // Collapse applies only to dictionary stored forms per user rulings;
+        // a personal/context repeated-letter form is suggested as written.
+        val engine = alEngine()
+        val personal = engine.suggest(
+            "ال", "", language = Lang.AR, maxSuggestions = 7,
+            learnedRecentWords = listOf("اليوووم"),
+        )
+        assertEquals("اليوووم", personal.first())
+        val bal = engine.suggest(
+            "بال", "", language = Lang.AR, maxSuggestions = 7,
+            learnedRecentWords = listOf("اليوووم"),
+        )
+        assertEquals("باليوووم", bal.first())
     }
 
     @Test fun keptAlFormsAndSavedContextStayExactlyAsSaved() {

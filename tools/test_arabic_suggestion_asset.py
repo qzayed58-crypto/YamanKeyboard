@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 ASSET = ROOT / "app/src/main/assets/suggestion_words_ar.txt"
 SOURCE = ROOT / "tools/data/arabic_suggestions_expanded.txt.gz"
 EXPECTED_SOURCE_ENTRIES = 18_758
-EXPECTED_BASE_ENTRIES = 11283  # 30,041 asset - 18,758 source, after ال-function deletions
+EXPECTED_BASE_ENTRIES = 11250  # 30,008 asset - 18,758 source, after ال final plan
 
 
 class ArabicSuggestionAssetTest(unittest.TestCase):
@@ -48,7 +48,10 @@ class ArabicSuggestionAssetTest(unittest.TestCase):
         )
         self.assertTrue(
             all(
-                original not in self.asset_words and replacement in self.asset_words
+                # واعدة also legitimately returns as the bare noun of
+                # الواعدة (ال final plan); وأعده is the و-review correction.
+                (original == "واعدة" or original not in self.asset_words)
+                and replacement in self.asset_words
                 for original, replacement in substitutions.items()
             ),
             "substituted originals must be gone and replacements present",
@@ -63,6 +66,10 @@ class ArabicSuggestionAssetTest(unittest.TestCase):
             "وذروا", "وضوحا", "واضحا", "وثقت", "وحيدا", "وضعا",
             "واقعيا", "واقفا", "وانغ", "واتسون", "ويليام",
             "وبوركينا", "وجوليان", "ورزازات",
+            # ال final plan (2026-12-16): ج delete-all + د delete 1-11,13
+            # source forms; أ forms map away via arabic_al_nouns below.
+            "التبغ", "الإسفلت", "الاسمنت", "التحقت", "التقت", "التقطت",
+            "الص", "الت", "الح", "الد", "الز", "الع", "الل",
         }
         self.assertNotIn("", self.asset_words)
         self.assertTrue(
@@ -90,7 +97,10 @@ class ArabicSuggestionAssetTest(unittest.TestCase):
                    "الترفه", "المألوه", "النه", "الفه", "البوه", "الخوه", "اللثه",
                    "والدته", "والداه", "الانتباه", "الدكتوراه", "الإله"}
         def mapped(word):
-            if word.startswith("ال") and word not in al_keep and word[2:] in al_nouns:
+            bare = word[2:]
+            if bare.endswith("ه"):
+                bare = bare[:-1] + "ة"
+            if word.startswith("ال") and word not in al_keep and bare in al_nouns:
                 return None
             word = substitutions.get(word, word)
             if (word.startswith("ال") or word.startswith("وال")) \
