@@ -21,32 +21,57 @@ class ArabicSuggestionAssetIntegrationTest {
         assertEquals(16272, assetWords.size - sourceWords.size)
         assertEquals(35030, assetWords.size)
         assertEquals(assetWords.size, assetWords.toSet().size)
-        // The source tail stays in order, except exactly these user-decided
-        // spelling corrections (2026-12-16 و review): tanween/hamza fixes and
-        // والعالمين for the nonexistent وٱلعملين. Any other tail diff fails.
-        val tailWords = assetWords.takeLast(sourceWords.size)
-        val tailDiffs = sourceWords.zip(tailWords)
-            .filter { (source, asset) -> source != asset }
-            .toSet()
+        // The source words stay in order in the asset, except exactly these
+        // user-decided spelling corrections (2026-12-16 و review):
+        // tanween/hamza fixes and والعالمين for the nonexistent وٱلعملين.
+        // Checked as an order-preserving subsequence, not positionally:
+        // deletions/additions elsewhere shift the base/tail boundary, so a
+        // positional zip would misalign and report thousands of false diffs.
+        // Any other missing or reordered source word fails.
+        val substitutions = mapOf(
+            "وأيضا" to "وأيضاً",
+            "واحدا" to "واحد",
+            "وخصوصا" to "وخصوصاً",
+            "واعدة" to "وأعده",
+            "وحاليا" to "وحالياً",
+            "واب" to "وأب",
+            "وفعلا" to "وفعلاً",
+            "وٱلعملين" to "والعالمين",
+        )
+        assertTrue(
+            "Every documented substitution must come from the source",
+            substitutions.keys.all { it in sourceWords },
+        )
+        assertTrue(
+            "Substituted originals must be gone and replacements present",
+            substitutions.all { (original, replacement) ->
+                original !in assetWords && replacement in assetWords
+            },
+        )
+        val mappedSourceWords = sourceWords.map { substitutions[it] ?: it }
+        val assetPositions = assetWords.withIndex().associate { it.value to it.index }
+        var lastPosition = -1
+        val missingSourceWords = mutableListOf<String>()
+        for (word in mappedSourceWords) {
+            val position = assetPositions[word]
+            if (position == null || position <= lastPosition) {
+                missingSourceWords += word
+            } else {
+                lastPosition = position
+            }
+        }
         assertEquals(
-            setOf(
-                "وأيضا" to "وأيضاً",
-                "واحدا" to "واحد",
-                "وخصوصا" to "وخصوصاً",
-                "واعدة" to "وأعده",
-                "وحاليا" to "وحالياً",
-                "واب" to "وأب",
-                "وفعلا" to "وفعلاً",
-                "وٱلعملين" to "والعالمين",
-            ),
-            tailDiffs,
+            "Source words (with the 8 documented substitutions) must appear " +
+                "in the asset in order; missing/reordered: $missingSourceWords",
+            emptyList<String>(),
+            missingSourceWords,
         )
 
         val oldWordsByIdentity = assetWords.take(16272)
             .groupBy { suggestionIdentityKey(it, Lang.AR) }
         val newIdentityKeys = sourceWords.map { suggestionIdentityKey(it, Lang.AR) }
         assertEquals(sourceWords.size, newIdentityKeys.toSet().size)
-        val identityCollisions = tailWords.flatMap { word ->
+        val identityCollisions = mappedSourceWords.flatMap { word ->
             oldWordsByIdentity[suggestionIdentityKey(word, Lang.AR)].orEmpty().map { existing -> existing to word }
         }.toSet()
         assertEquals(

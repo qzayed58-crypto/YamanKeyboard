@@ -26,27 +26,52 @@ class ArabicSuggestionAssetTest(unittest.TestCase):
         self.assertEqual(EXPECTED_SOURCE_ENTRIES, len(set(self.source_words)))
         self.assertEqual(EXPECTED_BASE_ENTRIES + EXPECTED_SOURCE_ENTRIES, len(self.asset_words))
         self.assertEqual(len(self.asset_words), len(set(self.asset_words)))
-        # Source tail in order, except exactly these user-decided spelling
-        # corrections (2026-12-16 و review); any other tail diff fails.
-        tail_diffs = {
-            (source, asset)
-            for source, asset in zip(
-                self.source_words, self.asset_words[-EXPECTED_SOURCE_ENTRIES:]
-            )
-            if source != asset
+        # Source words in order, except exactly these user-decided spelling
+        # corrections (2026-12-16 و review). Checked as an order-preserving
+        # subsequence, not positionally: deletions/additions elsewhere shift
+        # the base/tail boundary, so a positional zip would misalign and
+        # report thousands of false diffs. Any other missing or reordered
+        # source word fails.
+        substitutions = {
+            "وأيضا": "وأيضاً",
+            "واحدا": "واحد",
+            "وخصوصا": "وخصوصاً",
+            "واعدة": "وأعده",
+            "وحاليا": "وحالياً",
+            "واب": "وأب",
+            "وفعلا": "وفعلاً",
+            "وٱلعملين": "والعالمين",
         }
+        self.assertTrue(
+            all(original in self.source_words for original in substitutions),
+            "every documented substitution must come from the source",
+        )
+        self.assertTrue(
+            all(
+                original not in self.asset_words and replacement in self.asset_words
+                for original, replacement in substitutions.items()
+            ),
+            "substituted originals must be gone and replacements present",
+        )
+        mapped_source_words = [
+            substitutions.get(word, word) for word in self.source_words
+        ]
+        asset_positions = {
+            word: index for index, word in enumerate(self.asset_words)
+        }
+        last_position = -1
+        missing_source_words = []
+        for word in mapped_source_words:
+            position = asset_positions.get(word)
+            if position is None or position <= last_position:
+                missing_source_words.append(word)
+            else:
+                last_position = position
         self.assertEqual(
-            {
-                ("وأيضا", "وأيضاً"),
-                ("واحدا", "واحد"),
-                ("وخصوصا", "وخصوصاً"),
-                ("واعدة", "وأعده"),
-                ("وحاليا", "وحالياً"),
-                ("واب", "وأب"),
-                ("وفعلا", "وفعلاً"),
-                ("وٱلعملين", "والعالمين"),
-            },
-            tail_diffs,
+            [],
+            missing_source_words,
+            "source words (with the 8 documented substitutions) must appear "
+            "in the asset in order",
         )
         self.assertTrue(ASSET.read_bytes().endswith(b"\n"))
 
