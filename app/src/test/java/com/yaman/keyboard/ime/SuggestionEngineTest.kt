@@ -1529,26 +1529,44 @@ class SuggestionEngineTest {
     @Test fun feminineSoundPluralKeepsTaaWithPronounsAndBaTakesSingular() {
         val forbidden = listOf(
             "طلباتم", "طلباهم", "طلبانا", "وطلباهم", "مسلماتم", "مسلمانا",
-            "بطلبات", "بطلباتهم", "الطلباتهم", "بالطلباتهم", "وبالطلباتهم",
+            "مسلماتهم", "مؤمناتهم", "بمسلماتهم", "ومسلماتهم",
+            "بطلبات", "الطلباتهم", "بالطلباتهم", "وبالطلباتهم",
         )
         val engine = SuggestionEngine.defaultForTests(
             englishWords = emptyList(),
             englishNextWords = emptyMap(),
-            arabicWords = listOf("طلب", "طلبات", "كتاب") + forbidden,
+            arabicWords = listOf("طلب", "طلبات", "حفلات", "مسلمات", "مؤمنات", "كتاب") + forbidden,
             arabicNextWords = emptyMap(),
-            arabicAlNouns = setOf("طلب", "طلبات"),
+            arabicAlNouns = setOf("طلب", "طلبات", "حفلات"),
             arabicNounPronounBases = listOf(
                 ArabicNounPronounBase("طلب", "مذكر", "مفرد", true),
                 ArabicNounPronounBase("طلبات", "مذكر", "جمع", true),
+                ArabicNounPronounBase("حفلات", "مؤنث", "جمع", true),
+                ArabicNounPronounBase("مسلمات", "غير محسوم", "جمع", true),
+                ArabicNounPronounBase("مؤمنات", "مؤنث", "جمع", true),
             ),
+            // Collected non-rational plurals only; مسلمات/مؤمنات excluded.
+            arabicFemininePluralPronounBases = setOf("طلبات", "حفلات", "إبداعات"),
         )
         val bare = engine.suggest("طلبات", "", language = Lang.AR, maxSuggestions = 7)
         assertTrue("طلبات -> $bare", bare.contains("طلباتهم"))
         assertTrue(engine.suggest("وطلبات", "", language = Lang.AR, maxSuggestions = 7)
             .contains("وطلباتهم"))
+        // Direct ب before the plural plus pronoun is allowed.
+        assertTrue(engine.suggest("بطلبات", "", language = Lang.AR, maxSuggestions = 7)
+            .contains("بطلباتهم"))
+        assertTrue(engine.suggest("بحفلات", "", language = Lang.AR, maxSuggestions = 7)
+            .contains("بحفلاتهم"))
+        assertTrue(engine.suggest("حفلات", "", language = Lang.AR, maxSuggestions = 7)
+            .contains("حفلاتي") ||
+            engine.suggest("حفلاتي", "", language = Lang.AR, maxSuggestions = 7)
+                .contains("حفلاتي"))
+        // Collected accepting plural without a classified base composes too.
+        assertTrue(engine.suggest("إبداعات", "", language = Lang.AR, maxSuggestions = 7)
+            .contains("إبداعاتهم"))
         assertTrue(engine.suggest("بطلب", "", language = Lang.AR, maxSuggestions = 7)
             .contains("بطلب"))
-        for (prefix in listOf("طلبات", "طلبا", "بطلبات", "الطلبات", "بالطلبات")) {
+        for (prefix in listOf("طلبات", "طلبا", "بطلبات", "الطلبات", "بالطلبات", "مسلمات", "مؤمنات")) {
             val suggestions = engine.suggest(
                 prefix, "ذهبت في", language = Lang.AR, maxSuggestions = 7,
                 learnedRecentWords = forbidden,
@@ -1572,7 +1590,9 @@ class SuggestionEngineTest {
             arabicNounPronounBases = listOf(
                 ArabicNounPronounBase("كتاب", "مذكر", "مفرد", true),
                 ArabicNounPronounBase("والدة", "مؤنث", "مفرد", true),
+                ArabicNounPronounBase("سيارات", "مؤنث", "جمع", true),
             ),
+            arabicFemininePluralPronounBases = setOf("سيارات"),
         )
         // Lexical والدة forms are not وال plus a pronoun.
         assertTrue(engine.suggest("والدت", "", language = Lang.AR, maxSuggestions = 7)

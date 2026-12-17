@@ -73,15 +73,16 @@ internal object ArabicNounFormPolicy {
     /**
      * Feminine sound plural (ات) guard. The ت is retained with every attached
      * pronoun (طلباتهم/طلباتنا, never طلباهم/طلبانا or طلباتم), direct ب
-     * attaches to the singular form only (بطلب, never بطلبات), and no
-     * ال/ب operator combines with the plural plus a pronoun
-     * (الطلباتهم/بطلباتهم/بالطلباتهم). Bare and و forms keep the full
-     * pronoun: طلباتهم/وطلباتهم.
+     * attaches to the singular form alone (بطلب, never بطلبات) but may
+     * precede the plural plus pronoun (بطلباتهم), and no ال operator
+     * combines with the plural plus a pronoun (الطلباتهم/بالطلباتهم).
+     * Bare and و forms keep the full pronoun: طلباتهم/وطلباتهم.
      */
     fun isForbiddenFeminineSoundPluralForm(
         identity: String,
         pluralFormIdentities: Set<String>,
         expandedAtFormIdentities: Set<String> = emptySet(),
+        pronounAcceptingIdentities: Set<String> = emptySet(),
     ): Boolean {
         if (pluralFormIdentities.isEmpty()) return false
         // A lexical ات plural that merely begins with ب (بطاقاتهم) is not
@@ -108,7 +109,14 @@ internal object ArabicNounFormPolicy {
                 if (stem + "ت" in pluralFormIdentities ||
                     stem + "ت" in expandedAtFormIdentities
                 ) return true
-                if (operator in listOf("ال", "وال", "بال", "وبال", "ووبال", "ب", "وب", "ووب") &&
+                // Rational (human) feminine plurals take no pronoun at
+                // all: مسلماتهم/مؤمناتهم are errors. Only the collected
+                // non-rational set (طلبات، حفلات) accepts pronouns, bare,
+                // with و, or with direct ب — never with an ال operator.
+                if (stem in pluralFormIdentities &&
+                    stem !in pronounAcceptingIdentities
+                ) return true
+                if (operator in listOf("ال", "وال", "بال", "وبال", "ووبال") &&
                     stem in pluralFormIdentities
                 ) return true
             }
@@ -172,19 +180,30 @@ internal object ArabicNounFormPolicy {
         if (isEligibleBase(base)) listOf(base.word) else emptyList()
 
     /** Compose the 11 suffixes on the bare stem only; أل is never combined with a suffix. */
-    fun generatePronounForms(base: ArabicNounPronounBase): List<String> {
-        if (!canAttachPronouns(base)) return emptyList()
+    fun generatePronounForms(
+        base: ArabicNounPronounBase,
+        pronounAcceptingIdentities: Set<String> = emptySet(),
+    ): List<String> {
+        if (!canAttachPronouns(base, pronounAcceptingIdentities)) return emptyList()
         val stem = attachedStem(base)
         return pronounSuffixes.map { suffix -> "$stem$suffix" }
     }
 
     /** Compose ب directly with an eligible bare base and its attached-pronoun forms. */
-    fun generateBaForms(base: ArabicNounPronounBase): List<String> {
-        // ب attaches to the singular form, never to the ات plural.
-        if (!canGenerateBaDirect(base) || isFeminineSoundPlural(base)) return emptyList()
+    fun generateBaForms(
+        base: ArabicNounPronounBase,
+        pronounAcceptingIdentities: Set<String> = emptySet(),
+    ): List<String> {
+        if (!canGenerateBaDirect(base)) return emptyList()
+        if (isFeminineSoundPlural(base)) {
+            // ب alone takes the singular (بطلب, never بطلبات); ب before the
+            // non-rational plural plus pronoun is allowed (بطلباتهم).
+            return generatePronounForms(base, pronounAcceptingIdentities)
+                .map { "ب$it" }
+        }
         return buildList {
             add("ب${base.word}")
-            addAll(generatePronounForms(base).map { "ب$it" })
+            addAll(generatePronounForms(base, pronounAcceptingIdentities).map { "ب$it" })
         }
     }
 
@@ -212,17 +231,25 @@ internal object ArabicNounFormPolicy {
         bases.filter(::isEligibleBase).map(ArabicNounPronounBase::word).distinct()
 
     /** Guard lexical bases beginning with بال/وال from the legacy أل parser. */
-    fun originalArticleOperatorConfusableKeys(bases: Iterable<ArabicNounPronounBase>): Set<String> =
+    fun originalArticleOperatorConfusableKeys(
+        bases: Iterable<ArabicNounPronounBase>,
+        pronounAcceptingIdentities: Set<String> = emptySet(),
+    ): Set<String> =
         bases.asSequence()
             .filter { it.word.startsWith("بال") || it.word.startsWith("وال") }
             .flatMap { base ->
-                (listOf(base.word) + generatePronounForms(base) + generateBaForms(base)).asSequence()
+                (listOf(base.word) +
+                    generatePronounForms(base, pronounAcceptingIdentities) +
+                    generateBaForms(base, pronounAcceptingIdentities)).asSequence()
                     .flatMap { form -> sequenceOf(form, "و$form") }
             }
             .mapTo(hashSetOf()) { suggestionIdentityKey(it, Lang.AR) }
 
     /** Base-only prefix index; attached stems are indexed as references back to their roots. */
-    fun buildIndex(bases: Iterable<ArabicNounPronounBase>): ArabicNounFormIndex {
+    fun buildIndex(
+        bases: Iterable<ArabicNounPronounBase>,
+        pronounAcceptingIdentities: Set<String> = emptySet(),
+    ): ArabicNounFormIndex {
         val eligible = bases.filter(::isEligibleBase).distinctBy { suggestionIdentityKey(it.word, Lang.AR) }
         val basePrefixes = linkedMapOf<String, MutableList<ArabicNounPronounBase>>()
         val stemPrefixes = linkedMapOf<String, MutableList<ArabicNounPronounBase>>()
@@ -238,7 +265,8 @@ internal object ArabicNounFormPolicy {
             },
             baBaseIdentities = eligible.filter(::canGenerateBaDirect)
                 .mapTo(hashSetOf()) { suggestionIdentityKey(it.word, Lang.AR) },
-            baAttachedStemIdentities = eligible.filter(::canAttachPronouns)
+            baAttachedStemIdentities = eligible
+                .filter { canAttachPronouns(it, pronounAcceptingIdentities) }
                 .mapTo(hashSetOf()) { suggestionIdentityKey(attachedStem(it), Lang.AR) },
             baseWordsByPrefix = basePrefixes.mapValues { it.value.toList() },
             stemsByPrefix = stemPrefixes.mapValues { it.value.distinctBy { base -> suggestionIdentityKey(base.word, Lang.AR) } },
@@ -282,12 +310,17 @@ internal object ArabicNounFormPolicy {
 
     /**
      * Literal أل-initial entries and masculine ون/ين plurals never receive
-     * attached pronouns. Feminine ات plurals do, with the ت retained:
-     * طلباتهم/طلباتنا.
+     * attached pronouns. Feminine ات plurals do only when collected as
+     * non-rational (طلباتهم/حفلاتنا); rational مسلمات/مؤمنات never do.
      */
-    private fun canAttachPronouns(base: ArabicNounPronounBase): Boolean =
+    private fun canAttachPronouns(
+        base: ArabicNounPronounBase,
+        pronounAcceptingIdentities: Set<String> = emptySet(),
+    ): Boolean =
         isEligibleBase(base) && !base.word.startsWith("ال") &&
-            (base.number != "جمع" || isFeminineSoundPlural(base))
+            (base.number != "جمع" ||
+                (isFeminineSoundPlural(base) &&
+                    suggestionIdentityKey(base.word, Lang.AR) in pronounAcceptingIdentities))
 
     private fun canGenerateBaDirect(base: ArabicNounPronounBase): Boolean =
         isEligibleBase(base) && base.acceptsDefiniteArticle && !base.word.startsWith("ال")
