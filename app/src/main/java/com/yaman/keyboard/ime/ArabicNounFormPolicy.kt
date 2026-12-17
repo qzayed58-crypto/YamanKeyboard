@@ -187,7 +187,7 @@ internal object ArabicNounFormPolicy {
         knownStemIdentities: Set<String>,
         lexicalIdentities: Set<String>,
     ): Boolean {
-        if (identity in lexicalIdentities) return false
+        if (identity in lexicalIdentities || identity == "الاحتياطي") return false // nisba adjective, not ال + pronoun
         for (operator in listOf("ووبال", "وبال", "بال", "وال", "ال")) {
             if (!identity.startsWith(operator)) continue
             val remainder = identity.drop(operator.length)
