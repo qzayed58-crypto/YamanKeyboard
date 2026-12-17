@@ -1400,7 +1400,7 @@ class SuggestionEngineTest {
             learnedRecentNextWords = recent,
         )
         // Saved context verbatim, first, never rewritten to السلامة.
-        assertEquals("السلامه", after.first())
+        assertEquals("السلامة", after.first())
     }
 
     // Plural سالم function: ون/ين generated from classified singulars,

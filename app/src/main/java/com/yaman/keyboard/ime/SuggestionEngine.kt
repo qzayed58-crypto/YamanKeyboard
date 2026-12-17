@@ -553,8 +553,7 @@ class SuggestionEngine private constructor(
                     arabicFemininePluralPronounIdentities,
                 )
             ) return false
-            if (language == Lang.AR && identity !in setOf("السلامه", "السلامة") &&
-                ArabicNounFormPolicy.isForbiddenDefiniteArticlePronounForm(
+            if (language == Lang.AR && ArabicNounFormPolicy.isForbiddenDefiniteArticlePronounForm(
                     identity,
                     arabicDefiniteArticleStemIdentities,
                     arabicAlNounIdentities + arabicOriginalAlOperatorConfusableKeys,
@@ -804,7 +803,8 @@ class SuggestionEngine private constructor(
                         // Other operator: swap it, rest exactly as saved
                         // (repeated letters preserved), genitive ين with ب.
                         add(
-                            if (identity.startsWith((alOperator ?: "") + "ال")) trimmed
+                            if (identity.startsWith((alOperator ?: "") + "ال"))
+                                if (trimmed.endsWith("ه")) trimmed.dropLast(1) + "ة" else trimmed
                             else balYenForm((alOperator ?: "") + trimmed.drop(savedOperator)),
                             personal = personal, directContinuation = true,
                         )
