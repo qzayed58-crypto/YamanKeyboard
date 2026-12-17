@@ -84,6 +84,12 @@ class SuggestionEngine private constructor(
         arabicNounPronounBasesState
             .filter(ArabicNounFormPolicy::isFeminineSoundPlural)
             .mapTo(hashSetOf()) { suggestionIdentityKey(it.word, Lang.AR) }
+    // Every stored ات word, classified or not, so a dropped ت is caught
+    // even when the plural is not a classified noun base (سياراهم).
+    @Volatile private var arabicExpandedAtFormIdentities: Set<String> =
+        (arabicWords + arabicCorpusWords)
+            .filter { it.trim().endsWith("ات") }
+            .mapTo(hashSetOf()) { suggestionIdentityKey(it, Lang.AR) }
     @Volatile private var arabicPoolWords: List<String> = buildArabicSuggestionPool(
         arabicWords,
         arabicCorpusWords,
@@ -98,6 +104,13 @@ class SuggestionEngine private constructor(
     @Volatile private var arabicWordsByPrefix = indexWordsByPrefix(arabicPoolWords, Lang.AR)
     @Volatile private var arabicPoolIdentities: Set<String> =
         arabicPoolWords.mapTo(hashSetOf()) { suggestionIdentityKey(it, Lang.AR) }
+    // Known noun stems for the universal ال-operator pronoun guard.
+    @Volatile private var arabicDefiniteArticleStemIdentities: Set<String> =
+        arabicPoolIdentities + arabicAlNounIdentities +
+            arabicNounFormIndex.baseIdentities +
+            arabicNounFormIndex.attachedStemIdentities +
+            arabicMasculineSoundPluralFormIdentities +
+            arabicFeminineSoundPluralFormIdentities
     @Volatile private var arabicOriginalWawWords: List<String> =
         arabicPoolWords.filter { isOriginalWawWord(it, arabicPoolIdentities, arabicWawOverridesState) }
     // Context transitions are exact word-to-word targets, not lexical pool entries.
@@ -285,6 +298,9 @@ class SuggestionEngine private constructor(
                     source.arabicMasculineSoundPluralFormIdentities
                 arabicFeminineSoundPluralFormIdentities =
                     source.arabicFeminineSoundPluralFormIdentities
+                arabicExpandedAtFormIdentities = source.arabicExpandedAtFormIdentities
+                arabicDefiniteArticleStemIdentities =
+                    source.arabicDefiniteArticleStemIdentities
             }
             Lang.EN -> {
                 englishWords = source.englishWords
@@ -478,6 +494,13 @@ class SuggestionEngine private constructor(
             if (language == Lang.AR && ArabicNounFormPolicy.isForbiddenFeminineSoundPluralForm(
                     identity,
                     arabicFeminineSoundPluralFormIdentities,
+                    arabicExpandedAtFormIdentities,
+                )
+            ) return false
+            if (language == Lang.AR && ArabicNounFormPolicy.isForbiddenDefiniteArticlePronounForm(
+                    identity,
+                    arabicDefiniteArticleStemIdentities,
+                    arabicAlNounIdentities + arabicOriginalAlOperatorConfusableKeys,
                 )
             ) return false
             if (language == Lang.AR && !functionGeneratedForm && !directContinuation && isArabicFunctionDerivedForm(

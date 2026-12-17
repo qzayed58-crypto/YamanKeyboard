@@ -78,6 +78,7 @@ internal object ArabicNounFormPolicy {
     fun isForbiddenFeminineSoundPluralForm(
         identity: String,
         pluralFormIdentities: Set<String>,
+        expandedAtFormIdentities: Set<String> = emptySet(),
     ): Boolean {
         if (pluralFormIdentities.isEmpty()) return false
         // A lexical ات plural that merely begins with ب (بطاقاتهم) is not
@@ -101,14 +102,45 @@ internal object ArabicNounFormPolicy {
             for (suffix in pronounSuffixes) {
                 if (!remainder.endsWith(suffix)) continue
                 val stem = remainder.dropLast(suffix.length)
-                if (stem + "ت" in pluralFormIdentities) return true
+                if (stem + "ت" in pluralFormIdentities ||
+                    stem + "ت" in expandedAtFormIdentities
+                ) return true
                 if (operator in listOf("ال", "وال", "بال", "وبال", "ووبال", "ب", "وب", "ووب") &&
                     stem in pluralFormIdentities
                 ) return true
             }
             if (remainder.endsWith("م") &&
-                remainder.dropLast(1) in pluralFormIdentities
+                (remainder.dropLast(1) in pluralFormIdentities ||
+                    remainder.dropLast(1) in expandedAtFormIdentities)
             ) return true
+        }
+        return false
+    }
+
+    /**
+     * ال at the start of a word, in any operator form (ال/وال/بال/وبال/ووبال),
+     * never combines with an attached pronoun at its end, for every noun —
+     * masculine sound plural or not: الكتابهم/بالكتابهم/والمؤمنينهم are
+     * never suggested. Lexical ال-initial words (الوجه، والدته) are exempt
+     * through [lexicalIdentities], and the stem must be a known noun stem,
+     * so بالتالي/والدته are not misread as operator plus pronoun.
+     */
+    fun isForbiddenDefiniteArticlePronounForm(
+        identity: String,
+        knownStemIdentities: Set<String>,
+        lexicalIdentities: Set<String>,
+    ): Boolean {
+        if (identity in lexicalIdentities) return false
+        for (operator in listOf("ووبال", "وبال", "بال", "وال", "ال")) {
+            if (!identity.startsWith(operator)) continue
+            val remainder = identity.drop(operator.length)
+            for (suffix in pronounSuffixes) {
+                if (!remainder.endsWith(suffix)) continue
+                val stem = remainder.dropLast(suffix.length)
+                if (stem in knownStemIdentities ||
+                    (stem.endsWith("ت") && stem.dropLast(1) + "ة" in knownStemIdentities)
+                ) return true
+            }
         }
         return false
     }

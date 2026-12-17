@@ -1557,6 +1557,38 @@ class SuggestionEngineTest {
         }
     }
 
+    @Test fun definiteArticleOperatorsNeverTakeAttachedPronounForAnyNoun() {
+        val forbidden = listOf(
+            "الكتابهم", "والكتابهم", "بالكتابهم", "وبالكتابهم", "ووبالكتابهم",
+            "الكمبيوترهم", "الطلباتهم", "المؤمنينهم", "سياراهم", "سياراتم",
+        )
+        val engine = SuggestionEngine.defaultForTests(
+            englishWords = emptyList(),
+            englishNextWords = emptyMap(),
+            arabicWords = listOf("كتاب", "كمبيوتر", "سيارات", "سياراتهم", "والدة", "والدته") + forbidden,
+            arabicNextWords = emptyMap(),
+            arabicAlNouns = setOf("كتاب"),
+            arabicNounPronounBases = listOf(
+                ArabicNounPronounBase("كتاب", "مذكر", "مفرد", true),
+                ArabicNounPronounBase("والدة", "مؤنث", "مفرد", true),
+            ),
+        )
+        // Lexical والدة forms are not وال plus a pronoun.
+        assertTrue(engine.suggest("والدت", "", language = Lang.AR, maxSuggestions = 7)
+            .contains("والدته"))
+        // Full feminine plural pronoun form keeps the ت.
+        assertTrue(engine.suggest("سياراته", "", language = Lang.AR, maxSuggestions = 7)
+            .contains("سياراتهم"))
+        for (prefix in listOf("الكتاب", "بالكتاب", "الكمبيوتر", "سيارا", "سيارات")) {
+            val suggestions = engine.suggest(
+                prefix, "ذهبت في", language = Lang.AR, maxSuggestions = 7,
+                learnedRecentWords = forbidden,
+                learnedRecentNextWords = mapOf("في" to forbidden),
+            )
+            assertTrue("$prefix -> $suggestions", suggestions.none { it in forbidden })
+        }
+    }
+
     private fun gzipLinesForTest(lines: List<String>): ByteArray {
         val output = java.io.ByteArrayOutputStream()
         java.util.zip.GZIPOutputStream(output).use { gzip ->
