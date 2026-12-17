@@ -1,5 +1,39 @@
 package com.yaman.keyboard.ime
 
+/**
+ * ملاحظات الفرز — classification notes. Read this before adding vocabulary,
+ * so every new word lands in its named class and the same rule applies:
+ *
+ * 1. جمع المذكر السالم (masculine sound plural, ون/ين):
+ *    classified singulars live in assets/arabic_plural_salim.txt
+ *    (singular, ون form, ين form). Add a new masculine plural there.
+ *    Rule: no attached pronoun ever (مؤمنينهم); with ب only ين
+ *    (بمؤمنين/بالمؤمنين/وبالمؤمنين); never ووبال.
+ *
+ * 2. جمع المؤنث السالم العاقل (rational feminine sound plural):
+ *    مسلمات/مؤمنات/طالبات. NOT in the pronoun-accepting asset.
+ *    Rule: و/ب attach to the base (ومسلمات/بمسلمات); no pronoun ever
+ *    (مسلماتهم is an error).
+ *
+ * 3. جمع المؤنث السالم غير العاقل (non-rational feminine sound plural):
+ *    طلبات/حفلات/سيارات, collected in
+ *    assets/arabic_feminine_plural_pronoun_bases.txt. Add a new used
+ *    non-rational ات plural there. Rule: pronouns bare, with و, or with
+ *    direct ب (طلباتهم/وطلباتهم/بطلباتهم/حفلاتي), ت retained, never
+ *    with ال/وال/بال/وبال, never طلباتم/طلباهم. No dual is generated.
+ *
+ * 4. المفرد (singular of every sound plural):
+ *    assets/arabic_sound_plural_singulars.txt (مسلمة/مؤمنة/مسلم).
+ *    Add the singular of any new plural there. ة becomes ت before a
+ *    pronoun (مساعدة -> مساعدته); بالمساعدة keeps ة, no pronoun with ال.
+ *
+ * 5. الألف المضاعفة (doubled alif): طلباات is a useless duplicate,
+ *    deleted from suggestions; طلبات remains. Do not add اا words.
+ *
+ * 6. ترتيب الاقتراحات (ranking): context first always, then famous
+ *    bare words, then suffix/pronoun forms fill the remaining seven.
+ */
+
 /** A source-backed bare noun base; the word itself is stored once in the shared Arabic pool. */
 internal data class ArabicNounPronounBase(
     val word: String,

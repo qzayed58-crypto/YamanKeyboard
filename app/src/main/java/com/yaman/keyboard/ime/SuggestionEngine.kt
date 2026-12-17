@@ -1537,7 +1537,8 @@ class SuggestionEngine private constructor(
             runCatching {
                 context.assets.open("arabic_feminine_plural_pronoun_bases.txt")
                     .bufferedReader().useLines { lines ->
-                        lines.map(String::trim).filter(String::isNotEmpty).toSet()
+                        lines.map(String::trim)
+                            .filter { it.isNotEmpty() && !it.startsWith("#") }.toSet()
                     }
             }.getOrDefault(emptySet())
 
@@ -1546,7 +1547,8 @@ class SuggestionEngine private constructor(
             runCatching {
                 context.assets.open("arabic_sound_plural_singulars.txt")
                     .bufferedReader().useLines { lines ->
-                        lines.map(String::trim).filter(String::isNotEmpty).toList()
+                        lines.map(String::trim)
+                            .filter { it.isNotEmpty() && !it.startsWith("#") }.toList()
                     }
             }.getOrDefault(emptyList())
 

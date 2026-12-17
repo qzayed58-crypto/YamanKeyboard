@@ -1,3 +1,5 @@
+# جمع المؤنث السالم غير العاقل — non-rational feminine sound plurals that accept pronouns (طلبات/حفلات).
+# Add a new used non-rational ات plural here; rational مسلمات/مؤمنات never go here and take no pronoun.
 آفات
 آلات
 آليات

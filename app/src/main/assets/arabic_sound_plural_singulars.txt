@@ -1,3 +1,5 @@
+# مفرد جمع المذكر والمؤنث السالم — singular of every sound plural (مسلمة/مؤمنة/مسلم).
+# Add the singular of any new masculine or feminine sound plural here.
 آتي
 آخذ
 آخر
