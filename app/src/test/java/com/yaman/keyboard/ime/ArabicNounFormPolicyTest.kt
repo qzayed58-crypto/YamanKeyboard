@@ -16,21 +16,24 @@ class ArabicNounFormPolicyTest {
             .readLines(Charsets.UTF_8).filter(String::isNotBlank)
         val bases = indexLines.mapNotNull { ArabicNounFormPolicy.parseSourceIndexLine(it, sourceRoots) }
 
-        assertEquals(10_982, sourceRoots.size)
-        assertEquals(10_861, bases.size)
-        assertEquals(10_861, indexLines.map { it.substringBefore('\t') }.toSet().size)
-        assertEquals(10_861, bases.map { suggestionIdentityKey(it.word, Lang.AR) }.toSet().size)
+        assertEquals(10_956, sourceRoots.size)
+        assertEquals(10_835, bases.size)
+        assertEquals(10_835, indexLines.map { it.substringBefore('\t') }.toSet().size)
+        assertEquals(10_835, bases.map { suggestionIdentityKey(it.word, Lang.AR) }.toSet().size)
         assertTrue(bases.all { it.number in setOf("مفرد", "جمع", "غير محسوم") && it.acceptsDefiniteArticle })
         assertFalse(bases.any { it.number == "مثنى" })
         assertTrue(bases.all { it.word in sourceRoots })
         assertTrue(bases.none { it.word.startsWith("ال") })
         assertTrue(bases.any { it.word == "مواقف" && it.number == "جمع" })
+        assertTrue("سوريين is classified as a masculine plural", bases.any { it.word == "سوريين" && it.gender == "مذكر" && it.number == "جمع" })
+        assertTrue("يمنيين is classified as a masculine plural", bases.any { it.word == "يمنيين" && it.gender == "مذكر" && it.number == "جمع" })
         val correctedRoots = mapOf(
             "الهي" to "إلهي", "الماس" to "ألماس", "الحاد" to "إلحاد",
             "التزامات" to "إلتزامات", "التهاب" to "إلتهاب", "التهابات" to "إلتهابات",
             "الأم" to "أم", "التقاء" to "إلتقاء", "التواء" to "إلتواء",
             "الغاز" to "غاز", "التزام" to "إلتزام", "التفاف" to "إلتفاف",
             "التحاق" to "إلتحاق", "التفات" to "إلتفات", "السلكية" to "سلكية",
+            "خزآئن" to "خزائن",
         )
         correctedRoots.forEach { (old, corrected) ->
             assertFalse("obsolete source form remains: $old", old in sourceRoots)
@@ -40,6 +43,7 @@ class ArabicNounFormPolicyTest {
         assertFalse("the deleted standalone أل entry remains", "ال" in sourceRoots)
         assertFalse("the deleted الزمة entry remains", "الزمة" in sourceRoots)
         assertTrue("ألماس is indexed as a root, not a literal ال-prefixed root", bases.any { it.word == "ألماس" })
+        assertTrue("خزائن is indexed as a feminine plural", bases.any { it.word == "خزائن" && it.gender == "مؤنث" && it.number == "جمع" })
         assertTrue("أم is indexed using the corrected spelling", bases.any { it.word == "أم" })
         assertFalse("the normalized duplicate ام is not a second function base", bases.any { it.word == "ام" })
         assertTrue("the corrected spelling remains an indexed noun base", bases.any { it.word == "إلبوم" })
@@ -233,6 +237,28 @@ class ArabicNounFormPolicyTest {
         assertTrue(ArabicNounFormPolicy.buildIndex(listOf(dual)).bases.isEmpty())
         assertEquals(null, ArabicNounFormPolicy.parseSourceIndexLine("1\tمذكر\tمثنى", listOf("كتابان")))
         assertEquals(null, ArabicNounFormPolicy.parseSourceIndexLine("2\tمذكر\tمفرد", listOf("كتاب")))
+    }
+
+    @Test
+    fun pluralBasesNeverReceiveAttachedPronounsWithOrWithoutBa() {
+        val syrians = base("سوريين", gender = "مذكر", number = "جمع", acceptsAl = true)
+        val yemenis = base("يمنيين", gender = "مذكر", number = "جمع", acceptsAl = true)
+
+        listOf(syrians, yemenis).forEach { plural ->
+            assertTrue("${plural.word} receives no attached pronoun", ArabicNounFormPolicy.generatePronounForms(plural).isEmpty())
+            assertEquals(listOf("ب${plural.word}"), ArabicNounFormPolicy.generateBaForms(plural))
+        }
+        val engine = engineFor(
+            syrians,
+            yemenis,
+            words = listOf("سوريين", "يمنيين", "سوريينهم", "يمنيينهم", "بسوريينهم", "بيمنيينهم"),
+        )
+
+        assertEquals(listOf("سوريين", "يمنيين"), engine.arabicPoolWordsForTests())
+        assertFalse("سوريينهم is not suggested", "سوريينهم" in suggestions(engine, "سوريين"))
+        assertFalse("بسوريينهم is not suggested", "بسوريينهم" in suggestions(engine, "بسوريين"))
+        assertFalse("يمنيينهم is not suggested", "يمنيينهم" in suggestions(engine, "يمنيين"))
+        assertFalse("بيمنيينهم is not suggested", "بيمنيينهم" in suggestions(engine, "بيمنيين"))
     }
 
     @Test

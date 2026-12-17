@@ -154,9 +154,9 @@ internal object ArabicNounFormPolicy {
     fun isEligibleBase(base: ArabicNounPronounBase): Boolean =
         base.word.isNotBlank() && base.number != "مثنى" && base.number in allowedNumbers
 
-    /** Literal أل-initial source entries are not given attached pronouns or re-prefixed by ب. */
+    /** Literal أل-initial source entries and plurals never receive attached pronouns. */
     private fun canAttachPronouns(base: ArabicNounPronounBase): Boolean =
-        isEligibleBase(base) && !base.word.startsWith("ال")
+        isEligibleBase(base) && base.number != "جمع" && !base.word.startsWith("ال")
 
     private fun canGenerateBaDirect(base: ArabicNounPronounBase): Boolean =
         isEligibleBase(base) && base.acceptsDefiniteArticle && !base.word.startsWith("ال")

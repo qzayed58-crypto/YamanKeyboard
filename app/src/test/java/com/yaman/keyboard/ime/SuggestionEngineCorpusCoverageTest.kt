@@ -25,7 +25,7 @@ class SuggestionEngineCorpusCoverageTest {
                 .filter { isLearnableSuggestionWord(it, Lang.AR) }
                 .filterNot { normalizeArabic(it) == previousWord || SharedSuggestionPolicy.containsBlockedWord(it) }
         }
-        assertEquals("The merged corpus should retain all 12,538 local Arabic suggestions", 12538, words.size)
+        assertEquals("The merged corpus should retain all 12,536 local Arabic suggestions", 12536, words.size)
         assertEquals("The merged corpus should contain only unique words", words.size, words.toSet().size)
         assertEquals("The complete corpus context asset should contain every generated context", 75359, contexts.size)
 

@@ -850,10 +850,10 @@
 ولوجهه	clitic
 ولوط	clitic
 ولولاة	clitic
-ومأوىه	clitic
+ومأواه	clitic
 ومبادراتها	clitic
 ومبانيه	clitic
-ومثوىكم	clitic
+ومثواكم	clitic
 ومسيس	clitic
 ومطورو	clitic
 ومعاملاته	clitic

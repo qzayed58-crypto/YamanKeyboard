@@ -22,13 +22,28 @@ class ArabicSuggestionAssetIntegrationTest {
 
         assertEquals(18_758, sourceWords.size)
         assertEquals(sourceWords.size, sourceWords.toSet().size)
-        // ال-function: stored ال forms with an attested bare noun were
-        // deleted (7,891 pool / 4,975 main); the function generates them.
+        // The pool builder omits a definite form only when its bare root is
+        // present in the explicit arabic_al_nouns.txt function source.
         assertEquals(30_371, assetWords.size)
         assertEquals(assetWords.size, assetWords.toSet().size)
-        assertEquals(12_538, corpusWords.size)
-        assertEquals(57_886, prebuiltPool.size)
+        assertEquals(12_536, corpusWords.size)
+        assertEquals(56_235, prebuiltPool.size)
         assertTrue("the corpus spelling is corrected", "غاز" in corpusWords && "الغاز" !in corpusWords)
+        assertTrue("ambiguous ءاتىهم remains unchanged", "ءاتىهم" in sourceWords && "ءاتىهم" in assetWords)
+        assertTrue(
+            "the corrected forms are present in both the expansion source and runtime asset",
+            listOf("خزائن", "ومأواه", "ومثواكم").all { it in sourceWords && it in assetWords },
+        )
+        assertTrue(
+            "clear spellings are present in the local suggestions",
+            listOf("خزائن", "ومأواه", "ومثواكم", "للطوارئ", "هادئ", "شاطئ")
+                .all { it in assetWords || it in corpusWords || it in prebuiltPool },
+        )
+        assertTrue(
+            "malformed spellings and اللذي are absent",
+            listOf("اللذي", "خزآئن", "ومأوىه", "ومثوىكم", "للطوارىء", "هااادىء", "شاطىء")
+                .none { it in assetWords || it in corpusWords || it in prebuiltPool },
+        )
         assertTrue("the main dictionary uses the corrected spellings", listOf("إلتفاف", "إلتحاق", "إلتفات").all { it in assetWords })
         assertTrue("the old main-dictionary spellings are gone", listOf("التفاف", "التحاق", "التفات").none { it in assetWords })
         assertTrue("الآلام is no longer mistaken for an article form of أم", "الآلام" in assetWords)
@@ -232,19 +247,27 @@ class ArabicSuggestionAssetIntegrationTest {
     }
 
     @Test
-    fun prebuiltPoolIsOneDeduplicatedListStartingWithTheMainDictionary() {
+    fun prebuiltPoolIsDeduplicatedAndPreservesTheMainOrderAfterGeneratedForms() {
         val root = findRepositoryRoot()
         val pool = File(root, "app/src/main/assets/suggestion_words_ar_pool.txt")
             .readLines(Charsets.UTF_8)
         val main = File(root, "app/src/main/assets/suggestion_words_ar.txt")
             .readLines(Charsets.UTF_8)
 
-        // One place: main dictionary first (identity-deduped), then the merged
-        // corpus/dialect/novel words; no identity duplicates anywhere.
+        // Main dictionary order is retained, except definite forms generated
+        // from the explicit noun source; then corpus/dialect/novel words follow.
         val poolIdentities = pool.map { suggestionIdentityKey(it, Lang.AR) }
         assertEquals(pool.size, poolIdentities.toSet().size)
         assertTrue(pool.size > main.size)
-        val mainIdentities = main.map { suggestionIdentityKey(it, Lang.AR) }.distinct()
+        val alNouns = File(root, "app/src/main/assets/arabic_al_nouns.txt")
+            .readLines(Charsets.UTF_8).mapTo(hashSetOf()) { suggestionIdentityKey(it.trim(), Lang.AR) }
+        val generatedAlForms = main.filter { word ->
+            word.startsWith("ال") && suggestionIdentityKey(word, Lang.AR) !in setOf("الذي", "التي", "الذين", "الآن", "الله", "السعودية", "الرياض") &&
+                suggestionIdentityKey(word.drop(2), Lang.AR) in alNouns
+        }.mapTo(hashSetOf()) { suggestionIdentityKey(it, Lang.AR) }
+        assertEquals(setOf("الحضر", "النقي"), generatedAlForms)
+        val mainIdentities = main.map { suggestionIdentityKey(it, Lang.AR) }
+            .distinct().filterNot { it in generatedAlForms }
         assertEquals(mainIdentities, poolIdentities.take(mainIdentities.size))
         assertTrue(pool.all { isLearnableSuggestionWord(it, Lang.AR) })
     }

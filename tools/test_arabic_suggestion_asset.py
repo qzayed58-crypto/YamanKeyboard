@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 ASSET = ROOT / "app/src/main/assets/suggestion_words_ar.txt"
 SOURCE = ROOT / "tools/data/arabic_suggestions_expanded.txt.gz"
 EXPECTED_SOURCE_ENTRIES = 18_758
-EXPECTED_BASE_ENTRIES = 11611  # 30,369 asset - 18,758 source, after plural سالم function
+EXPECTED_BASE_ENTRIES = 11613  # 30,371 asset - 18,758 source, after plural سالم function
 
 
 class ArabicSuggestionAssetTest(unittest.TestCase):
@@ -45,6 +45,11 @@ class ArabicSuggestionAssetTest(unittest.TestCase):
         self.assertTrue(
             all(original in self.source_words for original in substitutions),
             "every documented substitution must come from the source",
+        )
+        self.assertTrue(
+            all(word in self.source_words and word in self.asset_words
+                for word in ("خزائن", "ومأواه", "ومثواكم")),
+            "the confirmed corrected forms must be in both source and runtime asset",
         )
         self.assertTrue(
             all(
