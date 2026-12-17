@@ -648,7 +648,7 @@ class SuggestionEngine private constructor(
                     if (ordered.size >= limit) return
                     val composed = operatorPrefix + if (operatorPrefix == "ب") form.removePrefix("ب") else form
                     if (suggestionIdentityKey(composed, Lang.AR).startsWith(prefixKey)) {
-                        add(composed, functionGeneratedForm = true)
+                        add(composed, functionGeneratedForm = true, allowExactTyped = true)
                     }
                 }
             }
