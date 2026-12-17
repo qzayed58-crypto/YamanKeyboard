@@ -1111,7 +1111,11 @@ class SuggestionEngineTest {
 
     @Test fun doubleWawSuggestsOriginalWawWordsWithConjunctionAttached() {
         val result = wawEngine().suggest("وو", "", language = Lang.AR, maxSuggestions = 7)
-        assertTrue(result.containsAll(listOf("ووطن", "ووكالة")))
+        // The shorter, higher-completion roots take the remaining visible slots;
+        // وكالة now ranks below the seven-suggestion cutoff.
+        assertEquals(7, result.size)
+        assertTrue(result.contains("ووطن"))
+        assertFalse(result.contains("ووكالة"))
         // User-decided inner-original bases are generated even when absent from pool.
         assertTrue(result.contains("وولي"))
         assertTrue(result.contains("ووطى"))
