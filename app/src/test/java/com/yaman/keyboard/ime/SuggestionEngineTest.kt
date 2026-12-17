@@ -1530,7 +1530,7 @@ class SuggestionEngineTest {
         val forbidden = listOf(
             "طلباتم", "طلباهم", "طلبانا", "وطلباهم", "مسلماتم", "مسلمانا",
             "مسلماتهم", "مؤمناتهم", "بمسلماتهم", "ومسلماتهم",
-            "الطلباتهم", "بالطلباتهم", "وبالطلباتهم", "طلباات",
+            "الطلباتهم", "بالطلباتهم", "وبالطلباتهم", "طلباات", "والحفلاتهم",
         )
         val engine = SuggestionEngine.defaultForTests(
             englishWords = emptyList(),
@@ -1626,6 +1626,15 @@ class SuggestionEngineTest {
             .contains("والمؤمنات"))
         assertTrue(engine.suggest("حفلات", "", language = Lang.AR, maxSuggestions = 7)
             .contains("حفلاتهم"))
+        // Non-rational: base and pronoun, composed by function only.
+        assertTrue(engine.suggest("الحفلا", "", language = Lang.AR, maxSuggestions = 7)
+            .contains("الحفلات"))
+        assertTrue(engine.suggest("بالحفلا", "", language = Lang.AR, maxSuggestions = 7)
+            .contains("بالحفلات"))
+        assertTrue(engine.suggest("بحفلات", "", language = Lang.AR, maxSuggestions = 7)
+            .contains("بحفلاتهم"))
+        assertTrue(engine.suggest("والحفلات", "ذهبت في", language = Lang.AR, maxSuggestions = 7,
+            learnedRecentWords = forbidden).none { it == "والحفلاتهم" })
         for (prefix in listOf("طلبات", "طلبا", "بطلبات", "الطلبات", "بالطلبات", "مسلمات", "مؤمنات")) {
             val suggestions = engine.suggest(
                 prefix, "ذهبت في", language = Lang.AR, maxSuggestions = 7,
