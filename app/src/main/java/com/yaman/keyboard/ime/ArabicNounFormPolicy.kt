@@ -26,6 +26,96 @@ internal object ArabicNounFormPolicy {
 
     private val allowedNumbers = setOf("مفرد", "جمع", "غير محسوم")
 
+    // Longest first, so ووبال/وبال win over و/ب when the operator is stripped.
+    private val masculineSoundPluralOperators =
+        listOf("ووبال", "وبال", "بال", "وال", "ال", "ووب", "وب", "و", "ب", "")
+    private val genitiveBaOperators =
+        listOf("ووبال", "وبال", "بال", "ووب", "وب", "ب")
+
+    /**
+     * Universal masculine sound-plural guard, for every classified ون/ين form:
+     * an attached pronoun never follows the retained ون/ين (مؤمنينهم,
+     * بمؤمنينهم, بالمؤمنينهم, وبالمؤمنينهم are never suggested), and ب —
+     * directly or before ال — is genitive, so only ين is suggested
+     * (بمؤمنين/بالمؤمنين/ووبالمؤمنين, never بمؤمنون/بالمؤمنون/ووبالمؤمنون).
+     * [identity] and [pluralFormIdentities] are suggestionIdentityKey values.
+     */
+    fun isForbiddenMasculineSoundPluralForm(
+        identity: String,
+        pluralFormIdentities: Set<String>,
+    ): Boolean {
+        if (pluralFormIdentities.isEmpty()) return false
+        // A lexical plural that merely begins with ب (بحارون) is not ب+plural.
+        for (operator in listOf("وال", "ال", "و", "")) {
+            if (operator.isNotEmpty() && !identity.startsWith(operator)) continue
+            if (identity.drop(operator.length) in pluralFormIdentities) return false
+        }
+        for (operator in genitiveBaOperators) {
+            if (!identity.startsWith(operator)) continue
+            val remainder = identity.drop(operator.length)
+            if (remainder.endsWith("ون") && remainder in pluralFormIdentities) return true
+        }
+        for (operator in masculineSoundPluralOperators) {
+            if (operator.isNotEmpty() && !identity.startsWith(operator)) continue
+            val remainder = identity.drop(operator.length)
+            for (suffix in pronounSuffixes) {
+                if (remainder.endsWith(suffix) &&
+                    remainder.dropLast(suffix.length) in pluralFormIdentities
+                ) return true
+            }
+        }
+        return false
+    }
+
+    /**
+     * Feminine sound plural (ات) guard. The ت is retained with every attached
+     * pronoun (طلباتهم/طلباتنا, never طلباهم/طلبانا or طلباتم), direct ب
+     * attaches to the singular form only (بطلب, never بطلبات), and no
+     * ال/ب operator combines with the plural plus a pronoun
+     * (الطلباتهم/بطلباتهم/بالطلباتهم). Bare and و forms keep the full
+     * pronoun: طلباتهم/وطلباتهم.
+     */
+    fun isForbiddenFeminineSoundPluralForm(
+        identity: String,
+        pluralFormIdentities: Set<String>,
+    ): Boolean {
+        if (pluralFormIdentities.isEmpty()) return false
+        // A lexical ات plural that merely begins with ب (بطاقاتهم) is not
+        // ب+plural+pronoun.
+        for (operator in listOf("و", "")) {
+            if (operator.isNotEmpty() && !identity.startsWith(operator)) continue
+            val remainder = identity.drop(operator.length)
+            if (remainder in pluralFormIdentities) return false
+            for (suffix in pronounSuffixes) {
+                if (remainder.endsWith(suffix) &&
+                    remainder.dropLast(suffix.length) in pluralFormIdentities
+                ) return false
+            }
+        }
+        for (operator in masculineSoundPluralOperators) {
+            if (operator.isNotEmpty() && !identity.startsWith(operator)) continue
+            val remainder = identity.drop(operator.length)
+            if (operator in listOf("ب", "وب", "ووب") && remainder in pluralFormIdentities) {
+                return true
+            }
+            for (suffix in pronounSuffixes) {
+                if (!remainder.endsWith(suffix)) continue
+                val stem = remainder.dropLast(suffix.length)
+                if (stem + "ت" in pluralFormIdentities) return true
+                if (operator in listOf("ال", "وال", "بال", "وبال", "ووبال", "ب", "وب", "ووب") &&
+                    stem in pluralFormIdentities
+                ) return true
+            }
+            if (remainder.endsWith("م") &&
+                remainder.dropLast(1) in pluralFormIdentities
+            ) return true
+        }
+        return false
+    }
+
+    fun isFeminineSoundPlural(base: ArabicNounPronounBase): Boolean =
+        base.number == "جمع" && base.word.endsWith("ات")
+
     /** The asset stores source-line indexes plus metadata, so each lexical root exists only once. */
     fun parseSourceIndexLine(line: String, sourceRoots: List<String>): ArabicNounPronounBase? {
         val columns = line.trim().split('\t')
@@ -55,7 +145,8 @@ internal object ArabicNounFormPolicy {
 
     /** Compose ب directly with an eligible bare base and its attached-pronoun forms. */
     fun generateBaForms(base: ArabicNounPronounBase): List<String> {
-        if (!canGenerateBaDirect(base)) return emptyList()
+        // ب attaches to the singular form, never to the ات plural.
+        if (!canGenerateBaDirect(base) || isFeminineSoundPlural(base)) return emptyList()
         return buildList {
             add("ب${base.word}")
             addAll(generatePronounForms(base).map { "ب$it" })
@@ -154,9 +245,14 @@ internal object ArabicNounFormPolicy {
     fun isEligibleBase(base: ArabicNounPronounBase): Boolean =
         base.word.isNotBlank() && base.number != "مثنى" && base.number in allowedNumbers
 
-    /** Literal أل-initial source entries and plurals never receive attached pronouns. */
+    /**
+     * Literal أل-initial entries and masculine ون/ين plurals never receive
+     * attached pronouns. Feminine ات plurals do, with the ت retained:
+     * طلباتهم/طلباتنا.
+     */
     private fun canAttachPronouns(base: ArabicNounPronounBase): Boolean =
-        isEligibleBase(base) && base.number != "جمع" && !base.word.startsWith("ال")
+        isEligibleBase(base) && !base.word.startsWith("ال") &&
+            (base.number != "جمع" || isFeminineSoundPlural(base))
 
     private fun canGenerateBaDirect(base: ArabicNounPronounBase): Boolean =
         isEligibleBase(base) && base.acceptsDefiniteArticle && !base.word.startsWith("ال")

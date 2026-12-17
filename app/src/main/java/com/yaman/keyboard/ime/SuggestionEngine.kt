@@ -69,6 +69,21 @@ class SuggestionEngine private constructor(
         .mapTo(hashSetOf()) { suggestionIdentityKey(it, Lang.AR) }
     @Volatile private var arabicOriginalAlOperatorConfusableKeys =
         ArabicNounFormPolicy.originalArticleOperatorConfusableKeys(arabicNounPronounBasesState)
+    // Every classified masculine sound plural (ون and ين), from the plural
+    // سالم map plus جمع noun bases, for the universal no-pronoun and
+    // ب-genitive-ين-only guard in add().
+    @Volatile private var arabicMasculineSoundPluralFormIdentities: Set<String> =
+        (arabicPluralSalim.values.flatMap { listOf(it.first, it.second) } +
+            arabicNounPronounBasesState
+                .filter { it.number == "جمع" && (it.word.endsWith("ون") || it.word.endsWith("ين")) }
+                .map(ArabicNounPronounBase::word))
+            .mapTo(hashSetOf()) { suggestionIdentityKey(it, Lang.AR) }
+    // Every classified feminine sound plural (ات, جمع), for the ب-singular
+    // and retained-ت pronoun guard in add().
+    @Volatile private var arabicFeminineSoundPluralFormIdentities: Set<String> =
+        arabicNounPronounBasesState
+            .filter(ArabicNounFormPolicy::isFeminineSoundPlural)
+            .mapTo(hashSetOf()) { suggestionIdentityKey(it.word, Lang.AR) }
     @Volatile private var arabicPoolWords: List<String> = buildArabicSuggestionPool(
         arabicWords,
         arabicCorpusWords,
@@ -77,6 +92,8 @@ class SuggestionEngine private constructor(
         arabicNounFormIndex,
         arabicAlNounIdentities,
         arabicWawOverridesState,
+        arabicMasculineSoundPluralFormIdentities,
+        arabicFeminineSoundPluralFormIdentities,
     )
     @Volatile private var arabicWordsByPrefix = indexWordsByPrefix(arabicPoolWords, Lang.AR)
     @Volatile private var arabicPoolIdentities: Set<String> =
@@ -264,6 +281,10 @@ class SuggestionEngine private constructor(
                 arabicOriginalWawWords = source.arabicOriginalWawWords
                 arabicAlNounIdentities = source.arabicAlNounIdentities
                 arabicPluralSalimForms = source.arabicPluralSalimForms
+                arabicMasculineSoundPluralFormIdentities =
+                    source.arabicMasculineSoundPluralFormIdentities
+                arabicFeminineSoundPluralFormIdentities =
+                    source.arabicFeminineSoundPluralFormIdentities
             }
             Lang.EN -> {
                 englishWords = source.englishWords
@@ -406,6 +427,7 @@ class SuggestionEngine private constructor(
             language != Lang.AR -> null
             // وبال composite mirrors بال with و prepended (وبالغياب);
             // reliance is on ال only, و/ب are not counted.
+            literalPrefix.startsWith("ووبال") -> "ووب"
             literalPrefix.startsWith("وبال") -> "وب"
             literalPrefix.startsWith("وال") -> "و"
             literalPrefix.startsWith("بال") -> "ب"
@@ -421,7 +443,7 @@ class SuggestionEngine private constructor(
 
         fun isAlPronounForSourceRoot(identity: String): Boolean {
             if (identity in arabicAlNounIdentities) return false
-            for (operator in listOf("وبال", "وال", "بال", "ال")) {
+            for (operator in listOf("ووبال", "وبال", "وال", "بال", "ال")) {
                 if (!identity.startsWith(operator)) continue
                 val remainder = identity.drop(operator.length)
                 for (suffix in ArabicNounFormPolicy.pronounSuffixes) {
@@ -448,12 +470,24 @@ class SuggestionEngine private constructor(
             if (language == Lang.JA && !JapaneseScriptPolicy.containsKanji(candidate)) return false
             if (ArabicWordExclusionPolicyProvider.current().containsBlockedWord(candidate)) return false
             val identity = suggestionIdentityKey(candidate, language)
+            if (language == Lang.AR && ArabicNounFormPolicy.isForbiddenMasculineSoundPluralForm(
+                    identity,
+                    arabicMasculineSoundPluralFormIdentities,
+                )
+            ) return false
+            if (language == Lang.AR && ArabicNounFormPolicy.isForbiddenFeminineSoundPluralForm(
+                    identity,
+                    arabicFeminineSoundPluralFormIdentities,
+                )
+            ) return false
             if (language == Lang.AR && !functionGeneratedForm && !directContinuation && isArabicFunctionDerivedForm(
                     candidate,
                     arabicPoolIdentities,
                     arabicNounFormIndex,
                     arabicAlNounIdentities,
                     arabicWawOverridesState,
+                    arabicMasculineSoundPluralFormIdentities,
+                    arabicFeminineSoundPluralFormIdentities,
                 )
             ) return false
             if (language == Lang.AR && identity !in arabicAlNounIdentities &&
@@ -587,6 +621,7 @@ class SuggestionEngine private constructor(
         // the ين counterpart is attested (مؤمنين), so قانون/تلفون stay ون.
         // Chars before ال in a saved token: وبال 2, وال/بال 1, ال 0, else -1.
         fun savedAlOperatorLength(identity: String): Int = when {
+            identity.startsWith("ووبال") -> 3
             identity.startsWith("وبال") -> 2
             identity.startsWith("وال") || identity.startsWith("بال") -> 1
             identity.startsWith("ال") -> 0
@@ -597,6 +632,7 @@ class SuggestionEngine private constructor(
             // ب present (بال or وبال) => genitive ين only, never ون:
             // بالمؤمنين / ووبالمؤمنين. ال/وال alone keep both forms.
             val operatorLength = when {
+                form.startsWith("ووبال") -> 5
                 form.startsWith("وبال") -> 4
                 form.startsWith("بال") -> 3
                 else -> return form
@@ -1540,6 +1576,8 @@ class SuggestionEngine private constructor(
             nounIndex: ArabicNounFormIndex,
             alNounIdentities: Set<String>,
             wawOverrides: ArabicWawOverrides,
+            masculineSoundPluralFormIdentities: Set<String>,
+            feminineSoundPluralFormIdentities: Set<String>,
         ): List<String> {
             val rootsAndSources = mergeArabicPoolWords(
                 mainWords,
@@ -1557,6 +1595,8 @@ class SuggestionEngine private constructor(
                 nounIndex,
                 alNounIdentities,
                 wawOverrides,
+                masculineSoundPluralFormIdentities,
+                feminineSoundPluralFormIdentities,
             )
         }
 
@@ -1566,6 +1606,8 @@ class SuggestionEngine private constructor(
             nounIndex: ArabicNounFormIndex,
             alNounIdentities: Set<String>,
             wawOverrides: ArabicWawOverrides,
+            masculineSoundPluralFormIdentities: Set<String>,
+            feminineSoundPluralFormIdentities: Set<String>,
         ): List<String> = words.filterNot { word ->
             isArabicFunctionDerivedForm(
                 word,
@@ -1573,6 +1615,8 @@ class SuggestionEngine private constructor(
                 nounIndex,
                 alNounIdentities,
                 wawOverrides,
+                masculineSoundPluralFormIdentities,
+                feminineSoundPluralFormIdentities,
             )
         }
 
@@ -1582,8 +1626,20 @@ class SuggestionEngine private constructor(
             nounIndex: ArabicNounFormIndex,
             alNounIdentities: Set<String>,
             wawOverrides: ArabicWawOverrides,
+            masculineSoundPluralFormIdentities: Set<String>,
+            feminineSoundPluralFormIdentities: Set<String>,
         ): Boolean {
             val identity = suggestionIdentityKey(word, Lang.AR)
+            if (ArabicNounFormPolicy.isForbiddenMasculineSoundPluralForm(
+                    identity,
+                    masculineSoundPluralFormIdentities,
+                )
+            ) return true
+            if (ArabicNounFormPolicy.isForbiddenFeminineSoundPluralForm(
+                    identity,
+                    feminineSoundPluralFormIdentities,
+                )
+            ) return true
             if (identity in nounIndex.baseIdentities || identity in alNounIdentities) return false
             fun isAttachedSourceStem(stem: String): Boolean =
                 stem in nounIndex.attachedStemIdentities ||

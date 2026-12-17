@@ -1467,13 +1467,94 @@ class SuggestionEngineTest {
         )
         assertFalse(suppressedSingular.contains("مؤمنون"))
         assertFalse(suppressedSingular.contains("مؤمنين"))
-        // Saved context exact and first, even a ون form after بال as saved.
+        // ب is genitive: even a saved بالمؤمنون is never suggested;
+        // the ين form بالمؤمنين is suggested instead.
         val recent = mapOf("في" to listOf("بالمؤمنون"))
         val after = engine.suggest(
             "بالمؤمن", "ذهبت في", language = Lang.AR, maxSuggestions = 7,
             learnedRecentNextWords = recent,
         )
-        assertEquals("بالمؤمنون", after.first())
+        assertFalse(after.contains("بالمؤمنون"))
+        assertTrue(after.contains("بالمؤمنين"))
+    }
+
+    @Test fun masculineSoundPluralNeverTakesPronounAndBaIsYenOnlyForAll() {
+        val forbidden = listOf(
+            "مؤمنينهم", "مؤمنونهم", "مسلمينهم",
+            "بمؤمنينهم", "بمسلمينهم", "بالمؤمنينهم", "والمؤمنينهم",
+            "وبالمؤمنينهم", "ومؤمنينهم", "المؤمنينهم",
+            "بمؤمنون", "بمسلمون", "بالمؤمنون", "وبالمؤمنون", "ووبالمؤمنون",
+        )
+        val engine = SuggestionEngine.defaultForTests(
+            englishWords = emptyList(),
+            englishNextWords = emptyMap(),
+            arabicWords = listOf("مؤمن", "مسلم", "كتاب") + forbidden,
+            arabicNextWords = emptyMap(),
+            arabicAlNouns = setOf("مؤمن", "مسلم"),
+            arabicPluralSalim = mapOf(
+                "مؤمن" to ("مؤمنون" to "مؤمنين"),
+                "مسلم" to ("مسلمون" to "مسلمين"),
+            ),
+        )
+        // Allowed: bare ون/ين, and ين only under ب/بال/وبال.
+        assertTrue(engine.suggest("مؤمن", "", language = Lang.AR, maxSuggestions = 7)
+            .containsAll(listOf("مؤمنون", "مؤمنين")))
+        assertTrue(engine.suggest("بمؤمن", "", language = Lang.AR, maxSuggestions = 7)
+            .contains("بمؤمنين"))
+        assertTrue(engine.suggest("بالمؤمن", "", language = Lang.AR, maxSuggestions = 7)
+            .contains("بالمؤمنين"))
+        assertTrue(engine.suggest("وبالمؤمن", "", language = Lang.AR, maxSuggestions = 7)
+            .contains("وبالمؤمنين"))
+        assertTrue(engine.suggest("ووبالمؤمن", "", language = Lang.AR, maxSuggestions = 7)
+            .contains("ووبالمؤمنين"))
+        // Forbidden stored forms never surface, whatever prefix is typed,
+        // and learned/context copies are blocked by the same guard.
+        for (prefix in listOf(
+            "مؤمنين", "مؤمنون", "بمؤمنين", "بمؤمنون", "بالمؤمنين", "بالمؤمنون",
+            "والمؤمنين", "وبالمؤمنين", "ووبالمؤمنون", "مسلمين", "بمسلمين",
+        )) {
+            val suggestions = engine.suggest(
+                prefix, "ذهبت في", language = Lang.AR, maxSuggestions = 7,
+                learnedRecentWords = forbidden,
+                learnedRecentNextWords = mapOf("في" to forbidden),
+            )
+            assertTrue(
+                "$prefix -> $suggestions",
+                suggestions.none { it in forbidden },
+            )
+        }
+    }
+
+    @Test fun feminineSoundPluralKeepsTaaWithPronounsAndBaTakesSingular() {
+        val forbidden = listOf(
+            "طلباتم", "طلباهم", "طلبانا", "وطلباهم", "مسلماتم", "مسلمانا",
+            "بطلبات", "بطلباتهم", "الطلباتهم", "بالطلباتهم", "وبالطلباتهم",
+        )
+        val engine = SuggestionEngine.defaultForTests(
+            englishWords = emptyList(),
+            englishNextWords = emptyMap(),
+            arabicWords = listOf("طلب", "طلبات", "كتاب") + forbidden,
+            arabicNextWords = emptyMap(),
+            arabicAlNouns = setOf("طلب", "طلبات"),
+            arabicNounPronounBases = listOf(
+                ArabicNounPronounBase("طلب", "مذكر", "مفرد", true),
+                ArabicNounPronounBase("طلبات", "مذكر", "جمع", true),
+            ),
+        )
+        val bare = engine.suggest("طلبات", "", language = Lang.AR, maxSuggestions = 7)
+        assertTrue("طلبات -> $bare", bare.contains("طلباتهم"))
+        assertTrue(engine.suggest("وطلبات", "", language = Lang.AR, maxSuggestions = 7)
+            .contains("وطلباتهم"))
+        assertTrue(engine.suggest("بطلب", "", language = Lang.AR, maxSuggestions = 7)
+            .contains("بطلب"))
+        for (prefix in listOf("طلبات", "طلبا", "بطلبات", "الطلبات", "بالطلبات")) {
+            val suggestions = engine.suggest(
+                prefix, "ذهبت في", language = Lang.AR, maxSuggestions = 7,
+                learnedRecentWords = forbidden,
+                learnedRecentNextWords = mapOf("في" to forbidden),
+            )
+            assertTrue("$prefix -> $suggestions", suggestions.none { it in forbidden })
+        }
     }
 
     private fun gzipLinesForTest(lines: List<String>): ByteArray {
