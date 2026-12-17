@@ -26,7 +26,9 @@ internal object ArabicNounFormPolicy {
 
     private val allowedNumbers = setOf("مفرد", "جمع", "غير محسوم")
 
-    // Longest first, so ووبال/وبال win over و/ب when the operator is stripped.
+    // Longest first, so وبال wins over و/ب when the operator is stripped.
+    // ووبال/ووب appear only so the erroneous two-و forms are blocked;
+    // there are never two و before ب.
     private val masculineSoundPluralOperators =
         listOf("ووبال", "وبال", "بال", "وال", "ال", "ووب", "وب", "و", "ب", "")
     private val genitiveBaOperators =
@@ -37,7 +39,8 @@ internal object ArabicNounFormPolicy {
      * an attached pronoun never follows the retained ون/ين (مؤمنينهم,
      * بمؤمنينهم, بالمؤمنينهم, وبالمؤمنينهم are never suggested), and ب —
      * directly or before ال — is genitive, so only ين is suggested
-     * (بمؤمنين/بالمؤمنين/ووبالمؤمنين, never بمؤمنون/بالمؤمنون/ووبالمؤمنون).
+     * (بمؤمنين/بالمؤمنين/وبالمؤمنين, never بمؤمنون/بالمؤمنون/وبالمؤمنون,
+     * and never ووبالمؤمنين: two و before ب is impossible).
      * [identity] and [pluralFormIdentities] are suggestionIdentityKey values.
      */
     fun isForbiddenMasculineSoundPluralForm(
@@ -118,7 +121,7 @@ internal object ArabicNounFormPolicy {
     }
 
     /**
-     * ال at the start of a word, in any operator form (ال/وال/بال/وبال/ووبال),
+     * ال at the start of a word, in any operator form (ال/وال/بال/وبال),
      * never combines with an attached pronoun at its end, for every noun —
      * masculine sound plural or not: الكتابهم/بالكتابهم/والمؤمنينهم are
      * never suggested. Lexical ال-initial words (الوجه، والدته) are exempt

@@ -1442,7 +1442,7 @@ class SuggestionEngineTest {
         val ba = engine.suggest("بمؤمن", "", language = Lang.AR, maxSuggestions = 7)
         assertTrue(ba.contains("بمؤمنين"))
         assertFalse(ba.contains("بمؤمنون"))
-        // وبال composite: وبالغياب, ووبالمؤمنين ين only.
+        // وبال composite: وبالغياب, وبالمؤمنين ين only.
         assertTrue(engine.suggest("وبالغ", "", language = Lang.AR).contains("وبالغياب"))
         val wabal = engine.suggest("وبالمؤمن", "", language = Lang.AR, maxSuggestions = 7)
         assertTrue(wabal.contains("وبالمؤمنين"))
@@ -1483,7 +1483,7 @@ class SuggestionEngineTest {
             "مؤمنينهم", "مؤمنونهم", "مسلمينهم",
             "بمؤمنينهم", "بمسلمينهم", "بالمؤمنينهم", "والمؤمنينهم",
             "وبالمؤمنينهم", "ومؤمنينهم", "المؤمنينهم",
-            "بمؤمنون", "بمسلمون", "بالمؤمنون", "وبالمؤمنون", "ووبالمؤمنون",
+            "بمؤمنون", "بمسلمون", "بالمؤمنون", "وبالمؤمنون", "ووبالمؤمنون", "ووبالمؤمنين",
         )
         val engine = SuggestionEngine.defaultForTests(
             englishWords = emptyList(),
@@ -1505,13 +1505,14 @@ class SuggestionEngineTest {
             .contains("بالمؤمنين"))
         assertTrue(engine.suggest("وبالمؤمن", "", language = Lang.AR, maxSuggestions = 7)
             .contains("وبالمؤمنين"))
-        assertTrue(engine.suggest("ووبالمؤمن", "", language = Lang.AR, maxSuggestions = 7)
-            .contains("ووبالمؤمنين"))
+        // Two و before ب is impossible: ووبال is never suggested.
+        assertFalse(engine.suggest("ووبالمؤمن", "", language = Lang.AR, maxSuggestions = 7)
+            .any { it.startsWith("ووبال") })
         // Forbidden stored forms never surface, whatever prefix is typed,
         // and learned/context copies are blocked by the same guard.
         for (prefix in listOf(
             "مؤمنين", "مؤمنون", "بمؤمنين", "بمؤمنون", "بالمؤمنين", "بالمؤمنون",
-            "والمؤمنين", "وبالمؤمنين", "ووبالمؤمنون", "مسلمين", "بمسلمين",
+            "والمؤمنين", "وبالمؤمنين", "ووبالمؤمنون", "ووبالمؤمنين", "مسلمين", "بمسلمين",
         )) {
             val suggestions = engine.suggest(
                 prefix, "ذهبت في", language = Lang.AR, maxSuggestions = 7,

@@ -443,7 +443,6 @@ class SuggestionEngine private constructor(
             language != Lang.AR -> null
             // وبال composite mirrors بال with و prepended (وبالغياب);
             // reliance is on ال only, و/ب are not counted.
-            literalPrefix.startsWith("ووبال") -> "ووب"
             literalPrefix.startsWith("وبال") -> "وب"
             literalPrefix.startsWith("وال") -> "و"
             literalPrefix.startsWith("بال") -> "ب"
@@ -486,6 +485,8 @@ class SuggestionEngine private constructor(
             if (language == Lang.JA && !JapaneseScriptPolicy.containsKanji(candidate)) return false
             if (ArabicWordExclusionPolicyProvider.current().containsBlockedWord(candidate)) return false
             val identity = suggestionIdentityKey(candidate, language)
+            // Two و before ب is impossible: ووبال is never suggested.
+            if (language == Lang.AR && identity.startsWith("ووبال")) return false
             if (language == Lang.AR && ArabicNounFormPolicy.isForbiddenMasculineSoundPluralForm(
                     identity,
                     arabicMasculineSoundPluralFormIdentities,
@@ -644,7 +645,6 @@ class SuggestionEngine private constructor(
         // the ين counterpart is attested (مؤمنين), so قانون/تلفون stay ون.
         // Chars before ال in a saved token: وبال 2, وال/بال 1, ال 0, else -1.
         fun savedAlOperatorLength(identity: String): Int = when {
-            identity.startsWith("ووبال") -> 3
             identity.startsWith("وبال") -> 2
             identity.startsWith("وال") || identity.startsWith("بال") -> 1
             identity.startsWith("ال") -> 0
@@ -653,9 +653,8 @@ class SuggestionEngine private constructor(
 
         fun balYenForm(form: String): String {
             // ب present (بال or وبال) => genitive ين only, never ون:
-            // بالمؤمنين / ووبالمؤمنين. ال/وال alone keep both forms.
+            // بالمؤمنين / وبالمؤمنين. ال/وال alone keep both forms.
             val operatorLength = when {
-                form.startsWith("ووبال") -> 5
                 form.startsWith("وبال") -> 4
                 form.startsWith("بال") -> 3
                 else -> return form
@@ -942,7 +941,7 @@ class SuggestionEngine private constructor(
                 }
             }
             // Plural سالم under ال/وال/بال/وبال: المؤمنون/المؤمنين,
-            // بالمؤمنين/ووبالمؤمنين (ين only with ب).
+            // بالمؤمنين/وبالمؤمنين (ين only with ب).
             addPluralSalim(
                 (alOperator ?: "") + "ال", alRemainder,
                 genitiveYenOnly = (alOperator ?: "").contains("ب"),
