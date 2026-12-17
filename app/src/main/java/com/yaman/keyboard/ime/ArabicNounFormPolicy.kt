@@ -37,8 +37,10 @@ package com.yaman.keyboard.ime
  * 6. الألف المضاعفة (doubled alif): طلباات is a useless duplicate,
  *    deleted from suggestions; طلبات remains. Do not add اا words.
  *
- * 7. ترتيب الاقتراحات (ranking): context first always, then famous
- *    bare words, then suffix/pronoun forms fill the remaining seven.
+ * 7. ترتيب الاقتراحات (ranking): context first always, then what the
+ *    user typed, then immediately the original word(s) — even with a
+ *    prefix such as و/ب/ال (ومسلم/بمسلم/المسلم) — then derived
+ *    suffix/pronoun forms fill the remaining seven.
  */
 
 /** A source-backed bare noun base; the word itself is stored once in the shared Arabic pool. */
