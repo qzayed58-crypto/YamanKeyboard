@@ -127,6 +127,11 @@ internal object ArabicNounFormPolicy {
         pronounAcceptingIdentities: Set<String> = emptySet(),
     ): Boolean {
         if (pluralFormIdentities.isEmpty()) return false
+        // Smooth typing: most candidates never reach the loops below.
+        if (!identity.contains("ات") && !identity.contains("اا") &&
+            pronounSuffixes.none { identity.endsWith(it) } &&
+            !identity.endsWith("م")
+        ) return false
         // A lexical ات plural that merely begins with ب (بطاقاتهم) is not
         // ب+plural+pronoun.
         for (operator in listOf("و", "")) {
