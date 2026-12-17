@@ -1536,7 +1536,7 @@ class SuggestionEngineTest {
             englishWords = emptyList(),
             englishNextWords = emptyMap(),
             arabicWords = listOf(
-                "طلب", "طلبات", "حفلات", "مسلمات", "مؤمنات", "مسلم", "مسلمة", "كتاب",
+                "طلب", "طلبات", "حفلات", "مسلمات", "مؤمنات", "مسلم", "مسلمة", "معلمة", "كتاب",
             ) + forbidden,
             arabicNextWords = emptyMap(),
             arabicAlNouns = setOf("طلب", "طلبات", "حفلات"),
@@ -1548,6 +1548,7 @@ class SuggestionEngineTest {
                 ArabicNounPronounBase("مؤمنات", "مؤنث", "جمع", true),
                 ArabicNounPronounBase("مسلم", "مذكر", "مفرد", true),
                 ArabicNounPronounBase("مسلمة", "مؤنث", "مفرد", true),
+                ArabicNounPronounBase("معلمة", "مؤنث", "مفرد", true),
             ),
             // Collected non-rational plurals only; مسلمات/مؤمنات excluded.
             arabicFemininePluralPronounBases = setOf("طلبات", "حفلات", "إبداعات"),

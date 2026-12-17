@@ -540,7 +540,7 @@ class SuggestionEngine private constructor(
             if (language == Lang.AR && identity.startsWith("ووبال")) return false
             // Doubled alif is a useless duplicate weighing on the
             // dictionary: طلباات is deleted, طلبات remains.
-            if (language == Lang.AR && identity.contains("اا")) return false
+            if (language == Lang.AR && identity.contains("اا") && !candidate.contains("أا") && !candidate.contains("آا")) return false
             if (language == Lang.AR && ArabicNounFormPolicy.isForbiddenMasculineSoundPluralForm(
                     identity,
                     arabicMasculineSoundPluralFormIdentities,
@@ -1768,7 +1768,7 @@ class SuggestionEngine private constructor(
             masculineSoundPluralFormIdentities: Set<String>,
             feminineSoundPluralFormIdentities: Set<String>,
         ): List<String> = words.filterNot { word ->
-            suggestionIdentityKey(word, Lang.AR).contains("اا") ||
+            (suggestionIdentityKey(word, Lang.AR).contains("اا") && !word.contains("أا") && !word.contains("آا")) ||
             isArabicFunctionDerivedForm(
                 word,
                 sourceIdentities,
