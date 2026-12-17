@@ -25,6 +25,19 @@ class ArabicNounFormPolicyTest {
         assertTrue(bases.all { it.word in sourceRoots })
         assertTrue(bases.none { it.word.startsWith("ال") })
         assertTrue(bases.any { it.word == "مواقف" && it.number == "جمع" })
+        val soundMasculinePluralForms = File(root, "app/src/main/assets/arabic_plural_salim.txt")
+            .readLines(Charsets.UTF_8)
+            .flatMap { line ->
+                val columns = line.split('\t')
+                if (columns.size == 3) columns.drop(1) else emptyList()
+            }
+            .toSet()
+        val indexedSoundMasculinePlurals = bases.filter { it.word in soundMasculinePluralForms }
+        assertTrue("The noun function index includes known sound masculine plurals", indexedSoundMasculinePlurals.isNotEmpty())
+        assertTrue(
+            "Known sound masculine plural outputs are indexed as plurals",
+            indexedSoundMasculinePlurals.all { it.number == "جمع" },
+        )
         assertTrue("سوريين is classified as a masculine plural", bases.any { it.word == "سوريين" && it.gender == "مذكر" && it.number == "جمع" })
         assertTrue("يمنيين is classified as a masculine plural", bases.any { it.word == "يمنيين" && it.gender == "مذكر" && it.number == "جمع" })
         val correctedRoots = mapOf(
