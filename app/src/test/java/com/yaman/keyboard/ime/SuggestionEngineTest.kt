@@ -1551,7 +1551,7 @@ class SuggestionEngineTest {
             ),
             // Collected non-rational plurals only; مسلمات/مؤمنات excluded.
             arabicFemininePluralPronounBases = setOf("طلبات", "حفلات", "إبداعات"),
-            arabicSoundPluralSingulars = listOf("مسلمة", "مؤمنة", "حفلة"),
+            arabicSoundPluralSingulars = listOf("مسلمة", "مؤمنة", "حفلة", "مساعدة"),
         )
         val bare = engine.suggest("طلبات", "", language = Lang.AR, maxSuggestions = 7)
         assertTrue("طلبات -> $bare", bare.contains("طلباتهم"))
@@ -1593,6 +1593,15 @@ class SuggestionEngineTest {
             .contains("مؤمنة"))
         assertTrue(engine.suggest("حفلة", "", language = Lang.AR, maxSuggestions = 7)
             .contains("حفلة"))
+        // ة becomes ت before an attached pronoun; بالمساعدة keeps ة.
+        assertTrue(engine.suggest("مساعدت", "", language = Lang.AR, maxSuggestions = 7)
+            .contains("مساعدته"))
+        assertTrue(engine.suggest("بمساعدت", "", language = Lang.AR, maxSuggestions = 7)
+            .contains("بمساعدتهم"))
+        assertTrue(engine.suggest("ومساعدت", "", language = Lang.AR, maxSuggestions = 7)
+            .contains("ومساعدتهم"))
+        assertTrue(engine.suggest("بالمساعدة", "", language = Lang.AR, maxSuggestions = 7)
+            .none { it == "بالمساعدتهم" })
         for (prefix in listOf("طلبات", "طلبا", "بطلبات", "الطلبات", "بالطلبات", "مسلمات", "مؤمنات")) {
             val suggestions = engine.suggest(
                 prefix, "ذهبت في", language = Lang.AR, maxSuggestions = 7,
