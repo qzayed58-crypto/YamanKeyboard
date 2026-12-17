@@ -153,6 +153,15 @@ class SuggestionEngine private constructor(
         arabicPoolWords.mapTo(hashSetOf()) { suggestionIdentityKey(it, Lang.AR) }
     // Known noun stems for the universal ال-operator pronoun guard.
     @Volatile private var arabicDefiniteArticleStemIdentities: Set<String> =
+        arabicAlNounIdentities +
+            arabicNounFormIndex.baseIdentities +
+            arabicNounFormIndex.attachedStemIdentities +
+            arabicMasculineSoundPluralFormIdentities +
+            arabicFeminineSoundPluralFormIdentities
+    // Known Arabic word/noun identities used by the cross-source و+ب guard.
+    // This set deliberately uses the independent plural classifications, not
+    // the ات ending or the pronoun whitelist as a proxy for plural status.
+    @Volatile private var arabicWawBaKnownStemIdentities: Set<String> =
         arabicPoolIdentities + arabicAlNounIdentities +
             arabicNounFormIndex.baseIdentities +
             arabicNounFormIndex.attachedStemIdentities +
@@ -523,6 +532,36 @@ class SuggestionEngine private constructor(
             return false
         }
 
+        fun isForbiddenDirectWawBaNounForm(identity: String, wawComposedBase: String? = null): Boolean {
+            if (!identity.startsWith("وب") || identity.startsWith("وبال")) return false
+            val wawBaseIdentity = wawComposedBase?.let { suggestionIdentityKey(it, Lang.AR) }
+                ?: identity.drop(1)
+            val knownWawBase = wawComposedBase != null ||
+                wawBaseIdentity in arabicPoolIdentities ||
+                wawBaseIdentity in arabicAlNounIdentities ||
+                wawBaseIdentity in arabicNounFormIndex.baseIdentities
+            val wawBaseIsClassifiedNoun =
+                wawBaseIdentity in arabicAlNounIdentities ||
+                    wawBaseIdentity in arabicNounFormIndex.baseIdentities
+            if (knownWawBase && (wawBaseIsClassifiedNoun || !isArabicFunctionDerivedForm(
+                    wawBaseIdentity,
+                    arabicPoolIdentities,
+                    arabicNounFormIndex,
+                    arabicAlNounIdentities,
+                    arabicWawOverridesState,
+                    arabicMasculineSoundPluralFormIdentities,
+                    arabicFeminineSoundPluralFormIdentities,
+                )
+            )) return false
+
+            val bareAfterWawAndBa = identity.drop(2)
+            if (bareAfterWawAndBa in arabicWawBaKnownStemIdentities) return true
+            return ArabicNounFormPolicy.pronounSuffixes.any { suffix ->
+                bareAfterWawAndBa.endsWith(suffix) &&
+                    bareAfterWawAndBa.dropLast(suffix.length) in arabicWawBaKnownStemIdentities
+            }
+        }
+
         fun add(
             candidateText: String,
             personal: Boolean = false,
@@ -530,12 +569,14 @@ class SuggestionEngine private constructor(
             bypassPrefixCheck: Boolean = false,
             functionGeneratedForm: Boolean = false,
             allowExactTyped: Boolean = false,
+            wawComposedBase: String? = null,
         ): Boolean {
             val candidate = candidateText.trim()
             if (!isLearnableSuggestionWord(candidate, language)) return false
             if (language == Lang.JA && !JapaneseScriptPolicy.containsKanji(candidate)) return false
             if (ArabicWordExclusionPolicyProvider.current().containsBlockedWord(candidate)) return false
             val identity = suggestionIdentityKey(candidate, language)
+            if (language == Lang.AR && isForbiddenDirectWawBaNounForm(identity, wawComposedBase)) return false
             // Two و before ب is impossible: ووبال is never suggested.
             if (language == Lang.AR && identity.startsWith("ووبال")) return false
             // Doubled alif is a useless duplicate weighing on the
@@ -600,7 +641,12 @@ class SuggestionEngine private constructor(
             val trimmed = base.trim()
             if (trimmed.isEmpty()) return false
             if (suggestionIdentityKey(trimmed, Lang.AR) in suppressed) return false
-            return add("و" + trimmed, personal = personal, functionGeneratedForm = true)
+            return add(
+                "و" + trimmed,
+                personal = personal,
+                functionGeneratedForm = true,
+                wawComposedBase = trimmed,
+            )
         }
 
         /** Compose only from eligible source roots matching the typed stem/prefix. */
@@ -1187,15 +1233,16 @@ class SuggestionEngine private constructor(
                     base, arabicTaaMarbutaPluralIdentities,
                 )
                     ?.let { operatorPrefix + it }
-                val forms = listOfNotNull(pluralForm) + pronounForms
+                val exactBaseForm = (operatorPrefix + base.word).takeIf { exactTaaMarbutaRoot }
+                val forms = listOfNotNull(exactBaseForm, pluralForm) + pronounForms
                 for (form in forms) {
                     if (ordered.size >= limit) return
                     add(
                         form,
                         bypassPrefixCheck = exactTaaMarbutaRoot,
                         functionGeneratedForm = true,
-                        allowExactTyped = form.endsWith('ي') &&
-                            suggestionIdentityKey(form, Lang.AR) == prefixKey,
+                        allowExactTyped = suggestionIdentityKey(form, Lang.AR) == prefixKey &&
+                            (form == exactBaseForm || form == pluralForm || form.endsWith('ي')),
                     )
                 }
             }

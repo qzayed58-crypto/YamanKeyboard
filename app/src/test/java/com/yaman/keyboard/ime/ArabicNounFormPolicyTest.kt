@@ -368,6 +368,58 @@ class ArabicNounFormPolicyTest {
     }
 
     @Test
+    fun directWawBaNounFormsAreBlockedAcrossSourceContextAndPersonalLearning() {
+        val forbidden = listOf(
+            "وبكتاب", "وبكتابهم", "وبأقلام", "وبمؤمنين", "وبمؤمنينهم",
+            "وبطلبات", "وبطلباتهم", "وبمعلمات", "وبمعلماتهم",
+        )
+        val allowed = listOf("وبالكتاب", "وبالمؤمنين", "وبالطلبات", "وبعيد")
+        val engine = SuggestionEngine.defaultForTests(
+            englishWords = emptyList(),
+            englishNextWords = emptyMap(),
+            arabicWords = listOf(
+                "كتاب", "أقلام", "مؤمن", "مؤمنون", "مؤمنين", "طلبات", "معلمة", "معلمات", "بعيد",
+            ) + forbidden + allowed,
+            arabicNextWords = mapOf("ذهبت" to (forbidden + allowed)),
+            arabicAlNouns = setOf("كتاب", "أقلام", "مؤمن", "مؤمنين", "طلبات", "معلمة"),
+            arabicPluralSalim = mapOf("مؤمن" to ("مؤمنون" to "مؤمنين")),
+            arabicNounPronounBases = listOf(
+                base("كتاب", acceptsAl = true),
+                base("أقلام", number = "جمع", acceptsAl = true),
+                base("مؤمن", acceptsAl = true),
+                base("مؤمنين", number = "جمع", acceptsAl = true),
+                base("طلبات", gender = "مؤنث", number = "جمع", acceptsAl = true),
+                base("معلمة", gender = "مؤنث", acceptsAl = true),
+                base("بعيد", acceptsAl = false),
+            ),
+            // «طلبات» accepts pronouns; «معلمات» is generated from ة but is
+            // intentionally absent from the independent pronoun whitelist.
+            arabicFemininePluralPronounBases = setOf("طلبات"),
+            arabicTaaMarbutaPluralBases = setOf("معلمة"),
+        )
+
+        assertFalse("the stored direct source form is removed from the pool", "وبكتاب" in engine.arabicPoolWordsForTests())
+
+        val bundled = engine.suggest("", "ذهبت ", enabled = false, language = Lang.AR, maxSuggestions = 40)
+        assertTrue("bundled context must not restore direct و+ب noun/plural forms: $bundled", bundled.none(forbidden::contains))
+        assertTrue("the separate وبالـ route stays available: $bundled", bundled.containsAll(allowed))
+
+        val personalNextWords = mapOf(contextKey(listOf("ذهبت"), Lang.AR) to (forbidden + allowed))
+        val learned = engine.suggest(
+            "", "ذهبت ", enabled = true, language = Lang.AR, maxSuggestions = 40,
+            learnedRecentNextWords = personalNextWords,
+        )
+        assertTrue("personal transitions must not restore direct و+ب forms: $learned", learned.none(forbidden::contains))
+        assertTrue("personal transitions preserve وبالـ and waw-only forms: $learned", learned.containsAll(allowed))
+
+        val learnedPrefix = engine.suggest(
+            "وبك", "", enabled = true, language = Lang.AR, maxSuggestions = 40,
+            learnedRecentWords = listOf("بكتاب", "وبكتاب"),
+        )
+        assertTrue("personal prefix words must pass the same guard: $learnedPrefix", learnedPrefix.none(forbidden::contains))
+    }
+
+    @Test
     fun originalInitialLettersSurviveFunctionFilteringAndPronounsStillCompose() {
         val walida = base("والدة", gender = "مؤنث", acceptsAl = true)
         val balto = base("بالطو", acceptsAl = false)

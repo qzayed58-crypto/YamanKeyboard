@@ -140,11 +140,6 @@ internal object ArabicNounFormPolicy {
             if (operator.isNotEmpty() && !identity.startsWith(operator)) continue
             val remainder = identity.drop(operator.length)
             if (remainder in pluralFormIdentities) return false
-            for (suffix in pronounSuffixes) {
-                if (remainder.endsWith(suffix) &&
-                    remainder.dropLast(suffix.length) in pluralFormIdentities
-                ) return false
-            }
         }
         for (operator in masculineSoundPluralOperators) {
             if (operator.isNotEmpty() && !identity.startsWith(operator)) continue

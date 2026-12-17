@@ -1666,7 +1666,7 @@ class SuggestionEngineTest {
             englishNextWords = emptyMap(),
             arabicWords = listOf("كتاب", "كمبيوتر", "سيارات", "سياراتهم", "والدة", "والدته") + forbidden,
             arabicNextWords = emptyMap(),
-            arabicAlNouns = setOf("كتاب"),
+            arabicAlNouns = setOf("كتاب", "كمبيوتر"),
             arabicNounPronounBases = listOf(
                 ArabicNounPronounBase("كتاب", "مذكر", "مفرد", true),
                 ArabicNounPronounBase("والدة", "مؤنث", "مفرد", true),
