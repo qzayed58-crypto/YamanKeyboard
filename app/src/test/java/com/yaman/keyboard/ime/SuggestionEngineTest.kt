@@ -12,6 +12,61 @@ class SuggestionEngineTest {
         ArabicWordExclusionPolicyProvider.setForTests(ArabicWordExclusionPolicy.empty())
     }
 
+    @Test fun arabicPrefixRanksShorterCompletionRatiosFirstAndReturnsAtMostSeven() {
+        val words = listOf("مسلم", "منه", "من", "مميز", "مكتبة", "مدرسة", "مراجعة", "مستشفى")
+        val indexed = SuggestionEngine.defaultForTests(
+            arabicWords = words,
+            arabicNextWords = emptyMap(),
+            arabicCorpusWords = emptyList(),
+        )
+
+        val suggestions = indexed.suggest(
+            prefix = "م",
+            beforeWord = "",
+            enabled = false,
+            language = Lang.AR,
+            maxSuggestions = 7,
+        )
+
+        assertEquals(listOf("من", "منه", "مسلم", "مميز", "مكتبة", "مدرسة", "مراجعة"), suggestions)
+        assertEquals(7, suggestions.size)
+    }
+
+    @Test fun arabicContextThenRecentWordsPrecedeRankedDictionaryMatches() {
+        val words = listOf("مسلم", "منه", "من")
+        val indexed = SuggestionEngine.defaultForTests(
+            arabicWords = words,
+            arabicNextWords = emptyMap(),
+            arabicCorpusWords = emptyList(),
+        )
+        val context = contextKey(listOf("أنا"), Lang.AR)
+
+        val suggestions = indexed.suggest(
+            prefix = "م",
+            beforeWord = "أنا",
+            enabled = true,
+            language = Lang.AR,
+            learnedRecentWords = listOf("منه"),
+            learnedRecentNextWords = mapOf(context to listOf("مسلم")),
+            maxSuggestions = 7,
+        )
+
+        assertEquals(listOf("مسلم", "منه", "من"), suggestions.take(3))
+    }
+
+    @Test fun arabicCandidateWindowFetchesTenForSevenSuggestions() {
+        var inspected = 0
+        val window = SuggestionCandidateScanWindow()
+        assertEquals(10, window.limitFor(7))
+        val candidates = window.scan(
+            sequence { for (candidate in 1..100) { inspected++; yield(candidate) } },
+            neededSuggestions = 7,
+        ).toList()
+
+        assertEquals((1..10).toList(), candidates)
+        assertEquals(10, inspected)
+    }
+
     private fun maskExceptFirstForTest(word: String): String {
         val letters = word.filter { char ->
             char != 'ـ' && Character.getType(char.code) !in setOf(

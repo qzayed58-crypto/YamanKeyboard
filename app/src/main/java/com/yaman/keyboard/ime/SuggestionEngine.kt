@@ -8,6 +8,41 @@ import java.text.Normalizer
 import java.util.Locale
 import java.util.PriorityQueue
 
+internal const val MAX_SUGGESTION_CANDIDATE_WINDOW = 10
+internal const val TARGET_SUGGESTION_COUNT = 7
+
+internal class SuggestionCandidateScanWindow(
+    private val maxCandidates: Int = MAX_SUGGESTION_CANDIDATE_WINDOW,
+    private val targetSuggestions: Int = TARGET_SUGGESTION_COUNT,
+) {
+    private var scanned = 0
+    val remaining: Int get() = (maxCandidates - scanned).coerceAtLeast(0)
+
+    fun limitFor(neededSuggestions: Int): Int = minOf(
+        remaining,
+        neededSuggestions.coerceAtLeast(0) + (maxCandidates - targetSuggestions).coerceAtLeast(0),
+    )
+
+    fun <T> scan(candidates: Sequence<T>, neededSuggestions: Int): Sequence<T> {
+        val limit = limitFor(neededSuggestions)
+        return candidates.take(limit).onEach { scanned++ }
+    }
+}
+
+internal fun rankByPrefixCompletionRatio(prefix: String, candidates: List<String>, language: Lang): List<String> {
+    if (prefix.isEmpty() || language != Lang.AR) return candidates
+    val typedIdentity = suggestionIdentityKey(prefix, language)
+    val typedLength = typedIdentity.codePointCount(0, typedIdentity.length)
+    return candidates.withIndex()
+        .sortedWith(
+            compareByDescending<IndexedValue<String>> {
+                val identity = suggestionIdentityKey(it.value, language)
+                typedLength.toDouble() / identity.codePointCount(0, identity.length).coerceAtLeast(1)
+            }.thenBy { it.index },
+        )
+        .map { it.value }
+}
+
 /** Offline suggestions with language-matched bundled vocabulary and on-device learned words. */
 class SuggestionEngine private constructor(
     @Volatile private var englishWords: List<String>,
@@ -448,10 +483,28 @@ class SuggestionEngine private constructor(
             language == Lang.JA -> japaneseSuggestionIndex?.matchesInput(candidate, prefix) == true
             else -> suggestionIdentityKey(candidate, language).startsWith(prefixKey)
         }
-        val personalRecent = buildList {
-            addAll(learnedRecentWords)
-            addAll(learnedRecentNextWords[LocalSuggestionLearningData.GLOBAL_RECENT_WORDS_CONTEXT].orEmpty())
+        val recentCandidates = sequence {
+            yieldAll(learnedRecentWords)
+            yieldAll(learnedRecentNextWords[LocalSuggestionLearningData.GLOBAL_RECENT_WORDS_CONTEXT].orEmpty())
         }.distinctBy { suggestionIdentityKey(it, language) }
+        val personalRecent = if (language == Lang.AR) {
+            recentCandidates.take(MAX_SUGGESTION_CANDIDATE_WINDOW).toList()
+        } else {
+            buildList {
+                addAll(learnedRecentWords)
+                addAll(learnedRecentNextWords[LocalSuggestionLearningData.GLOBAL_RECENT_WORDS_CONTEXT].orEmpty())
+            }
+        }
+        val learnedFallbackWords = if (language == Lang.AR) {
+            val newest = java.util.ArrayDeque<String>()
+            learned.keys.forEach { word ->
+                if (newest.size == MAX_SUGGESTION_CANDIDATE_WINDOW) newest.removeFirst()
+                newest.addLast(word)
+            }
+            newest.toList().asReversed()
+        } else {
+            learned.keys.toList().asReversed()
+        }
         val staticNextByContext = when (language) {
             Lang.AR -> arabicNextWordsByContext
             Lang.EN -> englishNextWordsByContext
@@ -485,6 +538,19 @@ class SuggestionEngine private constructor(
             Lang.FR -> frenchWordsByPrefix
             Lang.ES -> spanishWordsByPrefix
         }
+
+        val candidateWindow = SuggestionCandidateScanWindow()
+        fun rankedCandidateWindow(prefix: String, candidates: Sequence<String>, neededSuggestions: Int): Iterable<String> =
+            rankByPrefixCompletionRatio(
+                prefix,
+                candidateWindow.scan(candidates, neededSuggestions).toList(),
+                language,
+            )
+        fun candidateWordsForPrefix(prefix: String): Iterable<String> = rankedCandidateWindow(
+            prefix,
+            wordsForPrefix(dictionaryWords, dictionaryIndex, prefix, language).asSequence(),
+            (limit - ordered.size).coerceAtLeast(0),
+        )
 
         // و-function (Arabic only): a leading و is a conjunction operator, not part of
         // the suggested word. Suggestions are computed from the remainder over the
@@ -655,7 +721,7 @@ class SuggestionEngine private constructor(
             val candidates = ArabicNounFormPolicy.candidateBases(arabicNounFormIndex, typedRemainder)
             val recentBaRanks = if (enabled && operatorPrefix == "ب") {
                 val ranks = linkedMapOf<String, Int>()
-                (personalRecent + learned.keys.toList().asReversed())
+                (personalRecent + learnedFallbackWords)
                     .distinctBy { suggestionIdentityKey(it, Lang.AR) }
                     .forEachIndexed { rank, recentWord ->
                         val identity = suggestionIdentityKey(recentWord, Lang.AR)
@@ -705,7 +771,7 @@ class SuggestionEngine private constructor(
             if (!enabled) return emptyList()
             val seen = hashSetOf<String>()
             return buildList {
-                (personalRecent + learned.keys.toList().asReversed())
+                (personalRecent + learnedFallbackWords)
                     .distinctBy { suggestionIdentityKey(it, Lang.AR) }
                     .forEach { recentWord ->
                         val identity = suggestionIdentityKey(recentWord, Lang.AR)
@@ -953,7 +1019,7 @@ class SuggestionEngine private constructor(
         // original-و word never appears under و+letter (وكالة not under وك; it
         // comes through وو). Personal base words rank in the و branch below.
         if (enabled && prefixKey.isNotEmpty() && ordered.size < limit) {
-            val personal = personalRecent + learned.keys.toList().asReversed()
+            val personal = personalRecent + learnedFallbackWords
             // و+letter personal words are ranked together in the و branch so
             // base and clitic forms keep one recency order.
             if (!alPrefix && (!wawPrefix || wawRemainder.isEmpty())) {
@@ -979,7 +1045,7 @@ class SuggestionEngine private constructor(
             // ال+letter his last seven chosen nouns with that letter,
             // ال prepended, word unchanged. وال mirrors ال exactly.
             if (enabled && ordered.size < limit) {
-                val personalBases = (personalRecent + learned.keys.toList().asReversed())
+                val personalBases = (personalRecent + learnedFallbackWords)
                     .distinctBy { suggestionIdentityKey(it, Lang.AR) }
                 var personalAdded = 0
                 for (personalWord in personalBases) {
@@ -1011,7 +1077,7 @@ class SuggestionEngine private constructor(
             // وبال... may be the general و operator on a lexical بال... word (e.g. وبالطو).
             // Compose it through the same helper as ordinary و suggestions, guarded by reviewed keys.
             if (ordered.size < limit && alOperator == "وب") {
-                for (base in wordsForPrefix(arabicPoolWords, arabicWordsByPrefix, wawRemainder, Lang.AR)) {
+                for (base in candidateWordsForPrefix(wawRemainder)) {
                     if (ordered.size >= limit) break
                     if (suggestionIdentityKey("و$base", Lang.AR) in arabicOriginalAlOperatorConfusableKeys) {
                         addWawComposed(base)
@@ -1023,7 +1089,7 @@ class SuggestionEngine private constructor(
             // (والدة, والدته, بالطو). Keep reviewed original و forms and forms
             // generated from reviewed بال/وال bases; the ordinary ال path follows.
             if (ordered.size < limit && alOperator != "") {
-                for (candidate in wordsForPrefix(arabicPoolWords, arabicWordsByPrefix, prefixKey, Lang.AR)) {
+                for (candidate in candidateWordsForPrefix(prefixKey)) {
                     if (ordered.size >= limit) break
                     val identity = suggestionIdentityKey(candidate, Lang.AR)
                     val originalWaw = alOperator == "و" &&
@@ -1055,18 +1121,18 @@ class SuggestionEngine private constructor(
                     if (ordered.size >= limit) break
                     add(balYenForm((alOperator ?: "") + form), functionGeneratedForm = true)
                 }
-                for (stored in wordsForPrefix(arabicPoolWords, arabicWordsByPrefix, "ال", Lang.AR)) {
+                for (stored in candidateWordsForPrefix("ال")) {
                     if (ordered.size >= limit) break
                     add(balYenForm((alOperator ?: "") + stored.trim()), functionGeneratedForm = true)
                 }
             } else {
                 // Kept stored ال forms (الذي، الآن، proper names, ambiguous)
                 // in pool rank order, then generated ال+noun over the pool.
-                for (stored in wordsForPrefix(arabicPoolWords, arabicWordsByPrefix, "ال" + alRemainder, Lang.AR)) {
+                for (stored in candidateWordsForPrefix("ال" + alRemainder)) {
                     if (ordered.size >= limit) break
                     add(balYenForm((alOperator ?: "") + stored.trim()), functionGeneratedForm = true)
                 }
-                for (base in wordsForPrefix(arabicPoolWords, arabicWordsByPrefix, alRemainder, Lang.AR)) {
+                for (base in candidateWordsForPrefix(alRemainder)) {
                     if (ordered.size >= limit) break
                     addAlComposed(base)
                 }
@@ -1087,7 +1153,7 @@ class SuggestionEngine private constructor(
             if (wawRemainder.isEmpty()) {
                 // و alone (sentence start or after a word): original-و words only,
                 // most common first. Saved context و-tokens already took their slots.
-                addAll(arabicOriginalWawWords)
+                addAll(arabicOriginalWawWords.take(MAX_SUGGESTION_CANDIDATE_WINDOW))
             } else {
                 // و + letter: first و is conjunction. Search the remainder over the
                 // WHOLE pool and attach و. Original-و words never appear here
@@ -1108,7 +1174,7 @@ class SuggestionEngine private constructor(
                 // (ك -> كيف first means وك -> وكيف first). Saved context above
                 // stays mandatory-first; dictionary fills what remains.
                 if (enabled && ordered.size < limit) {
-                    val personalBases = (personalRecent + learned.keys.toList().asReversed())
+                    val personalBases = (personalRecent + learnedFallbackWords)
                         .distinctBy { suggestionIdentityKey(it, Lang.AR) }
                     var personalAdded = 0
                     for (personalWord in personalBases) {
@@ -1137,7 +1203,7 @@ class SuggestionEngine private constructor(
                 // Famous bare words first; suffix/pronoun function forms
                 // only fill the remaining slots. Context above keeps
                 // first priority always.
-                val bases = wordsForPrefix(arabicPoolWords, arabicWordsByPrefix, wawRemainder, Lang.AR)
+                val bases = candidateWordsForPrefix(wawRemainder)
                 for (base in bases) {
                     if (ordered.size >= limit) break
                     if (isCliticWawForm(base, arabicPoolIdentities, arabicWawOverridesState)) continue
@@ -1156,8 +1222,15 @@ class SuggestionEngine private constructor(
             addArabicNounFunctionForms(baOperator, baRemainder)
             addPluralSalim("ب", baRemainder, genitiveYenOnly = true)
         } else if (ordered.size < limit) {
-            val dictionaryLimit = maxOf(64, (limit - ordered.size) * 16)
-            val indexedDictionary = when (language) {
+            val neededSuggestions = (limit - ordered.size).coerceAtLeast(0)
+            val dictionaryLimit = if (language == Lang.AR) {
+                candidateWindow.limitFor(neededSuggestions)
+            } else {
+                maxOf(64, neededSuggestions * 16)
+            }
+            val indexedDictionary = if (language == Lang.AR) {
+                candidateWordsForPrefix(prefixKey)
+            } else when (language) {
                 Lang.TR -> turkishMappedIndex?.candidatesForPrefix(prefixKey)?.take(dictionaryLimit)?.asIterable()
                     ?: wordsForPrefix(dictionaryWords, dictionaryIndex, prefixKey, language)
                 Lang.ID -> indonesianMappedIndex?.candidatesForPrefix(prefixKey)?.take(dictionaryLimit)?.asIterable()
@@ -1200,7 +1273,7 @@ class SuggestionEngine private constructor(
         // Blocked/suppressed/exact-typed filtering happens inside add().
         if (language == Lang.AR && !wawPrefix && !alPrefix && prefixKey.isNotEmpty() && ordered.size < limit) {
             val stems = linkedSetOf<String>()
-            for (base in wordsForPrefix(arabicPoolWords, arabicWordsByPrefix, prefixKey, Lang.AR)) {
+            for (base in candidateWordsForPrefix(prefixKey)) {
                 if (stems.size >= 20) break
                 pastVerbStem(base, arabicPoolIdentities)?.let { stems += it }
             }
@@ -1970,8 +2043,17 @@ class SuggestionEngine private constructor(
                     indexed.getOrPut(identity.take(length)) { mutableListOf() }.add(word)
                 }
             }
-            // The buckets are now private read-only views. Avoid copying every reference into
-            // another list while the large bundled dictionaries and their indexes coexist.
+            // A fixed prefix has the same numerator for every candidate, so shorter base words
+            // have the higher completion ratio. Keep source/frequency order as the stable tie-break.
+            if (language == Lang.AR) {
+                indexed.values.forEach { bucket ->
+                    bucket.sortBy { word ->
+                        val identity = if (alreadyValidated) word else suggestionIdentityKey(word, language)
+                        identity.codePointCount(0, identity.length)
+                    }
+                }
+            }
+            // Buckets remain private mutable lists exposed only as read-only views.
             return indexed
         }
 

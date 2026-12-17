@@ -3046,13 +3046,15 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         val layout = currentKeyboardLayout()
         val exclusionPolicy = ArabicWordExclusionPolicyProvider.current()
         val hasInputText = hasNonEmptyActiveInput()
-        val candidates = exclusionPolicy.filterSuggestions(
-            when {
-                clipboardSearchActive -> clipboardSearchSuggestions
-                googleSearchUiActive -> googleSearchSuggestions
-                else -> currentSuggestions(current, hasInputText)
-            },
-        )
+        val rawCandidates = when {
+            clipboardSearchActive -> clipboardSearchSuggestions
+            googleSearchUiActive -> googleSearchSuggestions
+            else -> currentSuggestions(current, hasInputText)
+        }
+        val fixedArabicInitialRow = lang == Lang.AR && !hasInputText && activePanel == null &&
+            !clipboardSearchActive && !googleSearchUiActive &&
+            rawCandidates == ArabicStartupSuggestionPolicy.INITIAL_ROW
+        val candidates = if (fixedArabicInitialRow) rawCandidates else exclusionPolicy.filterSuggestions(rawCandidates)
         v.render(current, layout, shift, enterLabel(), lang, candidates, visibleClipboardRows(),
             recentEmojis.toList(), quranHistory.toList(), translationDraft, translationSelectionStart, translationSelectionEnd,
             translationStatus, dictationActive, dictationTarget, harakatPopupOpen = harakat,
@@ -3197,14 +3199,22 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             chineseSuggestionHasMore = false
             chineseSuggestionFirstPageCandidates = emptyList()
         }
-        val wordSuggestions = suggestionsForText(
-            before,
-            prefs,
-            maxSuggestions = if (translationInputActive || aiPromptActive) 4 else null,
+        val suggestionResolution = ArabicStartupSuggestionPolicy.resolve(
+            language = lang,
             hasInputText = hasInputText,
-            japaneseRomajiPrefix = japaneseRomajiPrefix,
-            japaneseSuggestionQuery = japaneseSuggestionQuery,
-        )
+            isNormalKeyboard = activePanel == null && !googleSearchUiActive && !clipboardSearchActive,
+        ) {
+            suggestionsForText(
+                before,
+                prefs,
+                maxSuggestions = if (translationInputActive || aiPromptActive) 4 else null,
+                hasInputText = hasInputText,
+                japaneseRomajiPrefix = japaneseRomajiPrefix,
+                japaneseSuggestionQuery = japaneseSuggestionQuery,
+            )
+        }
+        val wordSuggestions = suggestionResolution.candidates
+        if (suggestionResolution.usedFixedInitialRow) return wordSuggestions
         if (translationInputActive) return wordSuggestions
         val emojiContext = EmojiContextSuggestions.context(before, lang)
         val emojiSuggestions = EmojiContextSuggestions.suggest(

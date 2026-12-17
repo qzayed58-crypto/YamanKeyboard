@@ -193,7 +193,11 @@ class ArabicNounFormPolicyTest {
             arabicAlNouns = bases.mapTo(linkedSetOf()) { it.word },
             arabicNounPronounBases = bases,
         )
-        val expected = bases.filter { it.word.startsWith("ك") }.take(7).map { "ب${it.word}" }
+        val expected = rankByPrefixCompletionRatio(
+            "بك",
+            bases.filter { it.word.startsWith("ك") }.map { "ب${it.word}" },
+            Lang.AR,
+        ).take(7)
         val result = suggestions(engine, "بك")
 
         assertTrue(bases.count { it.word.startsWith("ك") } > 7)

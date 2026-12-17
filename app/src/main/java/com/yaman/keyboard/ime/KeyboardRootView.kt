@@ -1636,11 +1636,14 @@ private val specialColor get() = colors.special
                 preserveEmptySlots = keyboardLayout.id == Lang.ZH.id,
             )
         }
-        val normalDisplaySuggestions = compactSuggestions.toMutableList()
-        if (!translationSuggestionsActive && arabicSuggestions && (!lastPrefs.sevenSuggestions || suggestionsNow.size <= 4) && normalDisplaySuggestions.isNotEmpty()) {
-            val preferred = normalDisplaySuggestions.removeAt(0)
-            normalDisplaySuggestions.add(minOf(1, normalDisplaySuggestions.size), preferred)
-        }
+        val normalDisplaySuggestions = ArabicStartupSuggestionPolicy.visibleOrder(
+            compactSuggestions,
+            isArabic = arabicSuggestions,
+            hasInputText = hasActiveInputText,
+            translationSuggestionsActive = translationSuggestionsActive,
+            sevenSuggestions = lastPrefs.sevenSuggestions,
+            candidateCount = suggestionsNow.size,
+        )
         val displaySuggestions = if (showClipboardSuggestion) {
             listOf(clipboardSuggestionNow.orEmpty()) + normalDisplaySuggestions.take(suggestionCount - 1)
         } else normalDisplaySuggestions

@@ -60,6 +60,7 @@ internal data class ArabicNounFormIndex(
     val baAttachedStemIdentities: Set<String>,
     val baseWordsByPrefix: Map<String, List<ArabicNounPronounBase>>,
     val stemsByPrefix: Map<String, List<ArabicNounPronounBase>>,
+    val sourceOrderByIdentity: Map<String, Int>,
 )
 
 /** Arabic noun forms are composed at request time; no derived form is added to the pool. */
@@ -296,6 +297,12 @@ internal object ArabicNounFormPolicy {
         taaMarbutaPluralIdentities: Set<String> = emptySet(),
     ): ArabicNounFormIndex {
         val eligible = bases.filter(::isEligibleBase).distinctBy { suggestionIdentityKey(it.word, Lang.AR) }
+        val sourceOrderByIdentity = eligible.mapIndexed { sourceOrder, base ->
+            suggestionIdentityKey(base.word, Lang.AR) to sourceOrder
+        }.toMap()
+        val baseRank = compareBy<ArabicNounPronounBase> {
+            suggestionIdentityKey(it.word, Lang.AR).codePointCount(0, suggestionIdentityKey(it.word, Lang.AR).length)
+        }.thenBy { sourceOrderByIdentity[suggestionIdentityKey(it.word, Lang.AR)] ?: Int.MAX_VALUE }
         val basePrefixes = linkedMapOf<String, MutableList<ArabicNounPronounBase>>()
         val stemPrefixes = linkedMapOf<String, MutableList<ArabicNounPronounBase>>()
         eligible.forEach { base ->
@@ -316,33 +323,61 @@ internal object ArabicNounFormPolicy {
             baAttachedStemIdentities = eligible
                 .filter { canAttachPronouns(it, pronounAcceptingIdentities) }
                 .mapTo(hashSetOf()) { suggestionIdentityKey(attachedStem(it), Lang.AR) },
-            baseWordsByPrefix = basePrefixes.mapValues { it.value.toList() },
-            stemsByPrefix = stemPrefixes.mapValues { it.value.distinctBy { base -> suggestionIdentityKey(base.word, Lang.AR) } },
+            baseWordsByPrefix = basePrefixes.mapValues { (_, values) -> values.sortedWith(baseRank) },
+            stemsByPrefix = stemPrefixes.mapValues { (_, values) ->
+                values.distinctBy { base -> suggestionIdentityKey(base.word, Lang.AR) }.sortedWith(baseRank)
+            },
+            sourceOrderByIdentity = sourceOrderByIdentity,
         )
     }
 
     /** Bases whose bare or attached stem could complete the typed fragment. */
-    fun candidateBases(index: ArabicNounFormIndex, typedFragment: String): List<ArabicNounPronounBase> {
+    fun candidateBases(
+        index: ArabicNounFormIndex,
+        typedFragment: String,
+        maxCandidates: Int = MAX_SUGGESTION_CANDIDATE_WINDOW,
+    ): List<ArabicNounPronounBase> {
         val fragment = suggestionIdentityKey(typedFragment, Lang.AR)
-        if (fragment.isEmpty()) return emptyList()
-        val candidates = linkedMapOf<String, ArabicNounPronounBase>()
-        index.baseWordsByPrefix[fragment].orEmpty().forEach {
-            candidates.putIfAbsent(suggestionIdentityKey(it.word, Lang.AR), it)
+        val limit = maxCandidates.coerceAtLeast(0)
+        if (fragment.isEmpty() || limit == 0) return emptyList()
+        val sources = mutableListOf<List<ArabicNounPronounBase>>()
+        fun addSource(source: List<ArabicNounPronounBase>?) {
+            if (!source.isNullOrEmpty()) sources += source
         }
-        index.stemsByPrefix[fragment].orEmpty().forEach {
-            candidates.putIfAbsent(suggestionIdentityKey(it.word, Lang.AR), it)
-        }
+        addSource(index.baseWordsByPrefix[fragment])
+        addSource(index.stemsByPrefix[fragment])
         for (suffix in pronounSuffixes) {
             if (!fragment.endsWith(suffix) || fragment.length <= suffix.length) continue
             val stemPrefix = fragment.dropLast(suffix.length)
-            index.stemsByPrefix[stemPrefix].orEmpty().forEach {
-                candidates.putIfAbsent(suggestionIdentityKey(it.word, Lang.AR), it)
-            }
-            index.baseWordsByPrefix[stemPrefix].orEmpty().forEach {
-                candidates.putIfAbsent(suggestionIdentityKey(it.word, Lang.AR), it)
+            addSource(index.stemsByPrefix[stemPrefix])
+            addSource(index.baseWordsByPrefix[stemPrefix])
+        }
+        data class Cursor(val values: List<ArabicNounPronounBase>, val position: Int, val sourceOrder: Int)
+        fun candidateIdentity(cursor: Cursor): String =
+            suggestionIdentityKey(cursor.values[cursor.position].word, Lang.AR)
+        fun candidateLength(cursor: Cursor): Int {
+            val identity = candidateIdentity(cursor)
+            return identity.codePointCount(0, identity.length)
+        }
+        val queue = java.util.PriorityQueue(
+            compareBy<Cursor> { candidateLength(it) }
+                .thenBy { index.sourceOrderByIdentity[candidateIdentity(it)] ?: Int.MAX_VALUE }
+                .thenBy(Cursor::sourceOrder),
+        )
+        sources.forEachIndexed { sourceOrder, values -> queue.add(Cursor(values, 0, sourceOrder)) }
+        val seen = hashSetOf<String>()
+        val result = ArrayList<ArabicNounPronounBase>(minOf(limit, MAX_SUGGESTION_CANDIDATE_WINDOW))
+        while (queue.isNotEmpty() && result.size < limit) {
+            val cursor = queue.remove()
+            val base = cursor.values[cursor.position]
+            val identity = candidateIdentity(cursor)
+            if (seen.add(identity)) result += base
+            val nextPosition = cursor.position + 1
+            if (nextPosition < cursor.values.size) {
+                queue.add(cursor.copy(position = nextPosition))
             }
         }
-        return candidates.values.toList()
+        return result
     }
 
     /**
