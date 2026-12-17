@@ -1551,7 +1551,8 @@ class SuggestionEngineTest {
             ),
             // Collected non-rational plurals only; مسلمات/مؤمنات excluded.
             arabicFemininePluralPronounBases = setOf("طلبات", "حفلات", "إبداعات"),
-            arabicSoundPluralSingulars = listOf("مسلمة", "مؤمنة", "حفلة", "مساعدة"),
+            arabicSoundPluralSingulars = listOf("مسلمة", "مؤمنة", "حفلة", "مساعدة", "مدينة"),
+            arabicTaaMarbutaPluralBases = setOf("مسلمة", "مؤمنة", "حفلة"),
         )
         val bare = engine.suggest("طلبات", "", language = Lang.AR, maxSuggestions = 7)
         assertTrue("طلبات -> $bare", bare.contains("طلباتهم"))
@@ -1613,6 +1614,9 @@ class SuggestionEngineTest {
             .contains("ومسلمات"))
         assertTrue(engine.suggest("بمسلما", "", language = Lang.AR, maxSuggestions = 7)
             .contains("بمسلمات"))
+        // Checked first: مدينة does not accept ات, so no مدينات.
+        assertTrue(engine.suggest("مدينا", "", language = Lang.AR, maxSuggestions = 7)
+            .none { it == "مدينات" })
         for (prefix in listOf("طلبات", "طلبا", "بطلبات", "الطلبات", "بالطلبات", "مسلمات", "مؤمنات")) {
             val suggestions = engine.suggest(
                 prefix, "ذهبت في", language = Lang.AR, maxSuggestions = 7,

@@ -40,6 +40,7 @@ class SuggestionEngine private constructor(
     arabicNounPronounBases: List<ArabicNounPronounBase> = emptyList(),
     arabicFemininePluralPronounBases: Set<String> = emptySet(),
     arabicSoundPluralSingulars: List<String> = emptyList(),
+    arabicTaaMarbutaPluralBases: Set<String> = emptySet(),
 ) {
     // Build static indexes once, while the IME loads this engine on its background executor.
     @Volatile private var englishNextWordsByContext = indexDirectContextCandidates(englishNextWords, Lang.EN)
@@ -91,9 +92,13 @@ class SuggestionEngine private constructor(
                 )
             }
     }
+    @Volatile private var arabicTaaMarbutaPluralIdentities: Set<String> =
+        arabicTaaMarbutaPluralBases
+            .mapTo(hashSetOf()) { suggestionIdentityKey(it, Lang.AR) }
     @Volatile private var arabicNounFormIndex = ArabicNounFormPolicy.buildIndex(
         arabicNounPronounBasesState,
         arabicFemininePluralPronounIdentities,
+        arabicTaaMarbutaPluralIdentities,
     )
     @Volatile private var arabicAlNounIdentities: Set<String> = arabicAlNouns
     @Volatile private var arabicWawOverridesState = arabicWawOverrides
@@ -122,7 +127,9 @@ class SuggestionEngine private constructor(
             .mapTo(hashSetOf()) { suggestionIdentityKey(it.word, Lang.AR) } +
             arabicFemininePluralPronounIdentities +
             arabicNounPronounBasesState
-                .mapNotNull(ArabicNounFormPolicy::femininePluralForm)
+                .mapNotNull {
+                    ArabicNounFormPolicy.femininePluralForm(it, arabicTaaMarbutaPluralIdentities)
+                }
                 .mapTo(hashSetOf()) { suggestionIdentityKey(it, Lang.AR) }
     // Every stored ات word, classified or not, so a dropped ت is caught
     // even when the plural is not a classified noun base (سياراهم).
@@ -343,6 +350,8 @@ class SuggestionEngine private constructor(
                     source.arabicDefiniteArticleStemIdentities
                 arabicFemininePluralPronounIdentities =
                     source.arabicFemininePluralPronounIdentities
+                arabicTaaMarbutaPluralIdentities =
+                    source.arabicTaaMarbutaPluralIdentities
             }
             Lang.EN -> {
                 englishWords = source.englishWords
@@ -1157,7 +1166,9 @@ class SuggestionEngine private constructor(
                 }
                 // ة -> ات plural of the singular base: مسلمة -> مسلمات,
                 // with و/ب on the plural itself (ومسلمات/بمسلمات).
-                val pluralForm = ArabicNounFormPolicy.femininePluralForm(base)
+                val pluralForm = ArabicNounFormPolicy.femininePluralForm(
+                    base, arabicTaaMarbutaPluralIdentities,
+                )
                     ?.let { operatorPrefix + it }
                 val forms = listOfNotNull(pluralForm) + pronounForms
                 for (form in forms) {
@@ -1254,6 +1265,7 @@ class SuggestionEngine private constructor(
             var nounPronounBases: List<ArabicNounPronounBase> = emptyList()
             var femininePluralPronounBases: Set<String> = emptySet()
             var soundPluralSingulars: List<String> = emptyList()
+            var taaMarbutaPluralBases: Set<String> = emptySet()
             when (primaryLanguage) {
                 Lang.AR -> {
                     arabicWords = readArabicPoolWords(context) ?: readWords(
@@ -1269,6 +1281,7 @@ class SuggestionEngine private constructor(
                     nounPronounBases = readArabicNounPronounBases(context)
                     femininePluralPronounBases = readArabicFemininePluralPronounBases(context)
                     soundPluralSingulars = readArabicSoundPluralSingulars(context)
+                    taaMarbutaPluralBases = readArabicTaaMarbutaPluralBases(context)
                 }
                 Lang.EN -> {
                     englishWords = readWords(context, "suggestion_words.txt", englishFallback)
@@ -1303,6 +1316,7 @@ class SuggestionEngine private constructor(
                 arabicNounPronounBases = nounPronounBases,
                 arabicFemininePluralPronounBases = femininePluralPronounBases,
                 arabicSoundPluralSingulars = soundPluralSingulars,
+                arabicTaaMarbutaPluralBases = taaMarbutaPluralBases,
             )
         }
 
@@ -1347,6 +1361,7 @@ class SuggestionEngine private constructor(
                         arabicFemininePluralPronounBases =
                             readArabicFemininePluralPronounBases(context),
                         arabicSoundPluralSingulars = readArabicSoundPluralSingulars(context),
+                        arabicTaaMarbutaPluralBases = readArabicTaaMarbutaPluralBases(context),
                     )
                 }
                 Lang.EN -> SuggestionEngine(
@@ -1406,6 +1421,7 @@ class SuggestionEngine private constructor(
             var nounPronounBases: List<ArabicNounPronounBase> = emptyList()
             var femininePluralPronounBases: Set<String> = emptySet()
             var soundPluralSingulars: List<String> = emptyList()
+            var taaMarbutaPluralBases: Set<String> = emptySet()
             for (language in loadOrder) {
                 when (language) {
                     Lang.AR -> {
@@ -1423,6 +1439,7 @@ class SuggestionEngine private constructor(
                         nounPronounBases = readArabicNounPronounBases(context)
                     femininePluralPronounBases = readArabicFemininePluralPronounBases(context)
                     soundPluralSingulars = readArabicSoundPluralSingulars(context)
+                    taaMarbutaPluralBases = readArabicTaaMarbutaPluralBases(context)
                     }
                     Lang.EN -> {
                         englishWords = warmupEnglish ?: readWords(context, "suggestion_words.txt", englishFallback)
@@ -1486,6 +1503,7 @@ class SuggestionEngine private constructor(
                 arabicNounPronounBases = nounPronounBases,
                 arabicFemininePluralPronounBases = femininePluralPronounBases,
                 arabicSoundPluralSingulars = soundPluralSingulars,
+                arabicTaaMarbutaPluralBases = taaMarbutaPluralBases,
             )
             if (optionalSuggestionSource != null && reusableOptionalIds.isNotEmpty()) {
                 engine.installOptionalLanguageSuggestionsFrom(optionalSuggestionSource, reusableOptionalIds)
@@ -1559,6 +1577,16 @@ class SuggestionEngine private constructor(
                             .filter { it.isNotEmpty() && !it.startsWith("#") }.toList()
                     }
             }.getOrDefault(emptyList())
+
+        /** ة singulars checked to accept the ات plural. */
+        private fun readArabicTaaMarbutaPluralBases(context: Context): Set<String> =
+            runCatching {
+                context.assets.open("arabic_taa_marbuta_plural_bases.txt")
+                    .bufferedReader().useLines { lines ->
+                        lines.map(String::trim)
+                            .filter { it.isNotEmpty() && !it.startsWith("#") }.toSet()
+                    }
+            }.getOrDefault(emptySet())
 
         /** Classified سالم singulars -> (ون, ين); empty when absent. */
         private fun readArabicPluralSalim(context: Context): Map<String, Pair<String, String>> = runCatching {
@@ -1649,6 +1677,7 @@ class SuggestionEngine private constructor(
             arabicNounPronounBases: List<ArabicNounPronounBase> = emptyList(),
             arabicFemininePluralPronounBases: Set<String> = emptySet(),
             arabicSoundPluralSingulars: List<String> = emptyList(),
+            arabicTaaMarbutaPluralBases: Set<String> = emptySet(),
         ) = SuggestionEngine(
             englishWords,
             englishNextWords,
@@ -1678,6 +1707,7 @@ class SuggestionEngine private constructor(
             arabicNounPronounBases = arabicNounPronounBases,
             arabicFemininePluralPronounBases = arabicFemininePluralPronounBases,
             arabicSoundPluralSingulars = arabicSoundPluralSingulars,
+            arabicTaaMarbutaPluralBases = arabicTaaMarbutaPluralBases,
         )
 
         private fun buildArabicSuggestionPool(
