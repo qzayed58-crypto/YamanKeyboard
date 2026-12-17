@@ -39,6 +39,7 @@ class SuggestionEngine private constructor(
     arabicPluralSalim: Map<String, Pair<String, String>> = emptyMap(),
     arabicNounPronounBases: List<ArabicNounPronounBase> = emptyList(),
     arabicFemininePluralPronounBases: Set<String> = emptySet(),
+    arabicSoundPluralSingulars: List<String> = emptyList(),
 ) {
     // Build static indexes once, while the IME loads this engine on its background executor.
     @Volatile private var englishNextWordsByContext = indexDirectContextCandidates(englishNextWords, Lang.EN)
@@ -71,9 +72,24 @@ class SuggestionEngine private constructor(
         val known = classified.mapTo(hashSetOf()) { suggestionIdentityKey(it.word, Lang.AR) }
         // Collected accepting plurals that are not classified bases yet
         // (إبداعات) join as bases so their pronoun forms compose on demand.
-        classified + arabicFemininePluralPronounBases
+        val withAccepting = classified + arabicFemininePluralPronounBases
             .filter { suggestionIdentityKey(it, Lang.AR) !in known }
             .map { ArabicNounPronounBase(it, "غير محسوم", "جمع", true) }
+        val knownWithAccepting = withAccepting
+            .mapTo(hashSetOf()) { suggestionIdentityKey(it.word, Lang.AR) }
+        // Every sound plural has its singular available: مسلمات/مسلمة,
+        // مؤمنات/مؤمنة, مسلمون/مسلم. Missing singulars join as مفرد bases
+        // so they suggest and compose و/ب/pronoun forms like any noun.
+        withAccepting + arabicSoundPluralSingulars
+            .filter { suggestionIdentityKey(it, Lang.AR) !in knownWithAccepting }
+            .map {
+                ArabicNounPronounBase(
+                    it,
+                    if (it.endsWith("ة")) "مؤنث" else "مذكر",
+                    "مفرد",
+                    true,
+                )
+            }
     }
     @Volatile private var arabicNounFormIndex = ArabicNounFormPolicy.buildIndex(
         arabicNounPronounBasesState,
@@ -510,6 +526,9 @@ class SuggestionEngine private constructor(
             val identity = suggestionIdentityKey(candidate, language)
             // Two و before ب is impossible: ووبال is never suggested.
             if (language == Lang.AR && identity.startsWith("ووبال")) return false
+            // Doubled alif is a useless duplicate weighing on the
+            // dictionary: طلباات is deleted, طلبات remains.
+            if (language == Lang.AR && identity.contains("اا")) return false
             if (language == Lang.AR && ArabicNounFormPolicy.isForbiddenMasculineSoundPluralForm(
                     identity,
                     arabicMasculineSoundPluralFormIdentities,
@@ -1226,6 +1245,7 @@ class SuggestionEngine private constructor(
             var pluralSalim: Map<String, Pair<String, String>> = emptyMap()
             var nounPronounBases: List<ArabicNounPronounBase> = emptyList()
             var femininePluralPronounBases: Set<String> = emptySet()
+            var soundPluralSingulars: List<String> = emptyList()
             when (primaryLanguage) {
                 Lang.AR -> {
                     arabicWords = readArabicPoolWords(context) ?: readWords(
@@ -1240,6 +1260,7 @@ class SuggestionEngine private constructor(
                     pluralSalim = readArabicPluralSalim(context)
                     nounPronounBases = readArabicNounPronounBases(context)
                     femininePluralPronounBases = readArabicFemininePluralPronounBases(context)
+                    soundPluralSingulars = readArabicSoundPluralSingulars(context)
                 }
                 Lang.EN -> {
                     englishWords = readWords(context, "suggestion_words.txt", englishFallback)
@@ -1273,6 +1294,7 @@ class SuggestionEngine private constructor(
                 arabicPluralSalim = pluralSalim,
                 arabicNounPronounBases = nounPronounBases,
                 arabicFemininePluralPronounBases = femininePluralPronounBases,
+                arabicSoundPluralSingulars = soundPluralSingulars,
             )
         }
 
@@ -1316,6 +1338,7 @@ class SuggestionEngine private constructor(
                         arabicNounPronounBases = readArabicNounPronounBases(context),
                         arabicFemininePluralPronounBases =
                             readArabicFemininePluralPronounBases(context),
+                        arabicSoundPluralSingulars = readArabicSoundPluralSingulars(context),
                     )
                 }
                 Lang.EN -> SuggestionEngine(
@@ -1374,6 +1397,7 @@ class SuggestionEngine private constructor(
             var pluralSalim: Map<String, Pair<String, String>> = emptyMap()
             var nounPronounBases: List<ArabicNounPronounBase> = emptyList()
             var femininePluralPronounBases: Set<String> = emptySet()
+            var soundPluralSingulars: List<String> = emptyList()
             for (language in loadOrder) {
                 when (language) {
                     Lang.AR -> {
@@ -1390,6 +1414,7 @@ class SuggestionEngine private constructor(
                         pluralSalim = readArabicPluralSalim(context)
                         nounPronounBases = readArabicNounPronounBases(context)
                     femininePluralPronounBases = readArabicFemininePluralPronounBases(context)
+                    soundPluralSingulars = readArabicSoundPluralSingulars(context)
                     }
                     Lang.EN -> {
                         englishWords = warmupEnglish ?: readWords(context, "suggestion_words.txt", englishFallback)
@@ -1452,6 +1477,7 @@ class SuggestionEngine private constructor(
                 arabicPluralSalim = pluralSalim,
                 arabicNounPronounBases = nounPronounBases,
                 arabicFemininePluralPronounBases = femininePluralPronounBases,
+                arabicSoundPluralSingulars = soundPluralSingulars,
             )
             if (optionalSuggestionSource != null && reusableOptionalIds.isNotEmpty()) {
                 engine.installOptionalLanguageSuggestionsFrom(optionalSuggestionSource, reusableOptionalIds)
@@ -1514,6 +1540,15 @@ class SuggestionEngine private constructor(
                         lines.map(String::trim).filter(String::isNotEmpty).toSet()
                     }
             }.getOrDefault(emptySet())
+
+        /** Singular of every masculine/feminine sound plural. */
+        private fun readArabicSoundPluralSingulars(context: Context): List<String> =
+            runCatching {
+                context.assets.open("arabic_sound_plural_singulars.txt")
+                    .bufferedReader().useLines { lines ->
+                        lines.map(String::trim).filter(String::isNotEmpty).toList()
+                    }
+            }.getOrDefault(emptyList())
 
         /** Classified سالم singulars -> (ون, ين); empty when absent. */
         private fun readArabicPluralSalim(context: Context): Map<String, Pair<String, String>> = runCatching {
@@ -1603,6 +1638,7 @@ class SuggestionEngine private constructor(
             arabicPluralSalim: Map<String, Pair<String, String>> = emptyMap(),
             arabicNounPronounBases: List<ArabicNounPronounBase> = emptyList(),
             arabicFemininePluralPronounBases: Set<String> = emptySet(),
+            arabicSoundPluralSingulars: List<String> = emptyList(),
         ) = SuggestionEngine(
             englishWords,
             englishNextWords,
@@ -1631,6 +1667,7 @@ class SuggestionEngine private constructor(
             arabicPluralSalim = arabicPluralSalim.mapKeys { suggestionIdentityKey(it.key, Lang.AR) },
             arabicNounPronounBases = arabicNounPronounBases,
             arabicFemininePluralPronounBases = arabicFemininePluralPronounBases,
+            arabicSoundPluralSingulars = arabicSoundPluralSingulars,
         )
 
         private fun buildArabicSuggestionPool(
@@ -1674,6 +1711,7 @@ class SuggestionEngine private constructor(
             masculineSoundPluralFormIdentities: Set<String>,
             feminineSoundPluralFormIdentities: Set<String>,
         ): List<String> = words.filterNot { word ->
+            suggestionIdentityKey(word, Lang.AR).contains("اا") ||
             isArabicFunctionDerivedForm(
                 word,
                 sourceIdentities,
