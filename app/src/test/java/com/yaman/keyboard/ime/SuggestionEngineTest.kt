@@ -1529,7 +1529,7 @@ class SuggestionEngineTest {
     @Test fun feminineSoundPluralKeepsTaaWithPronounsAndBaTakesSingular() {
         val forbidden = listOf(
             "طلباتم", "طلباهم", "طلبانا", "وطلباهم", "مسلماتم", "مسلمانا",
-            "مسلماتهم", "مؤمناتهم", "بمسلماتهم", "ومسلماتهم",
+            "مسلماتهم", "مؤمناتهم", "معلماتهم", "معلماتها", "بمسلماتهم", "ومسلماتهم",
             "الطلباتهم", "بالطلباتهم", "وبالطلباتهم", "طلباات", "والحفلاتهم",
         )
         val engine = SuggestionEngine.defaultForTests(
@@ -1552,7 +1552,7 @@ class SuggestionEngineTest {
             // Collected non-rational plurals only; مسلمات/مؤمنات excluded.
             arabicFemininePluralPronounBases = setOf("طلبات", "حفلات", "إبداعات"),
             arabicSoundPluralSingulars = listOf("مسلمة", "مؤمنة", "حفلة", "مساعدة", "مدينة"),
-            arabicTaaMarbutaPluralBases = setOf("مسلمة", "مؤمنة", "حفلة"),
+            arabicTaaMarbutaPluralBases = setOf("مسلمة", "مؤمنة", "حفلة", "معلمة"),
         )
         val bare = engine.suggest("طلبات", "", language = Lang.AR, maxSuggestions = 7)
         assertTrue("طلبات -> $bare", bare.contains("طلباتهم"))
@@ -1577,6 +1577,12 @@ class SuggestionEngineTest {
             .contains("ومسلمات"))
         assertTrue(engine.suggest("بمسلمات", "", language = Lang.AR, maxSuggestions = 7)
             .contains("بمسلمات"))
+        // معلمة forms معلمات from the checked ة list, but معلماتهم is
+        // forbidden: معلمات is rational and not in the pronoun list.
+        assertTrue(engine.suggest("معلمات", "", language = Lang.AR, maxSuggestions = 7)
+            .contains("معلمات"))
+        assertTrue(engine.suggest("معلماتهم", "", language = Lang.AR, maxSuggestions = 7)
+            .none { it == "معلماتهم" })
         assertTrue(engine.suggest("بطلبات", "", language = Lang.AR, maxSuggestions = 7)
             .contains("بطلبات"))
         assertTrue(engine.suggest("ومسلم", "", language = Lang.AR, maxSuggestions = 7)
