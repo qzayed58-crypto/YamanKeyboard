@@ -120,7 +120,10 @@ class SuggestionEngine private constructor(
         arabicNounPronounBasesState
             .filter(ArabicNounFormPolicy::isFeminineSoundPlural)
             .mapTo(hashSetOf()) { suggestionIdentityKey(it.word, Lang.AR) } +
-            arabicFemininePluralPronounIdentities
+            arabicFemininePluralPronounIdentities +
+            arabicNounPronounBasesState
+                .mapNotNull(ArabicNounFormPolicy::femininePluralForm)
+                .mapTo(hashSetOf()) { suggestionIdentityKey(it, Lang.AR) }
     // Every stored ات word, classified or not, so a dropped ت is caught
     // even when the plural is not a classified noun base (سياراهم).
     @Volatile private var arabicExpandedAtFormIdentities: Set<String> =
@@ -1146,12 +1149,17 @@ class SuggestionEngine private constructor(
                 if (ordered.size >= limit) return
                 val exactTaaMarbutaRoot = base.word.endsWith('ة') &&
                     prefixKey == suggestionIdentityKey(operatorPrefix + base.word, Lang.AR)
-                val forms = when (operatorPrefix) {
+                val pronounForms = when (operatorPrefix) {
                     "ب" -> ArabicNounFormPolicy.generateBaForms(base, arabicFemininePluralPronounIdentities).drop(1)
                     "وب" -> ArabicNounFormPolicy.generateBaForms(base, arabicFemininePluralPronounIdentities).drop(1).map { "و$it" }
                     "و" -> ArabicNounFormPolicy.generatePronounForms(base, arabicFemininePluralPronounIdentities).map { "و$it" }
                     else -> ArabicNounFormPolicy.generatePronounForms(base, arabicFemininePluralPronounIdentities)
                 }
+                // ة -> ات plural of the singular base: مسلمة -> مسلمات,
+                // with و/ب on the plural itself (ومسلمات/بمسلمات).
+                val pluralForm = ArabicNounFormPolicy.femininePluralForm(base)
+                    ?.let { operatorPrefix + it }
+                val forms = listOfNotNull(pluralForm) + pronounForms
                 for (form in forms) {
                     if (ordered.size >= limit) return
                     add(

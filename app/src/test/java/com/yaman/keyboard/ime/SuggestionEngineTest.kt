@@ -1602,6 +1602,17 @@ class SuggestionEngineTest {
             .contains("ومساعدتهم"))
         assertTrue(engine.suggest("بالمساعدة", "", language = Lang.AR, maxSuggestions = 7)
             .none { it == "بالمساعدتهم" })
+        // ة -> ات: مسلمة -> مسلمات, مؤمنة -> مؤمنات, حفلة -> حفلات.
+        assertTrue(engine.suggest("مسلما", "", language = Lang.AR, maxSuggestions = 7)
+            .contains("مسلمات"))
+        assertTrue(engine.suggest("مؤمنا", "", language = Lang.AR, maxSuggestions = 7)
+            .contains("مؤمنات"))
+        assertTrue(engine.suggest("حفلا", "", language = Lang.AR, maxSuggestions = 7)
+            .contains("حفلات"))
+        assertTrue(engine.suggest("ومسلما", "", language = Lang.AR, maxSuggestions = 7)
+            .contains("ومسلمات"))
+        assertTrue(engine.suggest("بمسلما", "", language = Lang.AR, maxSuggestions = 7)
+            .contains("بمسلمات"))
         for (prefix in listOf("طلبات", "طلبا", "بطلبات", "الطلبات", "بالطلبات", "مسلمات", "مؤمنات")) {
             val suggestions = engine.suggest(
                 prefix, "ذهبت في", language = Lang.AR, maxSuggestions = 7,
