@@ -1019,6 +1019,18 @@ class SuggestionEngine private constructor(
                     if (ordered.size >= limit) break
                     addAlComposed(base)
                 }
+                // Checked ة -> ات plurals stay effective with ال:
+                // المسلمات/بالمسلمات/والمؤمنات, no pronoun after ال.
+                for (base in ArabicNounFormPolicy.candidateBases(arabicNounFormIndex, alRemainder)) {
+                    if (ordered.size >= limit) break
+                    val plural = ArabicNounFormPolicy.femininePluralForm(
+                        base, arabicTaaMarbutaPluralIdentities,
+                    ) ?: continue
+                    add(
+                        (alOperator ?: "") + "ال" + plural,
+                        functionGeneratedForm = true,
+                    )
+                }
             }
         } else if (wawPrefix && ordered.size < limit) {
             if (wawRemainder.isEmpty()) {

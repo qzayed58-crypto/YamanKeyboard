@@ -1617,6 +1617,15 @@ class SuggestionEngineTest {
         // Checked first: مدينة does not accept ات, so no مدينات.
         assertTrue(engine.suggest("مدينا", "", language = Lang.AR, maxSuggestions = 7)
             .none { it == "مدينات" })
+        // Checked ة -> ات plurals stay effective with ال and suffixes.
+        assertTrue(engine.suggest("المسلما", "", language = Lang.AR, maxSuggestions = 7)
+            .contains("المسلمات"))
+        assertTrue(engine.suggest("بالمسلما", "", language = Lang.AR, maxSuggestions = 7)
+            .contains("بالمسلمات"))
+        assertTrue(engine.suggest("والمؤمنا", "", language = Lang.AR, maxSuggestions = 7)
+            .contains("والمؤمنات"))
+        assertTrue(engine.suggest("حفلات", "", language = Lang.AR, maxSuggestions = 7)
+            .contains("حفلاتهم"))
         for (prefix in listOf("طلبات", "طلبا", "بطلبات", "الطلبات", "بالطلبات", "مسلمات", "مؤمنات")) {
             val suggestions = engine.suggest(
                 prefix, "ذهبت في", language = Lang.AR, maxSuggestions = 7,
