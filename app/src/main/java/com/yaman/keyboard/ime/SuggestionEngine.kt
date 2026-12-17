@@ -1059,22 +1059,21 @@ class SuggestionEngine private constructor(
                 if (previousContextKey != null && ordered.size < limit) {
                     addWawContextAll(staticNextByContext[previousContextKey].orEmpty(), personal = false)
                 }
-                if (wawRemainder.startsWith("ب")) {
-                    // Do not stack the general و operator on the direct ب+noun
-                    // function. The separate وبال branch above still handles
-                    // و+ب+أل forms such as وبالسلام.
-                } else {
-                    addArabicNounFunctionForms("و", wawRemainder)
-                }
-                // Plural سالم under و: ومؤمن -> ومؤمنون/ومؤمنين (both).
-                if (!wawRemainder.startsWith("و")) {
-                    addPluralSalim("و", wawRemainder, genitiveYenOnly = false)
-                }
+                // Famous bare words first; suffix/pronoun function forms
+                // only fill the remaining slots. Context above keeps
+                // first priority always.
                 val bases = wordsForPrefix(arabicPoolWords, arabicWordsByPrefix, wawRemainder, Lang.AR)
                 for (base in bases) {
                     if (ordered.size >= limit) break
                     if (isCliticWawForm(base, arabicPoolIdentities, arabicWawOverridesState)) continue
                     addWawComposed(base)
+                }
+                if (!wawRemainder.startsWith("ب")) {
+                    addArabicNounFunctionForms("و", wawRemainder)
+                }
+                // Plural سالم under و: ومؤمن -> ومؤمنون/ومؤمنين (both).
+                if (!wawRemainder.startsWith("و")) {
+                    addPluralSalim("و", wawRemainder, genitiveYenOnly = false)
                 }
             }
         } else if (baOperator != null && ordered.size < limit) {
@@ -1082,14 +1081,6 @@ class SuggestionEngine private constructor(
             addArabicNounFunctionForms(baOperator, baRemainder)
             addPluralSalim("ب", baRemainder, genitiveYenOnly = true)
         } else if (ordered.size < limit) {
-            // Plural سالم bare (مؤمن -> مؤمنون/مؤمنين) and with ب
-            // (بمؤمن -> بمؤمنين, genitive ين only).
-            if (language == Lang.AR && prefixKey.isNotEmpty()) {
-                addPluralSalim("", prefixKey, genitiveYenOnly = false)
-                if (prefixKey.startsWith("ب") && prefixKey.length > 2) {
-                    addPluralSalim("ب", prefixKey.drop(1), genitiveYenOnly = true)
-                }
-            }
             val dictionaryLimit = maxOf(64, (limit - ordered.size) * 16)
             val indexedDictionary = when (language) {
                 Lang.TR -> turkishMappedIndex?.candidatesForPrefix(prefixKey)?.take(dictionaryLimit)?.asIterable()
@@ -1116,6 +1107,15 @@ class SuggestionEngine private constructor(
                 else -> wordsForPrefix(dictionaryWords, dictionaryIndex, prefixKey, language)
             }
             addAll(indexedDictionary)
+            // Plural سالم bare (مؤمن -> مؤمنون/مؤمنين) and with ب
+            // (بمؤمن -> بمؤمنين, genitive ين only) fill only the slots
+            // left after context and the famous bare words.
+            if (language == Lang.AR && prefixKey.isNotEmpty() && ordered.size < limit) {
+                addPluralSalim("", prefixKey, genitiveYenOnly = false)
+                if (prefixKey.startsWith("ب") && prefixKey.length > 2) {
+                    addPluralSalim("ب", prefixKey.drop(1), genitiveYenOnly = true)
+                }
+            }
         }
 
         // Past-verb suffix function (Arabic): ت، تي، تم، وا، نا are generated
