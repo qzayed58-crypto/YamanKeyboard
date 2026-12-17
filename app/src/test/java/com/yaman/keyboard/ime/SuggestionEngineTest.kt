@@ -1530,12 +1530,14 @@ class SuggestionEngineTest {
         val forbidden = listOf(
             "طلباتم", "طلباهم", "طلبانا", "وطلباهم", "مسلماتم", "مسلمانا",
             "مسلماتهم", "مؤمناتهم", "بمسلماتهم", "ومسلماتهم",
-            "بطلبات", "الطلباتهم", "بالطلباتهم", "وبالطلباتهم",
+            "الطلباتهم", "بالطلباتهم", "وبالطلباتهم",
         )
         val engine = SuggestionEngine.defaultForTests(
             englishWords = emptyList(),
             englishNextWords = emptyMap(),
-            arabicWords = listOf("طلب", "طلبات", "حفلات", "مسلمات", "مؤمنات", "كتاب") + forbidden,
+            arabicWords = listOf(
+                "طلب", "طلبات", "حفلات", "مسلمات", "مؤمنات", "مسلم", "مسلمة", "كتاب",
+            ) + forbidden,
             arabicNextWords = emptyMap(),
             arabicAlNouns = setOf("طلب", "طلبات", "حفلات"),
             arabicNounPronounBases = listOf(
@@ -1544,6 +1546,8 @@ class SuggestionEngineTest {
                 ArabicNounPronounBase("حفلات", "مؤنث", "جمع", true),
                 ArabicNounPronounBase("مسلمات", "غير محسوم", "جمع", true),
                 ArabicNounPronounBase("مؤمنات", "مؤنث", "جمع", true),
+                ArabicNounPronounBase("مسلم", "مذكر", "مفرد", true),
+                ArabicNounPronounBase("مسلمة", "مؤنث", "مفرد", true),
             ),
             // Collected non-rational plurals only; مسلمات/مؤمنات excluded.
             arabicFemininePluralPronounBases = setOf("طلبات", "حفلات", "إبداعات"),
@@ -1566,6 +1570,21 @@ class SuggestionEngineTest {
             .contains("إبداعاتهم"))
         assertTrue(engine.suggest("بطلب", "", language = Lang.AR, maxSuggestions = 7)
             .contains("بطلب"))
+        // و and ب attach to the base itself, rational or not.
+        assertTrue(engine.suggest("ومسلمات", "", language = Lang.AR, maxSuggestions = 7)
+            .contains("ومسلمات"))
+        assertTrue(engine.suggest("بمسلمات", "", language = Lang.AR, maxSuggestions = 7)
+            .contains("بمسلمات"))
+        assertTrue(engine.suggest("بطلبات", "", language = Lang.AR, maxSuggestions = 7)
+            .contains("بطلبات"))
+        assertTrue(engine.suggest("ومسلم", "", language = Lang.AR, maxSuggestions = 7)
+            .contains("ومسلم"))
+        assertTrue(engine.suggest("بمسلم", "", language = Lang.AR, maxSuggestions = 7)
+            .contains("بمسلم"))
+        assertTrue(engine.suggest("ومسلمة", "", language = Lang.AR, maxSuggestions = 7)
+            .contains("ومسلمة"))
+        assertTrue(engine.suggest("بمسلمة", "", language = Lang.AR, maxSuggestions = 7)
+            .contains("بمسلمة"))
         for (prefix in listOf("طلبات", "طلبا", "بطلبات", "الطلبات", "بالطلبات", "مسلمات", "مؤمنات")) {
             val suggestions = engine.suggest(
                 prefix, "ذهبت في", language = Lang.AR, maxSuggestions = 7,

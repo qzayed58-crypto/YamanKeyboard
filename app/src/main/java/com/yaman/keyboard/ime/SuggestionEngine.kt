@@ -1128,13 +1128,8 @@ class SuggestionEngine private constructor(
                 val exactTaaMarbutaRoot = base.word.endsWith('ة') &&
                     prefixKey == suggestionIdentityKey(operatorPrefix + base.word, Lang.AR)
                 val forms = when (operatorPrefix) {
-                    // Feminine plural ب forms are pronoun forms only
-                    // (بطلباتهم); other bases drop the bare ب form.
-                    "ب" -> ArabicNounFormPolicy.generateBaForms(base, arabicFemininePluralPronounIdentities)
-                        .let { if (ArabicNounFormPolicy.isFeminineSoundPlural(base)) it else it.drop(1) }
-                    "وب" -> ArabicNounFormPolicy.generateBaForms(base, arabicFemininePluralPronounIdentities)
-                        .let { if (ArabicNounFormPolicy.isFeminineSoundPlural(base)) it else it.drop(1) }
-                        .map { "و$it" }
+                    "ب" -> ArabicNounFormPolicy.generateBaForms(base, arabicFemininePluralPronounIdentities).drop(1)
+                    "وب" -> ArabicNounFormPolicy.generateBaForms(base, arabicFemininePluralPronounIdentities).drop(1).map { "و$it" }
                     "و" -> ArabicNounFormPolicy.generatePronounForms(base, arabicFemininePluralPronounIdentities).map { "و$it" }
                     else -> ArabicNounFormPolicy.generatePronounForms(base, arabicFemininePluralPronounIdentities)
                 }

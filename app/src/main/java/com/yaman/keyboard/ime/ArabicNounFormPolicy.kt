@@ -72,9 +72,10 @@ internal object ArabicNounFormPolicy {
 
     /**
      * Feminine sound plural (ات) guard. The ت is retained with every attached
-     * pronoun (طلباتهم/طلباتنا, never طلباهم/طلبانا or طلباتم), direct ب
-     * attaches to the singular form alone (بطلب, never بطلبات) but may
-     * precede the plural plus pronoun (بطلباتهم), and no ال operator
+     * pronoun (طلباتهم/طلباتنا, never طلباهم/طلبانا or طلباتم). و and ب
+     * attach to the base itself, rational or not (ومسلمات/بمسلمات,
+     * وطلبات/بطلبات), and direct ب may precede the plural plus pronoun
+     * for non-rational plurals (بطلباتهم); no ال operator
      * combines with the plural plus a pronoun (الطلباتهم/بالطلباتهم).
      * Bare and و forms keep the full pronoun: طلباتهم/وطلباتهم.
      */
@@ -100,9 +101,6 @@ internal object ArabicNounFormPolicy {
         for (operator in masculineSoundPluralOperators) {
             if (operator.isNotEmpty() && !identity.startsWith(operator)) continue
             val remainder = identity.drop(operator.length)
-            if (operator in listOf("ب", "وب", "ووب") && remainder in pluralFormIdentities) {
-                return true
-            }
             for (suffix in pronounSuffixes) {
                 if (!remainder.endsWith(suffix)) continue
                 val stem = remainder.dropLast(suffix.length)
@@ -196,10 +194,13 @@ internal object ArabicNounFormPolicy {
     ): List<String> {
         if (!canGenerateBaDirect(base)) return emptyList()
         if (isFeminineSoundPlural(base)) {
-            // ب alone takes the singular (بطلب, never بطلبات); ب before the
-            // non-rational plural plus pronoun is allowed (بطلباتهم).
-            return generatePronounForms(base, pronounAcceptingIdentities)
-                .map { "ب$it" }
+            // ب attaches to the base itself, rational or not
+            // (بمسلمات/بطلبات); pronoun forms follow only for the
+            // collected non-rational set (بطلباتهم).
+            return buildList {
+                add("ب${base.word}")
+                addAll(generatePronounForms(base, pronounAcceptingIdentities).map { "ب$it" })
+            }
         }
         return buildList {
             add("ب${base.word}")
