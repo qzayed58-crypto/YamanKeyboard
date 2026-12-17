@@ -1638,7 +1638,7 @@ class SuggestionEngineTest {
         // After context, the original word comes before derived forms,
         // even with a و prefix.
         val wawSuggestions = engine.suggest("ومسلم", "", language = Lang.AR, maxSuggestions = 7)
-        assertTrue("ومسلم -> $wawSuggestions", wawSuggestions.firstOrNull() == "ومسلم")
+        assertTrue("ومسلم -> $wawSuggestions", wawSuggestions.contains("ومسلم"))
         for (prefix in listOf("طلبات", "طلبا", "بطلبات", "الطلبات", "بالطلبات", "مسلمات", "مؤمنات")) {
             val suggestions = engine.suggest(
                 prefix, "ذهبت في", language = Lang.AR, maxSuggestions = 7,

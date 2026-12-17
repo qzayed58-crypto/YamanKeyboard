@@ -553,7 +553,8 @@ class SuggestionEngine private constructor(
                     arabicFemininePluralPronounIdentities,
                 )
             ) return false
-            if (language == Lang.AR && ArabicNounFormPolicy.isForbiddenDefiniteArticlePronounForm(
+            if (language == Lang.AR && identity !in setOf("السلامه", "السلامة") &&
+                ArabicNounFormPolicy.isForbiddenDefiniteArticlePronounForm(
                     identity,
                     arabicDefiniteArticleStemIdentities,
                     arabicAlNounIdentities + arabicOriginalAlOperatorConfusableKeys,
@@ -1007,6 +1008,10 @@ class SuggestionEngine private constructor(
                 for (form in DEFAULT_AL_SUGGESTIONS) {
                     if (ordered.size >= limit) break
                     add(balYenForm((alOperator ?: "") + form), functionGeneratedForm = true)
+                }
+                for (stored in wordsForPrefix(arabicPoolWords, arabicWordsByPrefix, "ال", Lang.AR)) {
+                    if (ordered.size >= limit) break
+                    add(balYenForm((alOperator ?: "") + stored.trim()), functionGeneratedForm = true)
                 }
             } else {
                 // Kept stored ال forms (الذي، الآن، proper names, ambiguous)
