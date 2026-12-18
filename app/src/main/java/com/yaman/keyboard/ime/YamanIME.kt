@@ -258,6 +258,20 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         val candidates: List<String>,
         val hasMore: Boolean,
     )
+    private data class ArabicSuggestionReuseKey(
+        val learnWordsEnabled: Boolean,
+        val learnedWords: Map<String, Int>,
+        val learnedRecentWords: List<String>,
+        val learnedContextCounts: Map<String, Int>,
+        val learnedContextRecentWords: List<String>,
+        val suppressedIdentities: Set<String>,
+        val favoritePhrases: Map<String, Int>,
+        val acceptedDialectPrefixes: Set<List<String>>,
+        val dialectProfile: Map<String, Int>,
+        val resultLimit: Int,
+        val engineIdentity: Int,
+        val exclusionPolicyIdentity: Int,
+    )
     private val chineseSuggestionExecutor = ThreadPoolExecutor(
         1,
         1,
@@ -3376,22 +3390,72 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             return emptyList()
         }
         if (lang == Lang.ZH) chineseSuggestionHasMore = false
-        val suggestions = exclusionPolicy.filterSuggestions(engine.suggest(
-            prefix = lookupPrefix,
-            beforeWord = context,
-            learned = learnedWords,
-            enabled = prefs.learnWords,
-            learnedNextWords = learnedNextWords,
-            language = lang,
-            learnedRecentNextWords = learnedRecentNextWords,
-            learnedRecentWords = learnedRecentNextWords[LocalSuggestionLearningData.GLOBAL_RECENT_WORDS_CONTEXT].orEmpty(),
-            personalArabicPhrases = if (prefs.learnWords && lang == Lang.AR) favoriteArabicPhrases else emptyMap(),
-            acceptedDialectPrefixes = if (lang == Lang.AR) activePrefixes else emptySet(),
-            dialectProfile = if (prefs.learnWords && lang == Lang.AR) arabicDialectProfile else emptyMap(),
-            maxSuggestions = limit,
-            suppressedCandidates = suppressed,
-            personalChinesePinyinWords = personalChineseWords,
-        ))
+        val arabicReuseKey = if (lang == Lang.AR && activePanel == null && maxSuggestions == null) {
+            val previousContextKey = contextWords.lastOrNull()?.let { contextKey(listOf(it), lang) }
+            ArabicSuggestionReuseKey(
+                learnWordsEnabled = prefs.learnWords,
+                learnedWords = if (prefs.learnWords) learnedWords.toMap() else emptyMap(),
+                learnedRecentWords = if (prefs.learnWords) {
+                    learnedRecentNextWords[LocalSuggestionLearningData.GLOBAL_RECENT_WORDS_CONTEXT].orEmpty().toList()
+                } else emptyList(),
+                learnedContextCounts = if (prefs.learnWords) {
+                    previousContextKey?.let { learnedNextWords[it]?.toMap() }.orEmpty()
+                } else emptyMap(),
+                learnedContextRecentWords = if (prefs.learnWords) {
+                    previousContextKey?.let { learnedRecentNextWords[it]?.toList() }.orEmpty()
+                } else emptyList(),
+                suppressedIdentities = suppressedIdentities.toSet(),
+                favoritePhrases = if (prefs.learnWords) favoriteArabicPhrases.toMap() else emptyMap(),
+                acceptedDialectPrefixes = activePrefixes.map { it.toList() }.toSet(),
+                dialectProfile = if (prefs.learnWords) arabicDialectProfile.toMap() else emptyMap(),
+                resultLimit = limit,
+                engineIdentity = System.identityHashCode(engine),
+                exclusionPolicyIdentity = System.identityHashCode(exclusionPolicy),
+            )
+        } else null
+        val reusableArabicCandidates = if (arabicReuseKey != null) {
+            progressiveOptionalSuggestionCandidates.reusablePrefixCandidates(
+                language = lang,
+                context = context,
+                prefix = lookupPrefix,
+                maxSuggestions = limit,
+                matchesPrefix = { candidate, typedPrefix ->
+                    SharedSuggestionPolicy.containsBlockedWord(candidate).not() &&
+                        !exclusionPolicy.containsBlockedWord(candidate) &&
+                        suggestionIdentityKey(candidate, lang) !in suppressedIdentities &&
+                        normalizeSuggestionText(candidate, lang)
+                            .startsWith(normalizeSuggestionText(typedPrefix, lang))
+                },
+                reuseKey = arabicReuseKey,
+            )
+        } else null
+        val remainingArabicSuggestions = reusableArabicCandidates
+            ?.let { (limit - it.size).coerceAtLeast(0) } ?: limit
+        val searchSuppressedCandidates = if (reusableArabicCandidates == null) {
+            suppressed
+        } else {
+            suppressed + reusableArabicCandidates
+        }
+        val suggestions = if (remainingArabicSuggestions == 0) {
+            emptyList()
+        } else {
+            exclusionPolicy.filterSuggestions(engine.suggest(
+                prefix = lookupPrefix,
+                beforeWord = context,
+                learned = learnedWords,
+                enabled = prefs.learnWords,
+                learnedNextWords = learnedNextWords,
+                language = lang,
+                learnedRecentNextWords = learnedRecentNextWords,
+                learnedRecentWords = learnedRecentNextWords[LocalSuggestionLearningData.GLOBAL_RECENT_WORDS_CONTEXT].orEmpty(),
+                personalArabicPhrases = if (prefs.learnWords && lang == Lang.AR) favoriteArabicPhrases else emptyMap(),
+                acceptedDialectPrefixes = if (lang == Lang.AR) activePrefixes else emptySet(),
+                dialectProfile = if (prefs.learnWords && lang == Lang.AR) arabicDialectProfile else emptyMap(),
+                maxSuggestions = remainingArabicSuggestions,
+                suppressedCandidates = searchSuppressedCandidates,
+                personalChinesePinyinWords = personalChineseWords,
+            ))
+        }
         val progressive = progressiveOptionalSuggestionCandidates.apply(
             language = lang,
             context = context,
@@ -3411,6 +3475,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             rank = { candidate, typedPrefix ->
                 if (lang == Lang.ZH && engine.isExactChinesePinyinSyllable(candidate, typedPrefix)) 0 else 1
             },
+            reuseKey = arabicReuseKey,
         )
         return progressive.take(limit)
     }
