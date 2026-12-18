@@ -1787,11 +1787,28 @@ private val specialColor get() = colors.special
             isClickable = true
             isFocusable = true
         }
+        val sendButton = TextView(context).apply {
+            text = label("إرسال", "Send")
+            textSize = 14f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setTextColor(repeatTextColor)
+            contentDescription = label(
+                "إرسال الاقتراح $selectedCount مرات كرسائل منفصلة",
+                "Send suggestion $selectedCount times as separate messages",
+            )
+            isClickable = true
+            isFocusable = true
+        }
         row.addView(countSelector, LayoutParams(0, dp(34), 1f))
         row.addView(View(context).apply {
             setBackgroundColor(Color.parseColor("#B8D5CA"))
         }, LayoutParams(dp(1), dp(22)))
         row.addView(repeatButton, LayoutParams(0, dp(34), 1f))
+        row.addView(View(context).apply {
+            setBackgroundColor(Color.parseColor("#B8D5CA"))
+        }, LayoutParams(dp(1), dp(22)))
+        row.addView(sendButton, LayoutParams(0, dp(34), 1f))
 
         val popupContent = LinearLayout(context).apply {
             orientation = VERTICAL
@@ -1800,7 +1817,7 @@ private val specialColor get() = colors.special
         popupContent.addView(deleteButton, LayoutParams(LayoutParams.MATCH_PARENT, dp(50)))
         popupContent.addView(row, LayoutParams(LayoutParams.MATCH_PARENT, dp(36)).apply { topMargin = dp(2) })
         // This menu overlays the IME; taking window focus can dismiss the system keyboard when it closes.
-        val popup = PopupWindow(popupContent, dp(164), dp(88), false).apply {
+        val popup = PopupWindow(popupContent, dp(232), dp(88), false).apply {
             isOutsideTouchable = true
             setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
             elevation = dp(8).toFloat()
@@ -1846,6 +1863,10 @@ private val specialColor get() = colors.special
                     "تكرار الاقتراح $selectedCount مرات",
                     "Repeat suggestion $selectedCount times",
                 )
+                sendButton.contentDescription = label(
+                    "إرسال الاقتراح $selectedCount مرات كرسائل منفصلة",
+                    "Send suggestion $selectedCount times as separate messages",
+                )
                 localPreferences.edit().putInt(SuggestionRepeatPolicy.PREFERENCE_KEY, selectedCount).apply()
                 countPopup.dismiss()
             }
@@ -1859,6 +1880,13 @@ private val specialColor get() = colors.special
             popup.dismiss()
             listener.onUiAction(
                 "repeat_suggestion",
+                JSONObject().put("text", word).put("count", selectedCount).toString(),
+            )
+        }
+        sendButton.setOnClickListener {
+            popup.dismiss()
+            listener.onUiAction(
+                "send_repeated_suggestion",
                 JSONObject().put("text", word).put("count", selectedCount).toString(),
             )
         }

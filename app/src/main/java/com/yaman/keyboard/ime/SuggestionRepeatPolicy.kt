@@ -14,6 +14,16 @@ internal object SuggestionRepeatPolicy {
         return List(normalizeCount(count)) { normalizedSuggestion }.joinToString(" ")
     }
 
+    /** The text of each separately sent copy: the suggestion without surrounding whitespace. */
+    fun separateMessageText(suggestion: String): String = suggestion.trim()
+
+    /**
+     * A copy counts as sent when the host field shrank after Enter. A length below zero means the host
+     * does not expose its text, so only the fixed wait applies.
+     */
+    fun isMessageSent(lengthAfterCommit: Int, lengthNow: Int): Boolean =
+        lengthAfterCommit < 0 || lengthNow < 0 || lengthNow < lengthAfterCommit
+
     fun insertionDestination(
         activePanel: String?,
         googleSearchActive: Boolean,

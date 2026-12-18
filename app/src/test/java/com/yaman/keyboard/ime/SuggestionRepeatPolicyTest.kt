@@ -1,6 +1,8 @@
 package com.yaman.keyboard.ime
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SuggestionRepeatPolicyTest {
@@ -65,5 +67,18 @@ class SuggestionRepeatPolicyTest {
                 clipboardReturnPanel = "translate",
             ),
         )
+    }
+
+    @Test fun separateMessagesUseTheTrimmedSuggestionWithoutRepeatingItInsideOneMessage() {
+        assertEquals("مرحبا", SuggestionRepeatPolicy.separateMessageText("  مرحبا  "))
+        assertEquals("", SuggestionRepeatPolicy.separateMessageText("   "))
+    }
+
+    @Test fun aMessageCountsAsSentOnlyWhenTheHostFieldShrinksAfterEnter() {
+        assertTrue(SuggestionRepeatPolicy.isMessageSent(lengthAfterCommit = 5, lengthNow = 0))
+        assertFalse(SuggestionRepeatPolicy.isMessageSent(lengthAfterCommit = 5, lengthNow = 5))
+        assertFalse(SuggestionRepeatPolicy.isMessageSent(lengthAfterCommit = 5, lengthNow = 6))
+        assertTrue(SuggestionRepeatPolicy.isMessageSent(lengthAfterCommit = -1, lengthNow = 6))
+        assertTrue(SuggestionRepeatPolicy.isMessageSent(lengthAfterCommit = 5, lengthNow = -1))
     }
 }
