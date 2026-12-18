@@ -2,6 +2,7 @@ package com.yaman.keyboard.ime
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -34,6 +35,49 @@ class ProgressiveSuggestionCandidatesTest {
                 maxSuggestions = 3,
                 matchesPrefix = ::matches,
             ),
+        )
+    }
+
+    @Test
+    fun arabicProgressionReusesMatchingCandidatesAndOnlyNeedsSearchForMissingSlots() {
+        val state = ProgressiveSuggestionCandidates()
+        val arabicMatches: (String, String) -> Boolean = { candidate, prefix ->
+            normalizeSuggestionText(candidate, Lang.AR)
+                .startsWith(normalizeSuggestionText(prefix, Lang.AR))
+        }
+        val initial = listOf("من", "منه", "مسلم", "مميز", "مكتبة", "مدرسة", "مراجعة")
+        assertEquals(initial, state.apply(Lang.AR, "أنا", "م", initial, 7, arabicMatches))
+
+        val retained = state.reusablePrefixCandidates(
+            language = Lang.AR,
+            context = "أنا",
+            prefix = "مك",
+            maxSuggestions = 20,
+            matchesPrefix = arabicMatches,
+        )
+        assertEquals(listOf("مكتبة"), retained)
+        assertTrue(retained.orEmpty().size <= 7)
+        assertEquals(
+            listOf("مكتبة", "مكمل", "مكيف"),
+            state.apply(Lang.AR, "أنا", "مك", listOf("مكمل", "مكيف"), 7, arabicMatches),
+        )
+        assertNull(state.reusablePrefixCandidates(Lang.AR, "أنا", "م", 7, arabicMatches))
+        assertNull(state.reusablePrefixCandidates(Lang.AR, "هو", "مكت", 7, arabicMatches))
+    }
+
+    @Test
+    fun arabicProgressionCanReuseAFullSevenWordRowWithoutAnotherLookup() {
+        val state = ProgressiveSuggestionCandidates()
+        val arabicMatches: (String, String) -> Boolean = { candidate, prefix ->
+            normalizeSuggestionText(candidate, Lang.AR)
+                .startsWith(normalizeSuggestionText(prefix, Lang.AR))
+        }
+        val initial = listOf("كتاب", "كتابة", "كتلة", "كتابه", "كتبي", "كتابي", "كتبوا")
+        state.apply(Lang.AR, "", "ك", initial, 7, arabicMatches)
+
+        assertEquals(
+            initial,
+            state.reusablePrefixCandidates(Lang.AR, "", "كت", 7, arabicMatches),
         )
     }
 

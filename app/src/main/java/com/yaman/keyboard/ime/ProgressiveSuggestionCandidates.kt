@@ -6,6 +6,7 @@ internal class ProgressiveSuggestionCandidates {
     private var previousContext: String? = null
     private var previousPrefix = ""
     private var previousCandidates: List<String> = emptyList()
+    private var previousReuseKey: Any? = null
     private var japaneseHistoryContext: String? = null
     private val japaneseCandidatesByPrefix = linkedMapOf<String, List<String>>()
 
@@ -17,8 +18,9 @@ internal class ProgressiveSuggestionCandidates {
         maxSuggestions: Int,
         matchesPrefix: (candidate: String, prefix: String) -> Boolean,
         rank: (candidate: String, prefix: String) -> Int = { _, _ -> 0 },
+        reuseKey: Any? = null,
     ): List<String> {
-        if (!LanguagePackActivationPolicy.isOptionalLanguage(language)) {
+        if (!LanguagePackActivationPolicy.isOptionalLanguage(language) && language != Lang.AR) {
             reset()
             return candidates.take(maxSuggestions.coerceAtLeast(0))
         }
@@ -41,6 +43,7 @@ internal class ProgressiveSuggestionCandidates {
             previousContext = context
             previousPrefix = ""
             previousCandidates = candidates
+            previousReuseKey = reuseKey
             if (language == Lang.JA) rememberJapaneseCandidates("", candidates)
             return candidates.take(maxSuggestions.coerceAtLeast(0))
         }
@@ -70,8 +73,37 @@ internal class ProgressiveSuggestionCandidates {
         previousContext = context
         previousPrefix = normalizedPrefix
         previousCandidates = result
+        previousReuseKey = reuseKey
         if (language == Lang.JA) rememberJapaneseCandidates(normalizedPrefix, result)
         return result
+    }
+
+    /**
+     * Returns previously ranked Arabic candidates that still match a longer prefix.
+     * The caller can skip a full lookup when these candidates already fill the row,
+     * or search only for the missing slots while suppressing these retained entries.
+     */
+    fun reusablePrefixCandidates(
+        language: Lang,
+        context: String,
+        prefix: String,
+        maxSuggestions: Int,
+        matchesPrefix: (candidate: String, prefix: String) -> Boolean,
+        reuseKey: Any? = null,
+    ): List<String>? {
+        if (language != Lang.AR || prefix.isEmpty()) return null
+        val normalizedPrefix = normalizeSuggestionText(prefix, language)
+        if (previousLanguage != language || previousContext != context ||
+            previousReuseKey != reuseKey ||
+            normalizedPrefix.length <= previousPrefix.length ||
+            !normalizedPrefix.startsWith(previousPrefix)
+        ) return null
+
+        val ordered = linkedMapOf<String, String>()
+        previousCandidates.asSequence()
+            .filter { matchesPrefix(it, prefix) }
+            .forEach { ordered.putIfAbsent(suggestionIdentityKey(it, language), it) }
+        return ordered.values.take(maxSuggestions.coerceIn(0, 7))
     }
 
     private fun rememberJapaneseCandidates(prefix: String, candidates: List<String>) {
@@ -145,6 +177,7 @@ internal class ProgressiveSuggestionCandidates {
         previousContext = null
         previousPrefix = ""
         previousCandidates = emptyList()
+        previousReuseKey = null
         clearJapaneseHistory()
     }
 
