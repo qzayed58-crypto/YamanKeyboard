@@ -34,7 +34,7 @@ internal class RepeatedSuggestionSender(
     var isRunning = false
         private set
 
-    private val sendNext = Runnable {
+    private val sendNext: Runnable = Runnable {
         if (!isRunning) return@Runnable
         val ic = host.inputConnection() ?: return@Runnable finish(failed = true)
         if (!host.commitCopy(done, text)) return@Runnable finish(failed = true)
@@ -46,7 +46,7 @@ internal class RepeatedSuggestionSender(
         handler.postDelayed(awaitSent, GAP_MS)
     }
 
-    private val awaitSent = Runnable {
+    private val awaitSent: Runnable = Runnable {
         if (!isRunning) return@Runnable
         val ic = host.inputConnection() ?: return@Runnable finish(failed = true)
         if (SuggestionRepeatPolicy.isMessageSent(lengthAfterCommit, fieldLength(ic))) {
