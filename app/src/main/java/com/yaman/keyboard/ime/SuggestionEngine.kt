@@ -539,6 +539,23 @@ class SuggestionEngine private constructor(
             Lang.ES -> spanishWordsByPrefix
         }
 
+        // 50% rule support (Arabic only): words the user has used are exempt.
+        val literalPrefixForCoverage = prefix.trim()
+        val usedIdentities: Set<String> by lazy {
+            val used = hashSetOf<String>()
+            if (language == Lang.AR) {
+                learned.keys.forEach { used += suggestionIdentityKey(it, language) }
+                learnedRecentWords.forEach { used += suggestionIdentityKey(it, language) }
+                previousContextKey?.let { key ->
+                    learnedNextWords[key]?.keys?.forEach { used += suggestionIdentityKey(it, language) }
+                }
+                learnedRecentNextWords.values.forEach { list ->
+                    list.forEach { used += suggestionIdentityKey(it, language) }
+                }
+            }
+            used
+        }
+
         val candidateWindow = SuggestionCandidateScanWindow()
         fun rankedCandidateWindow(prefix: String, candidates: Sequence<String>, neededSuggestions: Int): Iterable<String> =
             rankByPrefixCompletionRatio(
@@ -546,11 +563,18 @@ class SuggestionEngine private constructor(
                 candidateWindow.scan(candidates, neededSuggestions).toList(),
                 language,
             )
-        fun candidateWordsForPrefix(prefix: String): Iterable<String> = rankedCandidateWindow(
-            prefix,
-            wordsForPrefix(dictionaryWords, dictionaryIndex, prefix, language).asSequence(),
-            (limit - ordered.size).coerceAtLeast(0),
-        )
+        fun candidateWordsForPrefix(prefix: String): Iterable<String> {
+            var candidates = wordsForPrefix(dictionaryWords, dictionaryIndex, prefix, language).asSequence()
+            // 50% rule: scan only the length groups the typed letters can cover (the
+            // bucket is sorted by length), never the whole list.
+            if (language == Lang.AR && prefix.isNotEmpty() && prefix == prefixKey) {
+                val maxLength = ArabicPrefixCoveragePolicy.maxIdentityLength(literalPrefixForCoverage)
+                candidates = candidates
+                    .takeWhile { it.length <= maxLength || suggestionIdentityKey(it, language).length <= maxLength }
+                    .filter { ArabicPrefixCoveragePolicy.covers(literalPrefixForCoverage, it) }
+            }
+            return rankedCandidateWindow(prefix, candidates, (limit - ordered.size).coerceAtLeast(0))
+        }
 
         // و-function (Arabic only): a leading و is a conjunction operator, not part of
         // the suggested word. Suggestions are computed from the remainder over the
@@ -684,6 +708,10 @@ class SuggestionEngine private constructor(
             if (language != Lang.JA && prefixKey.isNotEmpty() && identity == prefixKey && !allowExactTyped) return false
             if (!directContinuation && identity in typedContext) return false
             if (!personal && SharedSuggestionPolicy.containsBlockedWord(candidate)) return false
+            if (language == Lang.AR && !personal && prefixKey.isNotEmpty() &&
+                !ArabicPrefixCoveragePolicy.covers(literalPrefixForCoverage, candidate) &&
+                identity !in usedIdentities
+            ) return false
             if (identity in ordered) return false
             ordered[identity] = candidate
             return true
