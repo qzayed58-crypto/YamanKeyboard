@@ -198,6 +198,8 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private var systemVoiceButtonHoldPanel: String? = null
     private var systemVoiceButtonHoldFinalizeTimeout: Runnable? = null
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val learnedWordsDirtyLanguages = linkedSetOf<Lang>()
+    private val persistLearnedWordsRunnable = Runnable { writeDirtyLearnedWords(commit = false) }
     private val repeatedSuggestionSender = RepeatedSuggestionSender(mainHandler, object : RepeatedSuggestionSender.Host {
         override fun inputConnection() = currentInputConnection
 
@@ -3979,39 +3981,70 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     }
 
     private fun trimLearnedTransitions() {
-        while (learnedNextWords.values.sumOf { it.size } > MAX_LEARNED_TRANSITIONS) {
-            val weakest = learnedNextWords.entries
-                .flatMap { (context, followers) -> followers.map { (word, count) -> Triple(context, word, count) } }
-                .minByOrNull { it.third } ?: return
-            learnedNextWords[weakest.first]?.remove(weakest.second)
-            learnedRecentNextWords[weakest.first]?.remove(weakest.second)
-            if (learnedNextWords[weakest.first].isNullOrEmpty()) learnedNextWords.remove(weakest.first)
-            if (learnedRecentNextWords[weakest.first].isNullOrEmpty()) learnedRecentNextWords.remove(weakest.first)
+        var total = learnedNextWords.values.sumOf { it.size }
+        if (total <= MAX_LEARNED_TRANSITIONS) return
+        // Once the cap is reached every learned word lands here, so find the weakest transition in one
+        // allocation-free pass (first minimum in iteration order, as before) instead of copying all of them.
+        while (total > MAX_LEARNED_TRANSITIONS) {
+            var weakestContext: String? = null
+            var weakestWord: String? = null
+            var weakestCount = Int.MAX_VALUE
+            for ((context, followers) in learnedNextWords) {
+                for ((word, count) in followers) {
+                    if (count < weakestCount) {
+                        weakestCount = count
+                        weakestContext = context
+                        weakestWord = word
+                    }
+                }
+            }
+            val context = weakestContext ?: return
+            val word = weakestWord ?: return
+            learnedNextWords[context]?.remove(word)
+            learnedRecentNextWords[context]?.remove(word)
+            if (learnedNextWords[context].isNullOrEmpty()) learnedNextWords.remove(context)
+            if (learnedRecentNextWords[context].isNullOrEmpty()) learnedRecentNextWords.remove(context)
+            total--
         }
     }
 
-    private fun persistLearnedWords() = synchronized(YamanSync.identityLock) {
-        val editor = localPrefs.edit()
-        writeLearnedData(lang, editor)
-        editor.apply()
-        notifySyncDataChanged("learned_words_${lang.id}")
+    /**
+     * Learned words are serialized as JSON for up to 10,000 transitions, which used to run on the main
+     * thread after every completed word and made typing and suggestion taps hitch. Learning now only marks
+     * the language dirty and writes once typing pauses; hiding or destroying the keyboard still writes
+     * synchronously through [flushLearnedWords].
+     */
+    private fun persistLearnedWords() {
+        synchronized(YamanSync.identityLock) {
+            learnedWordsDirtyLanguages.add(lang)
+            mainHandler.removeCallbacks(persistLearnedWordsRunnable)
+            mainHandler.postDelayed(persistLearnedWordsRunnable, LEARNED_WORDS_PERSIST_DELAY_MS)
+        }
+    }
+
+    private fun writeDirtyLearnedWords(commit: Boolean) {
+        synchronized(YamanSync.identityLock) {
+            mainHandler.removeCallbacks(persistLearnedWordsRunnable)
+            if (learnedWordsDirtyLanguages.isEmpty()) return
+            val languages = learnedWordsDirtyLanguages.toList()
+            learnedWordsDirtyLanguages.clear()
+            runCatching {
+                val editor = localPrefs.edit()
+                languages.forEach { writeLearnedData(it, editor) }
+                if (commit) editor.commit() else editor.apply()
+            }
+            languages.forEach { notifySyncDataChanged("learned_words_${it.id}") }
+        }
     }
 
     /**
      * Learned context must survive process death: apply() alone can lose the
      * last words if the system kills the process before its disk queue
      * flushes, so hiding/destroying the keyboard commits synchronously.
+     * Only languages that changed since the last write are serialized.
      */
-    private fun flushLearnedWords() = synchronized(YamanSync.identityLock) {
-        runCatching {
-            val editor = localPrefs.edit()
-            Lang.values().forEach { language -> writeLearnedData(language, editor) }
-            editor.commit()
-        }
-    }
-
-    private fun persistChinesePinyinLearning() = synchronized(YamanSync.identityLock) {
-        localPrefs.edit().putString("learned_chinese_pinyin", chinesePinyinLearning.serialize()).apply()
+    private fun flushLearnedWords() {
+        writeDirtyLearnedWords(commit = true)
     }
 
     private fun writeLearnedData(language: Lang, editor: android.content.SharedPreferences.Editor) {
@@ -6016,6 +6049,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         private const val CLIPBOARD_DELETE_UNDO_EXPIRES_AT_KEY = "clipboard_delete_undo_expires_at"
         private const val MAX_LEARNED_WORDS = 1000
         private const val MAX_LEARNED_TRANSITIONS = 10_000
+        private const val LEARNED_WORDS_PERSIST_DELAY_MS = 3_000L
         private const val MAX_LEARNED_EMOJI_CONTEXTS = 400
         private const val MAX_DIALECT_PROFILE_SCORE = 100000
         private const val MAX_DIALECT_FAVORITES = 120
