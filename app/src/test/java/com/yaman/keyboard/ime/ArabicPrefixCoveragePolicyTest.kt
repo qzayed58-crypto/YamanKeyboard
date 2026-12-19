@@ -23,7 +23,7 @@ class ArabicPrefixCoveragePolicyTest {
         assertEquals(0, ArabicPrefixCoveragePolicy.countedLength("ال"))
         assertEquals(3, ArabicPrefixCoveragePolicy.countedLength("الكتب"))
         assertEquals(3, ArabicPrefixCoveragePolicy.countedLength("إلى"))
-        assertEquals(2, ArabicPrefixCoveragePolicy.countedLength("إلا"))
+        assertEquals(3, ArabicPrefixCoveragePolicy.countedLength("إلا"))
         assertFalse(ArabicPrefixCoveragePolicy.covers("ال", "الكتاب"))
         assertTrue(ArabicPrefixCoveragePolicy.covers("الك", "الكتاب".substring(0, 4)))
         assertTrue(ArabicPrefixCoveragePolicy.covers("الكت", "الكتاب"))

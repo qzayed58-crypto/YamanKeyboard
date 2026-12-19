@@ -3408,6 +3408,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             lang, lookupPrefix, japaneseReadingMatcher,
         )
         val suppressedIdentities = suppressed.mapTo(hashSetOf()) { suggestionIdentityKey(it, lang) }
+        SuggestionEngine.arabicPrefixRuleEnabled = prefs.arabicPrefixRule
         val personalChineseWords = if (prefs.learnWords && lang == Lang.ZH && activePanel != "ai") {
             chinesePinyinLearning.wordsFor(prefix)
         } else emptyList()
