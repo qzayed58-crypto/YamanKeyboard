@@ -2348,19 +2348,29 @@ internal fun normalizeKoreanSuggestionText(text: String): String = buildString {
     }
 }
 
-internal fun normalizeArabicSuggestionPrefix(text: String): String = buildString {
-    text.lowercase(Locale.ROOT).forEach { char ->
+internal fun normalizeArabicSuggestionPrefix(text: String): String {
+    // Hot path while building the engine (called for every pool word, several times):
+    // no per-character set allocation or boxing.
+    val lowered = text.lowercase(Locale.ROOT)
+    val out = StringBuilder(lowered.length)
+    for (char in lowered) {
         when {
             char == 'ـ' -> Unit
-            Character.getType(char.code) in setOf(
-                Character.NON_SPACING_MARK.toInt(), Character.COMBINING_SPACING_MARK.toInt(),
-                Character.ENCLOSING_MARK.toInt(),
-            ) -> Unit
-            char in "أإآٱ" -> append('ا')
-            char == 'ى' -> append('ي')
-            else -> append(char)
+            isArabicCombiningMark(char) -> Unit
+            char == 'أ' || char == 'إ' || char == 'آ' || char == 'ٱ' -> out.append('ا')
+            char == 'ى' -> out.append('ي')
+            else -> out.append(char)
         }
     }
+    return out.toString()
+}
+
+private fun isArabicCombiningMark(char: Char): Boolean {
+    if (char.code < 0x0300) return false
+    val type = Character.getType(char.code)
+    return type == Character.NON_SPACING_MARK.toInt() ||
+        type == Character.COMBINING_SPACING_MARK.toInt() ||
+        type == Character.ENCLOSING_MARK.toInt()
 }
 
 /** True only when every letter in a candidate belongs to the selected language's script. */
