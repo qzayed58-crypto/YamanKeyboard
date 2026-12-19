@@ -1314,6 +1314,14 @@ class SuggestionEngine private constructor(
             }
         }
 
+        // Alif-maqsura function: على/إلى/لدى + attached pronoun (ى becomes ي).
+        if (language == Lang.AR && !wawPrefix && !alPrefix && prefixKey.isNotEmpty() && ordered.size < limit) {
+            for (form in ArabicAlifMaqsuraPronounPolicy.allForms()) {
+                if (ordered.size >= limit) break
+                add(form, functionGeneratedForm = true)
+            }
+        }
+
         // Attached pronouns are a late fallback: use any base matching the typed
         // fragment, then fill only empty slots with generated forms matching the prefix.
         fun addMatchingNounPronounForms(operatorPrefix: String, typedRoot: String) {
