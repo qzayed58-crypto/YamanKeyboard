@@ -539,6 +539,23 @@ class SuggestionEngine private constructor(
             Lang.ES -> spanishWordsByPrefix
         }
 
+        // 50% rule support (Arabic only): words the user has used are exempt.
+        val literalPrefixForCoverage = prefix.trim()
+        val usedIdentities: Set<String> by lazy {
+            val used = hashSetOf<String>()
+            if (language == Lang.AR) {
+                learned.keys.forEach { used += suggestionIdentityKey(it, language) }
+                learnedRecentWords.forEach { used += suggestionIdentityKey(it, language) }
+                previousContextKey?.let { key ->
+                    learnedNextWords[key]?.keys?.forEach { used += suggestionIdentityKey(it, language) }
+                }
+                learnedRecentNextWords.values.forEach { list ->
+                    list.forEach { used += suggestionIdentityKey(it, language) }
+                }
+            }
+            used
+        }
+
         val candidateWindow = SuggestionCandidateScanWindow()
         fun rankedCandidateWindow(prefix: String, candidates: Sequence<String>, neededSuggestions: Int): Iterable<String> =
             rankByPrefixCompletionRatio(
@@ -546,11 +563,18 @@ class SuggestionEngine private constructor(
                 candidateWindow.scan(candidates, neededSuggestions).toList(),
                 language,
             )
-        fun candidateWordsForPrefix(prefix: String): Iterable<String> = rankedCandidateWindow(
-            prefix,
-            wordsForPrefix(dictionaryWords, dictionaryIndex, prefix, language).asSequence(),
-            (limit - ordered.size).coerceAtLeast(0),
-        )
+        fun candidateWordsForPrefix(prefix: String): Iterable<String> {
+            var candidates = wordsForPrefix(dictionaryWords, dictionaryIndex, prefix, language).asSequence()
+            // 50% rule: scan only the length groups the typed letters can cover (the
+            // bucket is sorted by length), never the whole list.
+            if (language == Lang.AR && arabicPrefixRuleEnabled && prefix.isNotEmpty() && prefix == prefixKey) {
+                val maxLength = ArabicPrefixCoveragePolicy.maxIdentityLength(literalPrefixForCoverage)
+                candidates = candidates
+                    .takeWhile { it.length <= maxLength || suggestionIdentityKey(it, language).length <= maxLength }
+                    .filter { ArabicPrefixCoveragePolicy.covers(literalPrefixForCoverage, it) }
+            }
+            return rankedCandidateWindow(prefix, candidates, (limit - ordered.size).coerceAtLeast(0))
+        }
 
         // و-function (Arabic only): a leading و is a conjunction operator, not part of
         // the suggested word. Suggestions are computed from the remainder over the
@@ -684,6 +708,10 @@ class SuggestionEngine private constructor(
             if (language != Lang.JA && prefixKey.isNotEmpty() && identity == prefixKey && !allowExactTyped) return false
             if (!directContinuation && identity in typedContext) return false
             if (!personal && SharedSuggestionPolicy.containsBlockedWord(candidate)) return false
+            if (language == Lang.AR && arabicPrefixRuleEnabled && !personal && prefixKey.isNotEmpty() &&
+                !ArabicPrefixCoveragePolicy.covers(literalPrefixForCoverage, candidate) &&
+                identity !in usedIdentities
+            ) return false
             if (identity in ordered) return false
             ordered[identity] = candidate
             return true
@@ -1286,6 +1314,14 @@ class SuggestionEngine private constructor(
             }
         }
 
+        // Alif-maqsura function: على/إلى/لدى + attached pronoun (ى becomes ي).
+        if (language == Lang.AR && !wawPrefix && !alPrefix && prefixKey.isNotEmpty() && ordered.size < limit) {
+            for (form in ArabicAlifMaqsuraPronounPolicy.allForms()) {
+                if (ordered.size >= limit) break
+                add(form, functionGeneratedForm = true)
+            }
+        }
+
         // Attached pronouns are a late fallback: use any base matching the typed
         // fragment, then fill only empty slots with generated forms matching the prefix.
         fun addMatchingNounPronounForms(operatorPrefix: String, typedRoot: String) {
@@ -1358,6 +1394,9 @@ class SuggestionEngine private constructor(
         private val WORD_REGEX = Regex("[\\p{L}][\\p{L}\\p{M}'’]*")
         // Three-character buckets keep longer-prefix searches selective without copying buckets.
         private const val MAX_PREFIX_INDEX_LENGTH = 3
+
+        /** Arabic 50% rule switch, set from the keyboard setting (off by default for plain engine use). */
+        @Volatile internal var arabicPrefixRuleEnabled: Boolean = false
 
         internal fun forLanguage(
             language: Lang,
@@ -2309,19 +2348,29 @@ internal fun normalizeKoreanSuggestionText(text: String): String = buildString {
     }
 }
 
-internal fun normalizeArabicSuggestionPrefix(text: String): String = buildString {
-    text.lowercase(Locale.ROOT).forEach { char ->
+internal fun normalizeArabicSuggestionPrefix(text: String): String {
+    // Hot path while building the engine (called for every pool word, several times):
+    // no per-character set allocation or boxing.
+    val lowered = text.lowercase(Locale.ROOT)
+    val out = StringBuilder(lowered.length)
+    for (char in lowered) {
         when {
             char == 'ـ' -> Unit
-            Character.getType(char.code) in setOf(
-                Character.NON_SPACING_MARK.toInt(), Character.COMBINING_SPACING_MARK.toInt(),
-                Character.ENCLOSING_MARK.toInt(),
-            ) -> Unit
-            char in "أإآٱ" -> append('ا')
-            char == 'ى' -> append('ي')
-            else -> append(char)
+            isArabicCombiningMark(char) -> Unit
+            char == 'أ' || char == 'إ' || char == 'آ' || char == 'ٱ' -> out.append('ا')
+            char == 'ى' -> out.append('ي')
+            else -> out.append(char)
         }
     }
+    return out.toString()
+}
+
+private fun isArabicCombiningMark(char: Char): Boolean {
+    if (char.code < 0x0300) return false
+    val type = Character.getType(char.code)
+    return type == Character.NON_SPACING_MARK.toInt() ||
+        type == Character.COMBINING_SPACING_MARK.toInt() ||
+        type == Character.ENCLOSING_MARK.toInt()
 }
 
 /** True only when every letter in a candidate belongs to the selected language's script. */
