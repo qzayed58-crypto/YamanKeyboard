@@ -34,21 +34,24 @@ internal class RepeatedSuggestionSender(
     var isRunning = false
         private set
 
-    private val sendNext: Runnable = Runnable {
-        if (!isRunning) return@Runnable
-        val ic = host.inputConnection() ?: return@Runnable finish(failed = true)
-        if (!host.commitCopy(done, text)) return@Runnable finish(failed = true)
+    private val sendNext = Runnable { sendNextCopy() }
+    private val awaitSent = Runnable { checkSent() }
+
+    private fun sendNextCopy() {
+        if (!isRunning) return
+        val ic = host.inputConnection() ?: return finish(failed = true)
+        if (!host.commitCopy(done, text)) return finish(failed = true)
         lengthAfterCommit = fieldLength(ic)
         // Nothing reached the field (blocked word, sensitive field, selection): do not press Enter.
-        if (lengthAfterCommit == 0) return@Runnable finish(failed = true)
+        if (lengthAfterCommit == 0) return finish(failed = true)
         host.pressEnter()
         waitedMs = 0
         handler.postDelayed(awaitSent, GAP_MS)
     }
 
-    private val awaitSent: Runnable = Runnable {
-        if (!isRunning) return@Runnable
-        val ic = host.inputConnection() ?: return@Runnable finish(failed = true)
+    private fun checkSent() {
+        if (!isRunning) return
+        val ic = host.inputConnection() ?: return finish(failed = true)
         if (SuggestionRepeatPolicy.isMessageSent(lengthAfterCommit, fieldLength(ic))) {
             done++
             if (done >= total) finish(failed = false) else handler.post(sendNext)
