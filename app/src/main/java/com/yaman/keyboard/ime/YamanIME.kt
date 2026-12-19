@@ -1295,7 +1295,16 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 if (boundary) learnCompletedWord()
                 if (t.length == 1 && t in listOf(",", ".", "!", "?", ":", ";", "،", "؛", "؟") &&
                     ic.getTextBeforeCursor(1, 0)?.toString() == " ") ic.deleteSurroundingText(1, 0)
-                ic.commitText(t, 1)
+                var committed = t
+                if (lang == Lang.AR && !symbols && prefs.alefSwap && (t == "ء" || t == "ا")) {
+                    val swapped = ArabicAlefSwapPolicy.replacement(t, ic.getTextBeforeCursor(1, 0)?.toString())
+                    if (swapped != null) {
+                        ic.deleteSurroundingText(1, 0)
+                        committed = swapped
+                    }
+                }
+                if (!symbols && lang != Lang.JA && lang != Lang.ZH && lang != Lang.KO) rememberPunctuationMark(t)
+                ic.commitText(committed, 1)
                 if (CommaSpacingPolicy.shouldInsertTrailingSpace(t, ic.getTextAfterCursor(1, 0), lang)) {
                     ic.commitText(" ", 1)
                 }
@@ -3103,7 +3112,32 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private fun currentKeyboardLayout(): KeyboardLayout = when {
         symbols -> KeyboardLayouts.symbolsFor(lang, symbolPage, symbolShifted)
         lang == Lang.JA -> KeyboardLayouts.japanesePage(japanesePage)
-        else -> lang.layout
+        else -> punctuationAdjustedLayout(lang)
+    }
+
+    private val lastPunctuationByLanguage = HashMap<String, String?>()
+    private val punctuationLayoutCache = HashMap<String, Pair<String?, KeyboardLayout>>()
+
+    private fun lastPunctuation(language: Lang): String? =
+        if (lastPunctuationByLanguage.containsKey(language.id)) lastPunctuationByLanguage[language.id]
+        else localPrefs.getString("punct_last_${language.id}", null).also { lastPunctuationByLanguage[language.id] = it }
+
+    private fun punctuationAdjustedLayout(language: Lang): KeyboardLayout {
+        val base = language.layout
+        val last = lastPunctuation(language)
+        val cached = punctuationLayoutCache[language.id]
+        if (cached != null && cached.first == last) return cached.second
+        val adjusted = PunctuationKeyPolicy.apply(base, last)
+        punctuationLayoutCache[language.id] = last to adjusted
+        return adjusted
+    }
+
+    /** Remembers the last mark typed from the punctuation key so the key shows it next time. */
+    private fun rememberPunctuationMark(text: String) {
+        if (text.isEmpty() || text == lastPunctuation(lang)) return
+        if (text !in PunctuationKeyPolicy.marks(lang.layout)) return
+        lastPunctuationByLanguage[lang.id] = text
+        localPrefs.edit().putString("punct_last_${lang.id}", text).apply()
     }
 
     private fun refresh() {

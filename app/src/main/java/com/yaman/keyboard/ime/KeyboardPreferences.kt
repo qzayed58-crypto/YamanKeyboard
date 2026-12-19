@@ -23,6 +23,7 @@ data class KeyboardPreferences(
     val communityNoticeShown: Boolean = false,
     val sevenSuggestions: Boolean = true,
     val arabicPrefixRule: Boolean = true,
+    val alefSwap: Boolean = true,
     val toolbarOrder: List<String> = DEFAULT_TOOLBAR,
     val spaceLongPressAction: KeyLongPressAction = KeyLongPressSettings.defaultAction(LongPressKeyTarget.SPACE),
     val enterLongPressAction: KeyLongPressAction = KeyLongPressSettings.defaultAction(LongPressKeyTarget.ENTER),
@@ -88,6 +89,7 @@ data class KeyboardPreferences(
                 communityNoticeShown = p.getBoolean("community_notice_shown", false),
                 sevenSuggestions = p.getBoolean("seven_suggestions", true),
                 arabicPrefixRule = p.getBoolean("arabic_prefix_rule", true),
+                alefSwap = p.getBoolean("alef_swap", true),
                 toolbarOrder = normalizeToolbarOrder(order),
                 spaceLongPressAction = KeyLongPressSettings.normalizeAction(
                     LongPressKeyTarget.SPACE, p.getString(LongPressKeyTarget.SPACE.actionPreferenceKey, null),
@@ -183,6 +185,7 @@ data class KeyboardPreferences(
                 "font_weight" -> e.putInt(key, value.toIntOrNull()?.coerceIn(300, 700) ?: 300)
                 "learn_words" -> e.putBoolean(key, value == "true")
                 "arabic_prefix_rule" -> e.putBoolean(key, value == "true")
+                "alef_swap" -> e.putBoolean(key, value == "true")
                 "community_sharing" -> e.putBoolean(key, false)
                 "community_notice_shown" -> e.putBoolean(key, value == "true")
                 "seven_suggestions" -> e.putBoolean(key, value == "true")
