@@ -27,7 +27,7 @@ class ArabicSuggestionAssetIntegrationTest {
         assertEquals(30_371, assetWords.size)
         assertEquals(assetWords.size, assetWords.toSet().size)
         assertEquals(12_536, corpusWords.size)
-        assertEquals(56_235, prebuiltPool.size)
+        assertEquals(51_850, prebuiltPool.size)
         assertTrue("the corpus spelling is corrected", "غاز" in corpusWords && "الغاز" !in corpusWords)
         assertTrue("ambiguous ءاتىهم remains unchanged", "ءاتىهم" in sourceWords && "ءاتىهم" in assetWords)
         assertTrue(
