@@ -4047,6 +4047,10 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         writeDirtyLearnedWords(commit = true)
     }
 
+    private fun persistChinesePinyinLearning() = synchronized(YamanSync.identityLock) {
+        localPrefs.edit().putString("learned_chinese_pinyin", chinesePinyinLearning.serialize()).apply()
+    }
+
     private fun writeLearnedData(language: Lang, editor: android.content.SharedPreferences.Editor) {
         val transitions = JSONObject()
         learnedNextWordsByLanguage.getValue(language).forEach { (context, followers) ->
