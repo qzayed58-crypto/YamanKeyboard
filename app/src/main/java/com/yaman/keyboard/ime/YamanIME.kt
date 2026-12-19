@@ -198,6 +198,38 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private var systemVoiceButtonHoldPanel: String? = null
     private var systemVoiceButtonHoldFinalizeTimeout: Runnable? = null
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val repeatedSuggestionSender = RepeatedSuggestionSender(mainHandler, object : RepeatedSuggestionSender.Host {
+        override fun inputConnection() = currentInputConnection
+
+        // Copy 0 replaces the word being typed like a normal suggestion tap; later copies are plain text,
+        // so the word is learned once instead of N times.
+        override fun commitCopy(index: Int, text: String): Boolean {
+            if (index == 0) {
+                acceptSuggestion(text)
+                return true
+            }
+            return currentInputConnection?.commitText(text, 1) == true
+        }
+
+        override fun pressEnter() = handleEnter()
+
+        override fun onFinished(done: Int, total: Int, failed: Boolean, stoppedByUser: Boolean) {
+            val ar = uiLanguage == "ar"
+            val message = when {
+                failed -> {
+                    if (ar) "توقف الإرسال عند $done من $total. تأكد أن زر الإدخال يرسل الرسالة في هذا التطبيق."
+                    else "Sending stopped at $done of $total. Check that Enter sends a message in this app."
+                }
+                stoppedByUser -> {
+                    if (ar) "أُوقف الإرسال عند $done من $total." else "Sending stopped at $done of $total."
+                }
+                else -> {
+                    if (ar) "تم إرسال $done رسالة." else "Sent $done messages."
+                }
+            }
+            Toast.makeText(this@YamanIME, message, Toast.LENGTH_SHORT).show()
+        }
+    })
     private val backgroundImagePreferenceListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (key == KeyboardPreferences.KEYBOARD_BACKGROUND_IMAGE_PATH && !imeDestroyed) {
             mainHandler.post { if (!imeDestroyed) refresh() }
@@ -731,6 +763,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
 
     override fun onStartInput(info: EditorInfo, restarting: Boolean) {
         super.onStartInput(info, restarting)
+        if (!restarting) repeatedSuggestionSender.cancel()
         focusedTextEditorActive = ImeKeyboardShowPolicy.isTextEntryInputType(info.inputType)
         if (!focusedTextEditorActive) {
             editorShowRetryGeneration++
@@ -743,6 +776,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     }
 
     override fun onFinishInput() {
+        repeatedSuggestionSender.cancel()
         focusedTextEditorActive = false
         editorShowRetryGeneration++
         editorShowGuard.onFinishInput()
@@ -974,6 +1008,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
+        repeatedSuggestionSender.cancel()
         inputViewRefreshGeneration++
         editorShowRetryGeneration++
         pendingFirstShowRefresh?.let(mainHandler::removeCallbacks)
@@ -1035,6 +1070,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     }
 
     override fun onDestroy() {
+        repeatedSuggestionSender.cancel()
         imeDestroyed = true
         inputViewRefreshGeneration++
         editorShowRetryGeneration++
@@ -1095,6 +1131,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     }
 
     override fun onKey(action: KeyAction) {
+        repeatedSuggestionSender.stopByUser()
         if (action != KeyAction.Backspace || currentDeletedTextUndoContext() == null) {
             clearDeletedTextUndoHistory()
         }
@@ -2739,6 +2776,28 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                             replaceTranslationSuggestion(repeated)
                         }
                         SuggestionRepeatDestination.HOST -> acceptSuggestion(repeated)
+                    }
+                }
+            }
+            "send_repeated_suggestion" -> runCatching { JSONObject(value) }.getOrNull()?.let { payload ->
+                val destination = SuggestionRepeatPolicy.insertionDestination(
+                    activePanel = activePanel,
+                    googleSearchActive = googleSearchUiActive,
+                    translationInputActive = root?.translationInputFocused == true,
+                    clipboardReturnPanel = clipboardReturnPanel,
+                )
+                // Separate messages only make sense for the host app's field, never for password fields.
+                if (destination == SuggestionRepeatDestination.HOST && !isSensitiveInput()) {
+                    suggestionSuppression.resetManualProgress()
+                    val count = SuggestionRepeatPolicy.normalizeCount(
+                        payload.optInt("count", SuggestionRepeatPolicy.DEFAULT_COUNT),
+                    )
+                    if (repeatedSuggestionSender.start(payload.optString("text"), count)) {
+                        Toast.makeText(
+                            this,
+                            if (uiLanguage == "ar") "جارٍ الإرسال… المس أي مفتاح للإيقاف." else "Sending… touch any key to stop.",
+                            Toast.LENGTH_SHORT,
+                        ).show()
                     }
                 }
             }
