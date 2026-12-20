@@ -1449,7 +1449,18 @@ class SuggestionEngine private constructor(
             }
         }
         if (prefixKey.isNotEmpty() && ordered.size < limit) {
-            val lexical = ArabicLexicalLookup.lookup(literalPrefix, arabicEnabledDialects, limit)
+            // شرط القبول يطبَّق داخل البحث نفسه فيتوقف عند اكتمال العدد المطلوب.
+            val acceptLexical: (String) -> Boolean = { candidate ->
+                val identity = suggestionIdentityKey(candidate, language)
+                identity.startsWith(prefixKey) && identity != prefixKey &&
+                    identity !in suppressed && identity !in typedContext &&
+                    isLearnableSuggestionWord(candidate, language) &&
+                    !ArabicWordExclusionPolicyProvider.current().containsBlockedWord(candidate) &&
+                    !SharedSuggestionPolicy.containsBlockedWord(candidate) &&
+                    (!arabicPrefixRuleEnabled || ArabicPrefixCoveragePolicy.covers(literalPrefix, candidate))
+            }
+            val acceptKey = 31 * (31 * suppressed.hashCode() + typedContext.hashCode()) + if (arabicPrefixRuleEnabled) 1 else 0
+            val lexical = ArabicLexicalLookup.lookup(literalPrefix, arabicEnabledDialects, limit, acceptKey, acceptLexical)
             val nouns = lexical.nouns
             val verbs = lexical.verbs
             val max = maxOf(nouns.size, verbs.size)

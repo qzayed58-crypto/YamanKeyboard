@@ -23,29 +23,30 @@ internal object ArabicLexicalLookup {
         Thread(runnable, "arabic-lexical").apply { isDaemon = true; priority = Thread.NORM_PRIORITY - 1 }
     }
 
-    private fun compute(prefix: String, dialects: Set<String>, limit: Int): Result {
+    private fun compute(prefix: String, dialects: Set<String>, limit: Int, accept: (String) -> Boolean): Result {
         val lexicon = ArabicFunctionLexicon.current
-        val nouns = lexicon?.suggest(prefix, 80).orEmpty()
+        val nouns = lexicon?.suggest(prefix, limit, accept).orEmpty()
         val variants = linkedSetOf(prefix)
         if (prefix.startsWith("ا")) {
             variants += "أ" + prefix.drop(1)
             variants += "إ" + prefix.drop(1)
         }
-        val verbs = variants.flatMap { VerbSuggestions.suggestVerbCandidates(it, limit, dialects) }
+        val verbs = variants.flatMap { VerbSuggestions.suggestVerbCandidates(it, limit, dialects, accept) }.take(limit)
         return Result(nouns, verbs)
     }
 
-    fun lookup(prefix: String, dialects: Set<String>, limit: Int): Result {
-        val key = "$prefix|$limit|${dialects.sorted().joinToString(",")}"
+    /** [acceptKey] يلخّص حالة شرط القبول (الممنوع، القاعدة…) كي لا تختلط النتائج المخزنة. */
+    fun lookup(prefix: String, dialects: Set<String>, limit: Int, acceptKey: Int, accept: (String) -> Boolean): Result {
+        val key = "$prefix|$limit|$acceptKey|${dialects.sorted().joinToString(",")}"
         synchronized(cache) { cache[key] }?.let { return it }
         if (!async) {
-            return compute(prefix, dialects, limit).also { synchronized(cache) { cache[key] = it } }
+            return compute(prefix, dialects, limit, accept).also { synchronized(cache) { cache[key] = it } }
         }
         if (pendingKey != key) {
             pendingKey = key
             executor.execute {
                 if (pendingKey != key) return@execute // طلب أقدم تجاوزته الكتابة
-                val result = runCatching { compute(prefix, dialects, limit) }
+                val result = runCatching { compute(prefix, dialects, limit, accept) }
                     .getOrElse { Result(emptyList(), emptyList()) }
                 synchronized(cache) { cache[key] = result }
                 last = prefix to result

@@ -43,7 +43,7 @@ internal class ArabicFunctionLexicon private constructor(private val rows: List<
      * اقتراحات مرتبة لما كتبه المستخدم. الأصل أولاً (بالسوابق و/ب/ل/ال)، ثم المشتقات
      * من الأقصر إلى الأطول.
      */
-    fun suggest(typed: String, max: Int = 40): List<String> {
+    fun suggest(typed: String, max: Int = 40, accept: (String) -> Boolean = { true }): List<String> {
         val key = suggestionIdentityKey(typed, Lang.AR)
         if (key.isEmpty()) return emptyList()
         val candidateRows = LinkedHashMap<Int, Row>()
@@ -57,21 +57,19 @@ internal class ArabicFunctionLexicon private constructor(private val rows: List<
             }
         }
         if (candidateRows.isEmpty()) return emptyList()
-        data class Hit(val form: String, val order: Int, val seq: Int)
-        val hits = ArrayList<Hit>()
+        // الصفوف بترتيب الإدخال، وتُوسَّع واحداً بعد واحد حتى يكتمل العدد المطلوب ثم يتوقف البحث.
+        val hits = ArrayList<String>()
         val seen = hashSetOf<String>()
-        for (row in candidateRows.values) {
+        for (row in candidateRows.values.sortedBy { it.order }) {
             for ((form, _) in expand(row)) {
                 // تطبيع بداية الصيغة فقط: يكفي للمقارنة ويوفر آلاف التحويلات في كل ضغطة.
                 val head = suggestionIdentityKey(form.take(key.length + 2), Lang.AR)
-                if (!head.startsWith(key) || !seen.add(form)) continue
-                hits += Hit(form, row.order, hits.size)
+                if (!head.startsWith(key) || !seen.add(form) || !accept(form)) continue
+                hits += form
+                if (hits.size >= max) return hits
             }
         }
         return hits
-            .sortedWith(compareBy<Hit>({ it.order }, { it.seq }))
-            .take(max)
-            .map(Hit::form)
     }
 
     /** كل صيغ الصف مع مرتبتها: 0 للأصل وما يلتصق به مباشرة، 1 لبقية المشتقات. */
