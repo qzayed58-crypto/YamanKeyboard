@@ -69,8 +69,11 @@ internal class ArabicFunctionLexicon private constructor(private val rows: List<
         // الصفوف بترتيب الإدخال، وتُوسَّع واحداً بعد واحد حتى يكتمل العدد المطلوب ثم يتوقف البحث.
         val hits = ArrayList<String>()
         val seen = hashSetOf<String>()
+        val articleTyped = isArticleTyped(key)
         for (row in candidateRows.values.sortedBy { it.order }) {
-            for ((form, _) in expand(row)) {
+            // ما بدأ بـ"ال" يُبحث في دالة ال وحدها، إلا الكلمات التي تبدأ بـ"ال" أصلاً كالماس.
+            val articleOnly = articleTyped && !row.identity.startsWith("ال")
+            for ((form, _) in expand(row, articleOnly)) {
                 // أطول من الحد حتى مع السوابق (و/ب/ل/ال): لا نلمسه.
                 if (maxCounted != Int.MAX_VALUE && form.length > maxCounted + 6) continue
                 // تطبيع بداية الصيغة فقط: يكفي للمقارنة ويوفر آلاف التحويلات في كل ضغطة.
@@ -84,7 +87,7 @@ internal class ArabicFunctionLexicon private constructor(private val rows: List<
     }
 
     /** كل صيغ الصف مع مرتبتها: 0 للأصل وما يلتصق به مباشرة، 1 لبقية المشتقات. */
-    internal fun expand(row: Row): List<Pair<String, Int>> {
+    internal fun expand(row: Row, articleOnly: Boolean = false): List<Pair<String, Int>> {
         val out = ArrayList<Pair<String, Int>>()
         val c = row.cells
         fun cell(index: Int): String? = c.getOrNull(index)?.takeIf { it != "-" && it.isNotEmpty() }
@@ -101,6 +104,7 @@ internal class ArabicFunctionLexicon private constructor(private val rows: List<
             out += lamForm to 0
             out += "و$lamForm" to 0
         }
+        if (articleOnly) return out
         cell(1)?.let { out += it to 0 }            // و + الكلمة
         cell(2)?.let { cell2 -> pronouns(cell2).forEach { out += it to 1 } } // و + ضمير
         fun withWaw(form: String, tier: Int) {
@@ -145,6 +149,14 @@ internal class ArabicFunctionLexicon private constructor(private val rows: List<
         private val LEADS = listOf("وبال", "ولل", "وال", "بال", "وب", "ول", "لل", "ال", "و", "ب", "ل", "")
 
         @Volatile internal var current: ArabicFunctionLexicon? = null
+
+        /** هل بدأ المكتوب بأداة التعريف (ال، وال، بال، وبال)؟ */
+        internal fun isArticleTyped(identityKey: String): Boolean {
+            var rest = identityKey
+            if (rest.startsWith("و")) rest = rest.drop(1)
+            if (rest.startsWith("ب")) rest = rest.drop(1)
+            return rest.startsWith("ال")
+        }
 
         internal fun parse(lines: Sequence<String>): ArabicFunctionLexicon {
             val rows = ArrayList<Row>()

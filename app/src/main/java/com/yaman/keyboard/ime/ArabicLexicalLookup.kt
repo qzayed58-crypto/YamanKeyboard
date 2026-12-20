@@ -26,6 +26,10 @@ internal object ArabicLexicalLookup {
     private fun compute(prefix: String, dialects: Set<String>, limit: Int, maxCounted: Int, accept: (String) -> Boolean): Result {
         val lexicon = ArabicFunctionLexicon.current
         val nouns = lexicon?.suggest(prefix, limit, maxCounted, accept).orEmpty()
+        // ما بدأ بأداة التعريف لا يكون فعلاً، فلا نبحث في الأفعال.
+        if (ArabicFunctionLexicon.isArticleTyped(suggestionIdentityKey(prefix, Lang.AR))) {
+            return Result(nouns, emptyList())
+        }
         val variants = linkedSetOf(prefix)
         if (prefix.startsWith("ا")) {
             variants += "أ" + prefix.drop(1)
