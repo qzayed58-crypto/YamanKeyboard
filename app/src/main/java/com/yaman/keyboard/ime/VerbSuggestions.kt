@@ -1582,15 +1582,16 @@ internal object VerbSuggestions {
         prefix: String,
         limit: Int = 5,
         dialects: Set<String> = allDialects,
-        accept: ((String) -> Boolean)? = null
+        accept: ((String) -> Boolean)? = null,
+        maxLength: Int = Int.MAX_VALUE
     ): List<String> {
         val typed = prefix.trim()
         if (typed.isEmpty() || limit <= 0) return emptyList()
         // مع شرط قبول مخصص لا نخزن النتيجة، فالمستدعي يخزن بمفتاحه.
-        if (accept != null) return computeVerbCandidates(typed, limit, dialects, accept)
+        if (accept != null) return computeVerbCandidates(typed, limit, dialects, accept, maxLength)
         val cacheKey = "$typed|$limit|${dialects.sorted().joinToString(",")}"
         synchronized(resultCache) { resultCache[cacheKey] }?.let { return it }
-        val computed = computeVerbCandidates(typed, limit, dialects, null)
+        val computed = computeVerbCandidates(typed, limit, dialects, null, maxLength)
         synchronized(resultCache) { resultCache[cacheKey] = computed }
         return computed
     }
@@ -1614,7 +1615,8 @@ internal object VerbSuggestions {
         typed: String,
         limit: Int,
         dialects: Set<String>,
-        accept: ((String) -> Boolean)?
+        accept: ((String) -> Boolean)?,
+        maxLength: Int
     ): List<String> {
 
         // فرز التكرار عند الجمع: الصيغة التي لها شكل سابق مطابق
@@ -1624,7 +1626,7 @@ internal object VerbSuggestions {
         val result = LinkedHashSet<String>()
 
         fun offer(word: String): Boolean {
-            if (word.startsWith(typed) && (accept == null || accept(word))) result.add(word)
+            if (word.length <= maxLength && word.startsWith(typed) && (accept == null || accept(word))) result.add(word)
             return result.size >= limit
         }
         fun offerPrefixForms(root: String) {
@@ -1695,6 +1697,8 @@ internal object VerbSuggestions {
             for (root in rootsOf(group)) {
                 // كل صيغة تبدأ إما بحرف سابقة معروف أو بأول حرف من الفعل.
                 if (!leadIsFormPrefix && root.isNotEmpty() && foldLeading(root.first()) != typedLead) continue
+                // كل صيغ الفعل أطول من أصله أو تساويه، فإن تجاوز الحد فلا نلمسه.
+                if (root.length > maxLength) continue
                 val words: List<String> = when (group) {
                     Group.ALIF_HAMZA -> {
                         val generated = ArrayList<String>()

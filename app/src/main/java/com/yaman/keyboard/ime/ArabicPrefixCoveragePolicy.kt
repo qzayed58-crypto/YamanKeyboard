@@ -43,4 +43,7 @@ internal object ArabicPrefixCoveragePolicy {
 
     /** Upper bound of identity length worth scanning for [typed] (ال may add 2, plus slack). */
     fun maxIdentityLength(typed: String): Int = (10 * countedLength(typed)) / 3 + 4
+
+    /** أطول كلمة (بالعدّ المعتمد) يجوز البحث عنها: 30% مما كُتب على الأقل. */
+    fun maxCountedLength(typed: String): Int = (10 * countedLength(typed)) / 3
 }

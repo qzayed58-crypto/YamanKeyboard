@@ -1460,7 +1460,8 @@ class SuggestionEngine private constructor(
                     (!arabicPrefixRuleEnabled || ArabicPrefixCoveragePolicy.covers(literalPrefix, candidate))
             }
             val acceptKey = 31 * (31 * suppressed.hashCode() + typedContext.hashCode()) + if (arabicPrefixRuleEnabled) 1 else 0
-            val lexical = ArabicLexicalLookup.lookup(literalPrefix, arabicEnabledDialects, limit, acceptKey, acceptLexical)
+            val maxCounted = if (arabicPrefixRuleEnabled) ArabicPrefixCoveragePolicy.maxCountedLength(literalPrefix) else Int.MAX_VALUE
+            val lexical = ArabicLexicalLookup.lookup(literalPrefix, arabicEnabledDialects, limit, maxCounted, acceptKey, acceptLexical)
             val nouns = lexical.nouns
             val verbs = lexical.verbs
             val max = maxOf(nouns.size, verbs.size)

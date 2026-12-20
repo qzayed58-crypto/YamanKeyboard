@@ -22,7 +22,7 @@ internal class ArabicFunctionLexicon private constructor(private val rows: List<
     /** الكلمات الأساسية (مفردة، بلا تكرار) لتغذية مجموعة الكلمات العامة. */
     val baseWords: List<String> = rows.map(Row::word).distinct()
 
-    private fun rowsWithPrefix(prefix: String, max: Int): List<Row> {
+    private fun rowsWithPrefix(prefix: String, max: Int, eligible: (Row) -> Boolean): List<Row> {
         if (prefix.isEmpty()) return emptyList()
         var lo = 0
         var hi = sorted.size
@@ -33,7 +33,7 @@ internal class ArabicFunctionLexicon private constructor(private val rows: List<
         val out = ArrayList<Row>()
         var i = lo
         while (i < sorted.size && sorted[i].identity.startsWith(prefix) && out.size < max) {
-            out += sorted[i]
+            if (eligible(sorted[i])) out += sorted[i]
             i++
         }
         return out
@@ -43,17 +43,26 @@ internal class ArabicFunctionLexicon private constructor(private val rows: List<
      * اقتراحات مرتبة لما كتبه المستخدم. الأصل أولاً (بالسوابق و/ب/ل/ال)، ثم المشتقات
      * من الأقصر إلى الأطول.
      */
-    fun suggest(typed: String, max: Int = 40, accept: (String) -> Boolean = { true }): List<String> {
+    fun suggest(
+        typed: String,
+        max: Int = 40,
+        maxCounted: Int = Int.MAX_VALUE,
+        accept: (String) -> Boolean = { true },
+    ): List<String> {
         val key = suggestionIdentityKey(typed, Lang.AR)
         if (key.isEmpty()) return emptyList()
         val candidateRows = LinkedHashMap<Int, Row>()
+        // قاعدة النسبة: الكلمة الأطول مما يسمح به المكتوب لا تُبحث ولا تُلمس صفوفها.
+        val eligible: (Row) -> Boolean = { row ->
+            maxCounted == Int.MAX_VALUE || ArabicPrefixCoveragePolicy.countedLength(row.word) <= maxCounted
+        }
         for (lead in LEADS) {
             if (!key.startsWith(lead)) continue
             val rem = key.drop(lead.length)
             if (rem.isEmpty()) continue
-            for (row in rowsWithPrefix(rem, ROWS_PER_LEAD)) candidateRows.putIfAbsent(row.order, row)
+            for (row in rowsWithPrefix(rem, ROWS_PER_LEAD, eligible)) candidateRows.putIfAbsent(row.order, row)
             for (len in 1..minOf(rem.length, MAX_WORD_LENGTH)) {
-                byIdentity[rem.take(len)]?.forEach { candidateRows.putIfAbsent(it.order, it) }
+                byIdentity[rem.take(len)]?.forEach { if (eligible(it)) candidateRows.putIfAbsent(it.order, it) }
             }
         }
         if (candidateRows.isEmpty()) return emptyList()
@@ -62,6 +71,8 @@ internal class ArabicFunctionLexicon private constructor(private val rows: List<
         val seen = hashSetOf<String>()
         for (row in candidateRows.values.sortedBy { it.order }) {
             for ((form, _) in expand(row)) {
+                // أطول من الحد حتى مع السوابق (و/ب/ل/ال): لا نلمسه.
+                if (maxCounted != Int.MAX_VALUE && form.length > maxCounted + 6) continue
                 // تطبيع بداية الصيغة فقط: يكفي للمقارنة ويوفر آلاف التحويلات في كل ضغطة.
                 val head = suggestionIdentityKey(form.take(key.length + 2), Lang.AR)
                 if (!head.startsWith(key) || !seen.add(form) || !accept(form)) continue
