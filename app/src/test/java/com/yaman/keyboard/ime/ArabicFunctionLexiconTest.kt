@@ -55,4 +55,14 @@ class ArabicFunctionLexiconTest {
         assertTrue(on.isNotEmpty())
         assertFalse(off.any { it.startsWith("شاي") })
     }
+
+    @Test fun negationFormsFollowTheirCountry() {
+        val egypt = VerbSuggestions.suggestVerbCandidates("مكتبت", 5, setOf("egypt"))
+        assertTrue(egypt.contains("مكتبتش"))
+        assertTrue(VerbSuggestions.suggestVerbCandidates("مكتبت", 5, setOf("yemen")).isEmpty())
+        val yemen = VerbSuggestions.suggestVerbCandidates("ماكتبت", 5, setOf("yemen"))
+        assertTrue(yemen.contains("ماكتبتش"))
+        assertTrue(yemen.contains("ماكتبت"))
+        assertTrue(VerbSuggestions.suggestVerbCandidates("ماكتبت", 5, setOf("egypt")).isEmpty())
+    }
 }

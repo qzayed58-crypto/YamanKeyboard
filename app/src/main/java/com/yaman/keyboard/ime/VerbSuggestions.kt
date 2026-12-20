@@ -1310,12 +1310,24 @@ internal object VerbSuggestions {
     private fun negationForm(base: String): String =
         "ما" + (if (base.endsWith("وا")) base.dropLast(1) else base) + "ش"
 
-    /** نفي ما...ش متصلاً: يمنياً مايكتبش، ومصرياً مبيكتبش، وماضياً ماكتبش عند الاثنين. */
+    /** قسم اليمنية: نفي ما...ش بالألف، ماضياً ماقلتش وماكتبوش، ومضارعاً مايكتبش. */
     @JvmStatic
     fun suggestMaShinNegationForms(verb: String): List<String> {
         val group = findGroup(verb) ?: return emptyList()
         val result = LinkedHashSet<String>()
-        // الماضي بفاعليه، عبر دالة مجموعة الفعل نفسها.
+        for (form in pastFormsOf(group, verb)) result.add(negationForm(form))
+        // المضارع يمنياً: مايكتبش.
+        val stem = presentStem(group, verb)
+        if (stem != null) {
+            for ((_, form) in presentSubjectForms(stem)) {
+                result.add(negationForm(form))
+            }
+        }
+        return result.toList()
+    }
+
+    /** الماضي بفاعليه، عبر دالة مجموعة الفعل نفسها. */
+    private fun pastFormsOf(group: Group, verb: String): LinkedHashSet<String> {
         val pastForms = LinkedHashSet<String>()
         pastForms.add(verb)
         if (group == Group.FINAL_WEAK) {
@@ -1340,17 +1352,39 @@ internal object VerbSuggestions {
                 )
             }
         }
-        for (form in pastForms) result.add(negationForm(form))
-        // المضارع يمنياً ومصرياً.
+        return pastForms
+    }
+
+    private fun egyptianNegation(form: String): String =
+        "م" + (if (form.endsWith("وا")) form.dropLast(1) else form) + "ش"
+
+    /** قسم مصر والسودان: نفي م...ش بلا ألف، ماضياً مقلتش ومكتبوش، ومضارعاً مبيكتبش. */
+    @JvmStatic
+    fun suggestEgyptianMaShinNegationForms(verb: String): List<String> {
+        val group = findGroup(verb) ?: return emptyList()
+        val result = LinkedHashSet<String>()
+        for (form in pastFormsOf(group, verb)) result.add(egyptianNegation(form))
         val stem = presentStem(group, verb)
         if (stem != null) {
-            for ((_, form) in presentSubjectForms(stem)) {
-                result.add(negationForm(form))
-            }
             for ((_, form) in baPresentSubjectForms(stem)) {
-                result.add("م" + (if (form.endsWith("وا")) {
-                    form.dropLast(1)
-                } else form) + "ش")
+                result.add(egyptianNegation(form))
+            }
+        }
+        return result.toList()
+    }
+
+    /** قسم مصر والسودان: م...ش مع ضمير مفعول به، للمعينة فقط، مثل مقتلنيش ومبيقتلنيش. */
+    @JvmStatic
+    fun suggestEgyptianMaShinNegationObjectForms(verb: String): List<String> {
+        val group = findGroup(verb) ?: return emptyList()
+        if (!objectEligible(group, verb)) return emptyList()
+        val result = LinkedHashSet<String>()
+        for (form in suggestObjectForms(verb)) result.add(egyptianNegation(form))
+        val stem = presentStem(group, verb) ?: return result.toList()
+        for ((subject, base) in baPresentSubjectForms(stem)) {
+            for (objectPronoun in objectPronouns) {
+                attachObjectPronoun(base, subject, objectPronoun)
+                    ?.let { result.add(egyptianNegation(it)) }
             }
         }
         return result.toList()
@@ -1370,18 +1404,6 @@ internal object VerbSuggestions {
             for (objectPronoun in objectPronouns) {
                 attachObjectPronoun(base, subject, objectPronoun)
                     ?.let { result.add(negationForm(it)) }
-            }
-        }
-        for ((subject, base) in baPresentSubjectForms(stem)) {
-            for (objectPronoun in objectPronouns) {
-                attachObjectPronoun(base, subject, objectPronoun)
-                    ?.let {
-                        result.add(
-                            "م" + (if (it.endsWith("وا")) {
-                                it.dropLast(1)
-                            } else it) + "ش"
-                        )
-                    }
             }
         }
         return result.toList()
@@ -1588,18 +1610,26 @@ internal object VerbSuggestions {
                     if (offer(word)) return
                 }
             }
-            if (typed.startsWith('م') && ("egypt" in dialects || "yemen" in dialects)) {
-                for (word in suggestMaShinNegationForms(root)) {
-                    if (offer(word)) return
-                }
-                for (word in suggestMaShinNegationObjectForms(root)) {
-                    if (offer(word)) return
-                }
+            if (typed.startsWith('م')) {
                 if ("yemen" in dialects) {
+                    for (word in suggestMaShinNegationForms(root)) {
+                        if (offer(word)) return
+                    }
+                    for (word in suggestMaShinNegationObjectForms(root)) {
+                        if (offer(word)) return
+                    }
                     for (word in suggestYemeniMaNegationForms(root)) {
                         if (offer(word)) return
                     }
                     for (word in suggestYemeniMaNegationObjectForms(root)) {
+                        if (offer(word)) return
+                    }
+                }
+                if ("egypt" in dialects) {
+                    for (word in suggestEgyptianMaShinNegationForms(root)) {
+                        if (offer(word)) return
+                    }
+                    for (word in suggestEgyptianMaShinNegationObjectForms(root)) {
                         if (offer(word)) return
                     }
                 }
