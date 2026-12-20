@@ -40,7 +40,8 @@ internal class ArabicFunctionLexicon private constructor(private val rows: List<
     }
 
     /**
-     * اقتراحات لما كتبه المستخدم بترتيب الإدخال في الجدول: صف بعد صف، وداخل الصف الأصل أولاً.
+     * اقتراحات مرتبة لما كتبه المستخدم. الأصل أولاً (بالسوابق و/ب/ل/ال)، ثم المشتقات
+     * من الأقصر إلى الأطول.
      */
     fun suggest(typed: String, max: Int = 40): List<String> {
         val key = suggestionIdentityKey(typed, Lang.AR)
@@ -61,8 +62,9 @@ internal class ArabicFunctionLexicon private constructor(private val rows: List<
         val seen = hashSetOf<String>()
         for (row in candidateRows.values) {
             for ((form, _) in expand(row)) {
-                val identity = suggestionIdentityKey(form, Lang.AR)
-                if (!identity.startsWith(key) || !seen.add(identity)) continue
+                // تطبيع بداية الصيغة فقط: يكفي للمقارنة ويوفر آلاف التحويلات في كل ضغطة.
+                val head = suggestionIdentityKey(form.take(key.length + 2), Lang.AR)
+                if (!head.startsWith(key) || !seen.add(form)) continue
                 hits += Hit(form, row.order, hits.size)
             }
         }
@@ -126,7 +128,7 @@ internal class ArabicFunctionLexicon private constructor(private val rows: List<
     }
 
     companion object {
-        private const val ROWS_PER_LEAD = 60
+        private const val ROWS_PER_LEAD = 30
         private const val MAX_WORD_LENGTH = 12
         private val PRONOUNS = listOf("ه", "ها", "هم", "هما", "هن", "ك", "كم", "كن", "كما", "نا", "ي")
 

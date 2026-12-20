@@ -670,18 +670,32 @@ internal object VerbSuggestions {
         return listOf(form)
     }
 
-    private fun rootsOf(group: Group): List<String> = when (group) {
-        Group.SOUND -> transformSound(null, null)
-        Group.HOLLOW -> transformHollow(null, null)
-        Group.FINAL_WEAK -> transformFinalWeak(null, null)
-        Group.DOUBLED -> transformDoubled(null, null)
-        Group.DIALECT_SPECIAL -> transformDialectSpecial(null, null)
-        Group.IRREGULAR -> transformIrregular(null, null)
-        Group.ALIF_HAMZA -> transformAlifHamza(null, null)
+    // الأصول تُحسب مرة واحدة فقط؛ كانت تُعاد بناؤها عند كل استدعاء فتبطئ الكتابة.
+    private val rootsCache: Map<Group, List<String>> by lazy {
+        Group.values().associateWith { group ->
+            when (group) {
+                Group.SOUND -> transformSound(null, null)
+                Group.HOLLOW -> transformHollow(null, null)
+                Group.FINAL_WEAK -> transformFinalWeak(null, null)
+                Group.DOUBLED -> transformDoubled(null, null)
+                Group.DIALECT_SPECIAL -> transformDialectSpecial(null, null)
+                Group.IRREGULAR -> transformIrregular(null, null)
+                Group.ALIF_HAMZA -> transformAlifHamza(null, null)
+            }
+        }
     }
 
-    private fun findGroup(verb: String): Group? =
-        Group.values().firstOrNull { verb in rootsOf(it) }
+    private val groupByRoot: Map<String, Group> by lazy {
+        val map = HashMap<String, Group>()
+        for (group in Group.values()) {
+            for (root in rootsCache.getValue(group)) map.putIfAbsent(root, group)
+        }
+        map
+    }
+
+    private fun rootsOf(group: Group): List<String> = rootsCache.getValue(group)
+
+    private fun findGroup(verb: String): Group? = groupByRoot[verb]
 
     private fun transformIn(group: Group, verb: String, slot: String?): List<String> =
         when (group) {
@@ -1571,6 +1585,33 @@ internal object VerbSuggestions {
     ): List<String> {
         val typed = prefix.trim()
         if (typed.isEmpty() || limit <= 0) return emptyList()
+        val cacheKey = "$typed|$limit|${dialects.sorted().joinToString(",")}"
+        synchronized(resultCache) { resultCache[cacheKey] }?.let { return it }
+        val computed = computeVerbCandidates(typed, limit, dialects)
+        synchronized(resultCache) { resultCache[cacheKey] = computed }
+        return computed
+    }
+
+    // ذاكرة صغيرة لآخر الطلبات: الحذف والعودة لا يعيدان الحساب.
+    private val resultCache = object : LinkedHashMap<String, List<String>>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<String>>?): Boolean =
+            size > 96
+    }
+
+    // حروف تبدأ بها صيغ الفعل غير حرفه الأول: سوابق المضارع واللهجات والأمر.
+    private const val FORM_LEADING_LETTERS = "يتأنوفبمعشهحكغدسالإلق"
+
+    private fun foldLeading(c: Char): Char = when (c) {
+        'أ', 'إ', 'آ' -> 'ا'
+        'ى' -> 'ي'
+        else -> c
+    }
+
+    private fun computeVerbCandidates(
+        typed: String,
+        limit: Int,
+        dialects: Set<String>
+    ): List<String> {
 
         // فرز التكرار عند الجمع: الصيغة التي لها شكل سابق مطابق
         // تستثنى ولا تكرر، فتبقى وحدها مرة واحدة، مثل سامح ماضياً
@@ -1644,8 +1685,12 @@ internal object VerbSuggestions {
                 }
             }
         }
+        val typedLead = foldLeading(typed.first())
+        val leadIsFormPrefix = FORM_LEADING_LETTERS.any { foldLeading(it) == typedLead }
         for (group in Group.values()) {
             for (root in rootsOf(group)) {
+                // كل صيغة تبدأ إما بحرف سابقة معروف أو بأول حرف من الفعل.
+                if (!leadIsFormPrefix && root.isNotEmpty() && foldLeading(root.first()) != typedLead) continue
                 val words: List<String> = when (group) {
                     Group.ALIF_HAMZA -> {
                         val generated = ArrayList<String>()
