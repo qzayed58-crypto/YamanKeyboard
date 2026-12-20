@@ -472,6 +472,19 @@ class SuggestionEngine private constructor(
                 personalWords = if (enabled) personalChinesePinyinWords else emptyList(),
             ).orEmpty()
         }
+        if (language == Lang.AR && ArabicFunctionLexicon.current != null) {
+            return suggestArabicFunctional(
+                prefix = prefix,
+                beforeWord = beforeWord,
+                learned = learned,
+                enabled = enabled,
+                learnedNextWords = learnedNextWords,
+                learnedRecentNextWords = learnedRecentNextWords,
+                learnedRecentWords = learnedRecentWords,
+                limit = limit,
+                suppressedCandidates = suppressedCandidates,
+            )
+        }
         val prefixKey = normalizeSuggestionText(prefix, language)
         val contextWords = suggestionContextWords(beforeWord, language)
         val previousContextKey = contextWords.lastOrNull()?.let { contextKey(listOf(it), language) }
@@ -1378,6 +1391,82 @@ class SuggestionEngine private constructor(
         return ordered.values.take(limit).map { format(SharedSuggestionPolicy.maskText(it), prefix, sentenceStart, language) }
     }
 
+    /**
+     * الاقتراحات العربية بالدوال: السياق الشخصي أولاً، ثم ما تعلّمه المستخدم، ثم معجم الدوال
+     * (أسماء وصفات بسوابقها وضمائرها وجموعها) بالتناوب مع محرك الأفعال ولهجاته المفعّلة.
+     */
+    private fun suggestArabicFunctional(
+        prefix: String,
+        beforeWord: String,
+        learned: Map<String, Int>,
+        enabled: Boolean,
+        learnedNextWords: Map<String, Map<String, Int>>,
+        learnedRecentNextWords: Map<String, List<String>>,
+        learnedRecentWords: List<String>,
+        limit: Int,
+        suppressedCandidates: Set<String>,
+    ): List<String> {
+        val language = Lang.AR
+        val lexicon = ArabicFunctionLexicon.current ?: return emptyList()
+        val prefixKey = normalizeSuggestionText(prefix, language)
+        val literalPrefix = prefix.trim()
+        val contextWords = suggestionContextWords(beforeWord, language)
+        val previousContextKey = contextWords.lastOrNull()?.let { contextKey(listOf(it), language) }
+        val suppressed = suppressedCandidates.mapTo(hashSetOf()) { suggestionIdentityKey(it, language) }
+        val typedContext = contextWords.mapTo(hashSetOf()) { suggestionIdentityKey(it, language) }
+        val ordered = linkedMapOf<String, String>()
+
+        fun add(candidateText: String, personal: Boolean, directContinuation: Boolean = false): Boolean {
+            if (ordered.size >= limit) return false
+            val candidate = candidateText.trim()
+            if (!isLearnableSuggestionWord(candidate, language)) return false
+            if (ArabicWordExclusionPolicyProvider.current().containsBlockedWord(candidate)) return false
+            val identity = suggestionIdentityKey(candidate, language)
+            if (identity in suppressed || identity in ordered) return false
+            if (prefixKey.isNotEmpty() && (!identity.startsWith(prefixKey) || identity == prefixKey)) return false
+            if (directContinuation && identity == previousContextKey) return false
+            if (!directContinuation && identity in typedContext) return false
+            if (!personal && SharedSuggestionPolicy.containsBlockedWord(candidate)) return false
+            if (arabicPrefixRuleEnabled && !personal && prefixKey.isNotEmpty() &&
+                !ArabicPrefixCoveragePolicy.covers(literalPrefix, candidate)
+            ) return false
+            ordered[identity] = candidate
+            return true
+        }
+
+        if (enabled && previousContextKey != null) {
+            learnedRecentNextWords[previousContextKey].orEmpty()
+                .forEach { add(it, personal = true, directContinuation = true) }
+            learnedNextWords[previousContextKey].orEmpty().entries
+                .sortedByDescending { it.value }
+                .forEach { add(it.key, personal = true, directContinuation = true) }
+        }
+        if (enabled) {
+            val recent = (learnedRecentWords + learnedRecentNextWords[LocalSuggestionLearningData.GLOBAL_RECENT_WORDS_CONTEXT].orEmpty())
+            recent.forEach { add(it, personal = true) }
+            if (prefixKey.isNotEmpty()) {
+                learned.keys.toList().asReversed().take(MAX_SUGGESTION_CANDIDATE_WINDOW).forEach { add(it, personal = true) }
+            }
+        }
+        if (prefixKey.isNotEmpty() && ordered.size < limit) {
+            val nouns = lexicon.suggest(prefix, 80)
+            val variants = linkedSetOf(literalPrefix)
+            if (literalPrefix.startsWith("ا")) {
+                variants += "أ" + literalPrefix.drop(1)
+                variants += "إ" + literalPrefix.drop(1)
+            }
+            val verbs = variants.flatMap { VerbSuggestions.suggestVerbCandidates(it, limit * 2, arabicEnabledDialects) }
+            val max = maxOf(nouns.size, verbs.size)
+            for (i in 0 until max) {
+                if (ordered.size >= limit) break
+                nouns.getOrNull(i)?.let { add(it, personal = false) }
+                verbs.getOrNull(i)?.let { add(it, personal = false) }
+            }
+        }
+        val sentenceStart = contextWords.isEmpty()
+        return ordered.values.take(limit).map { format(SharedSuggestionPolicy.maskText(it), prefix, sentenceStart, language) }
+    }
+
     private fun format(word: String, prefix: String, sentenceStart: Boolean, language: Lang): String {
         val locale = language.locale
         if (language == Lang.EN && (word == "i" || word.startsWith("i'"))) {
@@ -1397,6 +1486,9 @@ class SuggestionEngine private constructor(
 
         /** Arabic 50% rule switch, set from the keyboard setting (off by default for plain engine use). */
         @Volatile internal var arabicPrefixRuleEnabled: Boolean = false
+
+        /** اللهجات المفعّلة لاقتراحات الأفعال، تُضبط من إعدادات اللهجات. */
+        @Volatile internal var arabicEnabledDialects: Set<String> = VerbSuggestions.allDialects
 
         internal fun forLanguage(
             language: Lang,
@@ -1444,6 +1536,7 @@ class SuggestionEngine private constructor(
             var taaMarbutaPluralBases: Set<String> = emptySet()
             when (primaryLanguage) {
                 Lang.AR -> {
+                    ArabicFunctionLexicon.install(context)
                     arabicWords = readArabicPoolWords(context) ?: readWords(
                         context, "suggestion_words_ar.txt", arabicFallback,
                     ).filter { isSuggestionLanguageText(it, Lang.AR) }
@@ -1506,6 +1599,7 @@ class SuggestionEngine private constructor(
             val englishFallback = listOf("the", "to", "and", "of", "a", "in", "i", "is", "for", "that", "you", "it")
             return when (language) {
                 Lang.AR -> {
+                    ArabicFunctionLexicon.install(context)
                     val dialect = ArabicDialectSuggestions.load(context)
                     val pool = readArabicPoolWords(context)
                     SuggestionEngine(
@@ -1601,6 +1695,7 @@ class SuggestionEngine private constructor(
             for (language in loadOrder) {
                 when (language) {
                     Lang.AR -> {
+                        ArabicFunctionLexicon.install(context)
                         prebuiltPool = warmupArabic ?: readArabicPoolWords(context)
                         arabicWords = prebuiltPool ?: readWords(context, "suggestion_words_ar.txt", arabicFallback)
                             .filter { isSuggestionLanguageText(it, Lang.AR) }

@@ -23,6 +23,8 @@ data class KeyboardPreferences(
     val communityNoticeShown: Boolean = false,
     val sevenSuggestions: Boolean = true,
     val arabicPrefixRule: Boolean = true,
+    /** اللهجات المفعّلة لاقتراحات الأفعال (المعرّفات في VerbSuggestions.allDialects). */
+    val arabicDialects: Set<String> = VerbSuggestions.allDialects,
     val alefSwap: Boolean = true,
     val toolbarOrder: List<String> = DEFAULT_TOOLBAR,
     val spaceLongPressAction: KeyLongPressAction = KeyLongPressSettings.defaultAction(LongPressKeyTarget.SPACE),
@@ -89,6 +91,7 @@ data class KeyboardPreferences(
                 communityNoticeShown = p.getBoolean("community_notice_shown", false),
                 sevenSuggestions = p.getBoolean("seven_suggestions", true),
                 arabicPrefixRule = p.getBoolean("arabic_prefix_rule", true),
+                arabicDialects = VerbSuggestions.allDialects.filterTo(linkedSetOf()) { p.getBoolean("dialect_$it", true) },
                 alefSwap = p.getBoolean("alef_swap", true),
                 toolbarOrder = normalizeToolbarOrder(order),
                 spaceLongPressAction = KeyLongPressSettings.normalizeAction(
@@ -185,6 +188,8 @@ data class KeyboardPreferences(
                 "font_weight" -> e.putInt(key, value.toIntOrNull()?.coerceIn(300, 700) ?: 300)
                 "learn_words" -> e.putBoolean(key, value == "true")
                 "arabic_prefix_rule" -> e.putBoolean(key, value == "true")
+                "dialect_yemen", "dialect_maghreb", "dialect_egypt", "dialect_gulf",
+                "dialect_iraq", "dialect_levant", "dialect_fusha" -> e.putBoolean(key, value == "true")
                 "alef_swap" -> e.putBoolean(key, value == "true")
                 "community_sharing" -> e.putBoolean(key, false)
                 "community_notice_shown" -> e.putBoolean(key, value == "true")

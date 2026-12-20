@@ -156,3 +156,7 @@ Validation: local `testDebugUnitTest` and `assembleDebug` completed successfully
 
 ## Custom keyboard background source
 The keyboard appearance panel supports a private, on-device photo background or a solid color from a 50-color palette. By default the chosen source is drawn only behind the keyboard grid, from the number row to the bottom; suggestions and the toolbar keep their existing colors. The optional **Background for everything** setting applies the source to suggestion, toolbar, key, and bottom-button backgrounds while preserving text and icon colors. Choosing a ready-made theme clears the custom keyboard colors and background so the selected theme is shown as designed. The existing panel height and frame remain unchanged; settings stay inside the scrollable panel.
+
+## Arabic suggestions rebuilt on functions
+
+All old Arabic vocabulary (dictionary, corpus, dialect phrases, novel words, next-word maps and the old noun class files) was removed. Arabic suggestions now come from `arabic_function_words.tsv` (1,700 base words, forms generated on request: و/ب/ل/ال, pronouns, plurals, feminine ة, maqsura, tanween) together with the verb engine (`VerbSuggestions`). Settings has a new "Dialects (countries)" section with one switch each: Yemeni (شا، با، ع، ما…ش), Moroccan & Algerian (ك، غ), Iraqi (دا), Palestinian (ش ending), Gulf (ح), Egyptian & Sudanese (ه), and Standard Arabic (س). The general ب present form is always on. Real-device check still required after CI.
