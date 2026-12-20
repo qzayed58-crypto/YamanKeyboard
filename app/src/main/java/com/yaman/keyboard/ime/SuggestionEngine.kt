@@ -552,23 +552,6 @@ class SuggestionEngine private constructor(
             Lang.ES -> spanishWordsByPrefix
         }
 
-        // 50% rule support (Arabic only): words the user has used are exempt.
-        val literalPrefixForCoverage = prefix.trim()
-        val usedIdentities: Set<String> by lazy {
-            val used = hashSetOf<String>()
-            if (language == Lang.AR) {
-                learned.keys.forEach { used += suggestionIdentityKey(it, language) }
-                learnedRecentWords.forEach { used += suggestionIdentityKey(it, language) }
-                previousContextKey?.let { key ->
-                    learnedNextWords[key]?.keys?.forEach { used += suggestionIdentityKey(it, language) }
-                }
-                learnedRecentNextWords.values.forEach { list ->
-                    list.forEach { used += suggestionIdentityKey(it, language) }
-                }
-            }
-            used
-        }
-
         val candidateWindow = SuggestionCandidateScanWindow()
         fun rankedCandidateWindow(prefix: String, candidates: Sequence<String>, neededSuggestions: Int): Iterable<String> =
             rankByPrefixCompletionRatio(
@@ -577,15 +560,7 @@ class SuggestionEngine private constructor(
                 language,
             )
         fun candidateWordsForPrefix(prefix: String): Iterable<String> {
-            var candidates = wordsForPrefix(dictionaryWords, dictionaryIndex, prefix, language).asSequence()
-            // 50% rule: scan only the length groups the typed letters can cover (the
-            // bucket is sorted by length), never the whole list.
-            if (language == Lang.AR && arabicPrefixRuleEnabled && prefix.isNotEmpty() && prefix == prefixKey) {
-                val maxLength = ArabicPrefixCoveragePolicy.maxIdentityLength(literalPrefixForCoverage)
-                candidates = candidates
-                    .takeWhile { it.length <= maxLength || suggestionIdentityKey(it, language).length <= maxLength }
-                    .filter { ArabicPrefixCoveragePolicy.covers(literalPrefixForCoverage, it) }
-            }
+            val candidates = wordsForPrefix(dictionaryWords, dictionaryIndex, prefix, language).asSequence()
             return rankedCandidateWindow(prefix, candidates, (limit - ordered.size).coerceAtLeast(0))
         }
 
@@ -721,10 +696,6 @@ class SuggestionEngine private constructor(
             if (language != Lang.JA && prefixKey.isNotEmpty() && identity == prefixKey && !allowExactTyped) return false
             if (!directContinuation && identity in typedContext) return false
             if (!personal && SharedSuggestionPolicy.containsBlockedWord(candidate)) return false
-            if (language == Lang.AR && arabicPrefixRuleEnabled && !personal && prefixKey.isNotEmpty() &&
-                !ArabicPrefixCoveragePolicy.covers(literalPrefixForCoverage, candidate) &&
-                identity !in usedIdentities
-            ) return false
             if (identity in ordered) return false
             ordered[identity] = candidate
             return true
@@ -1427,9 +1398,6 @@ class SuggestionEngine private constructor(
             if (directContinuation && identity == previousContextKey) return false
             if (!directContinuation && identity in typedContext) return false
             if (!personal && SharedSuggestionPolicy.containsBlockedWord(candidate)) return false
-            if (arabicPrefixRuleEnabled && !personal && prefixKey.isNotEmpty() &&
-                !ArabicPrefixCoveragePolicy.covers(literalPrefix, candidate)
-            ) return false
             ordered[identity] = candidate
             return true
         }
@@ -1484,8 +1452,6 @@ class SuggestionEngine private constructor(
         // Three-character buckets keep longer-prefix searches selective without copying buckets.
         private const val MAX_PREFIX_INDEX_LENGTH = 3
 
-        /** Arabic 50% rule switch, set from the keyboard setting (off by default for plain engine use). */
-        @Volatile internal var arabicPrefixRuleEnabled: Boolean = false
 
         /** اللهجات المفعّلة لاقتراحات الأفعال، تُضبط من إعدادات اللهجات. */
         @Volatile internal var arabicEnabledDialects: Set<String> = VerbSuggestions.allDialects

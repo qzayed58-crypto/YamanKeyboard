@@ -40,8 +40,7 @@ internal class ArabicFunctionLexicon private constructor(private val rows: List<
     }
 
     /**
-     * اقتراحات مرتبة لما كتبه المستخدم. الأصل أولاً (بالسوابق و/ب/ل/ال)، ثم المشتقات
-     * من الأقصر إلى الأطول.
+     * اقتراحات لما كتبه المستخدم بترتيب الإدخال في الجدول: صف بعد صف، وداخل الصف الأصل أولاً.
      */
     fun suggest(typed: String, max: Int = 40): List<String> {
         val key = suggestionIdentityKey(typed, Lang.AR)
@@ -57,18 +56,18 @@ internal class ArabicFunctionLexicon private constructor(private val rows: List<
             }
         }
         if (candidateRows.isEmpty()) return emptyList()
-        data class Hit(val form: String, val tier: Int, val length: Int, val order: Int)
+        data class Hit(val form: String, val order: Int, val seq: Int)
         val hits = ArrayList<Hit>()
         val seen = hashSetOf<String>()
         for (row in candidateRows.values) {
-            for ((form, tier) in expand(row)) {
+            for ((form, _) in expand(row)) {
                 val identity = suggestionIdentityKey(form, Lang.AR)
                 if (!identity.startsWith(key) || !seen.add(identity)) continue
-                hits += Hit(form, tier, identity.length, row.order)
+                hits += Hit(form, row.order, hits.size)
             }
         }
         return hits
-            .sortedWith(compareBy<Hit>({ it.tier }, { it.length }, { it.order }))
+            .sortedWith(compareBy<Hit>({ it.order }, { it.seq }))
             .take(max)
             .map(Hit::form)
     }

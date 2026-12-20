@@ -3043,7 +3043,6 @@ private val specialColor get() = colors.special
             LayoutParams(LayoutParams.MATCH_PARENT, dp(82)).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) },
         )
         panel.addView(sevenSuggestionsToggleCard(), LayoutParams(LayoutParams.MATCH_PARENT, dp(74)).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) })
-        panel.addView(arabicPrefixRuleToggleCard(), LayoutParams(LayoutParams.MATCH_PARENT, dp(74)).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) })
         panel.addView(settingsSectionHeading(label("اللهجات (الدول)", "Dialects (countries)")), LayoutParams(LayoutParams.MATCH_PARENT, dp(34)))
         for ((id, ar, en) in DIALECT_TOGGLES) {
             panel.addView(dialectToggleCard(id, label(ar, en)), LayoutParams(LayoutParams.MATCH_PARENT, dp(74)).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) })
@@ -4056,39 +4055,6 @@ private val specialColor get() = colors.special
             initialChecked = id in lastPrefs.arabicDialects,
             contentDescriptionText = text,
             onCheckedChange = { checked -> listener.onUiAction("setting", "dialect_$id|$checked") },
-        )
-        card.addView(toggle, LayoutParams(dp(72), dp(48)))
-        card.addView(info, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(6), 0, dp(4), 0) })
-        card.setOnClickListener { toggle.performClick() }
-        return card
-    }
-
-    private fun arabicPrefixRuleToggleCard(): View {
-        val card = LinearLayout(context).apply {
-            orientation = HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            layoutDirection = View.LAYOUT_DIRECTION_LTR
-            setPadding(dp(10), dp(6), dp(10), dp(6))
-            background = roundedStroke(keyColor, 14, withAlpha(textColor, 20), dp(1))
-            isClickable = true
-            isFocusable = true
-        }
-        val info = LinearLayout(context).apply {
-            orientation = VERTICAL
-            gravity = Gravity.RIGHT or Gravity.CENTER_VERTICAL
-            layoutDirection = View.LAYOUT_DIRECTION_LTR
-        }
-        info.addView(title(label("اقتراح الكلمة بعد نصف حروفها", "Suggest after half the letters")).apply {
-            textSize = 14f
-            typeface = Typeface.create("sans-serif", Typeface.BOLD)
-            gravity = Gravity.RIGHT or Gravity.CENTER_VERTICAL
-            textAlignment = View.TEXT_ALIGNMENT_GRAVITY
-        }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-
-        val toggle = SettingsToggleView(
-            initialChecked = lastPrefs.arabicPrefixRule,
-            contentDescriptionText = label("اقتراح الكلمة بعد نصف حروفها", "Suggest after half the letters"),
-            onCheckedChange = { checked -> listener.onUiAction("setting", "arabic_prefix_rule|$checked") },
         )
         card.addView(toggle, LayoutParams(dp(72), dp(48)))
         card.addView(info, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(6), 0, dp(4), 0) })
