@@ -1628,14 +1628,9 @@ internal object VerbSuggestions {
             if ((typed.startsWith("ما") || typed.startsWith("مب")) &&
                 ("egypt" in dialects || "yemen" in dialects)
             ) {
+                // الصيغ المجردة قبل صيغ المفعول به، حتى لا تملأ ضمائر
+                // المفعول به السبعة قبل مايكتب اليمنية بما وحدها.
                 for (word in suggestMaShinNegationForms(
-                    root,
-                    yemeni = "yemen" in dialects,
-                    egyptian = "egypt" in dialects
-                )) {
-                    if (offer(word)) return
-                }
-                for (word in suggestMaShinNegationObjectForms(
                     root,
                     yemeni = "yemen" in dialects,
                     egyptian = "egypt" in dialects
@@ -1646,6 +1641,15 @@ internal object VerbSuggestions {
                     for (word in suggestYemeniMaNegationForms(root)) {
                         if (offer(word)) return
                     }
+                }
+                for (word in suggestMaShinNegationObjectForms(
+                    root,
+                    yemeni = "yemen" in dialects,
+                    egyptian = "egypt" in dialects
+                )) {
+                    if (offer(word)) return
+                }
+                if ("yemen" in dialects) {
                     for (word in suggestYemeniMaNegationObjectForms(root)) {
                         if (offer(word)) return
                     }
@@ -1716,9 +1720,11 @@ internal object VerbSuggestions {
                     typed.first() == 'ا' ->
                         suggestInForms(root) + suggestImperativeForms(root) +
                             suggestImperativeObjectForms(root) + suggestPresentForms(root)
-                    // General باء forms only: بيكتب، بكتب (+ object).
+                    // General باء plain forms only here: بيكتب، بكتب. Object
+                    // forms come after the dialect functions below, so they
+                    // do not fill the seven before بكتبش الفلسطينية.
                     typed.first() == 'ب' ->
-                        suggestGeneralBaPresentForms(root) + suggestGeneralBaPresentObjectForms(root)
+                        suggestGeneralBaPresentForms(root)
                     // Any other first letter reaches this root only through a
                     // determined dialect/negation function, handled below.
                     else -> emptyList()
@@ -1729,6 +1735,11 @@ internal object VerbSuggestions {
                 }
                 offerPrefixForms(root)
                 if (result.size >= limit) return result.toList()
+                if (typed.first() == 'ب') {
+                    for (word in suggestGeneralBaPresentObjectForms(root)) {
+                        if (offer(word)) return result.toList()
+                    }
+                }
             }
         }
         return result.toList()

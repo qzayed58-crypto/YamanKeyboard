@@ -53,7 +53,10 @@ class ArabicFunctionLexiconTest {
         val forms = lexicon.suggest("ال", 7, applyCoverageRule = true)
         assertTrue(forms.isNotEmpty())
         assertTrue(forms.size <= 7)
-        assertTrue(forms.all { it.startsWith("ال") })
+        // ال-function nouns plus original ال-initial words (إلى، ألم، إله، إلا، ألماس).
+        assertTrue(forms.all {
+            it.startsWith("ال") || it.startsWith("أل") || it.startsWith("إل")
+        })
         // Original words starting with ال are not blocked by the ال-function.
         val almas = lexicon.suggest("الم", 7, applyCoverageRule = true)
         assertTrue(almas.any { it == "ألماس" || it.startsWith("الم") })
