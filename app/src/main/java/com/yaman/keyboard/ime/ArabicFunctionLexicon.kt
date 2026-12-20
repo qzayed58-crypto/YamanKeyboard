@@ -39,9 +39,12 @@ internal class ArabicFunctionLexicon private constructor(private val rows: List<
         return out
     }
 
+    private class Candidate(val row: Row, val lead: String, val remLength: Int)
+
     /**
-     * اقتراحات مرتبة لما كتبه المستخدم. الأصل أولاً (بالسوابق و/ب/ل/ال)، ثم المشتقات
-     * من الأقصر إلى الأطول.
+     * اقتراحات لما كتبه المستخدم بترتيب الإدخال في الجدول. المكتوب يحدد الدالة المبحوث فيها:
+     * السابقة (و، ب، ل، ال، لل…) تختار عمود دالتها فقط، ولا تُفتح دوال اللواحق (ضمير، جمع،
+     * تأنيث، تنوين) إلا بعد أن يكتب المستخدم الكلمة الأساسية كاملة.
      */
     fun suggest(
         typed: String,
@@ -51,32 +54,30 @@ internal class ArabicFunctionLexicon private constructor(private val rows: List<
     ): List<String> {
         val key = suggestionIdentityKey(typed, Lang.AR)
         if (key.isEmpty()) return emptyList()
-        val candidateRows = LinkedHashMap<Int, Row>()
         // قاعدة النسبة: الكلمة الأطول مما يسمح به المكتوب لا تُبحث ولا تُلمس صفوفها.
         val eligible: (Row) -> Boolean = { row ->
             maxCounted == Int.MAX_VALUE || ArabicPrefixCoveragePolicy.countedLength(row.word) <= maxCounted
+        }
+        val candidates = LinkedHashMap<String, Candidate>()
+        fun consider(row: Row, lead: String, rem: String) {
+            candidates.putIfAbsent("${row.order}|$lead", Candidate(row, lead, rem.length))
         }
         for (lead in LEADS) {
             if (!key.startsWith(lead)) continue
             val rem = key.drop(lead.length)
             if (rem.isEmpty()) continue
-            for (row in rowsWithPrefix(rem, ROWS_PER_LEAD, eligible)) candidateRows.putIfAbsent(row.order, row)
+            for (row in rowsWithPrefix(rem, ROWS_PER_LEAD, eligible)) consider(row, lead, rem)
             for (len in 1..minOf(rem.length, MAX_WORD_LENGTH)) {
-                byIdentity[rem.take(len)]?.forEach { if (eligible(it)) candidateRows.putIfAbsent(it.order, it) }
+                byIdentity[rem.take(len)]?.forEach { if (eligible(it)) consider(it, lead, rem) }
             }
         }
-        if (candidateRows.isEmpty()) return emptyList()
-        // الصفوف بترتيب الإدخال، وتُوسَّع واحداً بعد واحد حتى يكتمل العدد المطلوب ثم يتوقف البحث.
+        if (candidates.isEmpty()) return emptyList()
+        // الصفوف بترتيب الإدخال، وتُوسَّع واحداً بعد واحد حتى يكتمل العدد ثم يتوقف البحث.
         val hits = ArrayList<String>()
         val seen = hashSetOf<String>()
-        val articleTyped = isArticleTyped(key)
-        for (row in candidateRows.values.sortedBy { it.order }) {
-            // ما بدأ بـ"ال" يُبحث في دالة ال وحدها، إلا الكلمات التي تبدأ بـ"ال" أصلاً كالماس.
-            val articleOnly = articleTyped && !row.identity.startsWith("ال")
-            for ((form, _) in expand(row, articleOnly)) {
-                // أطول من الحد حتى مع السوابق (و/ب/ل/ال): لا نلمسه.
+        for (candidate in candidates.values.sortedBy { it.row.order }) {
+            for (form in expand(candidate.row, candidate.lead, candidate.remLength)) {
                 if (maxCounted != Int.MAX_VALUE && form.length > maxCounted + 6) continue
-                // تطبيع بداية الصيغة فقط: يكفي للمقارنة ويوفر آلاف التحويلات في كل ضغطة.
                 val head = suggestionIdentityKey(form.take(key.length + 2), Lang.AR)
                 if (!head.startsWith(key) || !seen.add(form) || !accept(form)) continue
                 hits += form
@@ -86,48 +87,75 @@ internal class ArabicFunctionLexicon private constructor(private val rows: List<
         return hits
     }
 
-    /** كل صيغ الصف مع مرتبتها: 0 للأصل وما يلتصق به مباشرة، 1 لبقية المشتقات. */
-    internal fun expand(row: Row, articleOnly: Boolean = false): List<Pair<String, Int>> {
-        val out = ArrayList<Pair<String, Int>>()
+    /**
+     * صيغ الصف للسابقة [lead] فقط. اللواحق تُفتح حين يبلغ ما كُتب بعد السابقة طول الكلمة.
+     */
+    internal fun expand(row: Row, lead: String, remLength: Int): List<String> {
+        val out = ArrayList<String>()
         val c = row.cells
         fun cell(index: Int): String? = c.getOrNull(index)?.takeIf { it != "-" && it.isNotEmpty() }
-
-        out += row.word to 0
-        // ال وأخواتها: ال، وال، بال، وبال، لل، ولل
-        cell(0)?.let { al ->
-            val stem = al.drop(1)
-            val lamForm = if (stem.getOrNull(1) == 'ل') stem else "ل$stem"
-            out += al to 0
-            out += "و$al" to 0
-            out += "ب$al" to 0
-            out += "وب$al" to 0
-            out += lamForm to 0
-            out += "و$lamForm" to 0
+        val suffixOpen = remLength >= row.identity.length
+        when (lead) {
+            "", "و" -> {
+                val waw = lead == "و"
+                fun put(form: String) { out += if (waw) "و$form" else form }
+                put(row.word)
+                if (suffixOpen) {
+                    cell(5)?.let { pronouns(it).forEach(::put) }
+                    cell(6)?.let(::put)
+                    cell(9)?.let(::put)
+                    cell(10)?.let { pronouns(it).forEach(::put) }
+                    cell(11)?.let { pronouns(it).forEach(::put) }
+                    cell(12)?.let { pronouns(it).forEach(::put) }
+                    cell(13)?.let(::put)
+                    cell(19)?.let(::put)
+                }
+            }
+            "ب", "وب" -> {
+                val waw = lead == "وب"
+                fun put(form: String) { out += if (waw) "و$form" else form }
+                cell(3)?.let(::put)
+                if (suffixOpen) {
+                    cell(4)?.let { pronouns(it).forEach(::put) }
+                    cell(7)?.let(::put)
+                }
+            }
+            "ل", "ول" -> {
+                val waw = lead == "ول"
+                fun put(form: String) { out += if (waw) "و$form" else form }
+                cell(14)?.let(::put)
+                if (suffixOpen) {
+                    cell(15)?.let { pronouns(it).forEach(::put) }
+                    cell(16)?.let(::put)
+                    cell(17)?.let(::put)
+                    cell(18)?.let { pronouns(it).forEach(::put) }
+                }
+            }
+            "ال", "وال", "بال", "وبال", "لل", "ولل" -> {
+                cell(0)?.let { al ->
+                    val stem = al.drop(1)
+                    val lamForm = if (stem.getOrNull(1) == 'ل') stem else "ل$stem"
+                    out += when (lead) {
+                        "ال" -> al
+                        "وال" -> "و$al"
+                        "بال" -> "ب$al"
+                        "وبال" -> "وب$al"
+                        "لل" -> lamForm
+                        else -> "و$lamForm"
+                    }
+                }
+                if (lead == "بال" || lead == "وبال") {
+                    cell(8)?.let { out += if (lead == "وبال") "و$it" else it }
+                }
+                if (lead == "لل" || lead == "ولل") {
+                    cell(14)?.let { out += if (lead == "ولل") "و$it" else it }
+                    if (suffixOpen) {
+                        cell(15)?.let { x -> pronouns(x).forEach { out += if (lead == "ولل") "و$it" else it } }
+                        cell(16)?.let { out += if (lead == "ولل") "و$it" else it }
+                    }
+                }
+            }
         }
-        if (articleOnly) return out
-        cell(1)?.let { out += it to 0 }            // و + الكلمة
-        cell(2)?.let { cell2 -> pronouns(cell2).forEach { out += it to 1 } } // و + ضمير
-        fun withWaw(form: String, tier: Int) {
-            out += form to tier
-            out += "و$form" to tier
-        }
-        cell(3)?.let { withWaw(it, 0) }           // ب
-        cell(4)?.let { x -> pronouns(x).forEach { withWaw(it, 1) } }   // ب + ضمير
-        cell(5)?.let { x -> pronouns(x).forEach { withWaw(it, 1) } }   // ضمير
-        cell(6)?.let { withWaw(it, 1) }           // ـون
-        cell(7)?.let { withWaw(it, 1) }           // ب + ين
-        cell(8)?.let { withWaw(it, 1) }           // بال + ين
-        cell(9)?.let { withWaw(it, 1) }           // جمع مؤنث
-        cell(10)?.let { x -> pronouns(x).forEach { withWaw(it, 1) } }  // جمع مؤنث + ضمير
-        cell(11)?.let { x -> pronouns(x).forEach { withWaw(it, 1) } }  // مقصور ألف
-        cell(12)?.let { x -> pronouns(x).forEach { withWaw(it, 1) } }  // مقصور ياء
-        cell(13)?.let { withWaw(it, 1) }          // تأنيث بالتاء
-        cell(14)?.let { withWaw(it, 0) }          // ل + الكلمة
-        cell(15)?.let { x -> pronouns(x).forEach { withWaw(it, 1) } }  // ل + ضمير
-        cell(16)?.let { withWaw(it, 1) }          // ل + ين
-        cell(17)?.let { withWaw(it, 1) }          // ل + جمع مؤنث
-        cell(18)?.let { x -> pronouns(x).forEach { withWaw(it, 1) } }  // ل + جمع مؤنث + ضمير
-        cell(19)?.let { withWaw(it, 1) }          // تنوين
         return out
     }
 
@@ -150,13 +178,6 @@ internal class ArabicFunctionLexicon private constructor(private val rows: List<
 
         @Volatile internal var current: ArabicFunctionLexicon? = null
 
-        /** هل بدأ المكتوب بأداة التعريف (ال، وال، بال، وبال)؟ */
-        internal fun isArticleTyped(identityKey: String): Boolean {
-            var rest = identityKey
-            if (rest.startsWith("و")) rest = rest.drop(1)
-            if (rest.startsWith("ب")) rest = rest.drop(1)
-            return rest.startsWith("ال")
-        }
 
         internal fun parse(lines: Sequence<String>): ArabicFunctionLexicon {
             val rows = ArrayList<Row>()

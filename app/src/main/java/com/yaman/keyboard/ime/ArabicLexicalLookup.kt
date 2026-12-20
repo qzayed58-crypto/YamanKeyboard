@@ -27,7 +27,7 @@ internal object ArabicLexicalLookup {
         val lexicon = ArabicFunctionLexicon.current
         val nouns = lexicon?.suggest(prefix, limit, maxCounted, accept).orEmpty()
         // ما بدأ بأداة التعريف لا يكون فعلاً، فلا نبحث في الأفعال.
-        if (ArabicFunctionLexicon.isArticleTyped(suggestionIdentityKey(prefix, Lang.AR))) {
+        if (suggestionIdentityKey(prefix, Lang.AR).removePrefix("و").removePrefix("ب").startsWith("ال")) {
             return Result(nouns, emptyList())
         }
         val variants = linkedSetOf(prefix)

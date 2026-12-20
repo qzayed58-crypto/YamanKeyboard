@@ -1640,7 +1640,9 @@ internal object VerbSuggestions {
                 "دا",
                 "س"
             )) {
-                if (!typed.startsWith(prefix.first())) continue
+                // السابقة الملائمة فقط: لا نفتح دالة لهجة لا يطابق ما كُتب بدايتها.
+                val matches = if (typed.length >= prefix.length) typed.startsWith(prefix) else prefix.startsWith(typed)
+                if (!matches) continue
                 if (dialectOfPrefix(prefix) !in dialects) continue
                 for (word in suggestDialectPrefixPresentForms(prefix, root)) {
                     if (offer(word)) return
