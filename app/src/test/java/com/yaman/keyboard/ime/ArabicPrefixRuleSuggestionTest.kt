@@ -15,25 +15,27 @@ class ArabicPrefixRuleSuggestionTest {
 
     private fun engine() = SuggestionEngine.defaultForTests(arabicWords = words)
 
-    @Test fun oneLetterShowsOnlyTwoLetterWords() {
+    @Test fun oneLetterReachesThreeLetterWordsAtThirtyPercent() {
         val result = engine().suggest(prefix = "ك", beforeWord = "", language = Lang.AR, maxSuggestions = 7)
         assertTrue(result.contains("كف"))
+        // كيف: ك is one of three letters (33%), so it is suggested.
+        assertTrue(result.contains("كيف"))
+        // كتاب: ك is one of four letters (25%), so it is not yet.
         assertFalse(result.contains("كتاب"))
-        assertFalse(result.contains("كيف"))
     }
 
-    @Test fun twoLettersReachFourLetterWords() {
+    @Test fun twoLettersReachLongerWords() {
         val result = engine().suggest(prefix = "كت", beforeWord = "", language = Lang.AR, maxSuggestions = 7)
         assertTrue(result.contains("كتاب"))
-        assertFalse(result.contains("كتابة"))
+        assertTrue(result.contains("كتابة"))
     }
 
     @Test fun usedWordBypassesTheRule() {
         val result = engine().suggest(
             prefix = "ك", beforeWord = "", enabled = true, language = Lang.AR,
-            learnedRecentWords = listOf("كيف"), maxSuggestions = 7,
+            learnedRecentWords = listOf("كتابي"), maxSuggestions = 7,
         )
-        assertEquals("كيف", result.first())
+        assertEquals("كتابي", result.first())
     }
 
     @Test fun ruleOffKeepsOldBehaviour() {

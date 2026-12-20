@@ -19,6 +19,11 @@ internal class ArabicFunctionLexicon private constructor(private val rows: List<
     private val sorted: List<Row> = rows.sortedBy { it.identity }
     private val byIdentity: Map<String, List<Row>> = rows.groupBy { it.identity }
 
+    /** Rows that accept ال, shortest ال-form first: the ال-function's own pool. */
+    private val alRows: List<Row> = rows
+        .filter { it.cells.getOrNull(0)?.takeIf { cell -> cell != "-" && cell.isNotEmpty() } != null }
+        .sortedWith(compareBy<Row>({ it.cells[0].length }, { it.order }))
+
     /** الكلمات الأساسية (مفردة، بلا تكرار) لتغذية مجموعة الكلمات العامة. */
     val baseWords: List<String> = rows.map(Row::word).distinct()
 
@@ -40,21 +45,41 @@ internal class ArabicFunctionLexicon private constructor(private val rows: List<
     }
 
     /**
-     * اقتراحات مرتبة لما كتبه المستخدم. الأصل أولاً (بالسوابق و/ب/ل/ال)، ثم المشتقات
-     * من الأقصر إلى الأطول.
+     * اقتراحات مرتبة لما كتبه المستخدم، بحد أقصى [max] (سبعة في الاستعمال الحي).
+     *
+     * البحث داخل الدالة المحددة: إذا بدأ المكتوب بسابقة دالة (ال، وال، بال، وبال،
+     * لل، ولل، و، ب، ل) يُبحث في تلك الدالة وحدها، فال لا تبحث إلا في دالة الألف
+     * واللام ومنها الكلمات. ولا يحجب ذلك الكلمات الأصلية المبدوءة بنفس الحروف:
+     * ألماس تظهر مع ال، ولحن ولحم ولبن وليمون تظهر مع ل، لأن البحث يشمل دائماً
+     * الكلمات الأصلية المبدوءة بما كتبه المستخدم.
+     *
+     * مع [applyCoverageRule] لا تخرج إلا صيغة غطّى المكتوب 30% منها على الأقل.
      */
-    fun suggest(typed: String, max: Int = 40): List<String> {
+    fun suggest(typed: String, max: Int = 7, applyCoverageRule: Boolean = false): List<String> {
         val key = suggestionIdentityKey(typed, Lang.AR)
-        if (key.isEmpty()) return emptyList()
+        if (key.isEmpty() || max <= 0) return emptyList()
+        val rowCap = minOf(ROWS_PER_LEAD, maxOf(max * 8, 28))
+        // The determined function: the longest lead the typed text starts with.
+        val lead = LEADS.firstOrNull { it.isNotEmpty() && key.startsWith(it) }
         val candidateRows = LinkedHashMap<Int, Row>()
-        for (lead in LEADS) {
-            if (!key.startsWith(lead)) continue
+        if (lead != null) {
             val rem = key.drop(lead.length)
-            if (rem.isEmpty()) continue
-            for (row in rowsWithPrefix(rem, ROWS_PER_LEAD)) candidateRows.putIfAbsent(row.order, row)
-            for (len in 1..minOf(rem.length, MAX_WORD_LENGTH)) {
-                byIdentity[rem.take(len)]?.forEach { candidateRows.putIfAbsent(it.order, it) }
+            if (rem.isEmpty()) {
+                // Bare function prefix (ال وحدها مثلاً): the function's own pool.
+                val pool = if (lead in AL_LEADS) alRows else rows
+                for (row in pool.take(rowCap)) candidateRows.putIfAbsent(row.order, row)
+            } else {
+                for (row in rowsWithPrefix(rem, rowCap)) candidateRows.putIfAbsent(row.order, row)
+                for (len in 1..minOf(rem.length, MAX_WORD_LENGTH)) {
+                    byIdentity[rem.take(len)]?.forEach { candidateRows.putIfAbsent(it.order, it) }
+                }
             }
+        }
+        // Original words starting with the typed letters are never blocked by
+        // the function search (ألماس with ال, لحن/لحم/لبن/ليمون with ل).
+        for (row in rowsWithPrefix(key, rowCap)) candidateRows.putIfAbsent(row.order, row)
+        for (len in 1..minOf(key.length, MAX_WORD_LENGTH)) {
+            byIdentity[key.take(len)]?.forEach { candidateRows.putIfAbsent(it.order, it) }
         }
         if (candidateRows.isEmpty()) return emptyList()
         data class Hit(val form: String, val tier: Int, val length: Int, val order: Int)
@@ -64,6 +89,7 @@ internal class ArabicFunctionLexicon private constructor(private val rows: List<
             for ((form, tier) in expand(row)) {
                 val identity = suggestionIdentityKey(form, Lang.AR)
                 if (!identity.startsWith(key) || !seen.add(identity)) continue
+                if (applyCoverageRule && !ArabicPrefixCoveragePolicy.covers(typed, form)) continue
                 hits += Hit(form, tier, identity.length, row.order)
             }
         }
@@ -132,7 +158,9 @@ internal class ArabicFunctionLexicon private constructor(private val rows: List<
         private val PRONOUNS = listOf("ه", "ها", "هم", "هما", "هن", "ك", "كم", "كن", "كما", "نا", "ي")
 
         // السوابق المحتملة قبل الأصل، من الأطول إلى الأقصر.
-        private val LEADS = listOf("وبال", "ولل", "وال", "بال", "وب", "ول", "لل", "ال", "و", "ب", "ل", "")
+        private val LEADS = listOf("وبال", "ولل", "وال", "بال", "وب", "ول", "لل", "ال", "و", "ب", "ل")
+        // سوابق دالة الألف واللام: لا تقبل إلا الكلمة مباشرة (المصدر/الاسم).
+        private val AL_LEADS = setOf("وبال", "ولل", "وال", "بال", "لل", "ال")
 
         @Volatile internal var current: ArabicFunctionLexicon? = null
 

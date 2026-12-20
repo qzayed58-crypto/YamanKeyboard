@@ -233,6 +233,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         }
     })
     private val backgroundImagePreferenceListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        cachedPrefs = null
         if (key == KeyboardPreferences.KEYBOARD_BACKGROUND_IMAGE_PATH && !imeDestroyed) {
             mainHandler.post { if (!imeDestroyed) refresh() }
         }
@@ -370,7 +371,11 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         get() = suggestionResidency.lastLoadAttemptMs
         set(value) { suggestionResidency.lastLoadAttemptMs = value }
     private var skipNextCompletedWordAfterShortcut = false
-    private val prefs get() = KeyboardPreferences.read(this)
+    // Preferences are cached and invalidated on any preference change;
+    // re-reading every setting per keystroke delayed the typed letter.
+    private var cachedPrefs: KeyboardPreferences? = null
+    private val prefs: KeyboardPreferences
+        get() = cachedPrefs ?: KeyboardPreferences.read(this).also { cachedPrefs = it }
     private val uiLanguage get() = AppLanguageResolver.resolve(
         prefs.appLanguage,
         resources.configuration.locales[0]?.language ?: Locale.getDefault().language,
@@ -1082,6 +1087,8 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         pendingSecondaryStartupWork = null
         root?.cancelPendingKeyboardDrawCallback()
         cancelClipboardSearchSuggestionUpdate()
+        pendingKeyRefresh?.let(mainHandler::removeCallbacks)
+        pendingKeyRefresh = null
         runCatching { localPrefs.unregisterOnSharedPreferenceChangeListener(backgroundImagePreferenceListener) }
         clearClipboardSuggestionExpiry()
         clearClipboardDeleteUndoExpiry()
@@ -1418,7 +1425,17 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             translationInputFocused = root?.translationInputFocused == true,
         )
         if (!keepEmojiPanel && !keepTranslationPanelVisible && action != KeyAction.SwitchLanguage && action != KeyAction.SwitchSymbols && action != KeyAction.SwitchHarakat && action != KeyAction.SwitchLetters && action != KeyAction.ToggleSymbolPage && action != KeyAction.ToggleSymbolShift) activePanel = null
-        if (!keepEmojiPanel || keepTranslationPanelVisible) refresh()
+        if (!keepEmojiPanel || keepTranslationPanelVisible) {
+            // Letter first: typing keys commit immediately and refresh after,
+            // coalescing rapid taps into one suggestion/render pass.
+            if (action is KeyAction.Text || action == KeyAction.Space ||
+                action == KeyAction.Backspace || action == KeyAction.Enter
+            ) {
+                scheduleKeyRefresh()
+            } else {
+                refresh()
+            }
+        }
     }
 
     private fun replaceHostPinyinTone(tone: String): Boolean {
@@ -3140,7 +3157,21 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         localPrefs.edit().putString("punct_last_${lang.id}", text).apply()
     }
 
+    private var pendingKeyRefresh: Runnable? = null
+
+    private fun scheduleKeyRefresh() {
+        pendingKeyRefresh?.let(mainHandler::removeCallbacks)
+        val task = Runnable {
+            pendingKeyRefresh = null
+            if (!imeDestroyed) refresh()
+        }
+        pendingKeyRefresh = task
+        mainHandler.post(task)
+    }
+
     private fun refresh() {
+        pendingKeyRefresh?.let(mainHandler::removeCallbacks)
+        pendingKeyRefresh = null
         if (clipboardDeleteUndoState.expireIfNeeded(System.currentTimeMillis())) clearClipboardDeleteUndoPersistence()
         val v = root ?: return
         val current = prefs
@@ -3487,7 +3518,9 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             return emptyList()
         }
         if (lang == Lang.ZH) chineseSuggestionHasMore = false
-        val arabicReuseKey = if (lang == Lang.AR && activePanel == null && maxSuggestions == null) {
+        val arabicReuseKey = if (lang == Lang.AR && activePanel == null && maxSuggestions == null &&
+            ArabicFunctionLexicon.current == null
+        ) {
             val previousContextKey = contextWords.lastOrNull()?.let { contextKey(listOf(it), lang) }
             ArabicSuggestionReuseKey(
                 learnWordsEnabled = prefs.learnWords,

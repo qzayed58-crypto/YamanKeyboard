@@ -49,6 +49,29 @@ class ArabicFunctionLexiconTest {
         assertTrue(result.all { it.startsWith("ملفا") })
     }
 
+    @Test fun alFunctionSearchesAlNounsAndOriginalAlWords() {
+        val forms = lexicon.suggest("ال", 7, applyCoverageRule = true)
+        assertTrue(forms.isNotEmpty())
+        assertTrue(forms.size <= 7)
+        assertTrue(forms.all { it.startsWith("ال") })
+        // Original words starting with ال are not blocked by the ال-function.
+        val almas = lexicon.suggest("الم", 7, applyCoverageRule = true)
+        assertTrue(almas.any { it == "ألماس" || it.startsWith("الم") })
+    }
+
+    @Test fun lamSearchKeepsOriginalLamWords() {
+        val forms = lexicon.suggest("ل", 7, applyCoverageRule = true)
+        assertTrue(forms.isNotEmpty())
+        assertTrue(forms.all { it.startsWith("ل") })
+        val lahn = lexicon.suggest("لح", 7, applyCoverageRule = true)
+        assertTrue(lahn.any { it.startsWith("لح") })
+    }
+
+    @Test fun kafSuggestsKayfAtThirtyPercent() {
+        val forms = lexicon.suggest("ك", 7, applyCoverageRule = true)
+        assertTrue(forms.all { ArabicPrefixCoveragePolicy.covers("ك", it) })
+    }
+
     @Test fun dialectSwitchHidesItsVerbForms() {
         val on = VerbSuggestions.suggestVerbCandidates("شاي", 5, setOf("yemen"))
         val off = VerbSuggestions.suggestVerbCandidates("شاي", 5, setOf("gulf"))

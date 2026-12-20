@@ -552,7 +552,7 @@ class SuggestionEngine private constructor(
             Lang.ES -> spanishWordsByPrefix
         }
 
-        // 50% rule support (Arabic only): words the user has used are exempt.
+        // 30% rule support (Arabic only): words the user has used are exempt.
         val literalPrefixForCoverage = prefix.trim()
         val usedIdentities: Set<String> by lazy {
             val used = hashSetOf<String>()
@@ -578,7 +578,7 @@ class SuggestionEngine private constructor(
             )
         fun candidateWordsForPrefix(prefix: String): Iterable<String> {
             var candidates = wordsForPrefix(dictionaryWords, dictionaryIndex, prefix, language).asSequence()
-            // 50% rule: scan only the length groups the typed letters can cover (the
+            // 30% rule: scan only the length groups the typed letters can cover (the
             // bucket is sorted by length), never the whole list.
             if (language == Lang.AR && arabicPrefixRuleEnabled && prefix.isNotEmpty() && prefix == prefixKey) {
                 val maxLength = ArabicPrefixCoveragePolicy.maxIdentityLength(literalPrefixForCoverage)
@@ -1407,6 +1407,8 @@ class SuggestionEngine private constructor(
         suppressedCandidates: Set<String>,
     ): List<String> {
         val language = Lang.AR
+        // Seven suggestions are enough: never display or search for more.
+        val limit = limit.coerceIn(1, 7)
         val lexicon = ArabicFunctionLexicon.current ?: return emptyList()
         val prefixKey = normalizeSuggestionText(prefix, language)
         val literalPrefix = prefix.trim()
@@ -1434,28 +1436,67 @@ class SuggestionEngine private constructor(
             return true
         }
 
+        // Words the user has actually used come first and are exempt from the
+        // 30% rule (personal = true bypasses it in add()).
         if (enabled && previousContextKey != null) {
-            learnedRecentNextWords[previousContextKey].orEmpty()
-                .forEach { add(it, personal = true, directContinuation = true) }
-            learnedNextWords[previousContextKey].orEmpty().entries
-                .sortedByDescending { it.value }
-                .forEach { add(it.key, personal = true, directContinuation = true) }
+            for (word in learnedRecentNextWords[previousContextKey].orEmpty()) {
+                if (ordered.size >= limit) break
+                add(word, personal = true, directContinuation = true)
+            }
+            if (ordered.size < limit) {
+                learnedNextWords[previousContextKey].orEmpty().entries
+                    .sortedByDescending { it.value }
+                    .forEach { if (ordered.size < limit) add(it.key, personal = true, directContinuation = true) }
+            }
         }
-        if (enabled) {
-            val recent = (learnedRecentWords + learnedRecentNextWords[LocalSuggestionLearningData.GLOBAL_RECENT_WORDS_CONTEXT].orEmpty())
-            recent.forEach { add(it, personal = true) }
-            if (prefixKey.isNotEmpty()) {
-                learned.keys.toList().asReversed().take(MAX_SUGGESTION_CANDIDATE_WINDOW).forEach { add(it, personal = true) }
+        if (enabled && ordered.size < limit) {
+            val recent = learnedRecentWords +
+                learnedRecentNextWords[LocalSuggestionLearningData.GLOBAL_RECENT_WORDS_CONTEXT].orEmpty()
+            for (word in recent) {
+                if (ordered.size >= limit) break
+                add(word, personal = true)
+            }
+            if (prefixKey.isNotEmpty() && ordered.size < limit) {
+                // Newest learned words only, without copying the whole map.
+                val newest = java.util.ArrayDeque<String>()
+                for (word in learned.keys) {
+                    if (newest.size == MAX_SUGGESTION_CANDIDATE_WINDOW) newest.removeFirst()
+                    newest.addLast(word)
+                }
+                for (word in newest.reversed()) {
+                    if (ordered.size >= limit) break
+                    add(word, personal = true)
+                }
             }
         }
         if (prefixKey.isNotEmpty() && ordered.size < limit) {
-            val nouns = lexicon.suggest(prefix, 80)
-            val variants = linkedSetOf(literalPrefix)
-            if (literalPrefix.startsWith("ا")) {
-                variants += "أ" + literalPrefix.drop(1)
-                variants += "إ" + literalPrefix.drop(1)
+            val remaining = limit - ordered.size
+            // Search inside the determined function only: ال (and وال/بال/وبال/
+            // لل/ولل) accepts only the word itself (noun/masdar), so no verb
+            // forms are searched there; original ال-words such as ألماس still
+            // come from the lexicon's own-word search.
+            val alFunction = listOf("وبال", "ولل", "وال", "بال", "لل", "ال")
+                .any { literalPrefix.startsWith(it) }
+            val nouns = lexicon.suggest(prefix, remaining, arabicPrefixRuleEnabled)
+            val verbs = if (alFunction) {
+                emptyList()
+            } else {
+                val variants = linkedSetOf(literalPrefix)
+                if (literalPrefix.startsWith("ا")) {
+                    variants += "أ" + literalPrefix.drop(1)
+                    variants += "إ" + literalPrefix.drop(1)
+                }
+                variants.flatMap { variant ->
+                    VerbSuggestions.suggestVerbCandidates(
+                        variant,
+                        remaining,
+                        arabicEnabledDialects,
+                    ) { form ->
+                        !arabicPrefixRuleEnabled ||
+                            ArabicPrefixCoveragePolicy.covers(literalPrefix, form)
+                    }
+                }
             }
-            val verbs = variants.flatMap { VerbSuggestions.suggestVerbCandidates(it, limit * 2, arabicEnabledDialects) }
             val max = maxOf(nouns.size, verbs.size)
             for (i in 0 until max) {
                 if (ordered.size >= limit) break
@@ -1484,7 +1525,7 @@ class SuggestionEngine private constructor(
         // Three-character buckets keep longer-prefix searches selective without copying buckets.
         private const val MAX_PREFIX_INDEX_LENGTH = 3
 
-        /** Arabic 50% rule switch, set from the keyboard setting (off by default for plain engine use). */
+        /** Arabic 30% rule switch, set from the keyboard setting (off by default for plain engine use). */
         @Volatile internal var arabicPrefixRuleEnabled: Boolean = false
 
         /** اللهجات المفعّلة لاقتراحات الأفعال، تُضبط من إعدادات اللهجات. */

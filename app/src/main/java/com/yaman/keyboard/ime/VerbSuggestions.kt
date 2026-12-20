@@ -1312,7 +1312,19 @@ internal object VerbSuggestions {
 
     /** نفي ما...ش متصلاً: يمنياً مايكتبش، ومصرياً مبيكتبش، وماضياً ماكتبش عند الاثنين. */
     @JvmStatic
-    fun suggestMaShinNegationForms(verb: String): List<String> {
+    fun suggestMaShinNegationForms(verb: String): List<String> =
+        suggestMaShinNegationForms(verb, yemeni = true, egyptian = true)
+
+    /**
+     * نفي ما...ش بحسب زر اللهجة: المضارع اليمني مايكتبش لا يظهر للمصري وحده،
+     * والمضارع المصري مبيكتبش لا يظهر لليمني وحده، والماضي ماكتبش مشترك
+     * يظهر بتفعيل أيٍّ منهما.
+     */
+    internal fun suggestMaShinNegationForms(
+        verb: String,
+        yemeni: Boolean,
+        egyptian: Boolean
+    ): List<String> {
         val group = findGroup(verb) ?: return emptyList()
         val result = LinkedHashSet<String>()
         // الماضي بفاعليه، عبر دالة مجموعة الفعل نفسها.
@@ -1340,13 +1352,16 @@ internal object VerbSuggestions {
                 )
             }
         }
-        for (form in pastForms) result.add(negationForm(form))
-        // المضارع يمنياً ومصرياً.
+        if (yemeni || egyptian) {
+            for (form in pastForms) result.add(negationForm(form))
+        }
         val stem = presentStem(group, verb)
-        if (stem != null) {
+        if (stem != null && yemeni) {
             for ((_, form) in presentSubjectForms(stem)) {
                 result.add(negationForm(form))
             }
+        }
+        if (stem != null && egyptian) {
             for ((_, form) in baPresentSubjectForms(stem)) {
                 result.add("م" + (if (form.endsWith("وا")) {
                     form.dropLast(1)
@@ -1358,30 +1373,44 @@ internal object VerbSuggestions {
 
     /** نفي ما...ش مع ضمير مفعول به، للمعينة فقط، مثل ماقتلنيش ومايقتلنيش ومبيقتلنيش. */
     @JvmStatic
-    fun suggestMaShinNegationObjectForms(verb: String): List<String> {
+    fun suggestMaShinNegationObjectForms(verb: String): List<String> =
+        suggestMaShinNegationObjectForms(verb, yemeni = true, egyptian = true)
+
+    /** ما...ش مع مفعول به بحسب زر اللهجة، كتقسيم الصيغ بلا مفعول به. */
+    internal fun suggestMaShinNegationObjectForms(
+        verb: String,
+        yemeni: Boolean,
+        egyptian: Boolean
+    ): List<String> {
         val group = findGroup(verb) ?: return emptyList()
         if (!objectEligible(group, verb)) return emptyList()
         val result = LinkedHashSet<String>()
-        for (form in suggestObjectForms(verb)) {
-            result.add(negationForm(form))
-        }
-        val stem = presentStem(group, verb) ?: return result.toList()
-        for ((subject, base) in presentSubjectForms(stem)) {
-            for (objectPronoun in objectPronouns) {
-                attachObjectPronoun(base, subject, objectPronoun)
-                    ?.let { result.add(negationForm(it)) }
+        if (yemeni || egyptian) {
+            for (form in suggestObjectForms(verb)) {
+                result.add(negationForm(form))
             }
         }
-        for ((subject, base) in baPresentSubjectForms(stem)) {
-            for (objectPronoun in objectPronouns) {
-                attachObjectPronoun(base, subject, objectPronoun)
-                    ?.let {
-                        result.add(
-                            "م" + (if (it.endsWith("وا")) {
-                                it.dropLast(1)
-                            } else it) + "ش"
-                        )
-                    }
+        val stem = presentStem(group, verb) ?: return result.toList()
+        if (yemeni) {
+            for ((subject, base) in presentSubjectForms(stem)) {
+                for (objectPronoun in objectPronouns) {
+                    attachObjectPronoun(base, subject, objectPronoun)
+                        ?.let { result.add(negationForm(it)) }
+                }
+            }
+        }
+        if (egyptian) {
+            for ((subject, base) in baPresentSubjectForms(stem)) {
+                for (objectPronoun in objectPronouns) {
+                    attachObjectPronoun(base, subject, objectPronoun)
+                        ?.let {
+                            result.add(
+                                "م" + (if (it.endsWith("وا")) {
+                                    it.dropLast(1)
+                                } else it) + "ش"
+                            )
+                        }
+                }
             }
         }
         return result.toList()
@@ -1392,7 +1421,7 @@ internal object VerbSuggestions {
     @JvmStatic
     fun suggestYemeniMaNegationForms(verb: String): List<String> {
         val result = LinkedHashSet<String>()
-        for (form in suggestMaShinNegationForms(verb)) {
+        for (form in suggestMaShinNegationForms(verb, yemeni = true, egyptian = false)) {
             // ما...ش ترجع إلى ما وحدها بحذف الشين الأخيرة.
             if (form.startsWith("ما") && form.endsWith("ش")) {
                 result.add(form.dropLast(1))
@@ -1405,7 +1434,7 @@ internal object VerbSuggestions {
     @JvmStatic
     fun suggestYemeniMaNegationObjectForms(verb: String): List<String> {
         val result = LinkedHashSet<String>()
-        for (form in suggestMaShinNegationObjectForms(verb)) {
+        for (form in suggestMaShinNegationObjectForms(verb, yemeni = true, egyptian = false)) {
             if (form.startsWith("ما") && form.endsWith("ش")) {
                 result.add(form.dropLast(1))
             }
@@ -1545,7 +1574,8 @@ internal object VerbSuggestions {
     fun suggestVerbCandidates(
         prefix: String,
         limit: Int = 5,
-        dialects: Set<String> = allDialects
+        dialects: Set<String> = allDialects,
+        accept: (String) -> Boolean = { true }
     ): List<String> {
         val typed = prefix.trim()
         if (typed.isEmpty() || limit <= 0) return emptyList()
@@ -1557,7 +1587,7 @@ internal object VerbSuggestions {
         val result = LinkedHashSet<String>()
 
         fun offer(word: String): Boolean {
-            if (word.startsWith(typed)) result.add(word)
+            if (word.startsWith(typed) && accept(word)) result.add(word)
             return result.size >= limit
         }
         fun offerPrefixForms(root: String) {
@@ -1571,7 +1601,12 @@ internal object VerbSuggestions {
                 "دا",
                 "س"
             )) {
-                if (!typed.startsWith(prefix.first())) continue
+                if (!typed.startsWith(prefix)) continue
+                val afterPrefix = typed.getOrNull(prefix.length)
+                val patternMatches = afterPrefix == null || afterPrefix in "يتنأ" ||
+                    ((prefix == "ه" || prefix == "ح") && afterPrefix == root.first()) ||
+                    (prefix == "دا" && afterPrefix == 'ا')
+                if (!patternMatches) continue
                 if (dialectOfPrefix(prefix) !in dialects) continue
                 for (word in suggestDialectPrefixPresentForms(prefix, root)) {
                     if (offer(word)) return
@@ -1580,7 +1615,9 @@ internal object VerbSuggestions {
                     if (offer(word)) return
                 }
             }
-            if (typed.startsWith('ب') && "levant" in dialects) {
+            if (typed.startsWith('ب') && "levant" in dialects &&
+                (typed.length == 1 || typed[1] in "يتن" || typed[1] == root.first())
+            ) {
                 for (word in suggestPalestinianShinNegationForms(root)) {
                     if (offer(word)) return
                 }
@@ -1588,11 +1625,21 @@ internal object VerbSuggestions {
                     if (offer(word)) return
                 }
             }
-            if (typed.startsWith('م') && ("egypt" in dialects || "yemen" in dialects)) {
-                for (word in suggestMaShinNegationForms(root)) {
+            if ((typed.startsWith("ما") || typed.startsWith("مب")) &&
+                ("egypt" in dialects || "yemen" in dialects)
+            ) {
+                for (word in suggestMaShinNegationForms(
+                    root,
+                    yemeni = "yemen" in dialects,
+                    egyptian = "egypt" in dialects
+                )) {
                     if (offer(word)) return
                 }
-                for (word in suggestMaShinNegationObjectForms(root)) {
+                for (word in suggestMaShinNegationObjectForms(
+                    root,
+                    yemeni = "yemen" in dialects,
+                    egyptian = "egypt" in dialects
+                )) {
                     if (offer(word)) return
                 }
                 if ("yemen" in dialects) {
@@ -1616,49 +1663,65 @@ internal object VerbSuggestions {
         }
         for (group in Group.values()) {
             for (root in rootsOf(group)) {
-                val words: List<String> = when (group) {
-                    Group.ALIF_HAMZA -> {
-                        val generated = ArrayList<String>()
-                        generated.add(root)
-                        for (slot in listOf(
-                            "feminineTa", "wa", "ta", "feminineTi", "na", "tum"
-                        )) {
-                            generated.addAll(transformAlifHamza(root, slot))
+                val words: List<String> = when {
+                    // Root-initial forms: past, object pronouns, خلّي، سيب، بوس...
+                    typed.first() == root.first() -> when (group) {
+                        Group.ALIF_HAMZA -> {
+                            val generated = ArrayList<String>()
+                            generated.add(root)
+                            for (slot in listOf(
+                                "feminineTa", "wa", "ta", "feminineTi", "na", "tum"
+                            )) {
+                                generated.addAll(transformAlifHamza(root, slot))
+                            }
+                            generated.addAll(suggestPresentForms(root))
+                            generated.addAll(suggestGeneralBaPresentForms(root))
+                            generated
                         }
-                        generated.addAll(suggestPresentForms(root))
-                        generated.addAll(suggestGeneralBaPresentForms(root))
-                        generated
-                    }
-                    Group.HOLLOW -> {
-                        val generated = ArrayList<String>()
-                        generated.add(root)
-                        for (slot in listOf(
-                            "feminineTa", "wa", "ta", "feminineTi", "na", "tum", "tuwa"
-                        )) {
-                            generated.addAll(transformHollow(root, slot))
+                        Group.HOLLOW -> {
+                            val generated = ArrayList<String>()
+                            generated.add(root)
+                            for (slot in listOf(
+                                "feminineTa", "wa", "ta", "feminineTi", "na", "tum", "tuwa"
+                            )) {
+                                generated.addAll(transformHollow(root, slot))
+                            }
+                            generated.addAll(suggestInForms(root))
+                            generated.addAll(suggestImperativeForms(root))
+                            generated.addAll(suggestPresentForms(root))
+                            generated.addAll(suggestObjectForms(root))
+                            generated.addAll(suggestImperativeObjectForms(root))
+                            generated.addAll(suggestPresentObjectForms(root))
+                            generated.addAll(suggestGeneralBaPresentForms(root))
+                            generated.addAll(suggestGeneralBaPresentObjectForms(root))
+                            generated
                         }
-                        generated.addAll(suggestInForms(root))
-                        generated.addAll(suggestImperativeForms(root))
-                        generated.addAll(suggestPresentForms(root))
-                        generated.addAll(suggestObjectForms(root))
-                        generated.addAll(suggestImperativeObjectForms(root))
-                        generated.addAll(suggestPresentObjectForms(root))
-                        generated.addAll(suggestGeneralBaPresentForms(root))
-                        generated.addAll(suggestGeneralBaPresentObjectForms(root))
-                        generated
+                        else -> {
+                            val generated = ArrayList<String>()
+                            generated.add(root)
+                            generated.addAll(suggestVerbForms(root))
+                            generated.addAll(suggestPresentForms(root))
+                            generated.addAll(suggestObjectForms(root))
+                            generated.addAll(suggestImperativeObjectForms(root))
+                            generated.addAll(suggestPresentObjectForms(root))
+                            generated.addAll(suggestGeneralBaPresentForms(root))
+                            generated.addAll(suggestGeneralBaPresentObjectForms(root))
+                            generated
+                        }
                     }
-                    else -> {
-                        val generated = ArrayList<String>()
-                        generated.add(root)
-                        generated.addAll(suggestVerbForms(root))
-                        generated.addAll(suggestPresentForms(root))
-                        generated.addAll(suggestObjectForms(root))
-                        generated.addAll(suggestImperativeObjectForms(root))
-                        generated.addAll(suggestPresentObjectForms(root))
-                        generated.addAll(suggestGeneralBaPresentForms(root))
-                        generated.addAll(suggestGeneralBaPresentObjectForms(root))
-                        generated
-                    }
+                    // Present-initial forms only: يكتب، تكتب، نكتب، أكتب (+ object).
+                    typed.first() in "يتنأ" ->
+                        suggestPresentForms(root) + suggestPresentObjectForms(root)
+                    // Alif-initial forms only: اكتب، انكتب، آكل (+ object imperative).
+                    typed.first() == 'ا' ->
+                        suggestInForms(root) + suggestImperativeForms(root) +
+                            suggestImperativeObjectForms(root) + suggestPresentForms(root)
+                    // General باء forms only: بيكتب، بكتب (+ object).
+                    typed.first() == 'ب' ->
+                        suggestGeneralBaPresentForms(root) + suggestGeneralBaPresentObjectForms(root)
+                    // Any other first letter reaches this root only through a
+                    // determined dialect/negation function, handled below.
+                    else -> emptyList()
                 }
 
                 for (word in words) {

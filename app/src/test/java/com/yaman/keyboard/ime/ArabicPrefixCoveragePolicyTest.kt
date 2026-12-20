@@ -7,26 +7,27 @@ import org.junit.Test
 
 class ArabicPrefixCoveragePolicyTest {
     @Test
-    fun halfOfLettersIsRoundedUp() {
-        assertTrue(ArabicPrefixCoveragePolicy.covers("م", "من"))
-        assertFalse(ArabicPrefixCoveragePolicy.covers("م", "منذ"))
-        assertTrue(ArabicPrefixCoveragePolicy.covers("كي", "كيف"))
-        assertTrue(ArabicPrefixCoveragePolicy.covers("كي", "كيفا"))
+    fun thirtyPercentOfLetters() {
+        // ك is one of three letters of كيف (33%), but one of four of كتاب (25%).
+        assertTrue(ArabicPrefixCoveragePolicy.covers("ك", "كيف"))
+        assertFalse(ArabicPrefixCoveragePolicy.covers("ك", "كتاب"))
+        assertTrue(ArabicPrefixCoveragePolicy.covers("م", "منذ"))
         assertFalse(ArabicPrefixCoveragePolicy.covers("ي", "يكتب"))
+        assertTrue(ArabicPrefixCoveragePolicy.covers("كت", "كتابة"))
         assertTrue(ArabicPrefixCoveragePolicy.covers("كتا", "كتابي"))
-        assertFalse(ArabicPrefixCoveragePolicy.covers("كت", "كتابي"))
-        assertTrue(ArabicPrefixCoveragePolicy.covers("مدر", "مدرسه"))
+        assertFalse(ArabicPrefixCoveragePolicy.covers("ك", "كتابي"))
     }
 
     @Test
-    fun definiteArticleIsNotCountedButIlaIs() {
-        assertEquals(0, ArabicPrefixCoveragePolicy.countedLength("ال"))
-        assertEquals(3, ArabicPrefixCoveragePolicy.countedLength("الكتب"))
+    fun everyTypedLetterCountsIncludingAl() {
+        assertEquals(2, ArabicPrefixCoveragePolicy.countedLength("ال"))
+        assertEquals(5, ArabicPrefixCoveragePolicy.countedLength("الكتب"))
         assertEquals(3, ArabicPrefixCoveragePolicy.countedLength("إلى"))
         assertEquals(3, ArabicPrefixCoveragePolicy.countedLength("إلا"))
-        assertFalse(ArabicPrefixCoveragePolicy.covers("ال", "الكتاب"))
-        assertTrue(ArabicPrefixCoveragePolicy.covers("الك", "الكتاب".substring(0, 4)))
-        assertTrue(ArabicPrefixCoveragePolicy.covers("الكت", "الكتاب"))
+        // ال is 2 of 6 letters of الكتاب (33%); المدرسة needs one more letter.
+        assertTrue(ArabicPrefixCoveragePolicy.covers("ال", "الكتاب"))
+        assertFalse(ArabicPrefixCoveragePolicy.covers("ال", "المدرسة"))
+        assertTrue(ArabicPrefixCoveragePolicy.covers("الم", "المدرسة"))
     }
 
     @Test
