@@ -68,6 +68,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
 
     private var root: KeyboardRootView? = null
     @Volatile private var imeDestroyed = false
+    private val lexicalReadyRefresh = Runnable { if (!imeDestroyed) refresh() }
     private var lang = Lang.EN
     private var symbols = false
     private var symbolPage = 0
@@ -451,6 +452,12 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     override fun onCreate() {
         super.onCreate()
         ArabicWordExclusionPolicyProvider.load(this)
+        // بحث الكلمات والأفعال على خيط خلفي: الضغطات لا تنتظره، ويُعاد الرسم عند جاهزيته.
+        ArabicLexicalLookup.async = true
+        ArabicLexicalLookup.onReady = {
+            mainHandler.removeCallbacks(lexicalReadyRefresh)
+            mainHandler.post(lexicalReadyRefresh)
+        }
         clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
         clipboard.addPrimaryClipChangedListener(clipboardChangedListener)
         localPrefs.registerOnSharedPreferenceChangeListener(backgroundImagePreferenceListener)

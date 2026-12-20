@@ -1407,7 +1407,7 @@ class SuggestionEngine private constructor(
         suppressedCandidates: Set<String>,
     ): List<String> {
         val language = Lang.AR
-        val lexicon = ArabicFunctionLexicon.current ?: return emptyList()
+        if (ArabicFunctionLexicon.current == null) return emptyList()
         val prefixKey = normalizeSuggestionText(prefix, language)
         val literalPrefix = prefix.trim()
         val contextWords = suggestionContextWords(beforeWord, language)
@@ -1449,13 +1449,9 @@ class SuggestionEngine private constructor(
             }
         }
         if (prefixKey.isNotEmpty() && ordered.size < limit) {
-            val nouns = lexicon.suggest(prefix, 80)
-            val variants = linkedSetOf(literalPrefix)
-            if (literalPrefix.startsWith("ا")) {
-                variants += "أ" + literalPrefix.drop(1)
-                variants += "إ" + literalPrefix.drop(1)
-            }
-            val verbs = variants.flatMap { VerbSuggestions.suggestVerbCandidates(it, limit, arabicEnabledDialects) }
+            val lexical = ArabicLexicalLookup.lookup(literalPrefix, arabicEnabledDialects, limit)
+            val nouns = lexical.nouns
+            val verbs = lexical.verbs
             val max = maxOf(nouns.size, verbs.size)
             for (i in 0 until max) {
                 if (ordered.size >= limit) break
