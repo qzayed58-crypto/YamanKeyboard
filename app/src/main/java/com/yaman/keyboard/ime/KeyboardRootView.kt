@@ -6968,11 +6968,11 @@ private val specialColor get() = colors.special
 
 /** معرّف اللهجة، عنوانها بالعربية، عنوانها بالإنجليزية — لقسم "اللهجات (الدول)" في الإعدادات. */
 private val DIALECT_TOGGLES = listOf(
-    Triple("yemen", "اليمن: شا، با، ع، ما…ش", "Yemen: sha, ba, ain, ma…sh"),
-    Triple("maghreb", "الجزائر والمغرب: ك، غ", "Algeria & Morocco: ka, gha"),
-    Triple("egypt", "مصر والسودان: ه، مبـ…ش", "Egypt & Sudan: ha, mab…sh"),
-    Triple("gulf", "الخليج: ح", "Gulf: ha"),
-    Triple("iraq", "العراق: دا", "Iraq: da"),
-    Triple("levant", "الشام وفلسطين: ب…ش", "Levant & Palestine: b…sh"),
+    Triple("yemen", "اللهجة اليمنية: شا، با، ع، ما…ش", "Yemeni: sha, ba, ain, ma…sh"),
+    Triple("maghreb", "اللهجة المغربية والجزائرية: ك، غ", "Moroccan & Algerian: ka, gha"),
+    Triple("iraq", "اللهجة العراقية: دا", "Iraqi: da"),
+    Triple("levant", "اللهجة الفلسطينية: ش في آخر الفعل", "Palestinian: sh ending"),
+    Triple("gulf", "اللهجة الخليجية (السعودية): ح", "Gulf (Saudi): ha"),
+    Triple("egypt", "اللهجة المصرية والسودانية: ه", "Egyptian & Sudanese: ha"),
     Triple("fusha", "الفصحى: س", "Standard Arabic: sa"),
 )
