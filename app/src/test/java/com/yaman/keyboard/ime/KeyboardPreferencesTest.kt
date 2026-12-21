@@ -11,7 +11,8 @@ class KeyboardPreferencesTest {
         assertEquals(54, defaults.keyHeight)
         assertEquals(6, defaults.keyGap)
         assertEquals(17, defaults.fontSize)
-        assertEquals(300, defaults.fontWeight)
+        assertEquals(700, defaults.fontWeight) // الخطوط كلها عريضة
+        assertTrue(defaults.alefSwap) // تبديل الألف مفعّل افتراضياً
         assertEquals(QuranDisplayStyles.CREAM, defaults.quranDisplayStyle)
         assertEquals(QuranTextStyles.UTHMANI, defaults.quranTextStyle)
         assertEquals(ClipboardHistoryCapacity.DEFAULT_LIMIT, defaults.clipboardHistoryLimit)
