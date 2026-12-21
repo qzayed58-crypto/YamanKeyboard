@@ -140,6 +140,44 @@ internal class ArabicFunctionLexicon private constructor(private val rows: List<
         cell(17)?.let { withWaw(it, 1) }          // ل + جمع مؤنث
         cell(18)?.let { x -> pronouns(x).forEach { withWaw(it, 1) } }  // ل + جمع مؤنث + ضمير
         cell(19)?.let { withWaw(it, 1) }          // تنوين
+        // صيغ بنيوية مستعملة تولّد من الخلايا نفسها:
+        // ال+جمع وب+جمع وبال+جمع ولل+جمع (السيارات، بسيارات،
+        // بالسيارات، للسيارات)، وال+ون وال+ين ولل+ين وين مجردة
+        // (المعلمون، المعلمين، للمعلمين، معلمين)، وون/ين+ضمير
+        // (معلموهم، معلميهم)، وال+ة وب+ة ول+ة وة+ضمير
+        // (المديرة، بمديرة، لمديرة، مديرته).
+        cell(9)?.let { plural ->
+            if (!plural.startsWith("ال")) {
+                out += "ال$plural" to 0
+                withWaw("ب$plural", 1)
+                withWaw("بال$plural", 1)
+                withWaw(if (plural.startsWith("ل")) "لل" + plural.drop(1) else "لل$plural", 1)
+            }
+        }
+        cell(6)?.let { wawNun ->
+            if (!wawNun.startsWith("ال")) out += "ال$wawNun" to 0
+            val stem = wawNun.removeSuffix("ون") + "و"
+            PRONOUNS.filter { it != "ي" }.forEach { withWaw(stem + it, 1) }
+        }
+        cell(7)?.let { baYen ->
+            val yen = baYen.removePrefix("ب")
+            if (yen != baYen) {
+                out += "ال$yen" to 0
+                withWaw(yen, 1)
+                withWaw(if (yen.startsWith("ل")) "لل" + yen.drop(1) else "لل$yen", 1)
+                val stem = yen.removeSuffix("ين") + "ي"
+                PRONOUNS.forEach { withWaw(stem + it, 1) }
+            }
+        }
+        cell(13)?.let { feminine ->
+            if (!feminine.startsWith("ال")) out += "ال$feminine" to 0
+            if (cell(3) != null) withWaw("ب$feminine", 1)
+            if (cell(14) != null) withWaw("ل$feminine", 1)
+            if (feminine.endsWith("ة")) {
+                val stem = feminine.dropLast(1) + "ت"
+                PRONOUNS.forEach { withWaw(stem + it, 1) }
+            }
+        }
         return out
     }
 

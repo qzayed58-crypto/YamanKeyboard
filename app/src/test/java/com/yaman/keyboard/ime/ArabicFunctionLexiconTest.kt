@@ -111,7 +111,7 @@ class ArabicFunctionLexiconTest {
         assertTrue("تفاصيل should appear", lexicon.suggest("تفاصي", 80).contains("تفاصيل"))
         assertTrue("حسناء should appear", lexicon.suggest("حسنا", 80).contains("حسناء"))
         assertTrue("حسناوات should appear", lexicon.suggest("حسنا", 80).contains("حسناوات"))
-        assertFalse("لكرم should not appear: كرم بلا لام", lexicon.suggest("لكر", 80).contains("لكرم"))
+        assertTrue("لكرم should appear: كرم تقبل اللام", lexicon.suggest("لكر", 80).contains("لكرم"))
         // دب مفرد فقط: لا ضمائر ولا لام نكرة، ونقول بدب والدب.
         val dubb = lexicon.suggest("دب", 80)
         assertTrue("دب should appear", dubb.contains("دب"))
@@ -152,6 +152,49 @@ class ArabicFunctionLexiconTest {
         assertTrue(VerbSuggestions.suggestPresentForms("تحدى").contains("يتحدى"))
         assertTrue(VerbSuggestions.suggestObjectForms("تحدى").contains("تحداه"))
         assertTrue(VerbSuggestions.suggestImperativeForms("تحدى").contains("تحدَّ"))
+    }
+
+    @Test fun transitiveVerbsTakeObjectPronounsAndIntransitivesDoNot() {
+        // عصّب متعدٍّ: عصّبني وعصّبته، ومثله لمس وجاوب وتزوج.
+        assertTrue(VerbSuggestions.suggestObjectForms("عصّب").contains("عصّبني"))
+        assertTrue(VerbSuggestions.suggestObjectForms("عصّب").contains("عصّبته"))
+        assertTrue(VerbSuggestions.suggestObjectForms("لمس").contains("لمسه"))
+        assertTrue(VerbSuggestions.suggestObjectForms("جاوب").contains("جاوبني"))
+        assertTrue(VerbSuggestions.suggestObjectForms("تزوج").contains("تزوجها"))
+        assertTrue(VerbSuggestions.suggestObjectForms("جاب").contains("جابه"))
+        assertTrue(VerbSuggestions.suggestObjectForms("أتى").contains("أتاه"))
+        // ما يتعدى بحرف جر لا مفعول به له.
+        assertTrue(VerbSuggestions.suggestObjectForms("تسبب").isEmpty())
+        assertTrue(VerbSuggestions.suggestObjectForms("دردش").isEmpty())
+        assertTrue(VerbSuggestions.suggestObjectForms("أفرج").isEmpty())
+        assertTrue(VerbSuggestions.suggestObjectForms("غامر").isEmpty())
+        // انـ بصيغتها المستعملة، وما لا أمر مستعملاً له يرجع فارغاً.
+        assertTrue(VerbSuggestions.suggestInForms("استخدم").contains("انستخدم"))
+        assertTrue(VerbSuggestions.suggestInForms("أعطى").contains("انعطى"))
+        assertTrue(VerbSuggestions.suggestInForms("هرب").isEmpty())
+        assertTrue(VerbSuggestions.suggestImperativeForms("كان").isEmpty())
+        assertTrue(VerbSuggestions.suggestImperativeForms("مات").isEmpty())
+        assertTrue(VerbSuggestions.suggestImperativeForms("أخذ").contains("خذ"))
+        assertTrue(VerbSuggestions.suggestImperativeForms("وفى").contains("في"))
+    }
+
+    @Test fun lexiconWordsUseOnlyTheirUsedFunctions() {
+        // ال+جمع وال+ون وال+ة وضمائر الجمع والمؤنث.
+        assertTrue(lexicon.suggest("السيارا", 80).contains("السيارات"))
+        assertTrue(lexicon.suggest("للسيارا", 80).contains("للسيارات"))
+        assertTrue(lexicon.suggest("المعلمو", 80).contains("المعلمون"))
+        assertTrue(lexicon.suggest("معلميه", 80).contains("معلميهم"))
+        assertTrue(lexicon.suggest("المدير", 80).contains("المديرة"))
+        assertTrue(lexicon.suggest("مديرت", 80).contains("مديرته"))
+        // لام وباء ناقصتان أضيفتا، وما لا يقبل ال أخرج منها.
+        assertTrue(lexicon.suggest("لالتهاب", 80).contains("لالتهاب"))
+        assertTrue(lexicon.suggest("بسعودي", 80).contains("بسعودي"))
+        assertTrue(lexicon.suggest("طالبو", 80).contains("طالبون"))
+        assertFalse(lexicon.suggest("الرمضا", 80).contains("الرمضان"))
+        assertFalse(lexicon.suggest("الجهن", 80).contains("الجهنم"))
+        assertFalse(lexicon.suggest("لمربع", 80).contains("لمربع"))
+        assertTrue(lexicon.suggest("لمربعات", 80).contains("لمربعات"))
+        assertFalse(lexicon.suggest("واحدت", 80).contains("واحدته"))
     }
 
     @Test fun dialectSwitchHidesItsVerbForms() {
