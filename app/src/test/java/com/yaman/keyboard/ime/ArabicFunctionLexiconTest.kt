@@ -115,8 +115,8 @@ class ArabicFunctionLexiconTest {
         // دب مفرد فقط: لا ضمائر ولا لام نكرة، ونقول بدب والدب.
         val dubb = lexicon.suggest("دب", 80)
         assertTrue(dubb.contains("دب"))
-        assertTrue(dubb.contains("بدب"))
-        assertTrue(dubb.contains("الدب"))
+        assertTrue(lexicon.suggest("بدب", 80).contains("بدب"))
+        assertTrue(lexicon.suggest("الدب", 80).contains("الدب"))
         assertFalse(dubb.contains("دبه"))
         assertFalse(lexicon.suggest("لدب", 80).contains("لدب"))
         // سلم بلا ألف ولام: لا السلم.

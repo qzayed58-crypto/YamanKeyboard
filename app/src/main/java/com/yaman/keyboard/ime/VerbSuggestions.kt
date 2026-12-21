@@ -802,9 +802,11 @@ internal object VerbSuggestions {
         when (findGroup(verb)) {
             Group.SOUND -> {
                 // لا ألف زائدة للمبدوء بألف أو همزة (استخدم، أكّد) ولا
-                // لوزن فاعل (سامح، عالج)؛ وغيرهما بالألف (اكتب، زبّط).
+                // لوزن فاعل (سامح، عالج) ولا لوزن تفاعل (تفاعل، تعاون)؛
+                // وغيرها بالألف (اكتب، زبّط).
                 val base = if (verb.startsWith("ا") || verb.startsWith("أ") ||
-                    (verb.length >= 4 && verb[1] == 'ا')
+                    (verb.length >= 4 && verb[1] == 'ا') ||
+                    (verb.length >= 5 && verb[0] == 'ت' && verb[2] == 'ا')
                 ) verb else "ا" + verb
                 result.add(base)
                 result.add(base + "ي")
