@@ -65,15 +65,32 @@ import kotlin.math.abs
  * خطها إلى 67% وتظهر كاملة: programmer عشرة أحرف فيها mm
  * فطولها الفعّال خمسة عشر، ولا يختفي ما بعد m الثانية.
  */
-internal fun englishSuggestionTextSize(baseSize: Float, word: String): Float {
-    val wideLength: Int = word.sumOf { if (it in "mMwW") 2.toInt() else 1.toInt() }
-    val length = if (word.length > 8 && word.contains("mm", ignoreCase = true)) {
-        maxOf(wideLength, 15)
-    } else {
-        wideLength
+/**
+ * حجم خط الاقتراح بحسب عدد حروف الكلمة، للعربية واللاتينية وكل كلمة
+ * سواء جاءت من دالة أو من القاموس أو من التعلم، فلا كلمة خارج هذه الدالة.
+ * النسبة: عرض الخلية التقريبي مقسوم على عدد الخانات، ومتوسط عرض الحرف
+ * نحو 0.55 من حجم الخط، فما زاد عن سعة الخلية صغّر بنفس النسبة حتى
+ * تظهر الكلمة كاملة، ولا ينزل الحجم عن 7.5.
+ */
+internal fun suggestionTextSize(baseSize: Float, word: String, slots: Int): Float {
+    if (word.isBlank() || slots <= 0) return baseSize
+    var letters = 0f
+    var index = 0
+    while (index < word.length) {
+        val codePoint = word.codePointAt(index)
+        val type = Character.getType(codePoint)
+        // التشكيل والتطويل لا يزيدان عرض الكلمة فلا يحسبان حرفاً.
+        if (type != Character.NON_SPACING_MARK.toInt() &&
+            type != Character.ENCLOSING_MARK.toInt() && codePoint != 0x0640
+        ) {
+            letters += if (codePoint.toChar() in "mMwW") 2f else 1f
+        }
+        index += Character.charCount(codePoint)
     }
-    if (length <= 10 || word.none { it in 'a'..'z' || it in 'A'..'Z' }) return baseSize
-    return baseSize * 10f / length
+    if (letters <= 0f) return baseSize
+    val capacityLetters = 654f / (slots * baseSize)
+    if (letters <= capacityLetters) return baseSize
+    return (baseSize * capacityLetters / letters).coerceAtLeast(7.5f)
 }
 
 /** Native toolbar and panels shown above the real Android keyboard input grid. */
@@ -1476,7 +1493,7 @@ private val specialColor get() = colors.special
         val isProfanityReminder = word == SharedSuggestionPolicy.REMINDER_PHRASE
         view.text = word
         view.typeface = KeyboardFonts.typefaceForText(context, word, keyboardLayout.id, lastPrefs)
-        view.textSize = if (isProfanityReminder) 12f else englishSuggestionTextSize(17f, word)
+        view.textSize = if (isProfanityReminder) 12f else suggestionTextSize(17f, word, slots = 3)
         view.gravity = Gravity.CENTER
         view.setTextColor(appearanceColors.suggestionText)
         view.isClickable = word.isNotEmpty() && !isProfanityReminder
@@ -1491,6 +1508,17 @@ private val specialColor get() = colors.special
                 val available = view.width - view.paddingLeft - view.paddingRight
                 val measured = view.paint.measureText(SharedSuggestionPolicy.REMINDER_PHRASE)
                 if (available > 0 && measured > available) view.textScaleX = available / measured
+            }
+        } else if (word.isNotEmpty()) {
+            // ضمان أخير بالقياس الفعلي: إن بقيت الكلمة أوسع من خليتها صغّرت حتى تظهر كاملة.
+            view.post {
+                if (view.text?.toString() != word) return@post
+                val available = view.width - view.paddingLeft - view.paddingRight - dp(2)
+                val measured = view.paint.measureText(word)
+                if (available > 0 && measured > available) {
+                    view.textSize = (view.textSize / resources.displayMetrics.scaledDensity *
+                        available / measured).coerceAtLeast(7f)
+                }
             }
         }
         view.setOnClickListener {
@@ -1711,13 +1739,25 @@ private val specialColor get() = colors.special
             val v = suggestions.getChildAt(index) as TextView
             v.text = word
             v.typeface = KeyboardFonts.typefaceForText(context, word, keyboardLayout.id, lastPrefs)
-            v.textSize = if (arabicSuggestions) 14f else englishSuggestionTextSize(16f, word)
+            v.textSize = suggestionTextSize(if (arabicSuggestions) 14f else 16f, word, suggestionCount)
             v.gravity = Gravity.CENTER
             v.setTextColor(appearanceColors.suggestionText)
             v.isClickable = word.isNotEmpty()
             v.contentDescription = if (isClipboardSuggestion) label("لصق النص المنسوخ", "Paste copied text") else null
             v.maxLines = 1
             v.ellipsize = android.text.TextUtils.TruncateAt.END
+            if (word.isNotEmpty()) {
+                // ضمان أخير بالقياس الفعلي: إن بقيت الكلمة أوسع من خليتها صغّرت حتى تظهر كاملة.
+                v.post {
+                    if (v.text?.toString() != word) return@post
+                    val available = v.width - v.paddingLeft - v.paddingRight - dp(2)
+                    val measured = v.paint.measureText(word)
+                    if (available > 0 && measured > available) {
+                        v.textSize = (v.textSize / resources.displayMetrics.scaledDensity *
+                            available / measured).coerceAtLeast(7f)
+                    }
+                }
+            }
             v.setOnClickListener {
                 if (word.isNotEmpty()) {
                     if (clipboardSearchMode) listener.onUiAction("clipboard_search_suggestion", word)
