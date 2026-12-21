@@ -3012,6 +3012,9 @@ private val specialColor get() = colors.special
     )
 
     private fun settingsPanel(panel: LinearLayout) {
+        if (settingsSubpanel?.startsWith("dialect_") == true) {
+            dialectSettingsPanel(panel, settingsSubpanel!!.removePrefix("dialect_")); return
+        }
         when (settingsSubpanel) {
             "letters" -> { lettersSettingsPanel(panel); return }
             "languages" -> { languagesSettingsPanel(panel); return }
@@ -3079,7 +3082,7 @@ private val specialColor get() = colors.special
         panel.addView(arabicPrefixRuleToggleCard(), LayoutParams(LayoutParams.MATCH_PARENT, dp(74)).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) })
         panel.addView(settingsSectionHeading(label("اللهجات (الدول)", "Dialects (countries)")), LayoutParams(LayoutParams.MATCH_PARENT, dp(34)))
         for ((id, ar, en, descAr, descEn) in DIALECT_TOGGLES) {
-            panel.addView(dialectToggleCard(id, label(ar, en), label(descAr, descEn)), LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) })
+            panel.addView(dialectEntryCard(id, label(ar, en), label(descAr, descEn)), LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) })
         }
         panel.addView(alefSwapToggleCard(), LayoutParams(LayoutParams.MATCH_PARENT, dp(74)).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) })
         panel.addView(lettersSectionCard(), LayoutParams(LayoutParams.MATCH_PARENT, dp(74)).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) })
@@ -4062,6 +4065,71 @@ private val specialColor get() = colors.special
         card.addView(info, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(6), 0, dp(4), 0) })
         card.setOnClickListener { toggle.performClick() }
         return card
+    }
+
+
+    /** بطاقة اللهجة في القائمة: لا تفعيل من الشاشة مباشرة، بل الدخول إلى صفحة اللهجة. */
+    private fun dialectEntryCard(id: String, text: String, description: String): View {
+        val card = LinearLayout(context).apply {
+            orientation = VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            background = roundedStroke(keyColor, 14, withAlpha(textColor, 20), dp(1))
+            isClickable = true
+            isFocusable = true
+            contentDescription = text
+        }
+        card.addView(title(text).apply {
+            textSize = 14f
+            typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            gravity = Gravity.RIGHT or Gravity.CENTER_VERTICAL
+            textAlignment = View.TEXT_ALIGNMENT_GRAVITY
+        }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        card.addView(title(description).apply {
+            textSize = 12f
+            setTextColor(withAlpha(textColor, 170))
+            gravity = Gravity.RIGHT or Gravity.CENTER_VERTICAL
+            textAlignment = View.TEXT_ALIGNMENT_GRAVITY
+        }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        card.addView(title(
+            if (id in lastPrefs.arabicDialects) label("مفعّلة — ادخل للتفاصيل والتفعيل", "Enabled — open for details and activation")
+            else label("غير مفعّلة — ادخل للتفاصيل والتفعيل", "Disabled — open for details and activation")
+        ).apply {
+            textSize = 12f
+            setTextColor(accent)
+            gravity = Gravity.RIGHT or Gravity.CENTER_VERTICAL
+            textAlignment = View.TEXT_ALIGNMENT_GRAVITY
+        }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        card.setOnClickListener {
+            settingsSubpanel = "dialect_$id"
+            settingsParentSubpanel = null
+            renderBody()
+        }
+        return card
+    }
+
+    /** صفحة اللهجة: زر التفعيل والشرح التفصيلي وشرح كل سابقة ولاحقة فيها. */
+    private fun dialectSettingsPanel(panel: LinearLayout, id: String) {
+        val dialect = DIALECT_TOGGLES.firstOrNull { it.id == id } ?: run {
+            settingsSubpanel = null
+            settingsPanel(panel)
+            return
+        }
+        settingsSubpanelHeader(panel, label(dialect.titleAr, dialect.titleEn)) {
+            settingsSubpanel = null
+            settingsParentSubpanel = null
+            renderBody()
+        }
+        panel.addView(
+            dialectToggleCard(dialect.id, label("تفعيل اللهجة", "Enable dialect"), label(dialect.descriptionAr, dialect.descriptionEn)),
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) },
+        )
+        panel.addView(settingsSectionHeading(label("ما تحصل عليه من هذه اللهجة", "What you get from this dialect")), LayoutParams(LayoutParams.MATCH_PARENT, dp(34)))
+        panel.addView(title(label(dialect.descriptionAr, dialect.descriptionEn)).apply {
+            textSize = 13f
+            setPadding(dp(6), dp(2), dp(6), dp(8))
+        }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
     }
 
     private fun dialectToggleCard(id: String, text: String, description: String): View {
