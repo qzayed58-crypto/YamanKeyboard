@@ -108,27 +108,30 @@ class ArabicFunctionLexiconTest {
 
     @Test fun fourthAndFifthBatchesUseOnlyTheirUsedFunctions() {
         // تفاصيل وحسناء وكرم من أمثلة المستخدم، بدوالها المناسبة.
-        assertTrue(lexicon.suggest("تفاصي", 80).contains("تفاصيل"))
-        assertTrue(lexicon.suggest("حسنا", 80).contains("حسناء"))
-        assertTrue(lexicon.suggest("حسنا", 80).contains("حسناوات"))
-        assertFalse(lexicon.suggest("لكر", 80).contains("لكرم"))
+        assertTrue("تفاصيل should appear", lexicon.suggest("تفاصي", 80).contains("تفاصيل"))
+        assertTrue("حسناء should appear", lexicon.suggest("حسنا", 80).contains("حسناء"))
+        assertTrue("حسناوات should appear", lexicon.suggest("حسنا", 80).contains("حسناوات"))
+        assertFalse("لكرم should not appear: كرم بلا لام", lexicon.suggest("لكر", 80).contains("لكرم"))
         // دب مفرد فقط: لا ضمائر ولا لام نكرة، ونقول بدب والدب.
         val dubb = lexicon.suggest("دب", 80)
-        assertTrue(dubb.contains("دب"))
-        assertTrue(lexicon.suggest("بدب", 80).contains("بدب"))
-        assertTrue(lexicon.suggest("الدب", 80).contains("الدب"))
-        assertFalse(dubb.contains("دبه"))
-        assertFalse(lexicon.suggest("لدب", 80).contains("لدب"))
+        assertTrue("دب should appear", dubb.contains("دب"))
+        assertTrue("بدب should appear", lexicon.suggest("بدب", 80).contains("بدب"))
+        assertTrue("الدب should appear", lexicon.suggest("الدب", 80).contains("الدب"))
+        assertFalse("دبه should not appear: دب بلا ضمائر", dubb.contains("دبه"))
+        assertFalse("لدب should not appear: دب بلا لام", lexicon.suggest("لدب", 80).contains("لدب"))
         // سلم بلا ألف ولام: لا السلم.
-        assertFalse(lexicon.suggest("السلم", 80).contains("السلم"))
-        assertTrue(lexicon.suggest("سلم", 80).contains("سلم"))
+        assertFalse("السلم should not appear: سلم بلا ألف ولام", lexicon.suggest("السلم", 80).contains("السلم"))
+        assertTrue("سلم should appear", lexicon.suggest("سلم", 80).contains("سلم"))
         // التأنيث بالتاء من المذكر: حلو/حلوة ومدني/مدنية، بلا ضمير ولا لام للصفة.
-        assertTrue(lexicon.suggest("حلو", 80).contains("حلوة"))
+        assertTrue("حلوة should appear from حلو", lexicon.suggest("حلو", 80).contains("حلوة"))
         val madani = lexicon.suggest("مدني", 80)
-        assertTrue(madani.contains("مدنية"))
-        assertTrue(madani.contains("مدنيون"))
-        assertFalse(madani.contains("مدنيه"))
-        assertFalse(lexicon.suggest("لمدني", 80).contains("لمدني"))
+        assertTrue("مدنية should appear from مدني", madani.contains("مدنية"))
+        assertTrue("مدنيون should appear from مدني", madani.contains("مدنيون"))
+        assertFalse("مدنيه should not appear: الصفة بلا ضمير", madani.contains("مدنيه"))
+        // لمدني صيغة صحيحة من مدن (لام + مدن + ياء المتكلم)، لا من الصفة مدني،
+        // فتُفحص لام الصفة بصفة لا مشترك لفظي لها: شفاف بلا لام.
+        assertTrue("لمدني should appear from مدن", lexicon.suggest("لمدني", 80).contains("لمدني"))
+        assertFalse("لشفاف should not appear: الصفة بلا لام", lexicon.suggest("لشفا", 80).contains("لشفاف"))
     }
 
     @Test fun fifthBatchVerbsKeepTheirUsedFormsOnly() {
