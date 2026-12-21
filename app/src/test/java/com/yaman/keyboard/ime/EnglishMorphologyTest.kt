@@ -1,0 +1,112 @@
+package com.yaman.keyboard.ime
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class EnglishMorphologyTest {
+
+    @Test fun pluralAndThirdPersonSWithYToIesAndEs() {
+        assertEquals("cities", EnglishMorphology.englishPluralSForm("city"))
+        assertEquals("boxes", EnglishMorphology.englishPluralSForm("box"))
+        assertEquals("books", EnglishMorphology.englishPluralSForm("book"))
+        assertEquals("studies", EnglishMorphology.englishThirdPersonSForm("study"))
+        assertEquals("watches", EnglishMorphology.englishThirdPersonSForm("watch"))
+        assertEquals("has", EnglishMorphology.englishThirdPersonSForm("have"))
+        assertEquals("is", EnglishMorphology.englishThirdPersonSForm("be"))
+    }
+
+    @Test fun ingDirectEDropDoublingAndBeException() {
+        assertEquals("walking", EnglishMorphology.englishIngForm("walk"))
+        assertEquals("writing", EnglishMorphology.englishIngForm("write"))
+        assertEquals("running", EnglishMorphology.englishIngForm("run"))
+        assertEquals("being", EnglishMorphology.englishIngForm("be"))
+        assertEquals("dying", EnglishMorphology.englishIngForm("die"))
+        assertEquals("seeing", EnglishMorphology.englishIngForm("see"))
+    }
+
+    @Test fun regularPastEdOnlyForRegularVerbs() {
+        assertEquals("walked", EnglishMorphology.englishRegularPastEdForm("walk"))
+        assertEquals("studied", EnglishMorphology.englishRegularPastEdForm("study"))
+        assertEquals("stopped", EnglishMorphology.englishRegularPastEdForm("stop"))
+        assertEquals("loved", EnglishMorphology.englishRegularPastEdForm("love"))
+        // Irregular verbs take no ed function.
+        assertFalse(
+            EnglishMorphology.englishFormsOf("write").any {
+                it.first == "englishRegularPastEdForm"
+            },
+        )
+        assertFalse(
+            EnglishMorphology.englishFormsOf("run").any {
+                it.first == "englishRegularPastEdForm"
+            },
+        )
+    }
+
+    @Test fun comparativeSuperlativeWithDoublingAndYToI() {
+        assertEquals("bigger", EnglishMorphology.englishComparativeErForm("big"))
+        assertEquals("biggest", EnglishMorphology.englishSuperlativeEstForm("big"))
+        assertEquals("happier", EnglishMorphology.englishComparativeErForm("happy"))
+        assertEquals("happiest", EnglishMorphology.englishSuperlativeEstForm("happy"))
+        // Long adjectives take no er/est function.
+        assertFalse(
+            EnglishMorphology.englishFormsOf("beautiful").any {
+                it.first == "englishComparativeErForm"
+            },
+        )
+    }
+
+    @Test fun adverbLyWithYToI() {
+        assertEquals("quickly", EnglishMorphology.englishAdverbLyForm("quick"))
+        assertEquals("happily", EnglishMorphology.englishAdverbLyForm("happy"))
+        assertEquals("gently", EnglishMorphology.englishAdverbLyForm("gentle"))
+        assertEquals("truly", EnglishMorphology.englishAdverbLyForm("true"))
+    }
+
+    @Test fun possessiveUnReNessAgentFulLessAbleAttachedOneWord() {
+        assertEquals("book's", EnglishMorphology.englishPossessiveApostropheSForm("book"))
+        assertEquals("unhappy", EnglishMorphology.englishUnPrefixForm("happy"))
+        assertEquals("rewrite", EnglishMorphology.englishRePrefixForm("write"))
+        assertEquals("happiness", EnglishMorphology.englishNessNounForm("happy"))
+        assertEquals("teacher", EnglishMorphology.englishAgentErNounForm("teach"))
+        assertEquals("runner", EnglishMorphology.englishAgentErNounForm("run"))
+        assertEquals("beautiful", EnglishMorphology.englishFulAdjectiveForm("beauty"))
+        assertEquals("hopeless", EnglishMorphology.englishLessAdjectiveForm("hope"))
+        assertEquals("readable", EnglishMorphology.englishAbleAdjectiveForm("read"))
+        assertEquals("reliable", EnglishMorphology.englishAbleAdjectiveForm("rely"))
+        // Every generated form is one attached word, never two words.
+        for (word in EnglishMorphology.englishFirstClassifiedWords(50)) {
+            for ((_, form) in EnglishMorphology.englishFormsOf(word)) {
+                assertFalse(form, form.contains(' '))
+            }
+        }
+    }
+
+    @Test fun candidatesRespectPrefixAndThirtyPercentRule() {
+        assertTrue("cities" in EnglishMorphology.englishMorphologyCandidates("cit", 7))
+        assertTrue("writing" in EnglishMorphology.englishMorphologyCandidates("writ", 7))
+        assertTrue("bigger" in EnglishMorphology.englishMorphologyCandidates("big", 7))
+        assertTrue("unhappy" in EnglishMorphology.englishMorphologyCandidates("unh", 7))
+        // One letter is under 30% of writing, so it is not suggested yet.
+        assertFalse("writing" in EnglishMorphology.englishMorphologyCandidates("w", 7))
+    }
+
+    @Test fun engineSuggestsGeneratedFormsWithinSevenLearnedFirst() {
+        val engine = SuggestionEngine.defaultForTests(
+            englishWords = listOf("city", "write", "big", "happy", "book"),
+            englishNextWords = emptyMap(),
+        )
+        val cities = engine.suggest("cit", "", language = Lang.EN)
+        assertTrue(cities.toString(), "cities" in cities)
+        assertTrue(cities.size <= 7)
+        val writing = engine.suggest("writ", "", language = Lang.EN)
+        assertTrue(writing.toString(), "writing" in writing)
+        val learnedFirst = engine.suggest(
+            "cit", "",
+            learned = mapOf("citadel" to 5),
+            language = Lang.EN,
+        )
+        assertEquals("citadel", learnedFirst.first())
+    }
+}

@@ -1295,7 +1295,24 @@ class SuggestionEngine private constructor(
                     ?: wordsForPrefix(dictionaryWords, dictionaryIndex, prefixKey, language)
                 else -> wordsForPrefix(dictionaryWords, dictionaryIndex, prefixKey, language)
             }
+            // English morphology functions: attached one-word forms only
+            // (cities, writing, bigger, unhappy), each word in its own
+            // section and only the functions it actually accepts. Learned
+            // and context words were already added above and stay first;
+            // generated forms take at most three slots before the
+            // dictionary, then fill any slots left after it. The 30% rule
+            // is applied inside englishMorphologyCandidates, and add()
+            // deduplicates identical forms.
+            val englishGenerated = if (language == Lang.EN && prefixKey.isNotEmpty()) {
+                EnglishMorphology.englishMorphologyCandidates(prefixKey, limit)
+            } else {
+                emptyList()
+            }
+            addAll(englishGenerated.take(3))
             addAll(indexedDictionary)
+            if (englishGenerated.isNotEmpty() && ordered.size < limit) {
+                addAll(englishGenerated.drop(3))
+            }
             // Plural سالم bare (مؤمن -> مؤمنون/مؤمنين) and with ب
             // (بمؤمن -> بمؤمنين, genitive ين only) fill only the slots
             // left after context and the famous bare words.
