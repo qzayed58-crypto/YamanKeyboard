@@ -69,6 +69,9 @@ package com.yaman.keyboard.ime
  *     كلمة واحدة مثل WhatsApp وfootball.
  */
 internal object EnglishMorphology {
+    // ملاحظة بناء: كل قائمة كلمات مهيأة كسولاً by lazy وحدها، فتتوزع
+    // التهيئة على طرق صغيرة ولا تتجمع في مهيئ ساكن واحد أكبر من حد
+    // JVM ‏(Method too large)؛ الكلمات والدوال كما هي بلا تغيير.
 
     // ------------------------------------------------------------
     // SECTION 1: VERBS
@@ -76,7 +79,7 @@ internal object EnglishMorphology {
     // ------------------------------------------------------------
     // ===== قسم الأفعال =====
     // أفعال تقبل s الغائب وing. غير المنتظمة منها لا تأخذ ed.
-    private val verbs = listOf(
+    private val verbs: List<String> by lazy { listOf(
         "write", "run", "walk", "study", "play", "watch", "wash", "fix",
         "become", "bring", "grow", "let", "begin", "cut", "get", "come",
         "be", "have", "go", "do", "make", "take", "see", "know",
@@ -468,14 +471,14 @@ internal object EnglishMorphology {
         "alienate", "alleviate", "allure", "amalgamate", "amass", "ameliorate", "annex", "apportion",
         "arraign", "assuage", "barrage", "barter", "befriend", "bestow", "bias", "bicker",
         "bisect", "blaze", "bolster", "boom", "broach", "brood", "buck", "cajole",
-    ).distinct()
+    ).distinct() }
 
     // ------------------------------------------------------------
     // Regular verbs for past -ed
     // الأفعال المنتظمة وحدها لماضي ed؛ غير المنتظمة خارجها فلا تخرج صيغة خاطئة.
     // ------------------------------------------------------------
     // أفعال منتظمة وحدها لماضي ed.
-    private val regularVerbs = setOf(
+    private val regularVerbs: Set<String> by lazy { setOf(
         "object", "walk", "study", "play", "watch", "wash", "fix", "work", "live",
         "love", "help", "start", "stop", "plan", "travel", "die", "lie",
         "tie", "dance", "learn", "listen", "talk", "call", "ask", "answer",
@@ -843,14 +846,14 @@ internal object EnglishMorphology {
         "alienate", "alleviate", "allure", "amalgamate", "amass", "ameliorate", "annex", "apportion",
         "arraign", "assuage", "barrage", "barter", "befriend", "bestow", "bias", "bicker",
         "bisect", "blaze", "bolster", "boom", "broach", "brood", "buck", "cajole",
-    )
+    ) }
 
     // ------------------------------------------------------------
     // Verbs taking re- prefix
     // أفعال تقبل سابقة الإعادة re وتُستخدم بها فعلاً.
     // ------------------------------------------------------------
     // أفعال تقبل re الإعادة وتُستخدم بها.
-    private val reVerbs = setOf(
+    private val reVerbs: Set<String> by lazy { setOf(
         "write", "read", "build", "do", "make", "take", "use", "play",
         "open", "start", "check", "consider", "enter", "join", "name", "place",
         "print", "sell", "send", "set", "think", "turn", "visit", "cover",
@@ -882,14 +885,14 @@ internal object EnglishMorphology {
         "mail", "infuse", "fumigate", "inoculate", "sedate", "decompress", "audition", "loop",
         "crease", "crumple", "muddle", "submerge", "untangle", "unravel", "germinate", "incubate",
         "parole", "extradite", "sieve", "quarry", "spellcheck", "crosscheck", "cosign",
-    )
+    ) }
 
     // ------------------------------------------------------------
     // Verbs taking -able suffix
     // أفعال تقبل لاحقة القابلية able وتُستخدم بها فعلاً.
     // ------------------------------------------------------------
     // أفعال تقبل able القابلية وتُستخدم بها.
-    private val ableVerbs = setOf(
+    private val ableVerbs: Set<String> by lazy { setOf(
         "read", "write", "use", "love", "move", "accept", "avoid", "believe",
         "change", "compare", "consider", "control", "count", "depend", "desire", "enjoy",
         "notice", "prevent", "rely", "remark", "remove", "replace", "respect", "value",
@@ -926,14 +929,14 @@ internal object EnglishMorphology {
         "stage", "style", "tone", "poll", "scheme",
             "convene", "corroborate", "covet", "critique", "crucify", "cue", "cull", "curtail",
         "attain",
-    )
+    ) }
 
     // ------------------------------------------------------------
     // Verbs taking agent -er suffix
     // أفعال اسم فاعلها بلاحقة er ويُستخدم فعلاً.
     // ------------------------------------------------------------
     // أفعال اسم فاعلها بـ er ويُستخدم.
-    private val agentErVerbs = setOf(
+    private val agentErVerbs: Set<String> by lazy { setOf(
         "teach", "write", "drive", "dance", "run", "swim", "read", "learn",
         "speak", "listen", "talk", "call", "help", "work", "play", "sing",
         "build", "lead", "manage", "own", "paint", "print", "report", "sell",
@@ -1001,7 +1004,7 @@ internal object EnglishMorphology {
         "wireframe", "lag", "dox", "phish", "spoof", "sext", "hashtag", "airbrush",
         "hitch", "purge", "drywall",
         "shingle", "solder", "object",
-    )
+    ) }
 
     // ------------------------------------------------------------
     // SECTION 2: COUNTABLE NOUNS
@@ -1010,7 +1013,7 @@ internal object EnglishMorphology {
     // ===== قسم الأسماء المعدودة =====
     // للجمع والملكية فقط؛ ما يصلح فعلاً بنفس اللفظ نُقل إلى الأفعال.
     // غير المعدود وغير المنتظم الجمع خارجها.
-    private val countableNouns = listOf(
+    private val countableNouns: List<String> by lazy { listOf(
         "life", "job", "kind", "brain", "breath", "chief", "current", "debt",
         "duty", "effort", "error", "event", "expert", "female", "future", "hat",
         "heart", "joy", "junior", "middle", "moral", "native", "patient", "plain",
@@ -1413,14 +1416,14 @@ internal object EnglishMorphology {
         "premise", "paradigm", "archdiocese", "caliphate", "sultanate", "emirate", "abbot", "abbess",
         "abdomen", "aberration", "abortion", "absentee", "accessory", "accolade", "accomplice", "accord",
         "accretion", "acorn", "acre", "acrobat", "acronym", "actuary",
-    ).distinct()
+    ).distinct() }
 
     // ------------------------------------------------------------
     // Uncountable and irregular-plural nouns
     // أسماء غير معدودة أو جمعها غير منتظم: أصول بلا دالة جمع.
     // ------------------------------------------------------------
     // أسماء غير معدودة أو جمعها غير منتظم: أصول بلا دالة جمع.
-    private val plainNouns = listOf(
+    private val plainNouns: List<String> by lazy { listOf(
         "worth", "deer", "maximum", "medium", "minimum", "potential", "hair", "faith",
         "peace", "mercy", "truth", "youth", "history", "medicine", "behaviour", "meat",
         "food", "liquid", "tooth", "freedom", "magic", "sugar", "soup", "juice",
@@ -1547,14 +1550,14 @@ internal object EnglishMorphology {
         "surveillance", "espionage", "terrorism", "extremism", "radicalism", "fundamentalism", "theocracy", "capitalism",
         "socialism", "communism", "liberalism", "conservatism", "deflation", "underemployment", "workforce", "proletariat",
         "bourgeoisie",
-    ).distinct()
+    ).distinct() }
 
     // ------------------------------------------------------------
     // Nouns taking -ful suffix
     // أسماء تقبل لاحقة ful وتُستخدم بها فعلاً.
     // ------------------------------------------------------------
     // أسماء تقبل ful وless أو أحدهما وتُستخدم به.
-    private val fulNouns = setOf(
+    private val fulNouns: Set<String> by lazy { setOf(
         "beauty", "hope", "care", "help", "use", "wonder", "power", "thank",
         "pain", "peace", "joy", "play", "skill", "success", "thought", "truth",
         "waste", "mercy", "pity", "plenty", "duty", "harm", "meaning", "purpose",
@@ -1566,12 +1569,12 @@ internal object EnglishMorphology {
         "awe", "wrath", "fist", "bucket", "deceit", "spite", "bounty", "glee",
         "mirth", "woe",
             "tub", "sloth",
-    )
+    ) }
     // ------------------------------------------------------------
     // Nouns taking -less suffix
     // أسماء تقبل لاحقة less وتُستخدم بها فعلاً.
     // ------------------------------------------------------------
-    private val lessNouns = setOf(
+    private val lessNouns: Set<String> by lazy { setOf(
         "hope", "care", "help", "use", "power", "pain", "home", "job",
         "meaning", "purpose", "shame", "taste", "thought", "value", "weight", "wire",
         "worth", "end", "fear", "harm", "heart", "land", "life", "limit",
@@ -1595,13 +1598,13 @@ internal object EnglishMorphology {
         "mirror", "cord", "carbon", "wit", "self", "mirth",
             "fang", "antler", "staff", "grain", "gender",
         "defense",
-    )
+    ) }
 
     // ------------------------------------------------------------
     // SECTION 2B: PLAIN BASIC WORDS
     // قسم الكلمات الأساسية العادية: ضمائر وأدوات سؤال وحروف جر وروابط وتحيات، كلمات عادية بلا دوال، وتُقترح كما هي.
     // ------------------------------------------------------------
-    private val plainWords = listOf(
+    private val plainWords: List<String> by lazy { listOf(
         "the", "a", "an", "hello", "hi", "goodbye", "bye", "thanks",
         "yes", "no", "okay", "I", "you", "he", "she", "it",
         "we", "they", "me", "him", "her", "us", "them", "my",
@@ -1874,7 +1877,7 @@ internal object EnglishMorphology {
         "Hausa", "Yoruba", "Igbo", "Zulu", "Xhosa", "Afrikaans", "Yiddish", "Esperanto",
         "GitHub", "Huawei", "Xiaomi", "Lenovo", "Sony", "Toyota", "Tesla", "Boeing",
         "Airbus", "UNESCO", "UNICEF", "FIFA",
-    ).distinct()
+    ).distinct() }
 
     // ------------------------------------------------------------
     // SECTION 3: ADJECTIVES
@@ -1884,7 +1887,7 @@ internal object EnglishMorphology {
     // صفات قصيرة قابلة للتفضيل بـ er/est.
     // ما يصلح فعلاً أو اسماً وصفة معاً (clean وkind وmagic) لا يُكرر هنا،
     // بل يوضع مرة واحدة في قسم الفعل أو الاسم وتبقى صيغه الوصفية من قوائم دوالها أدناه.
-    private val gradableAdjectives = listOf(
+    private val gradableAdjectives: List<String> by lazy { listOf(
         "big", "small", "happy", "quick", "slow", "fast", "hard", "hot",
         "cold", "warm", "cool", "new", "old", "young", "long", "short",
         "high", "low", "strong", "weak", "rich", "poor", "busy", "free",
@@ -2102,14 +2105,14 @@ internal object EnglishMorphology {
         "deviant", "dexterous", "didactic", "diffident", "disadvantageous", "disciplinary", "discordant", "alkaline",
         "alpine", "ambient", "amenable", "arduous", "asymmetric", "audacious", "bicultural", "biennial",
         "bigoted", "bipartisan", "bisexual", "botanical", "bridal", "brusque", "budgetary", "bulletproof",
-    ).distinct()
+    ).distinct() }
 
     // ------------------------------------------------------------
     // Adjectives taking comparative -er and superlative -est
     // صفات قصيرة قابلة للتفضيل بـ er وest فقط؛ الطويلة بلا تفضيل ملتصق.
     // ------------------------------------------------------------
     // صفات التفضيل بـ er/est فقط، لا الطويلة التي تأخذ more/most.
-    private val erEstAdjectives = setOf(
+    private val erEstAdjectives: Set<String> by lazy { setOf(
         "big", "small", "happy", "quick", "slow", "fast", "hard", "hot",
         "cold", "warm", "cool", "new", "old", "young", "long", "short",
         "high", "low", "strong", "weak", "rich", "poor", "clean", "busy",
@@ -2154,14 +2157,14 @@ internal object EnglishMorphology {
         "ardent", "austere", "bonny", "avid", "daft", "boozy", "dampish", "dank",
         "bawdy", "dapper", "shaggy", "sloppy", "brash", "bratty", "saggy", "benign",
         "droopy", "somber", "moldy",
-    )
+    ) }
 
     // ------------------------------------------------------------
     // Adjectives taking adverb -ly suffix
     // صفات تقبل لاحقة ly ظرفاً وتُستخدم بها فعلاً.
     // ------------------------------------------------------------
     // صفات تقبل ly ظرفاً وتُستخدم به.
-    private val lyAdjectives = setOf(
+    private val lyAdjectives: Set<String> by lazy { setOf(
         "quick", "happy", "slow", "sad", "heavy", "light", "bright", "soft",
         "loud", "quiet", "polite", "simple", "gentle", "true", "whole", "basic",
         "public", "final", "real", "certain", "possible", "important", "different", "similar",
@@ -2300,14 +2303,14 @@ internal object EnglishMorphology {
         "broadminded", "droopy", "somber", "bereaved", "brokenhearted", "shriveled", "deplorable", "bereft",
         "bronchial", "moldy", "lamentable", "besotted", "brooding", "mildewy", "unlucky", "bespoke",
         "broody",
-    )
+    ) }
 
     // ------------------------------------------------------------
     // Adjectives taking -ness noun suffix
     // صفات تقبل لاحقة ness مصدراً وتُستخدم بها فعلاً.
     // ------------------------------------------------------------
     // صفات تقبل ness مصدراً وتُستخدم به.
-    private val nessAdjectives = setOf(
+    private val nessAdjectives: Set<String> by lazy { setOf(
         "happy", "sad", "kind", "dark", "weak", "ready", "busy", "heavy",
         "aware", "bitter", "blind", "bold", "calm", "clever", "close", "cold",
         "cool", "correct", "crazy", "cruel", "damp", "deaf", "deep", "dense",
@@ -2394,14 +2397,14 @@ internal object EnglishMorphology {
         "ardent", "austere", "bonny", "avid", "daft", "boozy", "dampish", "dank",
         "bawdy", "dapper", "shaggy", "sloppy", "brash", "bratty", "saggy", "benign",
         "droopy", "somber", "moldy",
-    )
+    ) }
 
     // ------------------------------------------------------------
     // Adjectives taking un- negative prefix
     // صفات تقبل سابقة النفي un وتُستخدم بها فعلاً.
     // ------------------------------------------------------------
     // صفات تقبل un النفي وتُستخدم بها.
-    private val unAdjectives = setOf(
+    private val unAdjectives: Set<String> by lazy { setOf(
         "happy", "able", "aware", "certain", "clear", "common", "conscious", "fair",
         "fit", "fortunate", "important", "kind", "known", "likely", "necessary", "popular",
         "ready", "real", "safe", "true", "welcome", "afraid", "attractive", "broken",
@@ -2422,13 +2425,13 @@ internal object EnglishMorphology {
         "justifiable", "observable", "payable", "predictable", "recoverable",
         "padded", "creased", "congested", "savoury", "appetizing", "appetising",
             "symmetrical", "burnt",
-    )
+    ) }
 
     // ------------------------------------------------------------
     // SECTION 3B: -TION NOUN BASES
     // قسم أصول أسماء tion: أفعال تولّد اسماً بلاحقة tion وation وsion، مثل create تولّد creation وdecide تولّد decision.
     // ------------------------------------------------------------
-    private val tionNounVerbs = setOf(
+    private val tionNounVerbs: Set<String> by lazy { setOf(
         "abolish", "absorb", "accelerate", "accommodate", "accumulate", "accuse", "acquire", "act",
         "activate", "adapt", "administer", "admire", "admit", "adopt", "affirm", "aggravate",
         "agitate", "allocate", "alter", "animate", "anticipate", "apply", "appreciate", "assert",
@@ -2478,13 +2481,13 @@ internal object EnglishMorphology {
         "authenticate", "deduct", "petrify", "lubricate", "resurrect", "retaliate", "solicit", "deflect",
         "traumatize", "deform", "retract", "degrade", "dehydrate", "revel", "pluralize", "deify",
         "revert", "delineate", "postulate", "revolt", "demarcate", "truncate", "demoralize", "manifest",
-    )
+    ) }
 
     // ------------------------------------------------------------
     // SECTION 3C: -ITY/-TY NOUN BASES
     // قسم أصول أسماء ity وty: صفات تولّد اسماً بلاحقة ity أو ty، مثل active تولّد activity وsafe تولّد safety.
     // ------------------------------------------------------------
-    private val ityNounAdjectives = setOf(
+    private val ityNounAdjectives: Set<String> by lazy { setOf(
         "able", "abnormal", "absurd", "accessible", "active", "actual", "ambiguous", "antique",
         "brief", "brutal", "capable", "civil", "clear", "complex", "continuous", "creative",
         "criminal", "curious", "dense", "dissimilar", "diverse", "divine", "durable", "elastic",
@@ -2508,13 +2511,13 @@ internal object EnglishMorphology {
         "royal", "safe", "sober", "subtle",
             "placid", "livid", "irritable", "barbaric", "inhumane", "tenacious",
             "acidic", "calamitous", "canonical", "carnal", "austere", "avid", "luminous", "benign",
-    )
+    ) }
 
     // ------------------------------------------------------------
     // SECTION 3D: -AL/-ICAL BASES
     // قسم أصول al وical: أسماء وأفعال تولّد صفة أو اسماً بلاحقة al أو ical، مثل nation تولّد national وhistory تولّد historical وarrive تولّد arrival.
     // ------------------------------------------------------------
-    private val alSuffixBases = setOf(
+    private val alSuffixBases: Set<String> by lazy { setOf(
         "accident", "air", "agriculture", "alphabet", "approve", "arrive", "autumn", "behaviour",
         "benefit", "betray", "biology", "bury", "category", "cell", "centre", "ceremony",
         "chemistry", "circle", "classic", "clerk", "clinic", "coast", "comedy", "community",
@@ -2537,13 +2540,13 @@ internal object EnglishMorphology {
             "orbit", "academy", "cylinder", "palate", "cyst", "epilepsy", "fungus", "parasite",
         "vagina", "diagnosis", "chaos", "phenomenon", "circumstance", "emphasis",
             "doctorate", "theater", "triangle", "diarrhea",
-    )
+    ) }
 
     // ------------------------------------------------------------
     // SECTION 3E: -Y ADJECTIVE BASES
     // قسم أصول صفات y: أسماء وأفعال تولّد صفة بلاحقة y، مثل health تولّد healthy وrain تولّد rainy وspeed تولّد speedy.
     // ------------------------------------------------------------
-    private val yAdjectiveBases = setOf(
+    private val yAdjectiveBases: Set<String> by lazy { setOf(
         "air", "blood", "bone", "bounce", "bump", "chat", "cheek", "cheese",
         "chill", "choose", "class", "cling", "cloud", "curl", "curve", "dirt",
         "dream", "dust", "earth", "edge", "fault", "fire", "fish", "fruit",
@@ -2569,13 +2572,13 @@ internal object EnglishMorphology {
         "weasel", "skunk", "eel", "citrus", "peppermint", "soot", "peat", "turf",
         "broth", "range", "stage", "scheme", "folk", "grain",
             "crepe", "thatch", "cork", "chiffon", "mesh", "hemp", "mink",
-    )
+    ) }
 
     // ------------------------------------------------------------
     // SECTION 3F: -IZE/-IFY VERB BASES
     // قسم أصول أفعال ize وify: صفات وأسماء تولّد فعلاً بلاحقة ize أو ify، مثل real تولّد realize وsimple تولّد simplify.
     // ------------------------------------------------------------
-    private val izeIfyVerbBases = setOf(
+    private val izeIfyVerbBases: Set<String> by lazy { setOf(
         "actual", "author", "beauty", "capital", "category", "central", "certain", "character",
         "civil", "clear", "class", "code", "collective", "commercial", "criminal", "critic",
         "custom", "democracy", "diverse", "dramatic", "economics", "electric", "energy", "equal",
@@ -2592,13 +2595,13 @@ internal object EnglishMorphology {
         "colony", "vile", "acid", "globe", "harmony", "immune", "material", "valid",
         "visual", "ample",
         "polar", "prior",
-    )
+    ) }
 
     // ------------------------------------------------------------
     // SECTION 3G: -ANCE/-ENCE/-ANCY/-ENCY NOUN BASES
     // قسم أصول أسماء ance وence وancy وency: صفات وأفعال تولّد اسماً بهذه اللواحق، مثل important تولّد importance وexist تولّد existence وurgent تولّد urgency.
     // ------------------------------------------------------------
-    private val anceEnceNounBases = setOf(
+    private val anceEnceNounBases: Set<String> by lazy { setOf(
         "absent", "abundant", "accept", "allow", "annoy", "appear", "arrogant", "assist",
         "assure", "attend", "avoid", "brilliant", "clear", "coincide", "confident", "convenient",
         "correspond", "defy", "depend", "different", "diligent", "disappear", "disobedient", "distant",
@@ -2617,13 +2620,13 @@ internal object EnglishMorphology {
         "succulent", "resilient",
             "diverge", "repent", "despondent", "buoyant",
             "converge", "persevere", "pertain", "blatant", "belligerent",
-    )
+    ) }
 
     // ------------------------------------------------------------
     // SECTION 3H: -IVE ADJECTIVE BASES
     // قسم أصول صفات ive: أفعال وأسماء تولّد صفة بلاحقة ive، مثل construct تولّد constructive وdescribe تولّد descriptive وact تولّد active، ومشتقاتها لا توضع أصولاً مستقلة.
     // ------------------------------------------------------------
-    private val iveAdjectiveBases = setOf(
+    private val iveAdjectiveBases: Set<String> by lazy { setOf(
         "abuse", "act", "adapt", "add", "administer", "affirm", "alternate", "appreciate",
         "assert", "attract", "collect", "communicate", "compete", "comprehend", "conclude", "construct",
         "cooperate", "create", "decide", "decorate", "defend", "deliberate", "demonstrate", "derive",
@@ -2638,10 +2641,10 @@ internal object EnglishMorphology {
         "recuperate",
             "sedate", "convulse", "regress", "oxidize", "corrode", "combat",
             "corroborate", "assimilate", "augment",
-    )
+    ) }
 
     // صيغ ive المولّدة وحدها، لا تُحسب أصولاً مصنفة ولا تُكرر في الاقتراحات.
-    private val generatedOnlyForms = setOf(
+    private val generatedOnlyForms: Set<String> by lazy { setOf(
         "abusive", "active", "adaptive", "addictive", "additive", "administrative", "affirmative", "appreciative",
         "assertive", "attractive", "authoritative", "communicative", "comparative", "competitive", "comprehensive", "conclusive",
         "constructive", "cooperative", "creative", "decisive", "decorative", "defective", "defensive", "deliberative",
@@ -2653,13 +2656,13 @@ internal object EnglishMorphology {
         "persuasive", "possessive", "predictive", "preventive", "productive", "prospective", "protective", "reflective",
         "repetitive", "respective", "responsive", "restrictive", "secretive", "selective", "sensitive", "submissive",
         "supportive", "talkative", "transformative",
-    )
+    ) }
 
     // ------------------------------------------------------------
     // SECTION 4: SPELLING HELPERS — consonant doubling bases
     // قسم مساعدات الإملاء: أصول تضاعف حرفها الأخير قبل ing وed وer وest حيث يصح.
     // ------------------------------------------------------------
-    private val doublingBases = setOf(
+    private val doublingBases: Set<String> by lazy { setOf(
         "run", "swim", "stop", "plan", "sit", "get", "put", "cut",
         "big", "hot", "sad", "fat", "thin", "wet", "red", "begin",
         "forget", "prefer", "admit", "control", "permit", "occur", "regret", "equip",
@@ -2690,7 +2693,7 @@ internal object EnglishMorphology {
             "annul", "slur", "jut", "appall", "snag", "lag", "remit", "snip",
         "snivel", "repel", "snog", "snub", "defer", "sop", "plod", "span",
         "plop", "revel", "enthrall", "entrap", "rig", "gel",
-    )
+    ) }
 
     // ------------------------------------------------------------
     // Helper: consonant + y ending check
