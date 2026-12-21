@@ -6861,7 +6861,7 @@ private val specialColor get() = colors.special
         popupContent.addView(row, LayoutParams(LayoutParams.MATCH_PARENT, dp(36)).apply {
             topMargin = dp(4)
         })
-        val popup = PopupWindow(popupContent, dp(196), dp(84), false).apply {
+        val popup = PopupWindow(popupContent, dp(196), if (category == "recent") dp(128) else dp(84), false).apply {
             setBackgroundDrawable(rounded(panelColor, 12))
             isOutsideTouchable = true
             elevation = dp(8).toFloat()
@@ -6887,6 +6887,28 @@ private val specialColor get() = colors.special
                 }
             }
             row.addView(option, LayoutParams(dp(42), dp(36)).apply { setMargins(dp(2), 0, dp(2), 0) })
+        }
+        // في قسم المستخدمة مؤخراً زر بعرض القائمة أسفل شيء لإزالة الرمز منها.
+        if (category == "recent") {
+            val removeButton = TextView(context).apply {
+                text = label("إزالة من المستخدمة مؤخراً", "Remove from recently used")
+                textSize = 13f
+                gravity = Gravity.CENTER
+                setTextColor(Color.rgb(202, 49, 55))
+                background = roundedStroke(keyColor, 8, Color.rgb(202, 49, 55), dp(1))
+                contentDescription = label("إزالة هذا الرمز من المستخدمة مؤخراً", "Remove this symbol from recently used")
+                isClickable = true
+                isFocusable = true
+                setOnClickListener {
+                    popup.dismiss()
+                    if (emojiRepeatPopup === popup) emojiRepeatPopup = null
+                    listener.onUiAction("emoji_remove_recent", item.before)
+                }
+            }
+            popupContent.addView(removeButton, LayoutParams(LayoutParams.MATCH_PARENT, dp(36)).apply {
+                topMargin = dp(4)
+                setMargins(dp(2), dp(4), dp(2), 0)
+            })
         }
         emojiRepeatPopup = popup
         popup.showAsDropDown(anchor, anchor.width / 2 - dp(98), dp(2))

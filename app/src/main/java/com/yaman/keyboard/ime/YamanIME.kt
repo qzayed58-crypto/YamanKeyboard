@@ -3070,6 +3070,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                     insertEmojiRepeated(before, after, count, orientation)
                 }
             }
+            "emoji_remove_recent" -> removeRecentEmoji(value)
             "emoji_pair" -> {
                 suggestionSuppression.resetManualProgress()
                 val parts = value.split('\u0000', limit = 2)
@@ -4311,6 +4312,15 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         while (recentEmojis.size > 48) recentEmojis.removeAt(recentEmojis.lastIndex)
         localPrefs.edit().putString("recent_emojis", JSONArray(recentEmojis).toString()).apply()
         notifySyncDataChanged("recent_emojis")
+    }
+
+    /** إزالة رمز من المستخدمة مؤخراً من زر أسفل قائمة النقر المطول في قسم الأخيرة. */
+    private fun removeRecentEmoji(value: String) = synchronized(YamanSync.identityLock) {
+        if (recentEmojis.remove(value)) {
+            localPrefs.edit().putString("recent_emojis", JSONArray(recentEmojis).toString()).apply()
+            notifySyncDataChanged("recent_emojis")
+        }
+        activePanel = "emo"
     }
 
     private fun recordEmojiChoice(beforeCursor: String, emoji: String) = synchronized(YamanSync.identityLock) {
