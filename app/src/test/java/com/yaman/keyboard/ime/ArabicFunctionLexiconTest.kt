@@ -217,6 +217,53 @@ class ArabicFunctionLexiconTest {
         assertTrue(lexicon.suggest("ذراع", 80).contains("ذراع"))
     }
 
+    @Test fun simpleMissing2500UseTheirUsedFunctionsOnly() {
+        // محمد بلا تصريف ولا دوال، والاثنين بالاثنين وللاثنين بلا الالاثنين.
+        assertEquals(listOf("محمد"), lexicon.suggest("محمد", 80))
+        assertTrue(lexicon.suggest("الاثن", 80).contains("الاثنين"))
+        assertTrue(lexicon.suggest("بالاثن", 80).contains("بالاثنين"))
+        assertTrue(lexicon.suggest("للاثن", 80).contains("للاثنين"))
+        assertFalse(lexicon.suggest("الالاثن", 80).contains("الالاثنين"))
+        // مضاعف ومضاعفات ومضاعفة وإضعاف، ومسوقات، وجامع وجوامع، وكيبورد.
+        assertTrue(lexicon.suggest("مضاعف", 80).contains("مضاعفات"))
+        assertTrue(lexicon.suggest("مضاعف", 80).contains("مضاعفة"))
+        assertTrue(lexicon.suggest("إضعا", 80).contains("إضعاف"))
+        assertTrue(lexicon.suggest("مسوق", 80).contains("مسوقات"))
+        assertTrue(lexicon.suggest("جوام", 80).contains("جوامع"))
+        assertTrue(lexicon.suggest("كيبو", 80).contains("كيبورد"))
+        assertTrue(lexicon.suggest("بروجكتر", 80).isEmpty())
+        // الضحك يقبل ال، ولا بضحك ولا لضحك، ومضحوك ومرمي صفتان.
+        assertTrue(lexicon.suggest("الضح", 80).contains("الضحك"))
+        assertFalse(lexicon.suggest("بضح", 80).contains("بضحك"))
+        assertFalse(lexicon.suggest("لضح", 80).contains("لضحك"))
+        assertTrue(lexicon.suggest("مضح", 80).contains("مضحوك"))
+        assertTrue(lexicon.suggest("مرم", 80).contains("مرمي"))
+        // برّر من تبرير بمفعوله، وضاعف أمره ومضارعه، ولا ألبس.
+        assertTrue(VerbSuggestions.suggestObjectForms("برّر").contains("برّرني"))
+        assertTrue(VerbSuggestions.suggestPresentForms("برّر").contains("يبرّر"))
+        assertTrue(VerbSuggestions.suggestImperativeForms("ضاعف").contains("ضاعف"))
+        assertTrue(VerbSuggestions.suggestPresentForms("ضاعف").contains("يضاعف"))
+        assertTrue(VerbSuggestions.suggestVerbForms("ألبس").isEmpty())
+        assertTrue(VerbSuggestions.suggestObjectForms("لبّس").contains("لبّسني"))
+        // تفعّل وفعّل بأمر بصيغة الماضي، لا ألف زائدة.
+        assertTrue(VerbSuggestions.suggestImperativeForms("توسّع").contains("توسّع"))
+        assertFalse(VerbSuggestions.suggestImperativeForms("توسّع").contains("اتوسّع"))
+        assertTrue(VerbSuggestions.suggestImperativeForms("أثّث").contains("أثّث"))
+        // أغمي وأصيب مبنيان للمجهول فقط، واستاء يستاء، ونسي انسَ، وصاد صد ويصيد.
+        assertEquals(listOf("أغمي"), VerbSuggestions.suggestVerbForms("أغمي"))
+        assertTrue(VerbSuggestions.suggestPresentForms("أغمي").contains("يغمى"))
+        assertEquals(listOf("أصيب"), VerbSuggestions.suggestVerbForms("أصيب"))
+        assertTrue(VerbSuggestions.suggestPresentForms("أصيب").contains("يصاب"))
+        assertTrue(VerbSuggestions.suggestPresentForms("استاء").contains("يستاء"))
+        assertTrue(VerbSuggestions.suggestImperativeForms("نسي").contains("انسَ"))
+        assertTrue(VerbSuggestions.suggestImperativeForms("صاد").contains("صد"))
+        assertTrue(VerbSuggestions.suggestPresentForms("صاد").contains("يصيد"))
+        // سبعة فقط وبلا تكرار، وقاعدة 25%.
+        val seven = lexicon.suggest("ال", 7, applyCoverageRule = true)
+        assertTrue(seven.size <= 7)
+        assertEquals(seven.size, seven.distinct().size)
+    }
+
     @Test fun dialectSwitchHidesItsVerbForms() {
         val on = VerbSuggestions.suggestVerbCandidates("شاي", 5, setOf("yemen"))
         val off = VerbSuggestions.suggestVerbCandidates("شاي", 5, setOf("gulf"))

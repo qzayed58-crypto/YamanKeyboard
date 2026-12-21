@@ -185,7 +185,9 @@ internal class ArabicFunctionLexicon private constructor(private val rows: List<
                 withWaw(yen, 1)
                 withWaw(if (yen.startsWith("ل")) "لل" + yen.drop(1) else "لل$yen", 1)
                 val stem = yen.removeSuffix("ين") + "ي"
-                PRONOUNS.forEach { withWaw(stem + it, 1) }
+                // مشتريين: لا مشترييي بياء ثالثة لضمير المتكلم.
+                PRONOUNS.filter { it != "ي" || !stem.endsWith("ي") }
+                    .forEach { withWaw(stem + it, 1) }
             }
         }
         cell(13)?.let { feminine ->
