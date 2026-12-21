@@ -62,6 +62,25 @@ internal class ArabicFunctionLexicon private constructor(private val rows: List<
         // The determined function: the longest lead the typed text starts with.
         val lead = LEADS.firstOrNull { it.isNotEmpty() && key.startsWith(it) }
         val candidateRows = LinkedHashMap<Int, Row>()
+        fun addRowsFor(text: String) {
+            for (row in rowsWithPrefix(text, rowCap)) candidateRows.putIfAbsent(row.order, row)
+            for (len in 1..minOf(text.length, MAX_WORD_LENGTH)) {
+                val prefix = text.take(len)
+                byIdentity[prefix]?.forEach { candidateRows.putIfAbsent(it.order, it) }
+                // كتب داخل صيغة الجمع: السيارا من سيارة، فالألف المكتوبة
+                // مكان ة الأصل، فيُكتشف صف سيارة بصيغته بالتاء أيضاً.
+                if (prefix.endsWith("ا")) {
+                    byIdentity[prefix.dropLast(1) + "ة"]
+                        ?.forEach { candidateRows.putIfAbsent(it.order, it) }
+                }
+            }
+            // الأصل نفسه قد يبدأ بما كُتب مع ألف مكان تائه: سيارا/سيارة.
+            if (text.endsWith("ا")) {
+                for (row in rowsWithPrefix(text.dropLast(1) + "ة", rowCap)) {
+                    candidateRows.putIfAbsent(row.order, row)
+                }
+            }
+        }
         if (lead != null) {
             val rem = key.drop(lead.length)
             if (rem.isEmpty()) {
@@ -69,18 +88,12 @@ internal class ArabicFunctionLexicon private constructor(private val rows: List<
                 val pool = if (lead in AL_LEADS) alRows else rows
                 for (row in pool.take(rowCap)) candidateRows.putIfAbsent(row.order, row)
             } else {
-                for (row in rowsWithPrefix(rem, rowCap)) candidateRows.putIfAbsent(row.order, row)
-                for (len in 1..minOf(rem.length, MAX_WORD_LENGTH)) {
-                    byIdentity[rem.take(len)]?.forEach { candidateRows.putIfAbsent(it.order, it) }
-                }
+                addRowsFor(rem)
             }
         }
         // Original words starting with the typed letters are never blocked by
         // the function search (ألماس with ال, لحن/لحم/لبن/ليمون with ل).
-        for (row in rowsWithPrefix(key, rowCap)) candidateRows.putIfAbsent(row.order, row)
-        for (len in 1..minOf(key.length, MAX_WORD_LENGTH)) {
-            byIdentity[key.take(len)]?.forEach { candidateRows.putIfAbsent(it.order, it) }
-        }
+        addRowsFor(key)
         if (candidateRows.isEmpty()) return emptyList()
         data class Hit(val form: String, val tier: Int, val length: Int, val order: Int)
         val hits = ArrayList<Hit>()

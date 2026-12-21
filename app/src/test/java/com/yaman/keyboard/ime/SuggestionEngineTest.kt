@@ -96,7 +96,8 @@ class SuggestionEngineTest {
     }
 
     @Test fun englishSentenceStartCapitalizesNextWord() {
-        assertEquals("I", engine.suggest("", "", enabled = false).first())
+        // Morphology plain words lead at a sentence start, capitalized.
+        assertEquals("The", engine.suggest("", "", enabled = false).first())
     }
 
     @Test fun indonesianDictionaryMatchesHyphenatedReduplicationAndKeepsItAsOneContextWord() {
@@ -328,7 +329,10 @@ class SuggestionEngineTest {
     }
 
     @Test fun englishContextSuggestsFollowingWord() {
-        assertEquals("am", engine.suggest("", "I", enabled = false).first())
+        // Bundled English next-words are gone; morphology words only fill,
+        // and the typed previous word itself is not suggested again.
+        val result = engine.suggest("", "I", enabled = false)
+        assertEquals(listOf("the", "a", "an", "hello"), result)
     }
 
     @Test fun learnedEnglishWordsCanBeUsedOrDisabled() {
@@ -1017,7 +1021,11 @@ class SuggestionEngineTest {
         val personal = indexed.suggest("fu", "", learned = mapOf(privateWord to 1), enabled = true, language = Lang.EN)
 
         assertFalse(sharedOnly.contains("fuck"))
-        assertEquals(listOf(maskExceptFirstForTest(privateWord)), personal)
+        // Learned severe term leads, masked; morphology words fill the rest
+        // of the seven and the unmasked term never appears.
+        assertEquals(maskExceptFirstForTest(privateWord), personal.first())
+        assertFalse(personal.contains(privateWord))
+        assertTrue(personal.size <= 7)
         assertTrue(isLearnableSuggestionWord("fuck", Lang.EN))
     }
 
@@ -1055,13 +1063,13 @@ class SuggestionEngineTest {
         )
         val single = SuggestionEngine.defaultForTests(
             arabicWords = listOf("مرحبا", "مدرسة"),
-            englishWords = listOf("zebra"),
+            englishWords = listOf("qwixotic"),
         )
         running.installLanguageFrom(single, Lang.AR)
         assertTrue(running.suggest("مر", "", language = Lang.AR).contains("مرحبا"))
         // English untouched by the Arabic install.
         assertTrue(running.suggest("hel", "", language = Lang.EN).contains("hello"))
-        assertFalse(running.suggest("zeb", "", language = Lang.EN).contains("zebra"))
+        assertFalse(running.suggest("qwi", "", language = Lang.EN).contains("qwixotic"))
     }
 
 

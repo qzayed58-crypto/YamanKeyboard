@@ -99,15 +99,16 @@ class EnglishMorphologyTest {
             englishWords = listOf("city", "write", "big", "happy", "book"),
             englishNextWords = emptyMap(),
         )
-        val cities = engine.suggest("cit", "", language = Lang.EN)
+        val cities = engine.suggest("cit", "", language = Lang.EN, maxSuggestions = 7)
         assertTrue(cities.toString(), "cities" in cities)
         assertTrue(cities.size <= 7)
-        val writing = engine.suggest("writ", "", language = Lang.EN)
+        val writing = engine.suggest("writ", "", language = Lang.EN, maxSuggestions = 7)
         assertTrue(writing.toString(), "writing" in writing)
         val learnedFirst = engine.suggest(
             "cit", "",
             learned = mapOf("citadel" to 5),
             language = Lang.EN,
+            maxSuggestions = 7,
         )
         assertEquals("citadel", learnedFirst.first())
     }

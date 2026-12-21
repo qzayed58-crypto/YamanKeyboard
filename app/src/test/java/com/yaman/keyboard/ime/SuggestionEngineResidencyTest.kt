@@ -25,7 +25,7 @@ class SuggestionEngineResidencyTest {
         // Repeated show/session/service-recreation installs of another
         // candidate must not replace or reload the resident language.
         val second = residency.install(
-            englishEngine("zebra"),
+            englishEngine("qwixotic"),
             completeLanguageIds = setOf("en"),
         )
         assertSame(first, second)
@@ -35,7 +35,7 @@ class SuggestionEngineResidencyTest {
             residency.engine!!.suggest("wel", "", language = Lang.EN).contains("welcome"),
         )
         assertFalse(
-            residency.engine!!.suggest("zeb", "", language = Lang.EN).contains("zebra"),
+            residency.engine!!.suggest("qwi", "", language = Lang.EN).contains("qwixotic"),
         )
     }
 

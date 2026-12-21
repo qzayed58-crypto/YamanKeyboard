@@ -105,21 +105,17 @@ class SuggestionEngineSevenTest {
     }
 
     @Test fun englishBundledSuggestionsUseOnlyTheImmediatelyPreviousWord() {
+        // Bundled English next-words are gone: English is the morphology
+        // words only, so no bundled continuation follows the previous word;
+        // the seven are the morphology plain words, previous word excluded.
         val context = "we are planning to visit the new museum this weekend"
-        val fullEngine = SuggestionEngine.defaultForTests(
-            englishNextWords = mapOf(
-                context to listOf("together"),
-                "museum this weekend" to listOf("again"),
-                "weekend" to listOf("soon"),
-            ),
-        )
-        val result = fullEngine.suggest(
+        val result = engine.suggest(
             prefix = "",
             beforeWord = "$context ",
             language = Lang.EN,
             maxSuggestions = 7,
         )
-        assertEquals(listOf("soon", "again", "together", "there", "their", "then", "thanks"), result)
+        assertEquals(listOf("the", "a", "an", "hello", "hi", "goodbye", "bye"), result)
     }
 
     @Test fun hiddenRecentCandidateIsNotReintroducedFromFrequencyOrBundledSources() {

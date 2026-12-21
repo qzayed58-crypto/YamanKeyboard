@@ -3648,14 +3648,18 @@ internal object EnglishMorphology {
     private val allForms: List<String> by lazy {
         val roots = ((plainWords + verbs + countableNouns + plainNouns + gradableAdjectives +
             fulNouns + lessNouns + nessAdjectives + unAdjectives).distinct() - generatedOnlyForms)
-        val direct = roots.flatMap { word -> englishFormsOf(word).map { it.second } }
-        // صيغ من صيغ: nation تولّد national ثم nationality، وeducate تولّد
-        // education ثم educational، فلا تضيع المشتقة الثانية. وما كان أصلاً
-        // أصلاً لا يعاد توليده حتى لا تتكرر صيغه.
+        // كل أصل تليه صيغه مباشرة بترتيب الأصول نفسه، فلا تدفن صيغة أصل
+        // مهم مبكر مثل writing من write خلف آلاف الأصول اللاحقة عند حد
+        // السبعة. وصيغ من صيغ: nation تولّد national ثم nationality،
+        // وeducate تولّد education ثم educational، فلا تضيع المشتقة
+        // الثانية. وما كان أصلاً لا يعاد توليده حتى لا تتكرر صيغه.
         val rootSet = roots.toSet()
-        val chained = direct.distinct().filter { it !in rootSet }
-            .flatMap { form -> englishFormsOf(form).map { it.second } }
-        (plainWords + direct + chained).distinct()
+        roots.flatMap { word ->
+            val direct = englishFormsOf(word).map { it.second }
+            val chained = direct.filter { it !in rootSet }
+                .flatMap { form -> englishFormsOf(form).map { it.second } }
+            direct + chained
+        }.distinct()
     }
 
     // ------------------------------------------------------------
@@ -3669,7 +3673,15 @@ internal object EnglishMorphology {
     private val allSuggestionForms: List<String> by lazy {
         val roots = ((plainWords + verbs + countableNouns + plainNouns + gradableAdjectives +
             fulNouns + lessNouns + nessAdjectives + unAdjectives).distinct() - generatedOnlyForms)
-        (roots + allForms).distinct()
+        // الأصل وصيغه متجاورة بترتيب الأصول: writing بجانب write وcities
+        // بجانب city، فتصل الصيغة المهمة إلى السبعة بدل دفنها بعد الأصول.
+        val rootSet = roots.toSet()
+        roots.flatMap { word ->
+            val direct = englishFormsOf(word).map { it.second }
+            val chained = direct.filter { it !in rootSet }
+                .flatMap { form -> englishFormsOf(form).map { it.second } }
+            listOf(word) + direct + chained
+        }.distinct()
     }
 
     // فهرس بالأحرف الأولى حتى ثلاثة، مع الصيغة بحروفها الصغيرة محسوبة

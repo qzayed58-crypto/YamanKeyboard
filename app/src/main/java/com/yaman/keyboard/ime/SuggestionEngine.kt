@@ -1308,6 +1308,19 @@ class SuggestionEngine private constructor(
             } else {
                 emptyList()
             }
+            // إملاء القاموس المشكّل يسبق صيغة المورفولوجيا المكافئة له بلا
+            // تشكيل: café لا تحجبها cafe، وإزالة التكرار بالهوية المنزوعة
+            // التشكيل تبقي واحدة منهما فقط ضمن السبعة.
+            if (language == Lang.EN && englishGenerated.isNotEmpty()) {
+                val generatedByIdentity = englishGenerated.associateBy {
+                    suggestionIdentityKey(it, Lang.EN)
+                }
+                for (candidate in indexedDictionary) {
+                    if (ordered.size >= limit) break
+                    val generated = generatedByIdentity[suggestionIdentityKey(candidate, Lang.EN)]
+                    if (generated != null && generated != candidate) add(candidate)
+                }
+            }
             addAll(englishGenerated.take(3))
             addAll(indexedDictionary)
             if (englishGenerated.isNotEmpty() && ordered.size < limit) {
