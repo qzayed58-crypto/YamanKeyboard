@@ -52,16 +52,15 @@ import kotlin.math.abs
 
 
 /**
- * حجم خط الاقتراح الإنجليزي: حتى عشرة أحرف بالحجم الكامل، وما فوق
- * العشرة يصغّر 30% على الأقل وبما يتناسب مع طوله حتى يظهر كاملاً:
- * 11-14 حرفاً عند 70%، ثم 10/الطول بعدها. أكبر كلمة عندنا
- * constructionhelmet's عشرون حرفاً فتصير عند 50%، فتصغير 30% وحده
- * لا يكفيها لأنه يعطي نحو 14 حرفاً فقط.
+ * حجم خط الاقتراح الإنجليزي بثلاث درجات: إلى عشرة أحرف نفس الحجم،
+ * ومن أحد عشر إلى ثلاثة عشر حرفاً ينقص 30% فيصير 70%، وما فوق
+ * ثلاثة عشر حرفاً يصغر 50% فيصير نصف الحجم. أكبر كلمة عندنا
+ * constructionhelmet's عشرون حرفاً، وCongratulations خمسة عشر حرفاً.
  */
 internal fun englishSuggestionTextSize(baseSize: Float, word: String): Float {
     val length = word.length
     if (length <= 10 || word.none { it in 'a'..'z' || it in 'A'..'Z' }) return baseSize
-    val scale = minOf(0.70f, 10f / length)
+    val scale = if (length <= 13) 0.70f else 0.50f
     return baseSize * scale
 }
 
