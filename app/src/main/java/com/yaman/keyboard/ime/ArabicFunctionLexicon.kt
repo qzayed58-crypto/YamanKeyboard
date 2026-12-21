@@ -73,6 +73,12 @@ internal class ArabicFunctionLexicon private constructor(private val rows: List<
                     byIdentity[prefix.dropLast(1) + "ة"]
                         ?.forEach { candidateRows.putIfAbsent(it.order, it) }
                 }
+                // كتب داخل صيغة ة+ضمير: مهمت من مهمة، فالتاء المكتوبة
+                // مكان ة الأصل، فيُكتشف صف مهمة بصيغته بالتاء أيضاً.
+                if (prefix.endsWith("ت")) {
+                    byIdentity[prefix.dropLast(1) + "ة"]
+                        ?.forEach { candidateRows.putIfAbsent(it.order, it) }
+                }
             }
             // الأصل نفسه قد يبدأ بما كُتب مع ألف مكان تائه: سيارا/سيارة.
             if (text.endsWith("ا")) {
@@ -186,7 +192,10 @@ internal class ArabicFunctionLexicon private constructor(private val rows: List<
             if (!feminine.startsWith("ال")) out += "ال$feminine" to 0
             if (cell(3) != null) withWaw("ب$feminine", 1)
             if (cell(14) != null) withWaw("ل$feminine", 1)
-            if (feminine.endsWith("ة")) {
+            // ة+ضمير (مديرته) فقط إن قبلت الكلمة الضمير أصلاً (خلية
+            // الضمير)؛ وإلا خرجت صيغ غير مستعملة مثل سعيدته وسعوديته.
+            // والمؤنث الذي يقبل الضمير وحده (مهمة/مهمته) له صفه المستقل.
+            if (feminine.endsWith("ة") && cell(5) != null) {
                 val stem = feminine.dropLast(1) + "ت"
                 PRONOUNS.forEach { withWaw(stem + it, 1) }
             }

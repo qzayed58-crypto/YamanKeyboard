@@ -107,7 +107,9 @@ class SuggestionEngineSevenTest {
     @Test fun englishBundledSuggestionsUseOnlyTheImmediatelyPreviousWord() {
         // Bundled English next-words are gone: English is the morphology
         // words only, so no bundled continuation follows the previous word;
-        // the seven are the morphology plain words, previous word excluded.
+        // the seven are the morphology plain words. Words already typed in
+        // the sentence (the, we, are...) are not re-suggested as dictionary
+        // fill, so the leads and thanks takes the seventh slot.
         val context = "we are planning to visit the new museum this weekend"
         val result = engine.suggest(
             prefix = "",
@@ -115,7 +117,7 @@ class SuggestionEngineSevenTest {
             language = Lang.EN,
             maxSuggestions = 7,
         )
-        assertEquals(listOf("the", "a", "an", "hello", "hi", "goodbye", "bye"), result)
+        assertEquals(listOf("a", "an", "hello", "hi", "goodbye", "bye", "thanks"), result)
     }
 
     @Test fun hiddenRecentCandidateIsNotReintroducedFromFrequencyOrBundledSources() {
