@@ -45,6 +45,24 @@ internal class ArabicFunctionLexicon private constructor(private val rows: List<
         .filter { it.cells.getOrNull(0)?.takeIf { cell -> cell != "-" && cell.isNotEmpty() } != null }
         .sortedWith(compareBy<Row>({ it.cells[0].length }, { it.order }))
 
+    /**
+     * فهرس دالة الألف واللام ببادئة صيغة ال نفسها (الم، الما، المدر…):
+     * بحث ال+حرف في الأصول المبدوءة بذلك الحرف أبجدياً يملأ العشرين
+     * بصفوف مؤامرة ومؤتمر ومؤثر… فلا يصل أبداً إلى الماء والمدرسة
+     * والمسجد، وإن كانت موجودة في البيانات. هنا تُفهرس كل بادئة من
+     * صيغة ال (من ثلاثة حروف) بصفوفها مرتبة كما في [alRows]، أقصر
+     * صيغة ال أولاً، فيفحص البحث عشرين صفاً منها فقط عند كل حرف.
+     */
+    private val alPrefixIndex: Map<String, List<Row>> =
+        buildMap<String, MutableList<Row>> {
+            for (row in alRows) {
+                val alIdentity = suggestionIdentityKey(row.cells[0], Lang.AR)
+                for (len in 3..alIdentity.length) {
+                    getOrPut(alIdentity.take(len)) { mutableListOf() } += row
+                }
+            }
+        }
+
     /** الكلمات الأساسية (مفردة، بلا تكرار) لتغذية مجموعة الكلمات العامة. */
     val baseWords: List<String> = rows.map(Row::word).distinct()
 
@@ -134,6 +152,15 @@ internal class ArabicFunctionLexicon private constructor(private val rows: List<
                 val pool = if (lead in AL_LEADS) alRows else rows
                 for (row in pool.take(rowCap)) addRow(row)
             } else {
+                if (lead in AL_LEADS) {
+                    // دالة ال تبحث أسماء ال نفسها: الم تصل إلى الماء
+                    // والمدرسة من فهرس صيغة ال، لا إلى أول عشرين أصلٍ
+                    // مبدوءٍ بالميم أبجدياً (مؤامرة ومؤتمر…). وال/بال/
+                    // وبال/لل/ولل ترجع إلى صيغة ال نفسها (المسلم للمسلم).
+                    // عشرون صفاً فقط، وبقية الميزانية لبحث الأصل أدناه
+                    // لصيغ الجمع والمؤنث (السيارات، الأشكال، المعلمون).
+                    for (row in alPrefixIndex["ال$rem"].orEmpty().take(rowCap)) addRow(row)
+                }
                 addRowsFor(rem)
             }
         }

@@ -552,15 +552,17 @@ class SuggestionEngine private constructor(
         val literalPrefixForCoverage = prefix.trim()
         val usedIdentities: Set<String> by lazy {
             val used = hashSetOf<String>()
-            if (language == Lang.AR) {
-                learned.keys.forEach { used += suggestionIdentityKey(it, language) }
-                learnedRecentWords.forEach { used += suggestionIdentityKey(it, language) }
-                previousContextKey?.let { key ->
-                    learnedNextWords[key]?.keys?.forEach { used += suggestionIdentityKey(it, language) }
-                }
-                learnedRecentNextWords.values.forEach { list ->
-                    list.forEach { used += suggestionIdentityKey(it, language) }
-                }
+            // Every language, not Arabic only: a word the user has used is
+            // exempt from the 25% rule even when it reaches add() through
+            // the dictionary (personal learning disabled, so the personal
+            // tier above never added it with personal = true).
+            learned.keys.forEach { used += suggestionIdentityKey(it, language) }
+            learnedRecentWords.forEach { used += suggestionIdentityKey(it, language) }
+            previousContextKey?.let { key ->
+                learnedNextWords[key]?.keys?.forEach { used += suggestionIdentityKey(it, language) }
+            }
+            learnedRecentNextWords.values.forEach { list ->
+                list.forEach { used += suggestionIdentityKey(it, language) }
             }
             used
         }
@@ -1306,12 +1308,18 @@ class SuggestionEngine private constructor(
             // English morphology functions: attached one-word forms only
             // (cities, writing, bigger, unhappy), each word in its own
             // section and only the functions it actually accepts. Learned
-            // and context words were already added above and stay first;
-            // generated forms come before the dictionary so a root and
-            // its derived forms stay within the seven (winner at win,
-            // unemployed at une); the dictionary fills slots left.
-            // The 25% rule
-            // is applied inside englishMorphologyCandidates, and add()
+            // and context words were already added above and stay first.
+            // Dictionary and generated forms then interleave one-for-one,
+            // dictionary first in each round: adding all generated forms
+            // first let seven global morphology words fill every slot and
+            // suppress matching dictionary words entirely (provide and
+            // personal at "p" never appeared), while dictionary-only
+            // order would bury a root's derived forms (winner at win,
+            // unemployed at une) behind shorter dictionary words.
+            // Interleaving keeps both rankings inside the seven. Each
+            // source is already capped at twenty scanned candidates, and
+            // add() stops at the seven displayed. The 25% rule is applied
+            // inside englishMorphologyCandidates and in add(), and add()
             // deduplicates identical forms.
             val englishGenerated = if (language == Lang.EN && prefixKey.isNotEmpty()) {
                 EnglishMorphology.englishMorphologyCandidates(prefixKey, limit, arabicPrefixRuleEnabled)
@@ -1331,8 +1339,13 @@ class SuggestionEngine private constructor(
                     if (generated != null && generated != candidate) add(candidate)
                 }
             }
-            addAll(englishGenerated)
-            addAll(indexedDictionary)
+            val dictionaryCandidates = indexedDictionary.toList()
+            for (index in 0 until maxOf(dictionaryCandidates.size, englishGenerated.size)) {
+                if (ordered.size >= limit) break
+                dictionaryCandidates.getOrNull(index)?.let { add(it) }
+                if (ordered.size >= limit) break
+                englishGenerated.getOrNull(index)?.let { add(it) }
+            }
             // Plural سالم bare (مؤمن -> مؤمنون/مؤمنين) and with ب
             // (بمؤمن -> بمؤمنين, genitive ين only) fill only the slots
             // left after context and the famous bare words.

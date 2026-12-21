@@ -1963,12 +1963,16 @@ internal object VerbSuggestions {
     }
 
     /**
-     * فهرس مرشحي الأفعال بالأحرف الأولى: كل جذر تحت أول حرف وحرفين
-     * من صيغه الأساسية (الماضي والأمر وانـ والمضارع وباء المضارع
-     * وجذع المضارع)، وصيغ المفعول به واللهجات والنفي تشترك معها في
-     * البداية بعد حذف سابقتها. يُبنى مرة واحدة في الخلفية عند تحميل
-     * المحرك، فبحث كل حرف يفحص عشرين جذراً مرشحاً فقط بدل توليد
-     * صيغ كل الجذور مع كل نقرة فيتزاحم البحث ويعلق.
+     * فهرس مرشحي الأفعال بالأحرف الأولى: كل جذر تحت أول حرف إلى
+     * أربعة أحرف من صيغه الأساسية (الماضي والأمر وانـ والمضارع
+     * وباء المضارع وجذع المضارع)، وصيغ المفعول به واللهجات والنفي
+     * تشترك معها في البداية بعد حذف سابقتها. الحرفان وحدهما لا
+     * يكفيان: بي وبت وبن سابقة باء وضمير فاعل لكل فعل، فدلو بي
+     * يضم الجذور كلها ويخرج كتب من أول عشرين فلا يظهر بيكتب ولا
+     * مبيكتبش؛ وبأربعة أحرف يضيق الدلو إلى بيكت فيدخل كتب. يُبنى
+     * مرة واحدة في الخلفية عند تحميل المحرك، فبحث كل حرف يفحص
+     * عشرين جذراً مرشحاً فقط بدل توليد صيغ كل الجذور مع كل نقرة
+     * فيتزاحم البحث ويعلق.
      */
     private val verbCandidateIndex by lazy {
         val index = HashMap<String, MutableList<Int>>()
@@ -1978,8 +1982,9 @@ internal object VerbSuggestions {
                 if (form.isNullOrEmpty()) return
                 val key = stripVerbMarks(form)
                 if (key.isEmpty()) return
-                keys += key.take(1)
-                keys += key.take(minOf(2, key.length))
+                for (length in 1..minOf(4, key.length)) {
+                    keys += key.take(length)
+                }
             }
             addForm(root)
             addForm(presentStem(group, root))
@@ -1999,9 +2004,11 @@ internal object VerbSuggestions {
     /**
      * الجذور المرشحة لما كُتب، بترتيبها الأصلي وبحد عشرين جذراً
      * يُفحص عند كل حرف. السوابق اللهجية والنفي تُحذف أولاً فيُبحث
-     * عن باقيها في الفهرس (شايكتب باقيها يكتب، وماكتب باقيها كتب،
-     * ومبيكتب باقيها بيكتب). السابقة وحدها بلا باقٍ (شا، با، دا،
-     * ما) تأخذ أول عشرين جذراً بترتيبها كما كانت تظهر.
+     * عن باقيها في الفهرس بأربعة أحرف منه (شايكتب باقيها يكتب،
+     * وماكتب باقيها كتب، ومبيكتب باقيها بيكتب، وهيكتب باقيها
+     * يكتب)، فلا يبتلع دلو عام مثل بي أو ي العشرين كلها قبل أن
+     * يصل البحث إلى الجذر المكتوب فعلاً. السابقة وحدها بلا باقٍ
+     * (شا، با، دا، ما) تأخذ أول عشرين جذراً بترتيبها كما كانت تظهر.
      */
     private fun candidateRootIndices(typedKey: String): List<Int> {
         val limit = SuggestionSearchPolicy.MAX_CANDIDATES_PER_KEYSTROKE
@@ -2010,7 +2017,7 @@ internal object VerbSuggestions {
         }
         val keys = linkedSetOf<String>()
         fun addKey(text: String) {
-            if (text.isNotEmpty()) keys += text.take(minOf(2, text.length))
+            if (text.isNotEmpty()) keys += text.take(minOf(4, text.length))
         }
         addKey(typedKey)
         for (prefix in listOf("شا", "با", "دا", "ع", "ك", "غ", "ه", "ح", "س")) {
@@ -2022,12 +2029,21 @@ internal object VerbSuggestions {
         }
         if (typedKey.startsWith("ما") && typedKey.length > 2) addKey(typedKey.drop(2))
         if (typedKey.startsWith("م") && typedKey.length > 1) addKey(typedKey.drop(1))
-        // قص كل دلو إلى عشرين قبل الدمج: الدلاء مرتبة بترتيب الجذور،
-        // فلا يدخل أول عشرين في الدمج عنصر بعد العشرين في دلْوه،
-        // ولا تُنسخ آلاف مؤشرات دلو حرف واحد مثل ب أو ي كل نقرة.
-        val indices = sortedSetOf<Int>()
-        for (key in keys) verbCandidateIndex[key]?.let { indices.addAll(it.take(limit)) }
-        return indices.take(limit)
+        // اختيار العشرين بالأخص أولاً: الدلو الأطول مفتاحاً أقرب
+        // إلى ما كُتب، فيُملأ منه قبل الدلو العام القصير، ولا تُنسخ
+        // آلاف مؤشرات دلو حرف واحد مثل ب أو ي كل نقرة، بل نتوقف
+        // عند عشرين جذراً يُفحص. والعرض بعد الاختيار بترتيب
+        // الجذور الأصلي كما كان.
+        val selected = linkedSetOf<Int>()
+        for (key in keys.sortedByDescending { it.length }) {
+            val bucket = verbCandidateIndex[key] ?: continue
+            for (rootIndex in bucket) {
+                if (selected.size >= limit) break
+                selected.add(rootIndex)
+            }
+            if (selected.size >= limit) break
+        }
+        return selected.sorted()
     }
 
     /** اقتراحات أثناء الكتابة من كل الدوال والأقسام، مرتبة ومصفاة من التكرار، وبحد أقصى يحدده المستدعي. */
@@ -2055,9 +2071,8 @@ internal object VerbSuggestions {
         fun offer(word: String): Boolean {
             val key = stripMarks(word)
             // الصيغة المكتملة نفسها تظهر أيضاً، مثل مايكتب عند كتابتها
-            // كاملة بمفتاح اليمني، كما يظهر الاسم المكتمل في المعجم.
-            // وتقديم المفعول به عند إكمال صيغة فاعل (عصبت) يبقي
-            // عصّبتني وعصّبتهم ضمن السبعة قبلها.
+            // كاملة بمفتاح اليمني ويكتب عند إكمالها، كما يظهر الاسم
+            // المكتمل في المعجم، ولا تخرجها ضمائر المفعول به من السبعة.
             if (key.startsWith(typedKey) && accept(word)) {
                 result.putIfAbsent(key, word)
             }
@@ -2215,15 +2230,28 @@ internal object VerbSuggestions {
                 else -> emptyList()
             }
 
-            // أكمل المستخدم صيغة فاعل (عصّبت): تقدّم صيغ المفعول به
-            // على صيغ الفاعل الأطول (عصّبتي، عصّبتم، عصّبتوا) فتظهر
-            // عصّبتهم ضمن السبعة. وإلا يبقى الترتيب كما هو.
-            val orderedWords = if (words.any { stripMarks(it) == typedKey }) {
+            // أكمل المستخدم صيغة (يكتب، عصّبت): الصيغة المكتملة
+            // نفسها أولاً، ثم صيغ المفعول به بني وهم قبل بقية
+            // الضمائر وعلى صيغ الفاعل الأطول (عصّبتي، عصّبتم،
+            // عصّبتوا)، فتظهر يكتب وعصّبتني وعصّبتهم كلها ضمن
+            // السبعة ولا تملأ الضمائر السبعة وحدها فتخرج المكتملة.
+            // وإلا يبقى الترتيب كما هو.
+            val exactWord = words.firstOrNull { stripMarks(it) == typedKey }
+            val orderedWords = if (exactWord != null) {
                 val objectForms = (suggestObjectForms(root) +
                     suggestImperativeObjectForms(root) +
                     suggestPresentObjectForms(root) +
                     suggestGeneralBaPresentObjectForms(root)).toSet()
-                words.filter { it in objectForms } + words.filter { it !in objectForms }
+                val objects = words.filter { it in objectForms && it != exactWord }
+                val prioritizedObjects =
+                    objects.filter { stripMarks(it).endsWith("ني") } +
+                        objects.filter { stripMarks(it).endsWith("هم") } +
+                        objects.filter {
+                            !stripMarks(it).endsWith("ني") &&
+                                !stripMarks(it).endsWith("هم")
+                        }
+                listOf(exactWord) + prioritizedObjects +
+                    words.filter { it !in objectForms && it != exactWord }
             } else words
             for (word in orderedWords) {
                 if (offer(word)) return result.values.toList()
