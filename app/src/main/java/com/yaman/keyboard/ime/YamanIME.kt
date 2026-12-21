@@ -206,6 +206,10 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private var systemVoiceButtonHoldPanel: String? = null
     private var systemVoiceButtonHoldFinalizeTimeout: Runnable? = null
     private val mainHandler = Handler(Looper.getMainLooper())
+    // إيقاف الاقتراحات أثناء الحذف المطول أو النقر المتكرر السريع،
+    // حتى لا يعيد كل حرف محذوف تحميلها فتتداخل الدوال ويصير تعليق.
+    private val backspaceSuggestionPolicy = BackspaceSuggestionPolicy()
+    private var pendingBackspaceSuggestionResume: Runnable? = null
     // حفظ سياق الكلمة المكتملة (تعلمها وسياقها ولهجتها) عمل خلفي:
     // زر المسافة يكتب المسافة فوراً مثل بقية الأزرار، والحفظ يلحقه هنا
     // دون حجب الكتابة. خيط واحد حتى يبقى ترتيب الكلمات كما كُتبت.
@@ -1172,6 +1176,15 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     }
 
     override fun onKey(action: KeyAction) {
+        if (action == KeyAction.Backspace) {
+            if (backspaceSuggestionPolicy.onBackspace(SystemClock.uptimeMillis())) {
+                scheduleBackspaceSuggestionResume()
+            }
+        } else {
+            backspaceSuggestionPolicy.onOtherKey()
+            pendingBackspaceSuggestionResume?.let(mainHandler::removeCallbacks)
+            pendingBackspaceSuggestionResume = null
+        }
         stopContinuousDictation(ContinuousDictationStopTrigger.KEY_PRESS)
         repeatedSuggestionSender.stopByUser()
         if (action != KeyAction.Backspace || currentDeletedTextUndoContext() == null) {
@@ -3242,7 +3255,21 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         mainHandler.post(task)
     }
 
+    private fun scheduleBackspaceSuggestionResume() {
+        pendingBackspaceSuggestionResume?.let(mainHandler::removeCallbacks)
+        val task = Runnable {
+            pendingBackspaceSuggestionResume = null
+            if (!imeDestroyed) refresh()
+        }
+        pendingBackspaceSuggestionResume = task
+        mainHandler.postDelayed(task, BackspaceSuggestionPolicy.RESUME_DELAY_MS)
+    }
+
     private fun refresh() {
+        // أثناء الحذف المطول أو النقر المتكرر أكثر من ثلاث في الثانية
+        // لا تُحمّل الاقتراحات، في كل اللغات، حتى نصف ثانية بعد آخر
+        // حذف ثم تعود بالجدولة في scheduleBackspaceSuggestionResume.
+        if (backspaceSuggestionPolicy.isSuppressed(SystemClock.uptimeMillis())) return
         pendingKeyRefresh?.let(mainHandler::removeCallbacks)
         pendingKeyRefresh = null
         if (clipboardDeleteUndoState.expireIfNeeded(System.currentTimeMillis())) clearClipboardDeleteUndoPersistence()

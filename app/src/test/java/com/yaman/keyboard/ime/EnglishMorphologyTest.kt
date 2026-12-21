@@ -121,10 +121,16 @@ class EnglishMorphologyTest {
         }
         // set بمضاعفة الحرف تولّد setting صحيحة لا seting.
         assertEquals("setting", EnglishMorphology.englishIngForm("set"))
-        // m وw العريضتان بمكان حرفين: programmer طولها الفعّال 12
-        // فيصغر خطها إلى 10/12 وتظهر كاملة.
-        assertEquals(16f * 10f / 12f, englishSuggestionTextSize(16f, "programmer"), 0.01f)
+        // كلمة فيها mm وأطول من ثمانية أحرف تعامل معاملة خمسة عشر
+        // حرفاً: programmer يصغر خطها إلى 10/15 = 67% وتظهر كاملة.
+        assertEquals(16f * 10f / 15f, englishSuggestionTextSize(16f, "programmer"), 0.01f)
         assertEquals(16f, englishSuggestionTextSize(16f, "settings"), 0.01f)
+        // program كان موجوداً لكنه لم يكن في دالة اسم الفاعل er،
+        // فلم تكن programmer تتولد أصلاً؛ الآن تتولد وتظهر ضمن السبعة.
+        assertEquals("programmer", EnglishMorphology.englishAgentErNounForm("program"))
+        assertEquals("programmable", EnglishMorphology.englishAbleAdjectiveForm("program"))
+        assertTrue("programmer" in EnglishMorphology.englishMorphologyCandidates("program", 7))
+        assertTrue("programmer" in EnglishMorphology.englishMorphologyCandidates("programm", 7))
     }
 
     @Test fun classifiedCountBrandsAndNoDuplicateWithinSeven() {

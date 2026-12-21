@@ -59,12 +59,18 @@ import kotlin.math.abs
  * عشر حرفاً 77%، وCongratulations خمسة عشر حرفاً 67%، وأكبر كلمة
  * عندنا straightforwardness تسعة عشر حرفاً 53%.
  * والحرف العريض m وM وw وW يُحسب بمكان حرفين في الطول الفعّال،
- * لأن m تأخذ مساحة أكبر: programmer عشرة أحرف لكن فيها m مرتين
- * فطولها الفعّال اثنا عشر، فيصغر خطها إلى 83% وتظهر كاملة،
- * ولا يختفي ما بعد m الثانية.
+ * لأن m تأخذ مساحة أكبر. والكلمة التي فيها mm وهي أطول من ثمانية
+ * أحرف تُعامل معاملة كلمة من خمسة عشر حرفاً على الأقل، فيصغر
+ * خطها إلى 67% وتظهر كاملة: programmer عشرة أحرف فيها mm
+ * فطولها الفعّال خمسة عشر، ولا يختفي ما بعد m الثانية.
  */
 internal fun englishSuggestionTextSize(baseSize: Float, word: String): Float {
-    val length = word.sumOf { if (it in "mMwW") 2 else 1 }
+    val wideLength = word.sumOf { if (it in "mMwW") 2 else 1 }
+    val length = if (word.length > 8 && word.contains("mm", ignoreCase = true)) {
+        maxOf(wideLength, 15)
+    } else {
+        wideLength
+    }
     if (length <= 10 || word.none { it in 'a'..'z' || it in 'A'..'Z' }) return baseSize
     return baseSize * 10f / length
 }
