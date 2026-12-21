@@ -86,6 +86,16 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
         fun onSuggestionsDisplayed(candidates: List<String>) {}
     }
 
+    /** اسم اللوحة مكتوباً في الأعلى فوق الاقتراحات: لوحة مفاتيح يمان. */
+    private val keyboardTitle = TextView(context).apply {
+        text = "لوحة مفاتيح يمان"
+        contentDescription = "لوحة مفاتيح يمان"
+        gravity = Gravity.CENTER
+        textSize = 13f
+        typeface = Typeface.DEFAULT_BOLD
+        layoutDirection = View.LAYOUT_DIRECTION_RTL
+        maxLines = 1
+    }
     private val suggestions = LinearLayout(context).apply { orientation = HORIZONTAL; gravity = Gravity.CENTER }
     private val toolbar = LinearLayout(context).apply { orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_LTR }
     private val translationBar = LinearLayout(context).apply { orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL; visibility = GONE }
@@ -452,6 +462,7 @@ private val specialColor get() = colors.special
     init {
         orientation = VERTICAL
         background = panelBackground()
+        addView(keyboardTitle, LayoutParams(LayoutParams.MATCH_PARENT, dp(24)))
         addView(suggestions, LayoutParams(LayoutParams.MATCH_PARENT, dp(30)))
         addView(toolbar, LayoutParams(LayoutParams.MATCH_PARENT, dp(50)))
         buildTranslationBar()
@@ -464,7 +475,16 @@ private val specialColor get() = colors.special
         }
         addView(translationStatusView, LayoutParams(LayoutParams.MATCH_PARENT, dp(22)))
         addView(body, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        renderKeyboardTitle()
         showKeyboard()
+    }
+
+    /** عنوان اللوحة فوق الاقتراحات، بلون الاقتراحات وخطها العربي المختار وسطحها. */
+    private fun renderKeyboardTitle() {
+        keyboardTitle.text = "لوحة مفاتيح يمان"
+        keyboardTitle.setTextColor(appearanceColors.suggestionText)
+        keyboardTitle.typeface = KeyboardFonts.typefaceForText(context, keyboardTitle.text.toString(), "ar", lastPrefs)
+        keyboardTitle.setBackgroundColor(suggestionRowSurfaceColor())
     }
 
     /** Applies only the state needed to draw the keys; suggestions and panels refresh after the first frame. */
@@ -496,6 +516,7 @@ private val specialColor get() = colors.special
         translationStatusView.visibility = GONE
         setBackgroundColor(panelColor)
         applyKeyboardBackground(prefs.keyboardBackgroundImagePath)
+        renderKeyboardTitle()
         keyboard.preferences = prefs
         keyboard.layout = layout
         keyboard.harakatPopupVisible = harakatPopupOpen
@@ -764,6 +785,7 @@ private val specialColor get() = colors.special
             .getString("translate_target", currentTarget) ?: currentTarget
         body.layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
         applyKeyboardBackground(prefs.keyboardBackgroundImagePath)
+        renderKeyboardTitle()
         keyboard.preferences = prefs.copy(keyHeight = if (heightMode) heightPreview else prefs.keyHeight)
         keyboard.layout = layout
         keyboard.harakatPopupVisible = harakatPopupOpen
@@ -871,6 +893,8 @@ private val specialColor get() = colors.special
         appliedKeyboardBackgroundColor = keyboardBackgroundColor
         keyboard.backgroundImage = image
         keyboard.backgroundColor = keyboardBackgroundColor
+        keyboardTitle.setBackgroundColor(suggestionSurface)
+        keyboardTitle.setTextColor(appearanceColors.suggestionText)
         suggestions.setBackgroundColor(suggestionSurface)
         toolbar.setBackgroundColor(toolbarSurface)
         expandedSuggestionMiddle?.setBackgroundColor(suggestionSurface)
