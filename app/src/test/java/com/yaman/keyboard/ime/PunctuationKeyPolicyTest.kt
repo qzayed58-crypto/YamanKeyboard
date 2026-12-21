@@ -25,7 +25,11 @@ class PunctuationKeyPolicyTest {
 
     @Test fun alefSwap() {
         assertEquals("إ", ArabicAlefSwapPolicy.replacement("ء", "ء"))
-        assertEquals("آ", ArabicAlefSwapPolicy.replacement("ا", "ا"))
+        // الألف الممدودة تساوي ثلاثة ألف لا اثنين: ااا -> آ، وتبقى اا كما هي.
+        assertEquals("آ", ArabicAlefSwapPolicy.replacement("ا", "اا"))
+        assertNull(ArabicAlefSwapPolicy.replacement("ا", "ا"))
+        assertEquals(2, ArabicAlefSwapPolicy.deleteCount("آ"))
+        assertEquals(1, ArabicAlefSwapPolicy.deleteCount("إ"))
         assertNull(ArabicAlefSwapPolicy.replacement("ا", "ب"))
         assertNull(ArabicAlefSwapPolicy.replacement("ء", "ا"))
         assertNull(ArabicAlefSwapPolicy.replacement("ا", null))

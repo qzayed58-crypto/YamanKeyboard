@@ -31,12 +31,20 @@ internal object PunctuationKeyPolicy {
     }
 }
 
-/** تبديل الألف: ءء -> إ and اا -> آ while typing Arabic. */
+/**
+ * تبديل الألف أثناء الكتابة العربية:
+ * - ءء -> إ
+ * - ااا -> آ، فالألف الممدودة تساوي ثلاثة ألف لا اثنين، وتبقى اا كما هي.
+ * [textBeforeCursor] آخر حرفين قبل المؤشر.
+ */
 internal object ArabicAlefSwapPolicy {
-    fun replacement(typed: String, charBeforeCursor: String?): String? = when {
-        charBeforeCursor == null -> null
-        typed == "ء" && charBeforeCursor == "ء" -> "إ"
-        typed == "ا" && charBeforeCursor == "ا" -> "آ"
+    fun replacement(typed: String, textBeforeCursor: String?): String? = when {
+        textBeforeCursor.isNullOrEmpty() -> null
+        typed == "ء" && textBeforeCursor.endsWith("ء") -> "إ"
+        typed == "ا" && textBeforeCursor == "اا" -> "آ"
         else -> null
     }
+
+    /** كم حرفاً يحذف قبل المؤشر عند التبديل: ألفان قبل آ، وهمزة واحدة قبل إ. */
+    fun deleteCount(replacement: String): Int = if (replacement == "آ") 2 else 1
 }

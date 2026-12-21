@@ -3044,6 +3044,7 @@ private val specialColor get() = colors.special
             "properties" -> { propertiesSettingsPanel(panel); return }
             "appearance" -> { appearanceSettingsPanel(panel); return }
             "fonts" -> { fontsSettingsPanel(panel); return }
+            "alef_swap_details" -> { alefSwapDetailsPanel(panel); return }
             "appearance_color_palette" -> { appearanceColorPalettePanel(panel); return }
             "appearance_background_palette" -> { appearanceColorPalettePanel(panel); return }
             QuranDisplayStyles.PREFERENCE_KEY -> { quranDisplayStylesPanel(panel); return }
@@ -4310,6 +4311,21 @@ private val specialColor get() = colors.special
             gravity = Gravity.RIGHT or Gravity.CENTER_VERTICAL
             textAlignment = View.TEXT_ALIGNMENT_GRAVITY
         }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        info.addView(title(label("انقر الاسم لقراءة التفاصيل: ااا تصبح آ", "Tap the name for details: ااا becomes آ")).apply {
+            textSize = 12f
+            setTextColor(mutedColor)
+            gravity = Gravity.RIGHT or Gravity.CENTER_VERTICAL
+            textAlignment = View.TEXT_ALIGNMENT_GRAVITY
+        }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        // النقر على الاسم ينتقل إلى صفحة التفاصيل، والمفتاح وحده يفعّل ويوقف.
+        info.isClickable = true
+        info.isFocusable = true
+        info.contentDescription = label("تبديل الألف، انقر لقراءة التفاصيل", "Alef swap, tap for details")
+        info.setOnClickListener {
+            settingsSubpanel = "alef_swap_details"
+            settingsParentSubpanel = null
+            renderBody()
+        }
 
         val toggle = SettingsToggleView(
             initialChecked = lastPrefs.alefSwap,
@@ -4388,6 +4404,36 @@ private val specialColor get() = colors.special
         card.addView(heading, LayoutParams(0, dp(48), 1f).apply { setMargins(dp(8), 0, dp(8), 0) })
         card.setOnClickListener { toggle.performClick() }
         return card
+    }
+
+    /** صفحة تفاصيل تبديل الألف: تفتح بالنقر على الاسم في بطاقة الإعدادات. */
+    private fun alefSwapDetailsPanel(panel: LinearLayout) {
+        settingsSubpanelHeader(panel, label("تبديل الألف", "Alef swap")) {
+            settingsSubpanel = null
+            settingsParentSubpanel = null
+            renderBody()
+        }
+        panel.addView(alefSwapToggleCard(), LayoutParams(LayoutParams.MATCH_PARENT, dp(74)).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) })
+        val notes = listOf(
+            DialectNote(
+                "ااا — الألف الممدودة آ", "ااا — the madda alif آ",
+                "الألف الممدودة آ تساوي ثلاثة ألف لا اثنين. فإذا كتبت ا ثم ا ثم ا صارت آ، وتبقى اا كما هي بلا تبديل. مثال: ااامن تصبح آمن، ومراااة تصبح مرآة.",
+                "The madda alif آ equals three alifs, not two. Typing ا then ا then ا becomes آ, while اا stays as it is. Example: ااامن becomes آمن.",
+            ),
+            DialectNote(
+                "ءء — الهمزة تحت الألف إ", "ءء — hamza below alif إ",
+                "إذا كتبت ء ثم ء صارت إ. مثال: ءءسلام تصبح إسلام.",
+                "Typing ء then ء becomes إ. Example: ءءسلام becomes إسلام.",
+            ),
+            DialectNote(
+                "متى يعمل التبديل", "When the swap applies",
+                "يعمل أثناء الكتابة العربية فقط، ويمكن إيقافه من المفتاح أعلاه فتبقى الحروف كما كتبتها تماماً.",
+                "It applies while typing Arabic only, and can be turned off with the switch above so letters stay exactly as typed.",
+            ),
+        )
+        for (note in notes) {
+            panel.addView(dialectNoteCard(note), LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) })
+        }
     }
 
     /** قسم الخط: قائمة خطوط عربية وقائمة خطوط لاتينية فقط، كل صف معاينة حية بالخط نفسه. */
