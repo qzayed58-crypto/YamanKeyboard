@@ -314,6 +314,9 @@ data class KeyboardColors(
     val special: Int,
     val text: Int,
     val accent: Int,
+    /** Optional second stop: when set, the keyboard background is a calm
+     *  diagonal gradient from [background] to this color instead of a flat fill. */
+    val backgroundEnd: Int? = null,
 )
 
 object KeyboardThemes {
@@ -331,11 +334,29 @@ object KeyboardThemes {
         "graphite" to KeyboardColors(c("#1A1F26"), c("#323A45"), c("#232A33"), c("#EEF2F7"), c("#0D9488")),
     )
 
+    // The default "Yamani" background: a quiet diagonal gradient inspired by
+    // Yemeni sandstone and white gypsum tracery, with a deep teal accent.
+    // Light mode drifts from warm ivory sand to pale sage; dark mode from deep
+    // teal-charcoal to near-black green. Keys stay near-solid and high contrast
+    // so letters and suggestions are never disturbed by the background.
+    private val yamaniLight = KeyboardColors(
+        c("#F4EDDE"), c("#FFFEFA"), c("#E6DCC6"), c("#22302B"), c("#12836F"),
+        backgroundEnd = c("#DCE9E0"),
+    )
+    private val yamaniDark = KeyboardColors(
+        c("#152720"), c("#24362E"), c("#1A2B24"), c("#F2EFE4"), c("#2FA58C"),
+        backgroundEnd = c("#0C1713"),
+    )
+
     fun resolve(context: Context, theme: String): KeyboardColors {
         palettes[theme]?.let { return it }
         val night = (context.resources.configuration.uiMode and 0x30) == 0x20
-        return if (theme == "dark" || (theme == "" && night))
-            KeyboardColors(c("#1B1B1F"), c("#3A3B42"), c("#2A2B31"), c("#FFFFFF"), c("#7C93F0"))
-        else KeyboardColors(c("#E3E6EE"), c("#FFFFFF"), c("#C9CEDB"), c("#111111"), c("#7C93F0"))
+        return when (theme) {
+            // Default (unset) and the explicit Yamani option both follow the
+            // system light/dark mode with the designed background.
+            "", "yaman" -> if (night) yamaniDark else yamaniLight
+            "dark" -> KeyboardColors(c("#1B1B1F"), c("#3A3B42"), c("#2A2B31"), c("#FFFFFF"), c("#7C93F0"))
+            else -> KeyboardColors(c("#E3E6EE"), c("#FFFFFF"), c("#C9CEDB"), c("#111111"), c("#7C93F0"))
+        }
     }
 }

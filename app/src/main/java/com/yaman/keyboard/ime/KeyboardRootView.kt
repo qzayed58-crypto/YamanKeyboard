@@ -10,6 +10,7 @@ import android.graphics.Color
 import android.graphics.Rect
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
 import android.os.Build
@@ -317,6 +318,8 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
     private var keyboardBackgroundGeneration = 0
     private var appliedWallpaperVisible: Boolean? = null
     private var appliedWallpaperPanelColor: Int? = null
+    private var appliedWallpaperPanelEnd: Int? = null
+    private var appliedWallpaperPanelEndSet: Boolean = false
     private var appliedWallpaperAllSurfaces: Boolean? = null
     private var appliedSuggestionBackground: Int? = null
     private var appliedToolbarBackground: Int? = null
@@ -434,13 +437,21 @@ private val accent get() = colors.accent
 private val textColor get() = colors.text
 private val mutedColor get() = if (isLightColor(textColor)) Color.parseColor("#A6AAB8") else Color.parseColor("#5B6070")
 private val panelColor get() = colors.background
+    /** Root surface: the designed diagonal gradient when the theme has one. */
+    private fun panelBackground(): Drawable {
+        val end = colors.backgroundEnd ?: return ColorDrawable(panelColor)
+        return GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            intArrayOf(panelColor, end),
+        )
+    }
 private val keyColor get() = colors.key
 private val specialColor get() = colors.special
     private fun dp(v: Int) = (v * resources.displayMetrics.density + 0.5f).toInt()
 
     init {
         orientation = VERTICAL
-        setBackgroundColor(panelColor)
+        background = panelBackground()
         addView(suggestions, LayoutParams(LayoutParams.MATCH_PARENT, dp(30)))
         addView(toolbar, LayoutParams(LayoutParams.MATCH_PARENT, dp(50)))
         buildTranslationBar()
@@ -786,6 +797,8 @@ private val specialColor get() = colors.special
         keyboardBackgroundBitmap = null
         appliedWallpaperVisible = null
         appliedWallpaperPanelColor = null
+        appliedWallpaperPanelEnd = null
+        appliedWallpaperPanelEndSet = false
         appliedWallpaperAllSurfaces = null
         appliedSuggestionBackground = null
         appliedToolbarBackground = null
@@ -843,12 +856,15 @@ private val specialColor get() = colors.special
         val toolbarSurface = toolbarSurfaceColor()
         val allSurfaces = lastPrefs.keyboardBackgroundImageAllSurfaces
         if (appliedWallpaperVisible == imageVisible && appliedWallpaperPanelColor == currentPanelColor &&
+            appliedWallpaperPanelEndSet && appliedWallpaperPanelEnd == colors.backgroundEnd &&
             appliedWallpaperAllSurfaces == allSurfaces && appliedSuggestionBackground == suggestionSurface &&
             appliedToolbarBackground == toolbarSurface && appliedKeyboardBackgroundColor == keyboardBackgroundColor
         ) return
 
         appliedWallpaperVisible = imageVisible
         appliedWallpaperPanelColor = currentPanelColor
+        appliedWallpaperPanelEnd = colors.backgroundEnd
+        appliedWallpaperPanelEndSet = true
         appliedWallpaperAllSurfaces = allSurfaces
         appliedSuggestionBackground = suggestionSurface
         appliedToolbarBackground = toolbarSurface
@@ -881,7 +897,7 @@ private val specialColor get() = colors.special
         } else if (keyboardBackgroundColor != null && allSurfaces) {
             setBackgroundColor(keyboardBackgroundColor)
         } else {
-            setBackgroundColor(currentPanelColor)
+            background = panelBackground()
         }
     }
 
@@ -4844,6 +4860,7 @@ private val specialColor get() = colors.special
         "font_weight" -> listOf("300" to label("رفيع", "Thin"), "400" to label("عادي", "Regular"), "700" to label("عريض", "Bold"))
         "key_gap" -> listOf("2" to label("ضيق", "Tight"), "4" to label("متوسط", "Medium"), "8" to label("واسع", "Wide"))
         "theme" -> listOf(
+            "yaman" to label("يماني (الافتراضي)", "Yamani (default)"),
             "" to label("تلقائي", "Auto"), "light" to label("فاتح", "Light"), "dark" to label("داكن", "Dark"),
             "ocean" to label("أزرق محيطي", "Ocean blue"), "ruby" to label("أحمر ياقوتي", "Ruby red"),
             "midnight" to label("أزرق ليلي", "Midnight blue"), "rose" to label("وردي", "Rose"),
@@ -4891,7 +4908,7 @@ private val specialColor get() = colors.special
 
     private fun themeSwatch(id: String, selected: Boolean): GradientDrawable {
         val pair = when (id) {
-            "" -> Color.WHITE to Color.parseColor("#1B1B1F")
+            "", "yaman" -> Color.parseColor("#F4EDDE") to Color.parseColor("#12836F")
             "light" -> Color.WHITE to Color.parseColor("#C9CEDB")
             "dark" -> Color.parseColor("#1B1B1F") to Color.parseColor("#3A3B42")
             else -> KeyboardThemes.resolve(context, id).let { it.background to it.accent }

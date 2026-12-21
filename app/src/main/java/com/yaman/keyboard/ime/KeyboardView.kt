@@ -124,6 +124,7 @@ class KeyboardView(context: android.content.Context) : View(context) {
 
     private val h = Handler(Looper.getMainLooper())
     private val keyPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val backgroundPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
 
     private fun dp(v: Float) = v * resources.displayMetrics.density
@@ -294,6 +295,23 @@ class KeyboardView(context: android.content.Context) : View(context) {
         if (wallpaper != null) {
             wallpaper.setBounds(0, 0, width, height)
             wallpaper.draw(canvas)
+        } else if (backgroundColor == null && colors.backgroundEnd != null) {
+            // Designed theme background: calm diagonal gradient with a faint
+            // pair of concentric arcs in the corner, behind the keys.
+            backgroundPaint.shader = LinearGradient(
+                0f, 0f, width.toFloat(), height.toFloat(),
+                colors.background, colors.backgroundEnd, Shader.TileMode.CLAMP,
+            )
+            backgroundPaint.style = Paint.Style.FILL
+            canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), backgroundPaint)
+            backgroundPaint.shader = null
+            backgroundPaint.style = Paint.Style.STROKE
+            backgroundPaint.strokeWidth = dp(1.5f)
+            backgroundPaint.color = Color.argb(26, Color.red(colors.accent), Color.green(colors.accent), Color.blue(colors.accent))
+            val arcRadius = height * 0.85f
+            canvas.drawCircle(width.toFloat(), height.toFloat(), arcRadius, backgroundPaint)
+            canvas.drawCircle(width.toFloat(), height.toFloat(), arcRadius * 0.78f, backgroundPaint)
+            backgroundPaint.style = Paint.Style.FILL
         } else {
             canvas.drawColor(backgroundColor ?: colors.background)
         }
