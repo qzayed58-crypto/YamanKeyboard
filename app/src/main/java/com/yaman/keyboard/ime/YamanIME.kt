@@ -220,7 +220,12 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         }
     }
     private val learnedWordsDirtyLanguages = linkedSetOf<Lang>()
-    private val persistLearnedWordsRunnable = Runnable { writeDirtyLearnedWords(commit = false) }
+    // كتابة JSON للكلمات المتعلمة في الخلفية لا على الخيط الرئيسي،
+    // حتى لا تحجب نقرة مسافة تصل لحظة تنفيذها.
+    private val persistLearnedWordsRunnable = Runnable {
+        runCatching { learningExecutor.execute { writeDirtyLearnedWords(commit = false) } }
+            .onFailure { writeDirtyLearnedWords(commit = false) }
+    }
     private val repeatedSuggestionSender = RepeatedSuggestionSender(mainHandler, object : RepeatedSuggestionSender.Host {
         override fun inputConnection() = currentInputConnection
 
@@ -1383,7 +1388,9 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 skipNextCompletedWordAfterShortcut = false
                 if (beforeSpace.isNotEmpty()) maskCompletedWordAfterSpace(beforeSpace)
                 ic.commitText(" ", 1)
-                if (!skipLearning && beforeSpace.isNotEmpty()) {
+                if (!skipLearning && beforeSpace.isNotEmpty() &&
+                    !beforeSpace.last().isWhitespace()
+                ) {
                     learningExecutor.execute {
                         rememberLastWordBeforeCursor(beforeSpace, spaceLanguage, checkSensitive = false)
                     }
@@ -3252,7 +3259,10 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             if (!imeDestroyed) refresh()
         }
         pendingKeyRefresh = task
-        mainHandler.post(task)
+        // دمج قصير: النقر المتكرر على المسافة أو الحروف يلغي التحديث
+        // المعلق ويؤجله، فلا يُحسب الاقتراح كاملاً مع كل نقرة ولا
+        // تتسارع الدوال وتتداخل فيعلق الإدخال؛ يظهر بعد توقف قصير.
+        mainHandler.postDelayed(task, KEY_REFRESH_COALESCE_MS)
     }
 
     private fun scheduleBackspaceSuggestionResume() {
@@ -4347,9 +4357,28 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             KeyAction.Space -> {
                 finishJapaneseTranslationComposition()
                 resetJapaneseTranslationComposition()
-                learnCompletedTranslationWord()
+                // المسافة أولاً، وحفظ الكلمة المكتملة في الخلفية بلقطة،
+                // مثل مسافة الحقل المضيف تماماً.
+                val translationBeforeSpace = if (translationSelectionStart == translationSelectionEnd &&
+                    !isSensitiveInput()
+                ) {
+                    val cursor = translationSelectionStart.coerceIn(0, translationDraft.length)
+                    translationDraft.substring(0, cursor)
+                } else ""
+                val translationLanguage = lang
                 resetKoreanTranslationComposition()
                 replaceTranslationSelection(" ")
+                if (translationBeforeSpace.isNotEmpty() &&
+                    !translationBeforeSpace.last().isWhitespace()
+                ) {
+                    learningExecutor.execute {
+                        rememberLastWordBeforeCursor(
+                            translationBeforeSpace,
+                            translationLanguage,
+                            checkSensitive = false,
+                        )
+                    }
+                }
             }
             KeyAction.Backspace -> {
                 if (lang == Lang.KO && backspaceKoreanTranslationJamo()) {
@@ -6281,6 +6310,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         private const val MAX_LEARNED_WORDS = 1000
         private const val MAX_LEARNED_TRANSITIONS = 10_000
         private const val LEARNED_WORDS_PERSIST_DELAY_MS = 3_000L
+        private const val KEY_REFRESH_COALESCE_MS = 40L
         private const val MAX_LEARNED_EMOJI_CONTEXTS = 400
         private const val MAX_DIALECT_PROFILE_SCORE = 100000
         private const val MAX_DIALECT_FAVORITES = 120
