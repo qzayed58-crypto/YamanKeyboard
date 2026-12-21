@@ -82,6 +82,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private var clipboardReturnPanel: String? = null
     private var googleSearchSuggestions: List<String> = emptyList()
     private var clipboardSearchActive = false
+    private var clipboardSearchQuery = ""
     private var clipboardSearchSuggestions: List<String> = emptyList()
     private var googleSearchHostIdentity: String? = null
     private val googleSearchUiActive: Boolean get() = GoogleSearchSession.active
@@ -198,6 +199,15 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private var systemVoiceButtonHoldPanel: String? = null
     private var systemVoiceButtonHoldFinalizeTimeout: Runnable? = null
     private val mainHandler = Handler(Looper.getMainLooper())
+    // حفظ سياق الكلمة المكتملة (تعلمها وسياقها ولهجتها) عمل خلفي:
+    // زر المسافة يكتب المسافة فوراً مثل بقية الأزرار، والحفظ يلحقه هنا
+    // دون حجب الكتابة. خيط واحد حتى يبقى ترتيب الكلمات كما كُتبت.
+    private val learningExecutor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "yaman-learning").apply {
+            isDaemon = true
+            priority = Thread.NORM_PRIORITY
+        }
+    }
     private val learnedWordsDirtyLanguages = linkedSetOf<Lang>()
     private val persistLearnedWordsRunnable = Runnable { writeDirtyLearnedWords(commit = false) }
     private val repeatedSuggestionSender = RepeatedSuggestionSender(mainHandler, object : RepeatedSuggestionSender.Host {
@@ -1131,6 +1141,10 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         groqAiClient?.close()
         groqAiClient = null
         GoogleSearchSession.end()
+        // انتظر حفظ السياق المعلق في الخلفية قبل الكتابة النهائية حتى
+        // لا تضيع آخر كلمات كُتبت قبل إغلاق لوحة المفاتيح.
+        learningExecutor.shutdown()
+        runCatching { learningExecutor.awaitTermination(2, TimeUnit.SECONDS) }
         flushLearnedWords()
         googleSearchSuggestions = emptyList()
         googleSearchHostIdentity = null
@@ -1329,9 +1343,21 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             KeyAction.Space -> {
                 finishJapaneseHostComposition(ic)
                 resetJapaneseComposition()
-                learnCompletedWord()
-                maskCompletedWordAfterSpace()
+                // المسافة أولاً مثل بقية الأزرار: نلتقط ما قبل المؤشر
+                // مرة واحدة (لحفظ السياق ولإخفاء الكلمة المحظورة إن
+                // وجدت)، ثم نكتب المسافة فوراً، وحفظ السياق في الخلفية.
+                val beforeSpace = if (isSensitiveInput()) "" else
+                    ic.getTextBeforeCursor(120, 0)?.toString().orEmpty()
+                val spaceLanguage = lang
+                val skipLearning = skipNextCompletedWordAfterShortcut
+                skipNextCompletedWordAfterShortcut = false
+                if (beforeSpace.isNotEmpty()) maskCompletedWordAfterSpace(beforeSpace)
                 ic.commitText(" ", 1)
+                if (!skipLearning && beforeSpace.isNotEmpty()) {
+                    learningExecutor.execute {
+                        rememberLastWordBeforeCursor(beforeSpace, spaceLanguage, checkSensitive = false)
+                    }
+                }
                 pendingChinesePinyinSelection = null
                 pendingChineseContext = null
                 resetKoreanComposition()
@@ -2369,6 +2395,8 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 if (value != "clip" || activePanel == "clip") {
                     cancelClipboardSearchSuggestionUpdate()
                     clipboardSearchActive = false
+                    if (clipboardSearchQuery.isNotBlank()) invalidateVisibleClipboardCache()
+                    clipboardSearchQuery = ""
                     clipboardSearchSuggestions = emptyList()
                 }
                 if (value == "mic") {
@@ -2458,18 +2486,32 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             "clipboard_search_open" -> {
                 cancelClipboardSearchSuggestionUpdate()
                 clipboardSearchActive = true
+                if (clipboardSearchQuery.isNotBlank()) invalidateVisibleClipboardCache()
+                clipboardSearchQuery = ""
+                if (!clipboardHistoryLoaded) loadDeferredPanelDataInBackground()
                 clipboardSearchSuggestions = clipboardSuggestionsForQuery("")
             }
             "clipboard_search_close" -> {
                 cancelClipboardSearchSuggestionUpdate()
                 clipboardSearchActive = false
+                if (clipboardSearchQuery.isNotBlank()) invalidateVisibleClipboardCache()
+                clipboardSearchQuery = ""
                 clipboardSearchSuggestions = emptyList()
             }
             "clipboard_search_changed" -> {
                 val query = runCatching { JSONObject(value).optString("query") }.getOrDefault("")
+                val searchScopeChanged = clipboardSearchQuery.isBlank() != query.isBlank()
+                clipboardSearchQuery = query
                 clipboardSearchActive = true
+                if (searchScopeChanged) {
+                    // بدء البحث يمرر الحافظة كاملة للواجهة لتبحث فيها
+                    // كلها، وإنهاؤه يرجع لحد الصفحات. إعادة الرسم تحفظ
+                    // نص البحث وتركيزه في الواجهة.
+                    invalidateVisibleClipboardCache()
+                    if (!clipboardHistoryLoaded) loadDeferredPanelDataInBackground()
+                }
                 scheduleClipboardSearchSuggestionUpdate(query)
-                shouldRefresh = false
+                shouldRefresh = searchScopeChanged
             }
             "clipboard_search_suggestion" -> root?.applyClipboardSearchSuggestion(value)
             "clipboard_load_more" -> {
@@ -2914,6 +2956,8 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                     if (activePanel != "clip") {
                         cancelClipboardSearchSuggestionUpdate()
                         clipboardSearchActive = false
+                        if (clipboardSearchQuery.isNotBlank()) invalidateVisibleClipboardCache()
+                        clipboardSearchQuery = ""
                         clipboardSearchSuggestions = emptyList()
                     }
                     restoreImeAfterClipboardSearchPaste = clipboardSearchWasActive &&
@@ -3014,6 +3058,8 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 clipboardReturnPanel = null
                 cancelClipboardSearchSuggestionUpdate()
                 clipboardSearchActive = false
+                if (clipboardSearchQuery.isNotBlank()) invalidateVisibleClipboardCache()
+                clipboardSearchQuery = ""
                 clipboardSearchSuggestions = emptyList()
             }
         }
@@ -3419,7 +3465,21 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         )
     }
 
+    // قراءة خرائط التعلم هنا وحفظ السياق في الخلفية على القفل نفسه،
+    // حتى لا تتعدل الخرائط أثناء نسخها أو البحث فيها. الحرف والمسافة
+    // يُكتبان قبل الاقتراحات أصلاً، فلا تحجب الكتابة.
     private fun suggestionsForText(
+        before: String,
+        prefs: KeyboardPreferences,
+        maxSuggestions: Int? = null,
+        hasInputText: Boolean? = null,
+        japaneseRomajiPrefix: String? = null,
+        japaneseSuggestionQuery: JapaneseSuggestionQuery? = null,
+    ): List<String> = synchronized(YamanSync.identityLock) {
+        suggestionsForTextLocked(before, prefs, maxSuggestions, hasInputText, japaneseRomajiPrefix, japaneseSuggestionQuery)
+    }
+
+    private fun suggestionsForTextLocked(
         before: String,
         prefs: KeyboardPreferences,
         maxSuggestions: Int? = null,
@@ -3844,10 +3904,10 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         rememberLastWordBeforeCursor(before)
     }
 
-    private fun maskCompletedWordAfterSpace(): Boolean {
-        if (isSensitiveInput()) return false
+    private fun maskCompletedWordAfterSpace(capturedBefore: String? = null): Boolean {
+        if (capturedBefore == null && isSensitiveInput()) return false
         val input = currentInputConnection ?: return false
-        val before = input.getTextBeforeCursor(120, 0)?.toString().orEmpty()
+        val before = capturedBefore ?: input.getTextBeforeCursor(120, 0)?.toString().orEmpty()
         val mask = ArabicWordExclusionPolicyProvider.current()
             .maskCompletedWordAfterSpace(before, spacePressed = true) ?: return false
         input.beginBatchEdit()
@@ -3869,9 +3929,19 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         rememberLastWordBeforeCursor(translationDraft.substring(0, cursor))
     }
 
-    private fun rememberLastWordBeforeCursor(before: String) {
-        val completed = LearningPrivacyPolicy.completedWordAtCursor(before, lang) ?: return
-        remember(completed.word, completed.contextBefore, manuallyTyped = true)
+    private fun rememberLastWordBeforeCursor(
+        before: String,
+        language: Lang = lang,
+        checkSensitive: Boolean = true,
+    ) {
+        val completed = LearningPrivacyPolicy.completedWordAtCursor(before, language) ?: return
+        remember(
+            completed.word,
+            completed.contextBefore,
+            manuallyTyped = true,
+            language = language,
+            checkSensitive = checkSensitive,
+        )
     }
 
     private fun learnAiPromptDraft(prompt: String, includeFinalWord: Boolean) {
@@ -3930,8 +4000,10 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         word: String,
         contextBefore: String = "",
         manuallyTyped: Boolean = false,
+        language: Lang = lang,
+        checkSensitive: Boolean = true,
     ) = synchronized(YamanSync.identityLock) {
-        if (!prefs.learnWords || isSensitiveInput()) return
+        if (!prefs.learnWords || (checkSensitive && isSensitiveInput())) return
         val safeWord = LearningPrivacyPolicy.sanitizeForLearning(word).trim()
         if (safeWord.isEmpty()) return
         if (suggestionSuppression.isSuppressed(safeWord)) {
@@ -3944,10 +4016,10 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         val exclusionPolicy = ArabicWordExclusionPolicyProvider.current()
         if (exclusionPolicy.isBlockedWord(safeWord)) return
         val safeContextBefore = exclusionPolicy.removeBlockedWords(LearningPrivacyPolicy.sanitizeForLearning(contextBefore))
-        val key = safeWord.lowercase(lang.locale)
+        val key = safeWord.lowercase(language.locale)
         val previousRawToken = safeContextBefore.trimEnd().split(Regex("\\s+")).lastOrNull().orEmpty()
-        if (!isPlainLearningText(key, lang) || previousRawToken.contains('@') || previousRawToken.any { it.isDigit() }) return
-        if (lang == Lang.AR) {
+        if (!isPlainLearningText(key, language) || previousRawToken.contains('@') || previousRawToken.any { it.isDigit() }) return
+        if (language == Lang.AR) {
             val favorites = completedDialectFavorites(arabicDialectSuggestions, safeContextBefore, key)
             favorites.forEach { phrase ->
                 favoriteArabicPhrases[phrase] = ((favoriteArabicPhrases[phrase] ?: 0) + 1).coerceAtMost(1000)
@@ -3957,17 +4029,17 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             }
             if (favorites.isNotEmpty()) persistArabicDialectLearning(favoritesChanged = true)
         }
-        if (!isLearnableSuggestionWord(key, lang)) return
-        val contextWords = suggestionContextWords(safeContextBefore, lang)
-        if (lang == Lang.AR) {
+        if (!isLearnableSuggestionWord(key, language)) return
+        val contextWords = suggestionContextWords(safeContextBefore, language)
+        if (language == Lang.AR) {
             arabicDialectSuggestions.evidenceFor(contextWords, listOf(key)).forEach { (dialect, weight) ->
                 arabicDialectProfile[dialect] = ((arabicDialectProfile[dialect] ?: 0) + weight).coerceAtMost(MAX_DIALECT_PROFILE_SCORE)
             }
             persistArabicDialectLearning(favoritesChanged = false)
         }
-        if (!suggestionLearningByLanguage.getValue(lang).remember(key, safeContextBefore)) return
-        trimLearnedTransitions()
-        persistLearnedWords()
+        if (!suggestionLearningByLanguage.getValue(language).remember(key, safeContextBefore)) return
+        trimLearnedTransitions(language)
+        persistLearnedWords(language)
     }
 
     private fun noteAcceptedDialectSuggestion(candidate: String, contextBefore: String) {
@@ -4049,7 +4121,9 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         }
     }
 
-    private fun trimLearnedTransitions() {
+    private fun trimLearnedTransitions(language: Lang = lang) {
+        val learnedNextWords = learnedNextWordsByLanguage.getValue(language)
+        val learnedRecentNextWords = learnedRecentNextWordsByLanguage.getValue(language)
         var total = learnedNextWords.values.sumOf { it.size }
         if (total <= MAX_LEARNED_TRANSITIONS) return
         // Once the cap is reached every learned word lands here, so find the weakest transition in one
@@ -4083,9 +4157,9 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
      * the language dirty and writes once typing pauses; hiding or destroying the keyboard still writes
      * synchronously through [flushLearnedWords].
      */
-    private fun persistLearnedWords() {
+    private fun persistLearnedWords(language: Lang = lang) {
         synchronized(YamanSync.identityLock) {
-            learnedWordsDirtyLanguages.add(lang)
+            learnedWordsDirtyLanguages.add(language)
             mainHandler.removeCallbacks(persistLearnedWordsRunnable)
             mainHandler.postDelayed(persistLearnedWordsRunnable, LEARNED_WORDS_PERSIST_DELAY_MS)
         }
@@ -5421,7 +5495,13 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 entries = it,
                 comparator = compareByDescending<ClipEntry> { entry -> entry.pinned }
                     .thenByDescending { entry -> entry.time },
-                visibleLimit = visibleClipboardLimit,
+                // أثناء البحث تصل الواجهة الحافظة كاملة، لا الأخيرة فقط،
+                // فلا حاجة لفتح زر المزيد قبل البحث.
+                visibleLimit = ClipboardHistoryDisplayPolicy.visibleLimitForSearch(
+                    query = clipboardSearchQuery,
+                    totalEntries = it.size,
+                    currentVisibleLimit = visibleClipboardLimit,
+                ),
             )
         }
         .also { sortedClipboardEntriesCache = it }

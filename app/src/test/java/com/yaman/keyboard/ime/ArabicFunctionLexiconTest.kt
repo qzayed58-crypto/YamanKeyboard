@@ -106,6 +106,51 @@ class ArabicFunctionLexiconTest {
         assertTrue(VerbSuggestions.suggestPresentForms("وصف").contains("يصف"))
     }
 
+    @Test fun fourthAndFifthBatchesUseOnlyTheirUsedFunctions() {
+        // تفاصيل وحسناء وكرم من أمثلة المستخدم، بدوالها المناسبة.
+        assertTrue(lexicon.suggest("تفاصي", 80).contains("تفاصيل"))
+        assertTrue(lexicon.suggest("حسنا", 80).contains("حسناء"))
+        assertTrue(lexicon.suggest("حسنا", 80).contains("حسناوات"))
+        assertFalse(lexicon.suggest("لكر", 80).contains("لكرم"))
+        // دب مفرد فقط: لا ضمائر ولا لام نكرة، ونقول بدب والدب.
+        val dubb = lexicon.suggest("دب", 80)
+        assertTrue(dubb.contains("دب"))
+        assertTrue(dubb.contains("بدب"))
+        assertTrue(dubb.contains("الدب"))
+        assertFalse(dubb.contains("دبه"))
+        assertFalse(lexicon.suggest("لدب", 80).contains("لدب"))
+        // سلم بلا ألف ولام: لا السلم.
+        assertFalse(lexicon.suggest("السلم", 80).contains("السلم"))
+        assertTrue(lexicon.suggest("سلم", 80).contains("سلم"))
+        // التأنيث بالتاء من المذكر: حلو/حلوة ومدني/مدنية، بلا ضمير ولا لام للصفة.
+        assertTrue(lexicon.suggest("حلو", 80).contains("حلوة"))
+        val madani = lexicon.suggest("مدني", 80)
+        assertTrue(madani.contains("مدنية"))
+        assertTrue(madani.contains("مدنيون"))
+        assertFalse(madani.contains("مدنيه"))
+        assertFalse(lexicon.suggest("لمدني", 80).contains("لمدني"))
+    }
+
+    @Test fun fifthBatchVerbsKeepTheirUsedFormsOnly() {
+        // اللازم بلا مفعول به، وما لا أمر مستعمل له يرجع فارغاً.
+        assertTrue(VerbSuggestions.suggestPresentForms("تفاعل").contains("يتفاعل"))
+        assertTrue(VerbSuggestions.suggestImperativeForms("تفاعل").contains("تفاعل"))
+        assertTrue(VerbSuggestions.suggestObjectForms("تفاعل").isEmpty())
+        assertTrue(VerbSuggestions.suggestPresentForms("انقطع").contains("ينقطع"))
+        assertTrue(VerbSuggestions.suggestImperativeForms("انقطع").isEmpty())
+        assertTrue(VerbSuggestions.suggestObjectForms("سقط").isEmpty())
+        assertTrue(VerbSuggestions.suggestImperativeForms("سقط").contains("اسقط"))
+        // المتعدي بمفعول به.
+        assertTrue(VerbSuggestions.suggestObjectForms("ألهم").contains("ألهمه"))
+        assertTrue(VerbSuggestions.suggestPresentObjectForms("ألهم").contains("يلهمه"))
+        assertTrue(VerbSuggestions.suggestObjectForms("منح").contains("منحه"))
+        assertTrue(VerbSuggestions.suggestObjectForms("انتخب").contains("انتخبه"))
+        // تحدى: يتحدى وتحداه، وأمره تحدَّ.
+        assertTrue(VerbSuggestions.suggestPresentForms("تحدى").contains("يتحدى"))
+        assertTrue(VerbSuggestions.suggestObjectForms("تحدى").contains("تحداه"))
+        assertTrue(VerbSuggestions.suggestImperativeForms("تحدى").contains("تحدَّ"))
+    }
+
     @Test fun dialectSwitchHidesItsVerbForms() {
         val on = VerbSuggestions.suggestVerbCandidates("شاي", 5, setOf("yemen"))
         val off = VerbSuggestions.suggestVerbCandidates("شاي", 5, setOf("gulf"))

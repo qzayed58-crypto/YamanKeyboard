@@ -120,6 +120,29 @@ class ClipboardSearchPolicyTest {
         }
     }
 
+    @Test fun clipboardSearchCoversTheWholeHistoryWithoutOpeningMore() {
+        // البحث يصل إلى أقدم المنسوخات دون فتح زر المزيد أولاً.
+        val items = (0 until 250).map { "نسخة رقم $it" to false }
+        assertEquals(
+            250,
+            ClipboardHistoryDisplayPolicy.visibleLimitForSearch(
+                query = "رقم 0",
+                totalEntries = items.size,
+                currentVisibleLimit = ClipboardHistoryDisplayPolicy.INITIAL_VISIBLE_COUNT,
+            ),
+        )
+        assertEquals(listOf(0), ClipboardSearchPolicy.matchingIndices(items, "رقم 0"))
+        // بلا بحث يبقى حد الصفحات كما هو.
+        assertEquals(
+            ClipboardHistoryDisplayPolicy.INITIAL_VISIBLE_COUNT,
+            ClipboardHistoryDisplayPolicy.visibleLimitForSearch(
+                query = "  ",
+                totalEntries = items.size,
+                currentVisibleLimit = ClipboardHistoryDisplayPolicy.INITIAL_VISIBLE_COUNT,
+            ),
+        )
+    }
+
     @Test fun clipboardPageLimitAddsOneHundredAndStopsAtTheHistorySize() {
         assertEquals(110, ClipboardHistoryDisplayPolicy.nextVisibleLimit(10, 250))
         assertEquals(210, ClipboardHistoryDisplayPolicy.nextVisibleLimit(110, 250))

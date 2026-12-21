@@ -77,6 +77,14 @@ internal object ClipboardHistoryDisplayPolicy {
 
     fun hasMore(entries: List<*>, visibleCount: Int): Boolean = entries.size > visibleCount.coerceAtLeast(0)
 
+    /**
+     * حد العرض أثناء البحث: البحث يبحث في الحافظة كاملة، في أي شيء
+     * نُسخ مسبقاً، دون حاجة لفتح زر المزيد أولاً. بلا بحث يبقى حد
+     * الصفحات كما هو (الأخيرة أولاً ثم المزيد).
+     */
+    fun visibleLimitForSearch(query: String, totalEntries: Int, currentVisibleLimit: Int): Int =
+        if (query.isBlank()) currentVisibleLimit else totalEntries.coerceAtLeast(0)
+
     fun nextVisibleLimit(currentVisibleLimit: Int, totalEntries: Int): Int =
         (currentVisibleLimit.coerceAtLeast(0).toLong() + ADDITIONAL_PAGE_SIZE)
             .coerceAtMost(totalEntries.coerceAtLeast(0).toLong())
