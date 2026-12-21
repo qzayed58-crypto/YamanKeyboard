@@ -2149,6 +2149,7 @@ internal object EnglishMorphology {
         "term", "pivot", "texture", "algae", "comic",
             "orbit", "academy", "cylinder", "palate", "cyst", "epilepsy", "fungus", "parasite",
         "vagina", "diagnosis", "chaos", "phenomenon", "circumstance", "emphasis",
+            "doctorate", "theater", "triangle", "diarrhea",
     )
 
     // ------------------------------------------------------------
@@ -2180,6 +2181,7 @@ internal object EnglishMorphology {
         "slobber", "streak", "bog", "tack", "crank", "lump", "maggot", "grub",
         "weasel", "skunk", "eel", "citrus", "peppermint", "soot", "peat", "turf",
         "broth", "range", "stage", "scheme", "folk", "grain",
+            "crepe", "thatch", "cork", "chiffon", "mesh", "hemp", "fauxfur", "mink",
     )
 
     // ------------------------------------------------------------
@@ -2301,6 +2303,7 @@ internal object EnglishMorphology {
             "annul", "slur", "jut", "appall", "snag", "lag", "remit", "snip",
         "snivel", "repel", "snog", "snub", "defer", "sop", "plod", "span",
         "plop", "revel", "enthrall", "entrap", "rig", "gel",
+            "fauxfur",
     )
 
     // ------------------------------------------------------------
@@ -2808,6 +2811,10 @@ internal object EnglishMorphology {
     // ------------------------------------------------------------
     /** دالة al وical: nation تصير national وhistory تصير historical وarrive تصير arrival. */
     fun englishAlSuffixForm(base: String): String = when (base) {
+        "diarrhea" -> "diarrheal"
+        "triangle" -> "triangular"
+        "theater" -> "theatrical"
+        "doctorate" -> "doctoral"
         "emphasis" -> "emphatic"
         "circumstance" -> "circumstantial"
         "phenomenon" -> "phenomenal"
@@ -2927,6 +2934,7 @@ internal object EnglishMorphology {
     // ------------------------------------------------------------
     /** دالة صفة y: health تصير healthy وrain تصير rainy وsun تصير sunny وspeed تصير speedy. */
     fun englishYAdjectiveForm(base: String): String = when (base) {
+        "fauxfur" -> "fauxfurry"
         "gravel" -> "gravelly"
         "choose" -> "choosy"
         "fire" -> "fiery"
