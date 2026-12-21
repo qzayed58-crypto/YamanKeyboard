@@ -70,7 +70,7 @@ class ArabicFunctionLexiconTest {
         assertTrue(lahn.any { it.startsWith("لح") })
     }
 
-    @Test fun kafSuggestsKayfAtThirtyPercent() {
+    @Test fun kafSuggestsAtTwentyFivePercent() {
         val forms = lexicon.suggest("ك", 7, applyCoverageRule = true)
         assertTrue(forms.all { ArabicPrefixCoveragePolicy.covers("ك", it) })
     }

@@ -7,12 +7,12 @@ import org.junit.Test
 
 class ArabicPrefixCoveragePolicyTest {
     @Test
-    fun thirtyPercentOfLetters() {
-        // ك is one of three letters of كيف (33%), but one of four of كتاب (25%).
+    fun twentyFivePercentOfLetters() {
+        // ك is one of three letters of كيف, and one of four of كتاب (exactly 25%).
         assertTrue(ArabicPrefixCoveragePolicy.covers("ك", "كيف"))
-        assertFalse(ArabicPrefixCoveragePolicy.covers("ك", "كتاب"))
+        assertTrue(ArabicPrefixCoveragePolicy.covers("ك", "كتاب"))
         assertTrue(ArabicPrefixCoveragePolicy.covers("م", "منذ"))
-        assertFalse(ArabicPrefixCoveragePolicy.covers("ي", "يكتب"))
+        assertTrue(ArabicPrefixCoveragePolicy.covers("ي", "يكتب"))
         assertTrue(ArabicPrefixCoveragePolicy.covers("كت", "كتابة"))
         assertTrue(ArabicPrefixCoveragePolicy.covers("كتا", "كتابي"))
         assertFalse(ArabicPrefixCoveragePolicy.covers("ك", "كتابي"))
@@ -24,9 +24,9 @@ class ArabicPrefixCoveragePolicyTest {
         assertEquals(5, ArabicPrefixCoveragePolicy.countedLength("الكتب"))
         assertEquals(3, ArabicPrefixCoveragePolicy.countedLength("إلى"))
         assertEquals(3, ArabicPrefixCoveragePolicy.countedLength("إلا"))
-        // ال is 2 of 6 letters of الكتاب (33%); المدرسة needs one more letter.
+        // ال is 2 of 6 letters of الكتاب and 2 of 7 of المدرسة; both pass a quarter.
         assertTrue(ArabicPrefixCoveragePolicy.covers("ال", "الكتاب"))
-        assertFalse(ArabicPrefixCoveragePolicy.covers("ال", "المدرسة"))
+        assertTrue(ArabicPrefixCoveragePolicy.covers("ال", "المدرسة"))
         assertTrue(ArabicPrefixCoveragePolicy.covers("الم", "المدرسة"))
     }
 

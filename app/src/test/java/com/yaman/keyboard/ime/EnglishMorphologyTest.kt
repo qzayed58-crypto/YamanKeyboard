@@ -83,13 +83,15 @@ class EnglishMorphologyTest {
         }
     }
 
-    @Test fun candidatesRespectPrefixAndThirtyPercentRule() {
+    @Test fun candidatesRespectPrefixAndTwentyFivePercentRule() {
         assertTrue("cities" in EnglishMorphology.englishMorphologyCandidates("cit", 7))
         assertTrue("writing" in EnglishMorphology.englishMorphologyCandidates("writ", 7))
         assertTrue("bigger" in EnglishMorphology.englishMorphologyCandidates("big", 7))
         assertTrue("unhappy" in EnglishMorphology.englishMorphologyCandidates("unh", 7))
-        // One letter is under 30% of writing, so it is not suggested yet.
+        // One letter is under 25% of writing, so it is not suggested yet;
+        // two letters are over a quarter of it, so it is.
         assertFalse("writing" in EnglishMorphology.englishMorphologyCandidates("w", 7))
+        assertTrue("writing" in EnglishMorphology.englishMorphologyCandidates("wr", 7))
     }
 
     @Test fun engineSuggestsGeneratedFormsWithinSevenLearnedFirst() {
@@ -108,5 +110,23 @@ class EnglishMorphologyTest {
             language = Lang.EN,
         )
         assertEquals("citadel", learnedFirst.first())
+    }
+
+    @Test fun classifiedCountBrandsAndNoDuplicateWithinSeven() {
+        assertEquals(8046, EnglishMorphology.englishClassifiedWordCount())
+        // Famous program names are plain words with no forms at all.
+        for (brand in listOf("Facebook", "WhatsApp", "Instagram", "TikTok", "Snapchat",
+            "Gemini", "Claude", "ChatGPT", "YouTube", "Telegram")) {
+            assertTrue(brand, brand in EnglishMorphology.englishAllSuggestionForms())
+            assertTrue(brand, EnglishMorphology.englishFormsOf(brand).isEmpty())
+        }
+        assertTrue("Facebook" in EnglishMorphology.englishMorphologyCandidates("face", 7))
+        assertTrue("ChatGPT" in EnglishMorphology.englishMorphologyCandidates("chat", 7))
+        // No word twice within the seven, identical letters or only case apart.
+        for (prefix in listOf("a", "b", "c", "s", "t", "w", "tw", "saf", "thre", "in", "st")) {
+            val candidates = EnglishMorphology.englishMorphologyCandidates(prefix, 7)
+            assertTrue(prefix, candidates.size <= 7)
+            assertEquals(prefix, candidates.size, candidates.map { it.lowercase() }.distinct().size)
+        }
     }
 }

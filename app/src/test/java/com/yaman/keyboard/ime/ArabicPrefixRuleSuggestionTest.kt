@@ -15,13 +15,15 @@ class ArabicPrefixRuleSuggestionTest {
 
     private fun engine() = SuggestionEngine.defaultForTests(arabicWords = words)
 
-    @Test fun oneLetterReachesThreeLetterWordsAtThirtyPercent() {
+    @Test fun oneLetterReachesFourLetterWordsAtTwentyFivePercent() {
         val result = engine().suggest(prefix = "ك", beforeWord = "", language = Lang.AR, maxSuggestions = 7)
         assertTrue(result.contains("كف"))
         // كيف: ك is one of three letters (33%), so it is suggested.
         assertTrue(result.contains("كيف"))
-        // كتاب: ك is one of four letters (25%), so it is not yet.
-        assertFalse(result.contains("كتاب"))
+        // كتاب: ك is one of four letters (exactly 25%), so it is suggested.
+        assertTrue(result.contains("كتاب"))
+        // كتابي: ك is one of five letters (20%), so it is not yet.
+        assertFalse(result.contains("كتابي"))
     }
 
     @Test fun twoLettersReachLongerWords() {

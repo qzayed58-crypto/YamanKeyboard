@@ -53,7 +53,7 @@ internal class ArabicFunctionLexicon private constructor(private val rows: List<
      * ألماس تظهر مع ال، ولحن ولحم ولبن وليمون تظهر مع ل، لأن البحث يشمل دائماً
      * الكلمات الأصلية المبدوءة بما كتبه المستخدم.
      *
-     * مع [applyCoverageRule] لا تخرج إلا صيغة غطّى المكتوب 30% منها على الأقل.
+     * مع [applyCoverageRule] لا تخرج إلا صيغة غطّى المكتوب 25% منها (ربع حروفها) على الأقل.
      */
     fun suggest(typed: String, max: Int = 7, applyCoverageRule: Boolean = false): List<String> {
         val key = suggestionIdentityKey(typed, Lang.AR)

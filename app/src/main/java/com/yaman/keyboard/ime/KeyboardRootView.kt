@@ -4086,7 +4086,7 @@ private val specialColor get() = colors.special
             gravity = Gravity.RIGHT or Gravity.CENTER_VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_LTR
         }
-        info.addView(title(label("اقتراح الكلمة بعد نصف حروفها", "Suggest after half the letters")).apply {
+        info.addView(title(label("اقتراح الكلمة بعد ربع حروفها", "Suggest after a quarter of the letters")).apply {
             textSize = 14f
             typeface = Typeface.create("sans-serif", Typeface.BOLD)
             gravity = Gravity.RIGHT or Gravity.CENTER_VERTICAL
@@ -4095,7 +4095,7 @@ private val specialColor get() = colors.special
 
         val toggle = SettingsToggleView(
             initialChecked = lastPrefs.arabicPrefixRule,
-            contentDescriptionText = label("اقتراح الكلمة بعد نصف حروفها", "Suggest after half the letters"),
+            contentDescriptionText = label("اقتراح الكلمة بعد ربع حروفها", "Suggest after a quarter of the letters"),
             onCheckedChange = { checked -> listener.onUiAction("setting", "arabic_prefix_rule|$checked") },
         )
         card.addView(toggle, LayoutParams(dp(72), dp(48)))

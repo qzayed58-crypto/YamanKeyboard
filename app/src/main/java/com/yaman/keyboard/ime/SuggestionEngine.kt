@@ -552,7 +552,7 @@ class SuggestionEngine private constructor(
             Lang.ES -> spanishWordsByPrefix
         }
 
-        // 30% rule support (Arabic only): words the user has used are exempt.
+        // 25% rule support (all languages): words the user has used are exempt.
         val literalPrefixForCoverage = prefix.trim()
         val usedIdentities: Set<String> by lazy {
             val used = hashSetOf<String>()
@@ -578,7 +578,7 @@ class SuggestionEngine private constructor(
             )
         fun candidateWordsForPrefix(prefix: String): Iterable<String> {
             var candidates = wordsForPrefix(dictionaryWords, dictionaryIndex, prefix, language).asSequence()
-            // 30% rule: scan only the length groups the typed letters can cover (the
+            // 25% rule: scan only the length groups the typed letters can cover (the
             // bucket is sorted by length), never the whole list.
             if (language == Lang.AR && arabicPrefixRuleEnabled && prefix.isNotEmpty() && prefix == prefixKey) {
                 val maxLength = ArabicPrefixCoveragePolicy.maxIdentityLength(literalPrefixForCoverage)
@@ -721,7 +721,7 @@ class SuggestionEngine private constructor(
             if (language != Lang.JA && prefixKey.isNotEmpty() && identity == prefixKey && !allowExactTyped) return false
             if (!directContinuation && identity in typedContext) return false
             if (!personal && SharedSuggestionPolicy.containsBlockedWord(candidate)) return false
-            if (language == Lang.AR && arabicPrefixRuleEnabled && !personal && prefixKey.isNotEmpty() &&
+            if (arabicPrefixRuleEnabled && !personal && prefixKey.isNotEmpty() &&
                 !ArabicPrefixCoveragePolicy.covers(literalPrefixForCoverage, candidate) &&
                 identity !in usedIdentities
             ) return false
@@ -1300,11 +1300,11 @@ class SuggestionEngine private constructor(
             // section and only the functions it actually accepts. Learned
             // and context words were already added above and stay first;
             // generated forms take at most three slots before the
-            // dictionary, then fill any slots left after it. The 30% rule
+            // dictionary, then fill any slots left after it. The 25% rule
             // is applied inside englishMorphologyCandidates, and add()
             // deduplicates identical forms.
             val englishGenerated = if (language == Lang.EN && prefixKey.isNotEmpty()) {
-                EnglishMorphology.englishMorphologyCandidates(prefixKey, limit)
+                EnglishMorphology.englishMorphologyCandidates(prefixKey, limit, arabicPrefixRuleEnabled)
             } else {
                 emptyList()
             }
@@ -1454,7 +1454,7 @@ class SuggestionEngine private constructor(
         }
 
         // Words the user has actually used come first and are exempt from the
-        // 30% rule (personal = true bypasses it in add()).
+        // 25% rule (personal = true bypasses it in add()).
         if (enabled && previousContextKey != null) {
             for (word in learnedRecentNextWords[previousContextKey].orEmpty()) {
                 if (ordered.size >= limit) break
@@ -1542,7 +1542,7 @@ class SuggestionEngine private constructor(
         // Three-character buckets keep longer-prefix searches selective without copying buckets.
         private const val MAX_PREFIX_INDEX_LENGTH = 3
 
-        /** Arabic 30% rule switch, set from the keyboard setting (off by default for plain engine use). */
+        /** 25% rule switch (all languages), set from the keyboard setting (off by default for plain engine use). */
         @Volatile internal var arabicPrefixRuleEnabled: Boolean = false
 
         /** اللهجات المفعّلة لاقتراحات الأفعال، تُضبط من إعدادات اللهجات. */
@@ -1572,7 +1572,7 @@ class SuggestionEngine private constructor(
             enabledLanguageIds: Set<String> = emptySet(),
             primaryLanguage: Lang = Lang.AR,
         ): SuggestionEngine {
-            val englishFallback = listOf("the", "to", "and", "of", "a", "in", "i", "is", "for", "that", "you", "it")
+            val englishFallback = EnglishMorphology.englishAllSuggestionForms()
             val arabicFallback = listOf("انا", "هو", "هي", "نحن", "هذا", "هذه", "كيف", "ماذا", "هل", "من", "نعم", "لا")
             var englishWords = englishFallback
             var englishNextWords: Map<String, List<String>> = emptyMap()
@@ -1611,8 +1611,10 @@ class SuggestionEngine private constructor(
                     taaMarbutaPluralBases = readArabicTaaMarbutaPluralBases(context)
                 }
                 Lang.EN -> {
-                    englishWords = readWords(context, "suggestion_words.txt", englishFallback)
-                    englishNextWords = readNextWords(context, "next_words.json")
+                    // English suggestions are the morphology words only; the
+                    // previous bundled English dictionary and next-words are gone.
+                    englishWords = englishFallback
+                    englishNextWords = emptyMap()
                 }
                 Lang.TR -> turkishIndex = MappedWordPrefixIndex.openBundled(context, Lang.TR)
                 Lang.ID -> indonesianIndex = MappedWordPrefixIndex.openBundled(context, Lang.ID)
@@ -1654,7 +1656,7 @@ class SuggestionEngine private constructor(
          */
         internal fun loadSingleLanguage(context: Context, language: Lang): SuggestionEngine {
             val arabicFallback = listOf("انا", "هو", "هي", "نحن", "هذا", "هذه", "كيف", "ماذا", "هل", "من", "نعم", "لا")
-            val englishFallback = listOf("the", "to", "and", "of", "a", "in", "i", "is", "for", "that", "you", "it")
+            val englishFallback = EnglishMorphology.englishAllSuggestionForms()
             return when (language) {
                 Lang.AR -> {
                     ArabicFunctionLexicon.install(context)
@@ -1693,8 +1695,8 @@ class SuggestionEngine private constructor(
                     )
                 }
                 Lang.EN -> SuggestionEngine(
-                    englishWords = readWords(context, "suggestion_words.txt", englishFallback),
-                    englishNextWords = readNextWords(context, "next_words.json"),
+                    englishWords = englishFallback,
+                    englishNextWords = emptyMap(),
                     arabicWords = arabicFallback,
                     arabicNextWords = emptyMap(),
                 )
@@ -1710,7 +1712,7 @@ class SuggestionEngine private constructor(
             primaryLanguage: Lang = Lang.AR,
         ): SuggestionEngine {
             val arabicFallback = listOf("انا", "هو", "هي", "نحن", "هذا", "هذه", "كيف", "ماذا", "هل", "من", "نعم", "لا")
-            val englishFallback = listOf("the", "to", "and", "of", "a", "in", "i", "is", "for", "that", "you", "it")
+            val englishFallback = EnglishMorphology.englishAllSuggestionForms()
             // Sequential and immediate: opening language first, then each other
             // ENABLED language one after another with no idle delay. Disabled
             // languages are never loaded. Empty set = legacy: Arabic+English.
@@ -1771,8 +1773,8 @@ class SuggestionEngine private constructor(
                     taaMarbutaPluralBases = readArabicTaaMarbutaPluralBases(context)
                     }
                     Lang.EN -> {
-                        englishWords = warmupEnglish ?: readWords(context, "suggestion_words.txt", englishFallback)
-                        englishNext = readNextWords(context, "next_words.json")
+                        englishWords = warmupEnglish ?: englishFallback
+                        englishNext = emptyMap()
                     }
                     Lang.TR -> if (Lang.TR.id !in reusableOptionalIds)
                         turkishIndex = runCatching { MappedWordPrefixIndex.openBundled(context, Lang.TR) }.getOrNull()
@@ -1973,12 +1975,8 @@ class SuggestionEngine private constructor(
             dialectSuggestions: ArabicDialectSuggestions = ArabicDialectSuggestions.empty(),
             corpusNextWords: Map<String, List<String>> = emptyMap(),
             arabicCorpusWords: List<String> = emptyList(),
-            englishWords: List<String> = listOf("the", "to", "there", "their", "then", "this", "thanks", "think", "hello", "help", "world", "work"),
-            englishNextWords: Map<String, List<String>> = mapOf(
-                "^" to listOf("i", "the", "what"),
-                "i" to listOf("am", "have", "was"),
-                "thank you" to listOf("for", "so", "very"),
-            ),
+            englishWords: List<String> = EnglishMorphology.englishAllSuggestionForms(),
+            englishNextWords: Map<String, List<String>> = emptyMap(),
             novelArabicWords: NovelArabicWordShardRepository? = null,
             arabicWords: List<String> = listOf("انا", "أريد", "أحتاج", "أحب", "أذهب", "أدرس", "أعمل", "بخير", "اليوم", "هذا", "هذه", "كيف", "ماذا", "هل", "نعم", "لا"),
             arabicNextWords: Map<String, List<String>> = mapOf(
@@ -2237,7 +2235,7 @@ class SuggestionEngine private constructor(
             }
             // A fixed prefix has the same numerator for every candidate, so shorter base words
             // have the higher completion ratio. Keep source/frequency order as the stable tie-break.
-            if (language == Lang.AR) {
+            if (language == Lang.AR || language == Lang.EN) {
                 indexed.values.forEach { bucket ->
                     bucket.sortBy { word ->
                         val identity = if (alreadyValidated) word else suggestionIdentityKey(word, language)
