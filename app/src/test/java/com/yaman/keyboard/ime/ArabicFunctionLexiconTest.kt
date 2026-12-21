@@ -75,6 +75,37 @@ class ArabicFunctionLexiconTest {
         assertTrue(forms.all { ArabicPrefixCoveragePolicy.covers("ك", it) })
     }
 
+    @Test fun addedVocabularyBatchesUseOnlyTheirUsedFunctions() {
+        // وصول وبدلة من أمثلة المستخدم، بدوالهما المناسبة.
+        assertTrue(lexicon.suggest("وصو", 80).contains("وصول"))
+        assertTrue(lexicon.suggest("بدل", 80).contains("بدلة"))
+        // مربع بلا لام: لا لمربع، ونقول بمربع والمربع.
+        assertFalse(lexicon.suggest("لمرب", 80).contains("لمربع"))
+        assertTrue(lexicon.suggest("بمرب", 80).contains("بمربع"))
+        assertTrue(lexicon.suggest("المرب", 80).contains("المربع"))
+        // الترتيبي أصله مذكر ويولّد المؤنث بالتاء: رابع/رابعة.
+        assertTrue(lexicon.suggest("رابع", 80).contains("رابعة"))
+        assertTrue(lexicon.suggest("الأول", 80).contains("الأولى"))
+    }
+
+    @Test fun addedVerbsKeepTheirUsedFormsOnly() {
+        // ساوى ماضٍ ويساوي مضارع ويقبل مفعولاً به، ولا أمر مستعمل.
+        assertTrue(VerbSuggestions.suggestPresentForms("ساوى").contains("يساوي"))
+        assertTrue(VerbSuggestions.suggestObjectForms("ساوى").contains("ساواه"))
+        assertTrue(VerbSuggestions.suggestImperativeForms("ساوى").isEmpty())
+        // فطر بلا تشديد: فطرت وفطرتي وفطرتم فقط، بلا مفعول به ولا أمر.
+        val fatar = VerbSuggestions.suggestVerbForms("فطر")
+        assertTrue(fatar.contains("فطرت"))
+        assertTrue(fatar.contains("فطرتي"))
+        assertTrue(fatar.contains("فطرتم"))
+        assertTrue(VerbSuggestions.suggestObjectForms("فطر").isEmpty())
+        assertTrue(VerbSuggestions.suggestImperativeForms("فطر").isEmpty())
+        // رحّب به بلا مفعول مباشر، ووصف أمره صف ومضارعه يصف.
+        assertTrue(VerbSuggestions.suggestObjectForms("رحّب").isEmpty())
+        assertTrue(VerbSuggestions.suggestImperativeForms("وصف").contains("صف"))
+        assertTrue(VerbSuggestions.suggestPresentForms("وصف").contains("يصف"))
+    }
+
     @Test fun dialectSwitchHidesItsVerbForms() {
         val on = VerbSuggestions.suggestVerbCandidates("شاي", 5, setOf("yemen"))
         val off = VerbSuggestions.suggestVerbCandidates("شاي", 5, setOf("gulf"))
