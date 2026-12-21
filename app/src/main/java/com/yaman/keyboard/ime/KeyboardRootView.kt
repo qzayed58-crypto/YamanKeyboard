@@ -65,7 +65,7 @@ import kotlin.math.abs
  * فطولها الفعّال خمسة عشر، ولا يختفي ما بعد m الثانية.
  */
 internal fun englishSuggestionTextSize(baseSize: Float, word: String): Float {
-    val wideLength = word.sumOf { if (it in "mMwW") 2 else 1 }
+    val wideLength: Int = word.sumOf { if (it in "mMwW") 2.toInt() else 1.toInt() }
     val length = if (word.length > 8 && word.contains("mm", ignoreCase = true)) {
         maxOf(wideLength, 15)
     } else {
