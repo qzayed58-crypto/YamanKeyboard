@@ -54,5 +54,9 @@ class SuggestionSearchPolicyTest {
             VerbSuggestions.suggestVerbCandidates("مايكت", 7, setOf("yemen"))
                 .contains("مايكتبش"),
         )
+        // صيغ التفضيل بعد العشرين في القائمة تبقى تظهر عند كتابة
+        // بدايتها، وبضميرها عند إكمالها، داخل حد البحث نفسه.
+        assertTrue(VerbSuggestions.suggestVerbCandidates("أغب", 7).contains("أغبى"))
+        assertTrue(VerbSuggestions.suggestVerbCandidates("أحبك", 7).contains("أحبك"))
     }
 }

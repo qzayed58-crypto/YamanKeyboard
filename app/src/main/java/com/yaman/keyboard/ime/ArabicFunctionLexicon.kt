@@ -19,6 +19,27 @@ internal class ArabicFunctionLexicon private constructor(private val rows: List<
     private val sorted: List<Row> = rows.sortedBy { it.identity }
     private val byIdentity: Map<String, List<Row>> = rows.groupBy { it.identity }
 
+    /**
+     * فهرس الصيغ المشتقة التي لا تبدأ بالأصل، مثل جمع التكسير
+     * أشكال من شكل وأرصفة من رصيف وبيضاء من أبيض ومحامون من محامي:
+     * البحث ببادئة الأصل وحده لا يصل إليها أبداً. تُفهرس بأول حرفين
+     * من هويتها، فبحث كل حرف يفحص عشرين صفاً منها فقط.
+     */
+    private val derivedFormsByRow: Map<Int, List<String>> = rows.associate { row ->
+        row.order to listOf(6, 9, 13).mapNotNull { index ->
+            row.cells.getOrNull(index)?.takeIf { it != "-" && it.isNotEmpty() }
+        }.map { suggestionIdentityKey(it, Lang.AR) }
+            .filter { it.isNotEmpty() && !it.startsWith(row.identity) }
+    }
+    private val derivedIndex: Map<String, List<Row>> = buildMap<String, MutableList<Row>> {
+        for (row in rows) {
+            for (form in derivedFormsByRow[row.order].orEmpty()) {
+                val bucket = getOrPut(form.take(minOf(2, form.length))) { mutableListOf() }
+                if (bucket.lastOrNull() !== row) bucket += row
+            }
+        }
+    }
+
     /** Rows that accept ال, shortest ال-form first: the ال-function's own pool. */
     private val alRows: List<Row> = rows
         .filter { it.cells.getOrNull(0)?.takeIf { cell -> cell != "-" && cell.isNotEmpty() } != null }
@@ -76,6 +97,16 @@ internal class ArabicFunctionLexicon private constructor(private val rows: List<
         }
         fun addRowsFor(text: String) {
             for (row in rowsWithPrefix(text, rowCap)) addRow(row)
+            // جمع التكسير والمؤنث وون التي لا تبدأ بالأصل: أشكال،
+            // أرصفة، بيضاء، محامون. عشرون صفاً منها فقط عند كل حرف.
+            var derivedAdded = 0
+            for (row in derivedIndex[text.take(minOf(2, text.length))].orEmpty()) {
+                if (derivedAdded >= rowCap) break
+                if (derivedFormsByRow[row.order].orEmpty().any { it.startsWith(text) }) {
+                    addRow(row)
+                    derivedAdded++
+                }
+            }
             for (len in 1..minOf(text.length, MAX_WORD_LENGTH)) {
                 val prefix = text.take(len)
                 byIdentity[prefix]?.forEach { addRow(it) }

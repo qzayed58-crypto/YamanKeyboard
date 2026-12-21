@@ -81,7 +81,7 @@ internal object VerbSuggestions {
         "انبسط", "تضايق", "انزعج", "استغرب", "اندهش", "خجل", "ارتاح", "اطمأن",
         "قلق", "توتر", "غضب", "عصّب", "هدأ", "حزن", "ابتسم", "تنفس",
         "عطس", "سعل", "تثاءب", "جاع", "عطش", "شبع", "برد", "حرّ",
-        "سخن", "دفا", "شفي", "مات", "كبر", "صغر", "نقص", "قصر",
+        "سخن", "شفي", "مات", "كبر", "صغر", "نقص", "قصر",
         "ثقل", "قوي", "ضعف", "نشط", "تحسن", "تغير", "تبدل", "نضج",
         "فسد", "خرب", "علق", "اشتعل", "تجمد", "طفح", "نشف", "بلل", "رطب", "رطّب",
         "اتسخ", "توسخ", "لمع", "اجتمع", "تفرق", "اتفق", "اختلف", "تناسب",
@@ -108,7 +108,7 @@ internal object VerbSuggestions {
         "أقسم", "حلف", "استيقظ", "نهض", "سهر", "رقد", "صحصح", "تنبه",
         "استقر", "ركب", "حمل", "نفض", "طرق", "توقف", "خطب", "تزوج",
         "طلق", "انفصل", "تصالح", "تشاجر", "تعارف", "أنجب", "ولد", "رزق",
-        "أرضع", "تبنّى", "نجح", "رسب", "تفوق", "اجتهد", "فشل", "ربح",
+        "أرضع", "نجح", "رسب", "تفوق", "اجتهد", "فشل", "ربح",
         "استأذن", "قدّم", "سلّم", "عرّف", "راسل", "أبلغ", "أخبر", "أعلن",
         "استمع", "رقع", "خيط", "نسج", "أثبت", "صبغ", "دفن", "ذبح",
         "تأثر", "تراجع", "اعتمد", "غرس", "قطف", "قشر", "بشر", "فرم",
@@ -385,7 +385,7 @@ internal object VerbSuggestions {
         "ترجّى", "غلا", "تلا", "اقتدى", "رضي", "اتقى", "تخبّى", "تمطّى",
         "انثنى", "لبّى", "ادّعى", "رجا", "تراخى", "حيّا", "أصغى", "أثنى",
         "عادى", "انتقى", "قاسى", "غثي", "تعدّى", "أوفى", "تداوى", "احتوى",
-        "أحصى", "حشى", "غذّى", "توفّي", "نسي", "بقي", "تربّى", "شكى",
+        "أحصى", "حشى", "غذّى", "توفّي", "نسي", "بقي", "تربّى", "شكى", "تبنّى",
     ) }
     private val doubledRoots by lazy { listOf(
         "حب", "حسّ", "ردّ", "مرّ", "شدّ", "فكّ", "قصّ", "عدّ",
@@ -551,7 +551,7 @@ internal object VerbSuggestions {
         "وصل", "دخل", "طلع", "نزل", "وقف", "تعلم", "لعب", "حاول",
         "وافق", "تكلم", "شمّ", "لمس", "جاوب", "حضر", "استعجل", "بحث",
         "ذاكر", "استغرب", "عصّب", "خرب", "بلل", "رطّب", "استحق", "استطاع", "أمكن",
-        "هنأ", "بارك", "تزوج", "تبنّى", "استأذن", "اعتمد", "استغرق", "تبادل",
+        "هنأ", "بارك", "تزوج", "استأذن", "اعتمد", "استغرق", "تبادل",
         "خرم", "رسل", "تعوّد", "عجب", "قدر", "نقص", "أجر", "التزم",
         "استدان", "تعهد", "حلف", "استمع", "حلم", "استقل", "فرج", "عدم",
         "فصم", "قصم", "ثلم", "كفأ", "نظر",
@@ -612,6 +612,7 @@ internal object VerbSuggestions {
             "صاد", "أراح", "أخاف", "أزاح", "أفاد", "اغتاب", "أعاق",
     ) }
     private val finalWeakObjectEligible by lazy { setOf(
+        "تبنّى",
         "خلّى", "رمى", "دعا", "بنى", "سمّى", "هنّى", "واسى", "سلّى",
         "قوّى", "علّى", "وطّى", "فضّى", "ملّى", "عرّى", "بكّى", "صحّى",
         "مشّى", "هدّى", "وصّى", "حكى", "محى", "نسى", "شرى", "ثنى",
@@ -713,6 +714,14 @@ internal object VerbSuggestions {
         if (suffix == null || verb !in finalWeakRootSet) return emptyList()
         if (verb.endsWith('ى')) {
             return listOf(verb.dropLast(1) + suffix)
+        }
+        if (verb.endsWith('ي')) {
+            // خشي وغثي وصحي ورضي: خشيت وخشيت هي وخشينا وخشيتم،
+            // فالياء تبقى قبل التاء والنا والتم، وتسقط قبل يت وينا.
+            return when (suffix) {
+                "يت", "يتي", "ينا" -> listOf(verb.dropLast(1) + suffix)
+                else -> listOf(verb + suffix)
+            }
         }
         if (verb.endsWith('ا')) {
             val stem = verb.dropLast(1)
@@ -1320,6 +1329,7 @@ internal object VerbSuggestions {
         val group = findGroup(verb) ?: return emptyList()
         if (!objectEligible(group, verb)) return emptyList()
 
+        if (verb in noImperativeRoots) return emptyList()
         val bases = LinkedHashSet<Pair<String, String>>()
         if (group == Group.DOUBLED) {
             // دالة الأمر تعطي ياء المؤنث فقط للمضاعف، فنكمل أنت وأنتم هنا.
@@ -2012,8 +2022,11 @@ internal object VerbSuggestions {
         }
         if (typedKey.startsWith("ما") && typedKey.length > 2) addKey(typedKey.drop(2))
         if (typedKey.startsWith("م") && typedKey.length > 1) addKey(typedKey.drop(1))
+        // قص كل دلو إلى عشرين قبل الدمج: الدلاء مرتبة بترتيب الجذور،
+        // فلا يدخل أول عشرين في الدمج عنصر بعد العشرين في دلْوه،
+        // ولا تُنسخ آلاف مؤشرات دلو حرف واحد مثل ب أو ي كل نقرة.
         val indices = sortedSetOf<Int>()
-        for (key in keys) verbCandidateIndex[key]?.let { indices.addAll(it) }
+        for (key in keys) verbCandidateIndex[key]?.let { indices.addAll(it.take(limit)) }
         return indices.take(limit)
     }
 
@@ -2118,7 +2131,16 @@ internal object VerbSuggestions {
         }
 
         if (typed.startsWith('أ')) {
-            for (form in comparativeForms) {
+            // صيغ التفضيل داخل حد العشرين أيضاً: لا تُولّد ضمائر إلا
+            // للصيغ المطابقة لبداية المكتوب، وبحد عشرين صيغة عند كل
+            // حرف، فلا تُمسح الـ32 كلها بضمائرها عند مكتوب نادر،
+            // وتبقى أغبى وأوسخ وأحب تظهر عند كتابة بدايتها.
+            for (form in comparativeForms
+                .filter {
+                    val formKey = stripMarks(it)
+                    formKey.startsWith(typedKey) || typedKey.startsWith(formKey)
+                }
+                .take(SuggestionSearchPolicy.MAX_CANDIDATES_PER_KEYSTROKE)) {
                 for (word in suggestComparativePronounForms(form)) {
                     if (offer(word)) return result.values.toList()
                 }

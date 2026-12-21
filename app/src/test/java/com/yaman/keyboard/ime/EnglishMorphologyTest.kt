@@ -133,8 +133,25 @@ class EnglishMorphologyTest {
         assertTrue("programmer" in EnglishMorphology.englishMorphologyCandidates("programm", 7))
     }
 
+    @Test fun everyListedFunctionFormActuallyGenerates() {
+        // كلمات مدرجة في دوالها لكن أصلها لم يكن موجوداً فلا تتولد:
+        // impulsive وdefective وharmonize وletterless وpocketless،
+        // وصيغة من مشتق ثانٍ confidentially، وإملاء dully لا dullly.
+        for (word in listOf("impulse", "impulsive", "defect", "defective",
+            "harmony", "harmonize", "letterless", "pocketless",
+            "confidentially", "winner", "unemployed")) {
+            assertTrue(word, word in EnglishMorphology.englishAllSuggestionForms())
+        }
+        assertEquals("dully", EnglishMorphology.englishAdverbLyForm("dull"))
+        assertEquals("shrilly", EnglishMorphology.englishAdverbLyForm("shrill"))
+        assertEquals("sightseer", EnglishMorphology.englishAgentErNounForm("sightsee"))
+        assertEquals("disagreeable", EnglishMorphology.englishAbleAdjectiveForm("disagree"))
+        assertEquals("boogieing", EnglishMorphology.englishIngForm("boogie"))
+        assertFalse("dullly" in EnglishMorphology.englishAllSuggestionForms())
+    }
+
     @Test fun classifiedCountBrandsAndNoDuplicateWithinSeven() {
-        assertEquals(10563, EnglishMorphology.englishClassifiedWordCount())
+        assertEquals(10566, EnglishMorphology.englishClassifiedWordCount())
         // No two-word compound is ever a suggestion: each word stands alone.
         assertTrue(EnglishMorphology.englishAllSuggestionForms().none { it.contains(' ') })
         for (single in listOf("Saudi", "Arabia", "Pacific", "conditioner", "Islam",

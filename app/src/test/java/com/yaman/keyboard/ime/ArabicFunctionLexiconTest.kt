@@ -27,6 +27,17 @@ class ArabicFunctionLexiconTest {
         assertTrue(lexicon.baseWords.size > 1600)
     }
 
+    @Test fun brokenPluralsAndFemininesAreDiscoveredByTheirOwnLetters() {
+        // جمع التكسير لا يبدأ بالأصل: أشكال من شكل وأرصفة من رصيف،
+        // وبيضاء من أبيض، وفتيات لا فتاات، وأرصفته لا أرصفةه.
+        assertTrue(lexicon.suggest("أشكا", 7).contains("أشكال"))
+        assertTrue(lexicon.suggest("الأشكا", 7).contains("الأشكال"))
+        assertTrue(lexicon.suggest("أرص", 7).contains("أرصفة"))
+        assertTrue(lexicon.suggest("بيضا", 7).contains("بيضاء"))
+        assertTrue(lexicon.suggest("فتيا", 7).contains("فتيات"))
+        assertFalse(lexicon.suggest("فتاا", 80).contains("فتاات"))
+    }
+
     @Test fun pronounAndOperatorFormsAreGeneratedFromTheBaseWord() {
         val forms = lexicon.suggest("ملفات", 80)
         assertTrue(forms.any { it == "ملفاتهم" })

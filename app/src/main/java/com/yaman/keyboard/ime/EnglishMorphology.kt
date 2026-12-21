@@ -7,7 +7,7 @@ package com.yaman.keyboard.ime
  * لماضي ed، والأسماء المعدودة وحدها للجمع والملكية، والصفات القصيرة
  * القابلة للتفضيل وحدها لـ er/est، وأدوات التعريف والتنكير كلمات عادية
  * لا دوال لها.
- * 10563 كلمة مصنفة بالضبط، بأهميتها من البدائية فالمتوسطة فالأعلى،
+ * 10566 كلمة مصنفة بالضبط، بأهميتها من البدائية فالمتوسطة فالأعلى،
  * ومنها الأديان وأشياءها وأسماء البرامج المشهورة بلا تصريف. لا مدخل من
  * كلمتين منفصلتين بمسافة أبداً؛ كل كلمة مفردة وحدها اقتراحاً.
  * قاعدة اللواحق: الأصل وحده في القائمة، والمشتق بأي لاحقة تولّده الدالة
@@ -21,7 +21,7 @@ package com.yaman.keyboard.ime
  * ============================================================
  * ENGLISH MORPHOLOGY — قواعد العمل لمن يعمل على هذا الملف
  * ============================================================
- * 1) العدد الآن 10563 كلمة مصنفة بالضبط، بعد إضافة كلمات الهاتف
+ * 1) العدد الآن 10566 كلمة مصنفة بالضبط، بعد إضافة كلمات الهاتف
  *    والتقنية الأساسية الناقصة مثل settings وnotifications
  *    وكلمات شائعة ناقصة مثل payment،
  *    بأهميتها من البدائية فالمتوسطة فالأعلى حتى المستخدمة فعلاً، ومنها
@@ -1750,6 +1750,7 @@ internal object EnglishMorphology {
     // أسماء تقبل لاحقة less وتُستخدم بها فعلاً.
     // ------------------------------------------------------------
     private val lessNouns: Set<String> by lazy { setOf(
+        "letter", "pocket",
         "hope", "care", "help", "use", "power", "pain", "home", "job",
         "meaning", "purpose", "shame", "taste", "thought", "value", "weight", "wire",
         "worth", "end", "fear", "harm", "heart", "land", "life", "limit",
@@ -2058,7 +2059,7 @@ internal object EnglishMorphology {
         "Hausa", "Yoruba", "Igbo", "Zulu", "Xhosa", "Afrikaans", "Yiddish", "Esperanto",
         "GitHub", "Huawei", "Xiaomi", "Lenovo", "Sony", "Toyota", "Tesla", "Boeing",
         "Airbus", "UNESCO", "UNICEF", "FIFA",
-        "settings", "notifications", "speakers", "browsers", "servers", "applications", "connections", "permissions",
+        "settings", "impulse", "defect", "harmony", "notifications", "speakers", "browsers", "servers", "applications", "connections", "permissions",
         "preferences", "recordings", "developers", "automations", "extensions", "resolutions", "ratings", "translations",
         "followers", "antennas", "printers", "scanners", "trackers", "histories", "configurations", "hackers",
         "sent", "signin", "signup", "hertz", "standby", "USB", "GPS", "NFC",
@@ -3360,6 +3361,7 @@ internal object EnglishMorphology {
         verb == "dye" -> "dyeing"
         verb == "sync" -> "syncing"
         verb == "singe" -> "singeing"
+        verb == "boogie" -> "boogieing"
         verb.endsWith("ie") -> verb.dropLast(2) + "ying"
         verb.endsWith("c") -> verb + "king"
         verb.endsWith("e") && !verb.endsWith("ee") && !verb.endsWith("ye") &&
@@ -3412,6 +3414,8 @@ internal object EnglishMorphology {
         "true" -> "truly"
         "whole" -> "wholly"
         "full" -> "fully"
+        "dull" -> "dully"
+        "shrill" -> "shrilly"
         "public" -> "publicly"
         "day" -> "daily"
         else -> when {
@@ -3481,6 +3485,7 @@ internal object EnglishMorphology {
         "communicate" -> "communicator"
         "detect" -> "detector"
         "beg" -> "beggar"
+        "sightsee" -> "sightseer"
         "fumigate" -> "fumigator"
         "exterminate" -> "exterminator"
         "excavate" -> "excavator"
@@ -3529,7 +3534,7 @@ internal object EnglishMorphology {
         "rip" -> "rippable"
         else -> when {
         endsConsonantY(verb) -> verb.dropLast(1) + "iable"
-        verb.endsWith("e") && verb !in setOf("see", "agree", "be") ->
+        verb.endsWith("e") && verb !in setOf("see", "agree", "disagree", "be") ->
             verb.dropLast(1) + "able"
         // مضاعفة الحرف حيث تصح: program تصير programmable لا programable.
         else -> doubled(verb) + "able"
@@ -4547,7 +4552,11 @@ internal object EnglishMorphology {
             val direct = englishFormsOf(word).map { it.second }
             val chained = direct.filter { it !in rootSet }
                 .flatMap { form -> englishFormsOf(form).map { it.second } }
-            direct + chained
+            // مستوى ثالث: confidentially من confidential من confidence،
+            // فلا تضيع صيغة مدرجة في دالتها لأن أساسها مشتق ثانٍ.
+            val chainedTwice = chained.filter { it !in rootSet }
+                .flatMap { form -> englishFormsOf(form).map { it.second } }
+            direct + chained + chainedTwice
         }.distinct()
     }
 
@@ -4569,7 +4578,9 @@ internal object EnglishMorphology {
             val direct = englishFormsOf(word).map { it.second }
             val chained = direct.filter { it !in rootSet }
                 .flatMap { form -> englishFormsOf(form).map { it.second } }
-            listOf(word) + direct + chained
+            val chainedTwice = chained.filter { it !in rootSet }
+                .flatMap { form -> englishFormsOf(form).map { it.second } }
+            listOf(word) + direct + chained + chainedTwice
         }.distinct()
     }
 
