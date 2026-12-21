@@ -29,10 +29,12 @@ class ArabicFunctionLexiconTest {
 
     @Test fun brokenPluralsAndFemininesAreDiscoveredByTheirOwnLetters() {
         // جمع التكسير لا يبدأ بالأصل: أشكال من شكل وأرصفة من رصيف،
-        // وبيضاء من أبيض، وفتيات لا فتاات، وأرصفته لا أرصفةه.
+        // وبيضاء من أبيض، وفتيات لا فتاات. وأرصفة بلا ضمير متصل:
+        // لا يقال أرصفته ولا أرصفتها، رصيف وأرصفة فقط.
         assertTrue(lexicon.suggest("أشكا", 7).contains("أشكال"))
         assertTrue(lexicon.suggest("الأشكا", 7).contains("الأشكال"))
         assertTrue(lexicon.suggest("أرص", 7).contains("أرصفة"))
+        assertFalse(lexicon.suggest("أرصفت", 80).any { it.startsWith("أرصفت") })
         assertTrue(lexicon.suggest("بيضا", 7).contains("بيضاء"))
         assertTrue(lexicon.suggest("فتيا", 7).contains("فتيات"))
         assertFalse(lexicon.suggest("فتاا", 80).contains("فتاات"))
