@@ -3078,8 +3078,8 @@ private val specialColor get() = colors.special
         panel.addView(sevenSuggestionsToggleCard(), LayoutParams(LayoutParams.MATCH_PARENT, dp(74)).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) })
         panel.addView(arabicPrefixRuleToggleCard(), LayoutParams(LayoutParams.MATCH_PARENT, dp(74)).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) })
         panel.addView(settingsSectionHeading(label("اللهجات (الدول)", "Dialects (countries)")), LayoutParams(LayoutParams.MATCH_PARENT, dp(34)))
-        for ((id, ar, en) in DIALECT_TOGGLES) {
-            panel.addView(dialectToggleCard(id, label(ar, en)), LayoutParams(LayoutParams.MATCH_PARENT, dp(74)).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) })
+        for ((id, ar, en, descAr, descEn) in DIALECT_TOGGLES) {
+            panel.addView(dialectToggleCard(id, label(ar, en), label(descAr, descEn)), LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) })
         }
         panel.addView(alefSwapToggleCard(), LayoutParams(LayoutParams.MATCH_PARENT, dp(74)).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) })
         panel.addView(lettersSectionCard(), LayoutParams(LayoutParams.MATCH_PARENT, dp(74)).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) })
@@ -4064,7 +4064,7 @@ private val specialColor get() = colors.special
         return card
     }
 
-    private fun dialectToggleCard(id: String, text: String): View {
+    private fun dialectToggleCard(id: String, text: String, description: String): View {
         val card = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -4082,6 +4082,12 @@ private val specialColor get() = colors.special
         info.addView(title(text).apply {
             textSize = 14f
             typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            gravity = Gravity.RIGHT or Gravity.CENTER_VERTICAL
+            textAlignment = View.TEXT_ALIGNMENT_GRAVITY
+        }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        info.addView(title(description).apply {
+            textSize = 12f
+            setTextColor(withAlpha(textColor, 170))
             gravity = Gravity.RIGHT or Gravity.CENTER_VERTICAL
             textAlignment = View.TEXT_ALIGNMENT_GRAVITY
         }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
@@ -6999,13 +7005,46 @@ private val specialColor get() = colors.special
     )
 }
 
-/** معرّف اللهجة، عنوانها بالعربية، عنوانها بالإنجليزية — لقسم "اللهجات (الدول)" في الإعدادات. */
+/** معرّف اللهجة وعنوانها وشرحها التفصيلي بالعربية والإنجليزية — لقسم "اللهجات (الدول)" في الإعدادات. الشرح يبين ما يحصل عليه المستخدم من اللهجة وكل سابقة ولاحقة فيها بمثال. */
+private data class DialectToggle(
+    val id: String, val titleAr: String, val titleEn: String,
+    val descriptionAr: String, val descriptionEn: String,
+)
+
 private val DIALECT_TOGGLES = listOf(
-    Triple("yemen", "اللهجة اليمنية: شا، با، ع، ما…ش", "Yemeni: sha, ba, ain, ma…sh"),
-    Triple("maghreb", "اللهجة المغربية والجزائرية: ك، غ", "Moroccan & Algerian: ka, gha"),
-    Triple("iraq", "اللهجة العراقية: دا", "Iraqi: da"),
-    Triple("levant", "اللهجة الفلسطينية: ش في آخر الفعل", "Palestinian: sh ending"),
-    Triple("gulf", "اللهجة الخليجية (السعودية): ح", "Gulf (Saudi): ha"),
-    Triple("egypt", "اللهجة المصرية والسودانية: ه", "Egyptian & Sudanese: ha"),
-    Triple("fusha", "الفصحى: س", "Standard Arabic: sa"),
+    DialectToggle(
+        "yemen", "اللهجة اليمنية: شا، با، ع، ما…ش", "Yemeni: sha, ba, ain, ma…sh",
+        "تحصل على: شا للمستقبل (شايكتب، شاأكتب)، وبا للمستقبل (بايكتب، باأكتب)، وع للجاري الآن (عيكتب، بلا صيغة أنا)، ونفي المضارع بما وحدها (مايكتب) أو ما…ش والشين لاحقة في آخر الفعل (مايكتبش)، ونفي الماضي ما…ش (ماكتبش). وكلها تأتي أيضاً مع ضمير المفعول به مثل شايقتلني ومايقتلنيش.",
+        "You get: sha- future (shayaktub), ba- future (bayaktub), ain- ongoing (ayaktub, no I-form), present negation ma- alone (mayaktub) or ma-…-sh with sh as ending (mayaktubsh), past negation ma-…-sh (makatabsh), all also with object pronouns.",
+    ),
+    DialectToggle(
+        "maghreb", "اللهجة المغربية والجزائرية: ك، غ", "Moroccan & Algerian: ka, gha",
+        "تحصل على: ك سابقة للعادة والجاري (كيكتب، كنكتب لأنا، كنكتبوا لنحن)، وغ سابقة للمستقبل (غيكتب، غنكتب، غنكتبوا). وكلتاهما تأتي أيضاً مع ضمير المفعول به مثل كيقتلني وغيقتلني.",
+        "You get: ka- prefix for habit/ongoing (kayaktub, kanktub for I), gha- prefix for future (ghayaktub, ghanktub), both also with object pronouns.",
+    ),
+    DialectToggle(
+        "iraq", "اللهجة العراقية: دا", "Iraqi: da",
+        "تحصل على: دا سابقة للجاري الآن (دايكتب، دااكتب لأنا، دانكتب لنحن)، وتأتي أيضاً مع ضمير المفعول به مثل دايقتلني.",
+        "You get: da- prefix for ongoing action (dayaktub, daaktub for I), also with object pronouns.",
+    ),
+    DialectToggle(
+        "levant", "اللهجة الفلسطينية: ش في آخر الفعل", "Palestinian: sh ending",
+        "تحصل على: ش لاحقة في آخر فعل الباء العامة للنفي بلا ما (بكتبش، بقولش، بنامش)، بصيغة كل فعل الصحيحة المستعملة، وتأتي أيضاً مع ضمير المفعول به. وبكتب وبقول بلا ش من الباء العامة الدائمة.",
+        "You get: -sh ending on the general ba- present for negation without ma (baktubsh, baqulsh, banamsh), in each verb's correct used form, also with object pronouns.",
+    ),
+    DialectToggle(
+        "gulf", "اللهجة الخليجية (السعودية): ح", "Gulf (Saudi): ha",
+        "تحصل على: ح سابقة للمستقبل (حيكتب، حكتب لأنا، حنكتب لنحن)، وتأتي أيضاً مع ضمير المفعول به مثل حيقتلني.",
+        "You get: ha- prefix for future (hayaktub, haktub for I), also with object pronouns.",
+    ),
+    DialectToggle(
+        "egypt", "اللهجة المصرية والسودانية: ه", "Egyptian & Sudanese: ha",
+        "تحصل على: ه سابقة للمستقبل (هيكتب، هكتب لأنا، هنكتب لنحن)، ونفي المضارع المصري م…ش حول فعل الباء (مبيكتبش: م سابقة وش لاحقة)، ونفي الماضي ما…ش المشترك مع اليمنية (ماكتبش). وكلها تأتي أيضاً مع ضمير المفعول به مثل هيقتلني ومبيقتلنيش.",
+        "You get: ha- prefix for future (hayaktub, haktub for I), Egyptian present negation m-…-sh around the ba- verb (mabyaktubsh), past negation ma-…-sh shared with Yemeni (makatabsh), all also with object pronouns.",
+    ),
+    DialectToggle(
+        "fusha", "الفصحى: س", "Standard Arabic: sa",
+        "تحصل على: س سابقة للمستقبل الفصيح (سيكتب، سأكتب لأنا بالهمزة، سنكتب لنحن)، وتأتي أيضاً مع ضمير المفعول به مثل سيقتلني. والباء العامة (بيكتب، بكتب) دائمة لا يوقفها أي زر.",
+        "You get: sa- prefix for the standard future (sayaktub, saaktub for I), also with object pronouns. The general ba- present (bayaktub, baktub) is always on.",
+    ),
 )
