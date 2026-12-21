@@ -7,7 +7,7 @@ package com.yaman.keyboard.ime
  * لماضي ed، والأسماء المعدودة وحدها للجمع والملكية، والصفات القصيرة
  * القابلة للتفضيل وحدها لـ er/est، وأدوات التعريف والتنكير كلمات عادية
  * لا دوال لها.
- * ثمانية آلاف كلمة بأهميتها من البدائية فالمتوسطة فالأعلى، و46 اسم برنامج مشهوراً بلا تصريف: 8046 كلمة مصنفة، والحد الأقصى عشرة آلاف.
+ * ثمانية آلاف كلمة بأهميتها من البدائية فالمتوسطة فالأعلى، و46 اسم برنامج مشهوراً بلا تصريف: 8357 كلمة مصنفة، والحد الأقصى عشرة آلاف.
  * قاعدة اللواحق: الأصل وحده في القائمة، والمشتق بأي لاحقة تولّده الدالة
  * ولا يوضع أصلاً مستقلاً: depress تولّد depressed، وdisgust تولّد
  * disgusting، وwonder تولّد wonderful بدالة ful.
@@ -19,10 +19,12 @@ package com.yaman.keyboard.ime
  * ============================================================
  * ENGLISH MORPHOLOGY — قواعد العمل لمن يعمل على هذا الملف
  * ============================================================
- * 1) الحد الأقصى عشرة آلاف كلمة مصنفة؛ العدد الآن 8046: ثمانية آلاف
+ * 1) الحد الأقصى عشرة آلاف كلمة مصنفة؛ العدد الآن 8357: ثمانية آلاف
  *    بأهميتها من البدائية فالمتوسطة فالأعلى حتى المستخدمة فعلاً، و46
  *    اسم برنامج مشهوراً في الكلمات الأساسية العادية بلا أي تصريف،
- *    مثل Facebook وWhatsApp وGemini وClaude وChatGPT.
+ *    مثل Facebook وWhatsApp وGemini وClaude وChatGPT، وأسماء علم
+ *    بحرفها الكبير كما تُكتب: الدول والمدن وأيام الأسبوع والشهور
+ *    واللغات والضمير I، بلا تكرار مع صيغتها الصغيرة.
  * 2) الأصل وحده في القائمة، والمشتق بأي لاحقة تولّده الدالة ولا يوضع
  *    أصلاً مستقلاً: depress تولّد depressed، وdisgust تولّد disgusting،
  *    وwonder تولّد wonderful.
@@ -966,7 +968,7 @@ internal object EnglishMorphology {
         "evening", "choice", "opportunity", "failure", "opinion", "belief", "emotion", "character",
         "university", "dollar", "victory", "crime", "marriage", "goal", "memory", "soul",
         "daughter", "brother", "uncle", "aunt", "customer", "enemy", "employee", "king",
-        "president", "god", "grandmother", "grandfather", "lady", "animal", "cat", "elephant",
+        "president", "God", "grandmother", "grandfather", "lady", "animal", "cat", "elephant",
         "island", "mountain", "river", "lake", "sea", "ocean", "village", "kitchen",
         "bathroom", "bedroom", "hotel", "restaurant", "airport", "library", "church", "window",
         "street", "magazine", "website", "photo", "ear", "apple", "banana", "orange",
@@ -1024,7 +1026,7 @@ internal object EnglishMorphology {
         "jug", "tray", "kite", "flute", "socket", "tram", "meadow", "canal",
         "lyric", "sculpture", "souvenir", "wizard", "zombie", "electrician", "artery", "eyelid",
         "nostril", "shin", "buttock", "skeleton", "crutch", "fibre", "scent", "odour",
-        "seam", "bible", "globe", "structure", "technique", "shade", "string", "convention",
+        "seam", "Bible", "globe", "structure", "technique", "shade", "string", "convention",
         "exception", "colony", "craze", "symbol", "wife", "piece", "bit", "second",
         "quarter", "gap", "depth", "district", "suburb", "territory", "cinema", "mosque",
         "temple", "supermarket", "mall", "playground", "cereal", "noodle", "sandwich", "biscuit",
@@ -1063,7 +1065,7 @@ internal object EnglishMorphology {
         "razor", "needle", "handbag", "scarf", "sandal", "slipper", "bracelet", "earring",
         "pearl", "violin", "trumpet", "headphone", "microphone", "bulb", "lorry", "subway",
         "railway", "helicopter", "motorcycle", "pavement", "sidewalk", "pub", "cliff", "jungle",
-        "waterfall", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
+        "waterfall", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday",
         "one", "two", "three", "four", "five", "six", "seven", "eight",
         "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen",
         "seventeen", "eighteen", "nineteen", "twenty", "thirty", "forty", "fifty", "sixty",
@@ -1302,8 +1304,8 @@ internal object EnglishMorphology {
         "gentleman", "hunger", "thirst", "nutrition", "wisdom", "grief", "misery", "greed",
         "enthusiasm", "fur", "baseball", "leisure", "rubbish", "soccer", "tobacco", "tuna",
         "welfare", "wildlife", "flesh", "garbage", "ink", "jazz", "laundry", "toothpaste",
-        "makeup", "scissors", "sunglasses", "chess", "january", "february", "april", "may",
-        "june", "july", "august", "september", "october", "november", "december", "weather",
+        "makeup", "scissors", "sunglasses", "chess", "January", "February", "April", "may",
+        "June", "July", "August", "September", "October", "November", "December", "weather",
         "children", "men", "women", "feet", "teeth", "mice", "grandchild", "offspring",
         "businessman", "businesswoman", "chairman", "jeans", "trousers", "shorts", "pyjamas", "leggings",
         "tights", "ham", "bacon", "shrimp", "salmon", "lemonade", "spinach", "broccoli",
@@ -1344,7 +1346,7 @@ internal object EnglishMorphology {
         "polo", "lava", "magma", "vapour", "daylight", "warmth", "maize", "millet",
         "quinoa", "couscous", "bulgur", "venison", "limestone", "sandstone", "shale", "basalt",
         "obsidian", "pumice", "goggles", "jade", "bronze", "brass", "platinum", "aqua",
-        "neon", "maths", "english", "arabic", "staff", "recycling", "constipation", "popcorn",
+        "neon", "maths", "English", "Arabic", "staff", "recycling", "constipation", "popcorn",
         "tourism", "malware", "countryside", "chaos", "folk", "consensus",
             "tempera", "gouache", "graphite", "calligraphy", "grout", "pottingsoil", "dentalfloss", "bodywash",
         "shavingcream", "sauerkraut", "coleslaw", "mayo", "molasses", "agave", "stevia", "thatch",
@@ -1392,7 +1394,7 @@ internal object EnglishMorphology {
         "number", "eye", "house", "car", "back", "parent", "door", "nation",
         "death", "class", "drug", "son", "road", "tree", "image", "song",
         "letter", "emotion", "character", "dream", "goal", "memory", "spirit", "soul",
-        "sex", "shadow", "god", "horse", "flower", "church", "window", "roof",
+        "sex", "shadow", "horse", "flower", "church", "window", "roof",
         "edge", "top", "bottom", "ground", "sun", "moon", "star", "wind",
         "forest", "gas", "oil", "ear", "tongue", "neck", "shoulder", "finger",
         "leg", "skin", "beard", "food", "egg", "sugar", "salt", "meat",
@@ -1411,7 +1413,7 @@ internal object EnglishMorphology {
     // ------------------------------------------------------------
     private val plainWords = listOf(
         "the", "a", "an", "hello", "hi", "goodbye", "bye", "thanks",
-        "yes", "no", "okay", "i", "you", "he", "she", "it",
+        "yes", "no", "okay", "I", "you", "he", "she", "it",
         "we", "they", "me", "him", "her", "us", "them", "my",
         "your", "his", "its", "our", "their", "mine", "yours", "hers",
         "ours", "theirs", "myself", "yourself", "himself", "herself", "itself", "ourselves",
@@ -1464,6 +1466,46 @@ internal object EnglishMorphology {
         "herein", "hereafter", "thereby", "therein", "thereafter", "thereabouts", "thereof", "thereupon",
         "whereof", "whither", "henceforth", "thenceforth", "forthwith", "albeit", "whomever", "whatsoever",
         "notwithstanding", "aboard", "backstage",
+            "Yemen", "Egypt", "Sudan", "Iraq", "Syria", "Lebanon", "Jordan", "Palestine",
+        "Israel", "Kuwait", "Qatar", "Bahrain", "Oman", "Morocco", "Algeria", "Tunisia",
+        "Libya", "Somalia", "America", "England", "Britain", "Scotland", "Wales", "Ireland",
+        "France", "Spain", "Portugal", "Italy", "Germany", "Netherlands", "Belgium", "Switzerland",
+        "Austria", "Poland", "Greece", "Russia", "Ukraine", "China", "Japan", "India",
+        "Pakistan", "Bangladesh", "Indonesia", "Malaysia", "Thailand", "Vietnam", "Philippines", "Australia",
+        "Canada", "Mexico", "Brazil", "Argentina", "Chile", "Peru", "Colombia", "Venezuela",
+        "Nigeria", "Kenya", "Ethiopia", "Ghana", "Angola", "Cameroon", "Uganda", "Zambia",
+        "Zimbabwe", "Senegal", "Mali", "Chad", "Guinea", "Rwanda", "Togo", "Liberia",
+        "Eritrea", "Gambia", "Botswana", "Namibia", "Gabon", "Mauritius", "Iran", "Afghanistan",
+        "Nepal", "Myanmar", "Cambodia", "Laos", "Singapore", "Taiwan", "Mongolia", "Kazakhstan",
+        "Uzbekistan", "Azerbaijan", "Georgia", "Armenia", "Belarus", "Lithuania", "Latvia", "Estonia",
+        "Finland", "Sweden", "Norway", "Denmark", "Iceland", "Hungary", "Romania", "Bulgaria",
+        "Serbia", "Croatia", "Slovenia", "Slovakia", "Albania", "Montenegro", "Macedonia", "Moldova",
+        "Cyprus", "Malta", "Luxembourg", "Monaco", "Bolivia", "Paraguay", "Uruguay", "Ecuador",
+        "Guatemala", "Honduras", "Nicaragua", "Panama", "Cuba", "Jamaica", "Haiti", "Bahamas",
+        "Fiji", "Samoa", "Tonga", "London", "Paris", "Rome", "Madrid", "Berlin",
+        "Vienna", "Amsterdam", "Brussels", "Stockholm", "Oslo", "Copenhagen", "Helsinki", "Dublin",
+        "Lisbon", "Athens", "Warsaw", "Prague", "Budapest", "Bucharest", "Sofia", "Zagreb",
+        "Belgrade", "Bratislava", "Tallinn", "Riga", "Vilnius", "Cairo", "Riyadh", "Jeddah",
+        "Mecca", "Medina", "Dubai", "Doha", "Muscat", "Manama", "Sanaa", "Aden",
+        "Baghdad", "Damascus", "Beirut", "Amman", "Jerusalem", "Gaza", "Khartoum", "Tripoli",
+        "Tunis", "Algiers", "Rabat", "Casablanca", "Marrakech", "Istanbul", "Ankara", "Tehran",
+        "Kabul", "Islamabad", "Delhi", "Mumbai", "Karachi", "Lahore", "Dhaka", "Bangkok",
+        "Hanoi", "Jakarta", "Manila", "Beijing", "Shanghai", "Tokyo", "Osaka", "Kyoto",
+        "Seoul", "Sydney", "Melbourne", "Perth", "Brisbane", "Auckland", "Wellington", "Toronto",
+        "Vancouver", "Montreal", "Ottawa", "Calgary", "Chicago", "Houston", "Phoenix",
+        "Dallas", "Austin", "Seattle", "Denver", "Boston", "Portland", "Miami", "Atlanta",
+        "Nashville", "Detroit", "Minneapolis", "Honolulu", "Havana", "Lagos", "Nairobi", "Accra",
+        "Luanda", "Dakar", "Bamako", "French", "Spanish", "German", "Italian", "Portuguese",
+        "Russian", "Chinese", "Japanese", "Korean", "Hindi", "Urdu", "Turkish", "Persian",
+        "Hebrew", "Greek", "Latin", "Dutch", "Swedish", "Norwegian", "Finnish", "Czech",
+        "Hungarian", "Romanian", "Bulgarian", "Ukrainian", "Vietnamese", "Thai", "Indonesian", "Malay",
+        "Swahili", "Bengali", "Tamil", "Punjabi", "Pashto", "Kurdish", "Mongolian", "Burmese",
+        "Khmer", "Georgian", "Armenian", "Albanian", "Serbian", "Croatian", "Slovenian", "Slovak",
+        "Lithuanian", "Latvian", "Estonian", "Icelandic", "Irish", "Welsh", "Catalan", "March",
+        "May", "Polish", "Turkey", "Christmas", "Easter", "Ramadan", "Islam", "Muslim",
+        "Christian", "Jewish", "Hindu", "Buddhist", "Allah", "Quran", "Africa", "Asia",
+        "Europe", "Antarctica", "Arctic", "Pacific", "Atlantic", "Mediterranean", "Sahara", "Nile",
+        "Everest",
     ).distinct()
 
     // ------------------------------------------------------------
@@ -1605,7 +1647,7 @@ internal object EnglishMorphology {
         "alien", "lucid", "rustic", "stringent", "sublime", "succinct", "tacit", "vile",
         "eligible", "susceptible", "redundant", "persistent", "resistant", "prevalent", "mythical", "fictional",
         "sixth", "seventh", "eighth", "ninth", "tenth", "premier", "forthcoming", "temperate",
-        "arctic", "genial", "sulky", "sullen", "morose", "glum", "dismal", "hefty",
+        "genial", "sulky", "sullen", "morose", "glum", "dismal", "hefty",
         "chunky", "queasy", "swollen", "barren", "potent", "impotent", "tangy", "nutty",
         "mouldy", "musty", "rancid", "gray", "better", "best", "worse", "worst",
         "farther", "further", "farthest", "furthest", "many", "few", "much", "more",
@@ -1664,7 +1706,7 @@ internal object EnglishMorphology {
         "austere", "bombastic", "cartoonish", "reversible", "authoritarian", "bonny", "cascading", "zippered",
         "averse", "bookish", "catastrophic", "thrilled", "avid", "booming", "catatonic", "jovial",
         "babyish", "boorish", "daft", "gratified", "baleful", "boozy", "dampish", "indebted",
-        "barbed", "born", "danish", "stunning", "baroque", "bosomy", "dank", "captivating",
+        "barbed", "born", "Danish", "stunning", "baroque", "bosomy", "dank", "captivating",
         "bawdy", "bothersome", "dapper", "hypnotic", "beatific", "bourgeois", "enraged", "spellbinding",
         "bedraggled", "bovine", "outraged", "breathtaking", "befuddled", "bowlegged", "shaggy", "resplendent",
         "beguiling", "boyish", "sloppy", "luminous", "behavioral", "brackish", "slovenly", "shimmering",
@@ -1862,7 +1904,7 @@ internal object EnglishMorphology {
         "insulated", "auspicious", "bohemian", "carnivorous", "unlined", "austere", "bombastic", "cartoonish",
         "reversible", "authoritarian", "bonny", "cascading", "zippered", "averse", "bookish", "catastrophic",
         "thrilled", "avid", "booming", "catatonic", "jovial", "babyish", "boorish", "daft",
-        "gratified", "baleful", "boozy", "dampish", "indebted", "danish", "stunning", "baroque",
+        "gratified", "baleful", "boozy", "dampish", "indebted", "stunning", "baroque",
         "bosomy", "dank", "captivating", "bawdy", "bothersome", "dapper", "hypnotic", "beatific",
         "bourgeois", "enraged", "spellbinding", "bedraggled", "bovine", "outraged", "breathtaking", "befuddled",
         "bowlegged", "shaggy", "resplendent", "beguiling", "boyish", "sloppy", "luminous", "behavioral",
@@ -3254,6 +3296,7 @@ internal object EnglishMorphology {
         if (typed.isEmpty() || limit <= 0) return emptyList()
         val bucket = formsByFirstLetters[typed.take(2)].orEmpty()
         return bucket.asSequence()
+            .distinctBy { it.lowercase() }
             .filter { it.lowercase().startsWith(typed) && it.lowercase() != typed }
             .filter { !applyCoverageRule || typed.length * 4 >= it.length }
             .take(limit.coerceAtMost(7))

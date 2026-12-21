@@ -113,7 +113,7 @@ class EnglishMorphologyTest {
     }
 
     @Test fun classifiedCountBrandsAndNoDuplicateWithinSeven() {
-        assertEquals(8046, EnglishMorphology.englishClassifiedWordCount())
+        assertEquals(8357, EnglishMorphology.englishClassifiedWordCount())
         // Famous program names are plain words with no forms at all.
         for (brand in listOf("Facebook", "WhatsApp", "Instagram", "TikTok", "Snapchat",
             "Gemini", "Claude", "ChatGPT", "YouTube", "Telegram")) {
@@ -121,6 +121,13 @@ class EnglishMorphologyTest {
             assertTrue(brand, EnglishMorphology.englishFormsOf(brand).isEmpty())
         }
         assertTrue("Facebook" in EnglishMorphology.englishMorphologyCandidates("face", 7))
+        // Proper nouns keep their capital letter as written.
+        for (proper in listOf("Monday", "January", "March", "May", "English", "Arabic",
+            "Yemen", "London", "Cairo", "I")) {
+            assertTrue(proper, proper in EnglishMorphology.englishAllSuggestionForms())
+        }
+        assertTrue("Monday" in EnglishMorphology.englishMorphologyCandidates("mond", 7))
+        assertTrue("Yemen" in EnglishMorphology.englishMorphologyCandidates("yem", 7))
         assertTrue("ChatGPT" in EnglishMorphology.englishMorphologyCandidates("chat", 7))
         // No word twice within the seven, identical letters or only case apart.
         for (prefix in listOf("a", "b", "c", "s", "t", "w", "tw", "saf", "thre", "in", "st")) {

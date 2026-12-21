@@ -50,6 +50,19 @@ import org.json.JSONObject
 import java.util.Locale
 import kotlin.math.abs
 
+
+/**
+ * حجم خط الاقتراح الإنجليزي: حتى عشرة أحرف بالحجم الكامل، وأي كلمة
+ * فوق عشرة أحرف يصغّر خطها بنسبة 30% بالضبط (إلى 70% من حجمه).
+ * أكبر كلمة عندنا constructionhelmet's عشرون حرفاً.
+ */
+internal fun englishSuggestionTextSize(baseSize: Float, word: String): Float {
+    val length = word.length
+    if (length <= 10 || word.none { it in 'a'..'z' || it in 'A'..'Z' }) return baseSize
+    val scale = 0.70f
+    return baseSize * scale
+}
+
 /** Native toolbar and panels shown above the real Android keyboard input grid. */
 class KeyboardRootView(context: Context, private val listener: Listener) : LinearLayout(context) {
     interface Listener {
@@ -1430,7 +1443,7 @@ private val specialColor get() = colors.special
     private fun bindExpandedSuggestionView(view: TextView, word: String) {
         val isProfanityReminder = word == SharedSuggestionPolicy.REMINDER_PHRASE
         view.text = word
-        view.textSize = if (isProfanityReminder) 12f else 17f
+        view.textSize = if (isProfanityReminder) 12f else englishSuggestionTextSize(17f, word)
         view.gravity = Gravity.CENTER
         view.setTextColor(appearanceColors.suggestionText)
         view.isClickable = word.isNotEmpty() && !isProfanityReminder
@@ -1664,7 +1677,7 @@ private val specialColor get() = colors.special
             val isClipboardSuggestion = showClipboardSuggestion && index == 0
             val v = suggestions.getChildAt(index) as TextView
             v.text = word
-            v.textSize = if (arabicSuggestions) 14f else 16f
+            v.textSize = if (arabicSuggestions) 14f else englishSuggestionTextSize(16f, word)
             v.gravity = Gravity.CENTER
             v.setTextColor(appearanceColors.suggestionText)
             v.isClickable = word.isNotEmpty()
