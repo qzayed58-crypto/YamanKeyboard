@@ -5990,15 +5990,31 @@ private val specialColor get() = colors.special
         addFloatingEmojiDeleteButton()
     }
 
-    /** أقسام الإيموجي بترتيبها المحفوظ، والافتراضي: المستخدمة مؤخراً ثم الوجوه والأيدي أول واحدة بجانبها ثم الباقي. */
+    /**
+     * أقسام الإيموجي بترتيبها المحفوظ، والافتراضي: الأخيرة ثم الوجوه ثم قسم الأشخاص
+     * والأيدي (🧑 وفيه إشارات الأصابع) ثانياً بعد الوجوه مباشرة ثم الباقي.
+     * ومرة واحدة ينقل الترتيب المحفوظ القديم قسم الأيدي بعد الوجوه.
+     */
     private fun orderedEmojiCategories(): List<EmojiCategory> {
         val byId = EmojiCatalog.categories.associateBy { it.id }
-        val defaults = listOfNotNull(byId["recent"], byId["smileys"]) +
-            EmojiCatalog.categories.filter { it.id != "recent" && it.id != "smileys" }
-        val saved = context.getSharedPreferences(KeyboardPreferences.FILE, Context.MODE_PRIVATE)
-            .getString("emoji_category_order", null)?.split(',').orEmpty()
+        val defaults = listOfNotNull(byId["recent"], byId["smileys"], byId["people"]) +
+            EmojiCatalog.categories.filter { it.id != "recent" && it.id != "smileys" && it.id != "people" }
+        val prefs = context.getSharedPreferences(KeyboardPreferences.FILE, Context.MODE_PRIVATE)
+        val saved = prefs.getString("emoji_category_order", null)?.split(',').orEmpty()
         val ordered = saved.mapNotNull { byId[it] }.distinctBy { it.id }.toMutableList()
         defaults.filterNot { category -> ordered.any { it.id == category.id } }.forEach { ordered.add(it) }
+        if (!prefs.getBoolean("emoji_people_after_smileys_v1", false)) {
+            val people = ordered.firstOrNull { it.id == "people" }
+            val smileysIndex = ordered.indexOfFirst { it.id == "smileys" }
+            if (people != null && smileysIndex >= 0) {
+                ordered.remove(people)
+                ordered.add(ordered.indexOfFirst { it.id == "smileys" } + 1, people)
+            }
+            prefs.edit()
+                .putString("emoji_category_order", ordered.joinToString(",") { it.id })
+                .putBoolean("emoji_people_after_smileys_v1", true)
+                .apply()
+        }
         return ordered
     }
 
@@ -6008,21 +6024,46 @@ private val specialColor get() = colors.special
             .edit().putString("emoji_category_order", ids.joinToString(",")).apply()
     }
 
-    /** النقر المطول على قسم ثم سحبه يميناً أو يساراً يقدمه أو يؤخره، ويُحفظ الترتيب عند رفع الإصبع. */
+    /**
+     * النقر المطول على قسم ثم سحب العنصر نفسه يميناً أو يساراً يقدمه أو يؤخره،
+     * والنقر المطول يمنع سحب الشريط نفسه فلا يتحرك إلا العنصر.
+     * سرعة التجاوز قسم واحد كل ثلث ثانية، أي ثلاثة أقسام في الثانية،
+     * حتى يصل العنصر إلى مكانه المناسب، ويُحفظ الترتيب عند رفع الإصبع.
+     */
     private fun configureEmojiCategoryDrag(tab: TextView, categories: LinearLayout, categoriesScroll: HorizontalScrollView) {
         var dragging = false
         var downRawX = 0f
         var startIndex = 0
+        var desiredTarget = 0
+        val stepMillis = 333L
+        fun moveOneStepTowardDesired(view: View) {
+            val current = categories.indexOfChild(view)
+            if (current < 0 || current == desiredTarget) return
+            val next = if (desiredTarget > current) current + 1 else current - 1
+            categories.removeView(view)
+            categories.addView(view, next, LayoutParams(dp(44), dp(38)).apply { setMargins(dp(2), 0, dp(2), 0) })
+            view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+        }
+        val stepRunnable = object : Runnable {
+            override fun run() {
+                if (!dragging) return
+                moveOneStepTowardDesired(tab)
+                tab.postDelayed(this, stepMillis)
+            }
+        }
         tab.isLongClickable = true
         tab.setOnLongClickListener { view ->
             dragging = true
             startIndex = categories.indexOfChild(view)
+            desiredTarget = startIndex
+            // النقر المطول يمنع سحب الشريط: الشريط ثابت والعنصر وحده يتحرك.
             categoriesScroll.requestDisallowInterceptTouchEvent(true)
             view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
             view.scaleX = 1.18f
             view.scaleY = 1.18f
             view.elevation = dp(6).toFloat()
             view.bringToFront()
+            view.postDelayed(stepRunnable, stepMillis)
             true
         }
         tab.setOnTouchListener { view, event ->
@@ -6035,18 +6076,15 @@ private val specialColor get() = colors.special
                     if (!dragging) return@setOnTouchListener false
                     val step = dp(48).toFloat()
                     val dx = event.rawX - downRawX
-                    val target = (startIndex + Math.round(dx / step)).coerceIn(0, categories.childCount - 1)
+                    desiredTarget = (startIndex + Math.round(dx / step)).coerceIn(0, categories.childCount - 1)
                     val current = categories.indexOfChild(view)
-                    if (target != current) {
-                        categories.removeView(view)
-                        categories.addView(view, target, LayoutParams(dp(44), dp(38)).apply { setMargins(dp(2), 0, dp(2), 0) })
-                    }
-                    view.translationX = dx - (target - startIndex) * step
+                    view.translationX = (dx - (current - startIndex) * step).coerceIn(-step, step)
                     true
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     if (!dragging) return@setOnTouchListener false
                     dragging = false
+                    view.removeCallbacks(stepRunnable)
                     view.translationX = 0f
                     view.scaleX = 1f
                     view.scaleY = 1f
