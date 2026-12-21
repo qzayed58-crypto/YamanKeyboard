@@ -113,7 +113,16 @@ class EnglishMorphologyTest {
     }
 
     @Test fun classifiedCountBrandsAndNoDuplicateWithinSeven() {
-        assertEquals(8357, EnglishMorphology.englishClassifiedWordCount())
+        assertEquals(10000, EnglishMorphology.englishClassifiedWordCount())
+        // No two-word compound is ever a suggestion: each word stands alone.
+        assertTrue(EnglishMorphology.englishAllSuggestionForms().none { it.contains(' ') })
+        for (single in listOf("Saudi", "Arabia", "Pacific", "conditioner", "Islam",
+            "Judaism", "Christianity", "Buddhism", "Hinduism", "Eid", "Hajj",
+            "Hanukkah", "Diwali", "Passover")) {
+            assertTrue(single, single in EnglishMorphology.englishAllSuggestionForms())
+        }
+        assertTrue("south" in EnglishMorphology.englishMorphologyCandidates("sout", 7))
+        assertTrue("Saudi" in EnglishMorphology.englishMorphologyCandidates("saud", 7))
         // Famous program names are plain words with no forms at all.
         for (brand in listOf("Facebook", "WhatsApp", "Instagram", "TikTok", "Snapchat",
             "Gemini", "Claude", "ChatGPT", "YouTube", "Telegram")) {
