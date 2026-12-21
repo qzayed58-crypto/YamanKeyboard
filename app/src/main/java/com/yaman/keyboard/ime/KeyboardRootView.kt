@@ -4290,7 +4290,12 @@ private val specialColor get() = colors.special
         return card
     }
 
-    private fun alefSwapToggleCard(): View {
+        /**
+     * بطاقة تبديل الألف: في الواجهة الرئيسية بلا مفتاح تفعيل مباشر،
+     * النقر عليها يدخل صفحة التفاصيل وهناك يقرأ الشخص ويفعّل إن أراد.
+     * والافتراضي مفعّل. داخل صفحة التفاصيل يظهر المفتاح.
+     */
+    private fun alefSwapToggleCard(showToggle: Boolean = false): View {
         val card = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -4327,14 +4332,27 @@ private val specialColor get() = colors.special
             renderBody()
         }
 
-        val toggle = SettingsToggleView(
-            initialChecked = lastPrefs.alefSwap,
-            contentDescriptionText = label("تبديل الألف", "Alef swap"),
-            onCheckedChange = { checked -> listener.onUiAction("setting", "alef_swap|$checked") },
-        )
-        card.addView(toggle, LayoutParams(dp(72), dp(48)))
-        card.addView(info, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(6), 0, dp(4), 0) })
-        card.setOnClickListener { toggle.performClick() }
+        if (showToggle) {
+            val toggle = SettingsToggleView(
+                initialChecked = lastPrefs.alefSwap,
+                contentDescriptionText = label("تبديل الألف", "Alef swap"),
+                onCheckedChange = { checked -> listener.onUiAction("setting", "alef_swap|$checked") },
+            )
+            card.addView(toggle, LayoutParams(dp(72), dp(48)))
+            card.addView(info, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(6), 0, dp(4), 0) })
+            card.setOnClickListener { toggle.performClick() }
+        } else {
+            card.addView(title(if (isArabic) "‹" else "›").apply {
+                gravity = Gravity.CENTER; textSize = 20f; setTextColor(mutedColor)
+            }, LayoutParams(dp(28), LayoutParams.MATCH_PARENT))
+            card.addView(info, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(6), 0, dp(4), 0) })
+            card.contentDescription = label("تبديل الألف، انقر لقراءة التفاصيل", "Alef swap, tap for details")
+            card.setOnClickListener {
+                settingsSubpanel = "alef_swap_details"
+                settingsParentSubpanel = null
+                renderBody()
+            }
+        }
         return card
     }
 
@@ -4413,7 +4431,7 @@ private val specialColor get() = colors.special
             settingsParentSubpanel = null
             renderBody()
         }
-        panel.addView(alefSwapToggleCard(), LayoutParams(LayoutParams.MATCH_PARENT, dp(74)).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) })
+        panel.addView(alefSwapToggleCard(showToggle = true), LayoutParams(LayoutParams.MATCH_PARENT, dp(74)).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) })
         val notes = listOf(
             DialectNote(
                 "ااا — الألف الممدودة آ", "ااا — the madda alif آ",
