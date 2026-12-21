@@ -1591,7 +1591,7 @@ internal object VerbSuggestions {
      * قسم اليمنية:
      * - شا للمستقبل، شايكتب، وشاأكتب لأنا بالهمزة.
      * - با للمستقبل أيضاً، بايكتب، وباأكتب لأنا.
-     * - ع للجاري، عيكتب، ولا تأتي مع أنا، فلا ععمل بل بعمل وشاأعمل.
+     * - ع للمستقبل أيضاً مثل با وشا، فالثلاث كلها للمستقبل: عيكتب، ولا تأتي مع أنا، فلا ععمل بل بعمل وشاأعمل.
      * - طرق النفي: ما...ش، وما وحدها بدون الشين.
      *
      * قسم الجزائر والمغرب معاً:
@@ -1856,7 +1856,7 @@ internal object VerbSuggestions {
     @JvmStatic
     fun suggestYemeniBaPresentForms(verb: String) =
         suggestDialectPrefixPresentForms("با", verb)
-    /** قسم اليمنية: ع للجاري، عيكتب، ولا تأتي مع أنا فلا ععمل. */
+    /** قسم اليمنية: ع للمستقبل أيضاً مثل با وشا، عيكتب، ولا تأتي مع أنا فلا ععمل. */
     @JvmStatic
     fun suggestYemeniAinPresentForms(verb: String) =
         suggestDialectPrefixPresentForms("ع", verb)

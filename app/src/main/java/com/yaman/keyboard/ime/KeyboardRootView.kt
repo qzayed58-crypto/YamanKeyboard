@@ -86,16 +86,6 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
         fun onSuggestionsDisplayed(candidates: List<String>) {}
     }
 
-    /** اسم اللوحة مكتوباً في الأعلى فوق الاقتراحات: لوحة مفاتيح يمان. */
-    private val keyboardTitle = TextView(context).apply {
-        text = "لوحة مفاتيح يمان"
-        contentDescription = "لوحة مفاتيح يمان"
-        gravity = Gravity.CENTER
-        textSize = 13f
-        typeface = Typeface.DEFAULT_BOLD
-        layoutDirection = View.LAYOUT_DIRECTION_RTL
-        maxLines = 1
-    }
     private val suggestions = LinearLayout(context).apply { orientation = HORIZONTAL; gravity = Gravity.CENTER }
     private val toolbar = LinearLayout(context).apply { orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_LTR }
     private val translationBar = LinearLayout(context).apply { orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL; visibility = GONE }
@@ -462,7 +452,6 @@ private val specialColor get() = colors.special
     init {
         orientation = VERTICAL
         background = panelBackground()
-        addView(keyboardTitle, LayoutParams(LayoutParams.MATCH_PARENT, dp(24)))
         addView(suggestions, LayoutParams(LayoutParams.MATCH_PARENT, dp(30)))
         addView(toolbar, LayoutParams(LayoutParams.MATCH_PARENT, dp(50)))
         buildTranslationBar()
@@ -475,16 +464,7 @@ private val specialColor get() = colors.special
         }
         addView(translationStatusView, LayoutParams(LayoutParams.MATCH_PARENT, dp(22)))
         addView(body, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-        renderKeyboardTitle()
         showKeyboard()
-    }
-
-    /** عنوان اللوحة فوق الاقتراحات، بلون الاقتراحات وخطها العربي المختار وسطحها. */
-    private fun renderKeyboardTitle() {
-        keyboardTitle.text = "لوحة مفاتيح يمان"
-        keyboardTitle.setTextColor(appearanceColors.suggestionText)
-        keyboardTitle.typeface = KeyboardFonts.typefaceForText(context, keyboardTitle.text.toString(), "ar", lastPrefs)
-        keyboardTitle.setBackgroundColor(suggestionRowSurfaceColor())
     }
 
     /** Applies only the state needed to draw the keys; suggestions and panels refresh after the first frame. */
@@ -516,7 +496,6 @@ private val specialColor get() = colors.special
         translationStatusView.visibility = GONE
         setBackgroundColor(panelColor)
         applyKeyboardBackground(prefs.keyboardBackgroundImagePath)
-        renderKeyboardTitle()
         keyboard.preferences = prefs
         keyboard.layout = layout
         keyboard.harakatPopupVisible = harakatPopupOpen
@@ -785,7 +764,6 @@ private val specialColor get() = colors.special
             .getString("translate_target", currentTarget) ?: currentTarget
         body.layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
         applyKeyboardBackground(prefs.keyboardBackgroundImagePath)
-        renderKeyboardTitle()
         keyboard.preferences = prefs.copy(keyHeight = if (heightMode) heightPreview else prefs.keyHeight)
         keyboard.layout = layout
         keyboard.harakatPopupVisible = harakatPopupOpen
@@ -893,8 +871,6 @@ private val specialColor get() = colors.special
         appliedKeyboardBackgroundColor = keyboardBackgroundColor
         keyboard.backgroundImage = image
         keyboard.backgroundColor = keyboardBackgroundColor
-        keyboardTitle.setBackgroundColor(suggestionSurface)
-        keyboardTitle.setTextColor(appearanceColors.suggestionText)
         suggestions.setBackgroundColor(suggestionSurface)
         toolbar.setBackgroundColor(toolbarSurface)
         expandedSuggestionMiddle?.setBackgroundColor(suggestionSurface)
@@ -7383,8 +7359,8 @@ private data class DialectToggle(
 private val DIALECT_TOGGLES = listOf(
     DialectToggle(
         "yemen", "اللهجة اليمنية: شا، با، ع، ما…ش", "Yemeni: sha, ba, ain, ma…sh",
-        "عند تفعيلك للهجة اليمنية تحصل على: شا وبا للمستقبل، وع للحال الجاري الآن، ونفي المضارع بما وحدها أو ما…ش، ونفي الماضي ما…ش. وكل واحدة مشروحة وحدها في إطارها أدناه.",
-        "When you enable Yemeni you get: sha- and ba- for the future, ain- for the ongoing present, present negation with ma- alone or ma-…-sh, and past negation ma-…-sh. Each one is explained on its own in its frame below.",
+        "عند تفعيلك للهجة اليمنية تحصل على: شا وبا وع وكلها للمستقبل، ونفي المضارع بما وحدها أو ما…ش، ونفي الماضي ما…ش. وكل واحدة مشروحة وحدها في إطارها أدناه.",
+        "When you enable Yemeni you get: sha-, ba- and ain-, all of them for the future, present negation with ma- alone or ma-…-sh, and past negation ma-…-sh. Each one is explained on its own in its frame below.",
         listOf(
             DialectNote(
                 "شا — سابقة المستقبل", "sha- — future prefix",
@@ -7397,9 +7373,9 @@ private val DIALECT_TOGGLES = listOf(
                 "Marks the future like sha-, the second form used in Yemen. Added only before the present tense: bayaktub, baaktub (I), banaktub (we). Never added to the past or imperative. It differs from the always-on general ba- present (bayaktub/baktub in the general sense of 'is writing'). Also with object pronouns.",
             ),
             DialectNote(
-                "ع — سابقة الحال الجاري", "ain- — ongoing present prefix",
-                "تدل على أن الفعل جارٍ الآن وقت الكلام، لا على المستقبل. تضاف قبل المضارع: عيكتب، عتكتب، عنكتب لنحن. وليس لها صيغة لأنا، فلا عكتب ولا عأكتب. ولا تضاف إلى الماضي ولا إلى الأمر. وتأتي مع ضمير المفعول به: عيقتلني.",
-                "Marks an action happening right now, not the future. Added before the present tense: ayaktub (he is writing), anaktub (we are writing). It has no I-form, so there is no 'aktub with ain. Never added to the past or imperative. Also with object pronouns.",
+                "ع — سابقة المستقبل أيضاً", "ain- — future prefix too",
+                "تستخدم للمستقبل أيضاً مثل با وشا، فالثلاث كلها — با وشا وع — تدل على المستقبل في اللهجة اليمنية. تضاف قبل المضارع: عيكتب، عتكتب، عنكتب لنحن. وليس لها صيغة لأنا، فلا عكتب ولا عأكتب. ولا تضاف إلى الماضي ولا إلى الأمر. وتأتي مع ضمير المفعول به: عيقتلني.",
+                "Also used for the future like ba- and sha-: all three — ba-, sha- and ain- — mark the future in Yemeni. Added before the present tense: ayaktub (he will write), anaktub (we will write). It has no I-form, so there is no 'aktub with ain. Never added to the past or imperative. Also with object pronouns.",
             ),
             DialectNote(
                 "ما — سابقة النفي", "ma- — negation prefix",
