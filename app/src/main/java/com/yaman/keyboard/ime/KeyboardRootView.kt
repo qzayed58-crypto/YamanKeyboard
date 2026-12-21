@@ -57,7 +57,7 @@ import kotlin.math.abs
  * وتنكمش قليلاً: إلى عشرة أحرف نفس الحجم، وفوق عشرة يصغر الخط
  * بنسبة عشرة مقسومة على طول الكلمة. فأحد عشر حرفاً 91%، وثلاثة
  * عشر حرفاً 77%، وCongratulations خمسة عشر حرفاً 67%، وأكبر كلمة
- * عندنا constructionhelmet's عشرون حرفاً 50%.
+ * عندنا straightforwardness تسعة عشر حرفاً 53%.
  */
 internal fun englishSuggestionTextSize(baseSize: Float, word: String): Float {
     val length = word.length

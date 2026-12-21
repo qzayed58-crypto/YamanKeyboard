@@ -3658,7 +3658,7 @@ internal object EnglishMorphology {
     // ------------------------------------------------------------
     // All suggestion forms and their first-letters index
     // كل كلمات الاقتراحات: الأصول وصيغها المولدة بلا تكرار، مفهرسة
-    // بحرفيها الأولين حتى لا يُبحث في الكل عند كل حرف فلا تعليق.
+    // بأحرفها الأولى الثلاثة حتى لا يُبحث في الكل عند كل حرف فلا تعليق.
     // ------------------------------------------------------------
     /** كل كلمات الاقتراحات الإنجليزية: الأصول المصنفة وصيغها، بلا تكرار. */
     fun englishAllSuggestionForms(): List<String> = allSuggestionForms
@@ -3669,14 +3669,17 @@ internal object EnglishMorphology {
         (roots + allForms).distinct()
     }
 
-    // فهرس بالحرفين الأولين (وبالحرف الأول للكلمات القصيرة): البحث في
-    // مجموعة الحرفين فقط، لا في كل الصيغ، فالحرف يظهر فوراً.
-    private val formsByFirstLetters: Map<String, List<String>> by lazy {
-        val index = HashMap<String, MutableList<String>>()
+    // فهرس بالأحرف الأولى حتى ثلاثة، مع الصيغة بحروفها الصغيرة محسوبة
+    // مرة واحدة: البحث في مجموعة الأحرف المكتوبة فقط، لا في كل الصيغ
+    // ولا في كل القاموس أثناء الكتابة، فالحرف يظهر فوراً ولا تعليق.
+    private val formsByFirstLetters: Map<String, List<Pair<String, String>>> by lazy {
+        val index = HashMap<String, MutableList<Pair<String, String>>>()
         for (form in allSuggestionForms) {
-            val key = form.lowercase().take(2)
-            index.getOrPut(key) { mutableListOf() }.add(form)
-            if (key.length == 2) index.getOrPut(key.take(1)) { mutableListOf() }.add(form)
+            val lower = form.lowercase()
+            val entry = form to lower
+            for (length in 1..minOf(3, lower.length)) {
+                index.getOrPut(lower.take(length)) { mutableListOf() }.add(entry)
+            }
         }
         index
     }
@@ -3692,12 +3695,13 @@ internal object EnglishMorphology {
     fun englishMorphologyCandidates(prefix: String, limit: Int, applyCoverageRule: Boolean = true): List<String> {
         val typed = prefix.lowercase()
         if (typed.isEmpty() || limit <= 0) return emptyList()
-        val bucket = formsByFirstLetters[typed.take(2)].orEmpty()
+        val bucket = formsByFirstLetters[typed.take(minOf(3, typed.length))].orEmpty()
         return bucket.asSequence()
-            .distinctBy { it.lowercase() }
-            .filter { it.lowercase().startsWith(typed) && it.lowercase() != typed }
-            .filter { !applyCoverageRule || typed.length * 4 >= it.length }
+            .distinctBy { it.second }
+            .filter { it.second.startsWith(typed) && it.second != typed }
+            .filter { !applyCoverageRule || typed.length * 4 >= it.first.length }
             .take(limit.coerceAtMost(7))
+            .map { it.first }
             .toList()
     }
 }
