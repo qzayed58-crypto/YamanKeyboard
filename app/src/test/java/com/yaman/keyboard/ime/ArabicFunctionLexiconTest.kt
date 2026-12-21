@@ -66,9 +66,10 @@ class ArabicFunctionLexiconTest {
         val forms = lexicon.suggest("ال", 7, applyCoverageRule = true)
         assertTrue(forms.isNotEmpty())
         assertTrue(forms.size <= 7)
-        // ال-function nouns plus original ال-initial words (إلى، ألم، إله، إلا، ألماس).
+        // ال-function nouns plus original ال-initial words (إلى، ألم، إله، إلا، ألماس، آلة).
+        // آلة is an original word whose آ folds to ا in identity matching, like ألماس.
         assertTrue(forms.all {
-            it.startsWith("ال") || it.startsWith("أل") || it.startsWith("إل")
+            it.startsWith("ال") || it.startsWith("أل") || it.startsWith("إل") || it.startsWith("آل")
         })
         // Original words starting with ال are not blocked by the ال-function.
         val almas = lexicon.suggest("الم", 7, applyCoverageRule = true)
