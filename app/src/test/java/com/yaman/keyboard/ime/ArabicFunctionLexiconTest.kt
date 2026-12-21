@@ -168,8 +168,10 @@ class ArabicFunctionLexiconTest {
         assertTrue(VerbSuggestions.suggestObjectForms("دردش").isEmpty())
         assertTrue(VerbSuggestions.suggestObjectForms("أفرج").isEmpty())
         assertTrue(VerbSuggestions.suggestObjectForms("غامر").isEmpty())
-        // انـ بصيغتها المستعملة، وما لا أمر مستعملاً له يرجع فارغاً.
-        assertTrue(VerbSuggestions.suggestInForms("استخدم").contains("انستخدم"))
+        // انـ كما كانت، بلا انستخدم وانختار، وانغلق وانعطى فقط مما أضيف.
+        assertTrue(VerbSuggestions.suggestInForms("استخدم").isEmpty())
+        assertTrue(VerbSuggestions.suggestInForms("اختار").isEmpty())
+        assertTrue(VerbSuggestions.suggestInForms("أغلق").contains("انغلق"))
         assertTrue(VerbSuggestions.suggestInForms("أعطى").contains("انعطى"))
         assertTrue(VerbSuggestions.suggestInForms("هرب").isEmpty())
         assertTrue(VerbSuggestions.suggestImperativeForms("كان").isEmpty())
