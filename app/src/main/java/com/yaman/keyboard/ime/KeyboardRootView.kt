@@ -4152,6 +4152,34 @@ private val specialColor get() = colors.special
             textSize = 13f
             setPadding(dp(6), dp(2), dp(6), dp(8))
         }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        // كل سابقة ولاحقة وحدها في ملاحظة في إطار مختلف: اسمها ومعناها ومتى تضاف ومتى لا تضاف ومثال.
+        for (note in dialect.notes) {
+            panel.addView(dialectNoteCard(note), LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) })
+        }
+    }
+
+    /** إطار مستقل لشرح سابقة أو لاحقة واحدة من سوابق اللهجة ولواحقها. */
+    private fun dialectNoteCard(note: DialectNote): View {
+        val card = LinearLayout(context).apply {
+            orientation = VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = roundedStroke(keyColor, 14, withAlpha(accent, 90), dp(1))
+        }
+        card.addView(title(label(note.nameAr, note.nameEn)).apply {
+            textSize = 14f
+            typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            setTextColor(accent)
+            gravity = Gravity.RIGHT or Gravity.CENTER_VERTICAL
+            textAlignment = View.TEXT_ALIGNMENT_GRAVITY
+        }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        card.addView(title(label(note.bodyAr, note.bodyEn)).apply {
+            textSize = 13f
+            setPadding(dp(0), dp(4), dp(0), dp(0))
+            gravity = Gravity.RIGHT or Gravity.CENTER_VERTICAL
+            textAlignment = View.TEXT_ALIGNMENT_GRAVITY
+        }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        return card
     }
 
     private fun dialectToggleCard(id: String, text: String, description: String): View {
@@ -7095,46 +7123,137 @@ private val specialColor get() = colors.special
     )
 }
 
-/** معرّف اللهجة وعنوانها وشرحها التفصيلي بالعربية والإنجليزية — لقسم "اللهجات (الدول)" في الإعدادات. الشرح يبين ما يحصل عليه المستخدم من اللهجة وكل سابقة ولاحقة فيها بمثال. */
+/** ملاحظة شرح سابقة أو لاحقة واحدة: اسمها، ومعناها، ومتى تضاف ومتى لا تضاف، ومثال — وتُعرض وحدها في إطار مختلف في صفحة اللهجة. */
+private data class DialectNote(
+    val nameAr: String, val nameEn: String,
+    val bodyAr: String, val bodyEn: String,
+)
+
+/** معرّف اللهجة وعنوانها وشرحها التفصيلي بالعربية والإنجليزية — لزر "اللهجات" في الإعدادات. الشرح يبين ما يحصل عليه المستخدم عند تفعيل اللهجة، وكل سابقة ولاحقة فيها مشروحة وحدها في إطارها. */
 private data class DialectToggle(
     val id: String, val titleAr: String, val titleEn: String,
     val descriptionAr: String, val descriptionEn: String,
+    val notes: List<DialectNote>,
 )
 
 private val DIALECT_TOGGLES = listOf(
     DialectToggle(
         "yemen", "اللهجة اليمنية: شا، با، ع، ما…ش", "Yemeni: sha, ba, ain, ma…sh",
-        "تحصل على: شا للمستقبل (شايكتب، شاأكتب)، وبا للمستقبل (بايكتب، باأكتب)، وع للجاري الآن (عيكتب، بلا صيغة أنا)، ونفي المضارع بما وحدها (مايكتب) أو ما…ش والشين لاحقة في آخر الفعل (مايكتبش)، ونفي الماضي ما…ش (ماكتبش). وكلها تأتي أيضاً مع ضمير المفعول به مثل شايقتلني ومايقتلنيش.",
-        "You get: sha- future (shayaktub), ba- future (bayaktub), ain- ongoing (ayaktub, no I-form), present negation ma- alone (mayaktub) or ma-…-sh with sh as ending (mayaktubsh), past negation ma-…-sh (makatabsh), all also with object pronouns.",
+        "عند تفعيلك للهجة اليمنية تحصل على: شا وبا للمستقبل، وع للحال الجاري الآن، ونفي المضارع بما وحدها أو ما…ش، ونفي الماضي ما…ش. وكل واحدة مشروحة وحدها في إطارها أدناه.",
+        "When you enable Yemeni you get: sha- and ba- for the future, ain- for the ongoing present, present negation with ma- alone or ma-…-sh, and past negation ma-…-sh. Each one is explained on its own in its frame below.",
+        listOf(
+            DialectNote(
+                "شا — سابقة المستقبل", "sha- — future prefix",
+                "تدل على أن الفعل سيقع في المستقبل. تضاف قبل الفعل المضارع فقط: شايكتب، شاتكتب، شاأكتب لأنا، شانكتب لنحن. ولا تضاف إلى الماضي ولا إلى الأمر ولا إلى الاسم، فلا شاكتب ولا شااكتب. وتأتي مع ضمير المفعول به: شايقتلني.",
+                "Marks a future action. Added only before the present-tense verb: shayaktub (he will write), shaaktub (I will write), shanaktub (we will write). Never added to the past tense, the imperative, or a noun. Also with object pronouns: shayaqtulni (he will kill me).",
+            ),
+            DialectNote(
+                "با — سابقة المستقبل", "ba- — future prefix",
+                "تدل على المستقبل مثل شا، وهي الصورة الثانية المستعملة في اليمن. تضاف قبل المضارع فقط: بايكتب، باتكتب، باأكتب لأنا، بانكتب لنحن. ولا تضاف إلى الماضي ولا إلى الأمر. وهي غير الباء العامة الدائمة (بيكتب، بكتب) التي تدل على الحال لا المستقبل. وتأتي مع ضمير المفعول به: بايقتلني.",
+                "Marks the future like sha-, the second form used in Yemen. Added only before the present tense: bayaktub, baaktub (I), banaktub (we). Never added to the past or imperative. It differs from the always-on general ba- present (bayaktub/baktub in the general sense of 'is writing'). Also with object pronouns.",
+            ),
+            DialectNote(
+                "ع — سابقة الحال الجاري", "ain- — ongoing present prefix",
+                "تدل على أن الفعل جارٍ الآن وقت الكلام، لا على المستقبل. تضاف قبل المضارع: عيكتب، عتكتب، عنكتب لنحن. وليس لها صيغة لأنا، فلا عكتب ولا عأكتب. ولا تضاف إلى الماضي ولا إلى الأمر. وتأتي مع ضمير المفعول به: عيقتلني.",
+                "Marks an action happening right now, not the future. Added before the present tense: ayaktub (he is writing), anaktub (we are writing). It has no I-form, so there is no 'aktub with ain. Never added to the past or imperative. Also with object pronouns.",
+            ),
+            DialectNote(
+                "ما — سابقة النفي", "ma- — negation prefix",
+                "تنفي الفعل. مع المضارع تكفي وحدها في اليمنية: مايكتب، مايقول، مايعمل. ومع الماضي تأتي مع الشين في آخره: ماكتبش. ولا تضاف إلى الأمر، ولا إلى الاسم. وتأتي مع ضمير المفعول به: مايقتلني.",
+                "Negates the verb. With the present tense it suffices on its own in Yemeni: mayaktub (he does not write). With the past tense it comes with -sh at the end: makatabsh (he did not write). Never added to the imperative or a noun. Also with object pronouns.",
+            ),
+            DialectNote(
+                "ش — لاحقة النفي", "-sh — negation ending",
+                "تأتي في آخر الفعل المنفي بما، وهي اختيارية في نفي المضارع: مايكتبش ومايكتب كلاهما صحيح، ولازمة في نفي الماضي: ماكتبش. ولا تأتي وحدها بلا ما في اليمنية، فبكتبش صيغة فلسطينية لا يمنية. وتأتي بعد ضمير المفعول به: مايقتلنيش.",
+                "Comes at the end of a verb negated with ma-. Optional in present negation: mayaktubsh and mayaktub are both correct; required in past negation: makatabsh. It never stands alone without ma- in Yemeni; baktubsh is the Palestinian form. It comes after the object pronoun: mayaqtulnish.",
+            ),
+        ),
     ),
     DialectToggle(
         "maghreb", "اللهجة المغربية والجزائرية: ك، غ", "Moroccan & Algerian: ka, gha",
-        "تحصل على: ك سابقة للعادة والجاري (كيكتب، كنكتب لأنا، كنكتبوا لنحن)، وغ سابقة للمستقبل (غيكتب، غنكتب، غنكتبوا). وكلتاهما تأتي أيضاً مع ضمير المفعول به مثل كيقتلني وغيقتلني.",
-        "You get: ka- prefix for habit/ongoing (kayaktub, kanktub for I), gha- prefix for future (ghayaktub, ghanktub), both also with object pronouns.",
+        "عند تفعيلك للهجة المغربية والجزائرية تحصل على: ك للعادة والحال الجاري، وغ للمستقبل. وكل واحدة مشروحة وحدها في إطارها أدناه.",
+        "When you enable Moroccan & Algerian you get: ka- for habit and the ongoing present, and gha- for the future. Each one is explained on its own in its frame below.",
+        listOf(
+            DialectNote(
+                "ك — سابقة العادة والحال الجاري", "ka- — habit / ongoing prefix",
+                "تدل على العادة أو أن الفعل جارٍ الآن. تضاف قبل المضارع: كيكتب، كتكتب، كنكتب لأنا، كنكتبوا لنحن. ولا تضاف إلى الماضي ولا إلى الأمر. وتأتي مع ضمير المفعول به: كيقتلني.",
+                "Marks habit or an action happening now. Added before the present tense: kayaktub (he writes / is writing), kanktub (I write), kanktubua (we write). Never added to the past or imperative. Also with object pronouns.",
+            ),
+            DialectNote(
+                "غ — سابقة المستقبل", "gha- — future prefix",
+                "تدل على أن الفعل سيقع في المستقبل. تضاف قبل المضارع فقط: غيكتب، غتكتب، غنكتب لأنا، غنكتبوا لنحن. ولا تضاف إلى الماضي ولا إلى الأمر. وتأتي مع ضمير المفعول به: غيقتلني.",
+                "Marks a future action. Added only before the present tense: ghayaktub (he will write), ghanktub (I will write), ghanktubua (we will write). Never added to the past or imperative. Also with object pronouns.",
+            ),
+        ),
     ),
     DialectToggle(
         "iraq", "اللهجة العراقية: دا", "Iraqi: da",
-        "تحصل على: دا سابقة للجاري الآن (دايكتب، دااكتب لأنا، دانكتب لنحن)، وتأتي أيضاً مع ضمير المفعول به مثل دايقتلني.",
-        "You get: da- prefix for ongoing action (dayaktub, daaktub for I), also with object pronouns.",
+        "عند تفعيلك للهجة العراقية تحصل على دا للحال الجاري الآن، وهي مشروحة وحدها في إطارها أدناه.",
+        "When you enable Iraqi you get da- for the ongoing present, explained on its own in its frame below.",
+        listOf(
+            DialectNote(
+                "دا — سابقة الحال الجاري", "da- — ongoing present prefix",
+                "تدل على أن الفعل جارٍ الآن وقت الكلام. تضاف قبل المضارع: دايكتب، داتكتب، دااكتب لأنا، دانكتب لنحن. ولا تضاف إلى الماضي ولا إلى الأمر، ولا تدل على المستقبل. وتأتي مع ضمير المفعول به: دايقتلني.",
+                "Marks an action happening right now. Added before the present tense: dayaktub (he is writing), daaktub (I am writing), danaktub (we are writing). Never added to the past or imperative, and it does not mark the future. Also with object pronouns.",
+            ),
+        ),
     ),
     DialectToggle(
         "levant", "اللهجة الفلسطينية: ش في آخر الفعل", "Palestinian: sh ending",
-        "تحصل على: ش لاحقة في آخر فعل الباء العامة للنفي بلا ما (بكتبش، بقولش، بنامش)، بصيغة كل فعل الصحيحة المستعملة، وتأتي أيضاً مع ضمير المفعول به. وبكتب وبقول بلا ش من الباء العامة الدائمة.",
-        "You get: -sh ending on the general ba- present for negation without ma (baktubsh, baqulsh, banamsh), in each verb's correct used form, also with object pronouns.",
+        "عند تفعيلك للهجة الفلسطينية تحصل على الشين لاحقة في آخر فعل الباء العامة للنفي بلا ما، وهي مشروحة وحدها في إطارها أدناه. وبكتب وبقول بلا شين من الباء العامة الدائمة.",
+        "When you enable Palestinian you get the -sh ending on the general ba- present for negation without ma-, explained on its own in its frame below. Baktub and baqul without -sh come from the always-on general ba-.",
+        listOf(
+            DialectNote(
+                "ش — لاحقة النفي", "-sh — negation ending",
+                "تنفي الفعل وتأتي وحدها في آخره بلا ما قبلها، بشرط أن يكون الفعل بصيغة الباء العامة: بكتبش، بقولش، بعملش. وتأتي بصيغة كل فعل الصحيحة المستعملة: بنامش لا بنمش، وبمشيش، وبخلّيش. ولا تضاف إلى الماضي، ولا إلى المضارع بلا باء، فلا يكتبش. وتأتي مع ضمير المفعول به.",
+                "Negates the verb on its own at its end, with no ma- before it, as long as the verb is in the general ba- present: baktubsh (I do not write), baqulsh, baamalsh. Each verb keeps its correct used form: banamsh, not banamsh with a dropped vowel. Never added to the past tense or to a present without ba-. Also with object pronouns.",
+            ),
+        ),
     ),
     DialectToggle(
         "gulf", "اللهجة الخليجية (السعودية): ح", "Gulf (Saudi): ha",
-        "تحصل على: ح سابقة للمستقبل (حيكتب، حكتب لأنا، حنكتب لنحن)، وتأتي أيضاً مع ضمير المفعول به مثل حيقتلني.",
-        "You get: ha- prefix for future (hayaktub, haktub for I), also with object pronouns.",
+        "عند تفعيلك للهجة الخليجية تحصل على ح للمستقبل، وهي مشروحة وحدها في إطارها أدناه.",
+        "When you enable Gulf you get ha- for the future, explained on its own in its frame below.",
+        listOf(
+            DialectNote(
+                "ح — سابقة المستقبل", "ha- — future prefix",
+                "تدل على أن الفعل سيقع في المستقبل. تضاف قبل المضارع فقط: حيكتب، حتكتب، حكتب لأنا، حنكتب لنحن. ولا تضاف إلى الماضي ولا إلى الأمر. وتأتي مع ضمير المفعول به: حيقتلني.",
+                "Marks a future action. Added only before the present tense: hayaktub (he will write), haktub (I will write), hanktub (we will write). Never added to the past or imperative. Also with object pronouns.",
+            ),
+        ),
     ),
     DialectToggle(
-        "egypt", "اللهجة المصرية والسودانية: ه", "Egyptian & Sudanese: ha",
-        "تحصل على: ه سابقة للمستقبل (هيكتب، هكتب لأنا، هنكتب لنحن)، ونفي المضارع المصري م…ش حول فعل الباء (مبيكتبش: م سابقة وش لاحقة)، ونفي الماضي ما…ش المشترك مع اليمنية (ماكتبش). وكلها تأتي أيضاً مع ضمير المفعول به مثل هيقتلني ومبيقتلنيش.",
-        "You get: ha- prefix for future (hayaktub, haktub for I), Egyptian present negation m-…-sh around the ba- verb (mabyaktubsh), past negation ma-…-sh shared with Yemeni (makatabsh), all also with object pronouns.",
+        "egypt", "اللهجة المصرية والسودانية: ه، م…ش", "Egyptian & Sudanese: ha, m…sh",
+        "عند تفعيلك للهجة المصرية والسودانية تحصل على: ه للمستقبل، ونفي المضارع المصري م…ش حول فعل الباء، ونفي الماضي ما…ش المشترك مع اليمنية. وكل واحدة مشروحة وحدها في إطارها أدناه.",
+        "When you enable Egyptian & Sudanese you get: ha- for the future, Egyptian present negation m-…-sh around the ba- verb, and past negation ma-…-sh shared with Yemeni. Each one is explained on its own in its frame below.",
+        listOf(
+            DialectNote(
+                "ه — سابقة المستقبل", "ha- — future prefix",
+                "تدل على أن الفعل سيقع في المستقبل. تضاف قبل المضارع فقط: هيكتب، هتكتب، هكتب لأنا، هنكتب لنحن. ولا تضاف إلى الماضي ولا إلى الأمر. وتأتي مع ضمير المفعول به: هيقتلني.",
+                "Marks a future action. Added only before the present tense: hayaktub (he will write), haktub (I will write), hanktub (we will write). Never added to the past or imperative. Also with object pronouns.",
+            ),
+            DialectNote(
+                "م — سابقة نفي المضارع", "m- — present negation prefix",
+                "تنفي المضارع في المصرية وتأتي قبل فعل الباء العامة، ولا تأتي وحدها بل مع الشين في آخر الفعل: مبيكتبش، مبيقولش. ولا تضاف إلى الماضي، فنفي الماضي بما…ش: ماكتبش. وتأتي مع ضمير المفعول به: مبيقتلنيش.",
+                "Negates the present tense in Egyptian, coming before the general ba- verb, and never alone but with -sh at the end: mabyaktubsh (he does not write). Never added to the past tense; past negation uses ma-…-sh: makatabsh. Also with object pronouns.",
+            ),
+            DialectNote(
+                "ش — لاحقة النفي", "-sh — negation ending",
+                "تأتي في آخر الفعل المنفي: مع م قبل فعل الباء في المضارع مبيكتبش، ومع ما قبل الماضي ماكتبش وهو مشترك مع اليمنية. ولا تأتي وحدها بلا م أو ما قبلها في المصرية، فبكتبش صيغة فلسطينية. وتأتي بعد ضمير المفعول به: مبيقتلنيش.",
+                "Comes at the end of the negated verb: with m- before the ba- present, mabyaktubsh, and with ma- before the past, makatabsh, shared with Yemeni. It never stands alone without m- or ma- before it in Egyptian; baktubsh is the Palestinian form. It comes after the object pronoun.",
+            ),
+        ),
     ),
     DialectToggle(
         "fusha", "الفصحى: س", "Standard Arabic: sa",
-        "تحصل على: س سابقة للمستقبل الفصيح (سيكتب، سأكتب لأنا بالهمزة، سنكتب لنحن)، وتأتي أيضاً مع ضمير المفعول به مثل سيقتلني. والباء العامة (بيكتب، بكتب) دائمة لا يوقفها أي زر.",
-        "You get: sa- prefix for the standard future (sayaktub, saaktub for I), also with object pronouns. The general ba- present (bayaktub, baktub) is always on.",
+        "عند تفعيلك للفصحى تحصل على س للمستقبل الفصيح، وهي مشروحة وحدها في إطارها أدناه. والباء العامة (بيكتب، بكتب) دائمة لا يوقفها أي زر.",
+        "When you enable Standard Arabic you get sa- for the standard future, explained on its own in its frame below. The general ba- present is always on and no switch stops it.",
+        listOf(
+            DialectNote(
+                "س — سابقة المستقبل", "sa- — future prefix",
+                "تدل على أن الفعل سيقع في المستقبل بصيغة فصيحة. تضاف قبل المضارع فقط: سيكتب، ستكتب، سأكتب لأنا بالهمزة، سنكتب لنحن. ولا تضاف إلى الماضي ولا إلى الأمر. وتأتي مع ضمير المفعول به: سيقتلني.",
+                "Marks a future action in the standard form. Added only before the present tense: sayaktub (he will write), saaktub (I will write, with hamza), sanaktub (we will write). Never added to the past or imperative. Also with object pronouns.",
+            ),
+        ),
     ),
 )
