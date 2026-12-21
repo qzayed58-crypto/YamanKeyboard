@@ -1719,8 +1719,11 @@ internal object VerbSuggestions {
 
         fun offer(word: String): Boolean {
             val key = stripMarks(word)
-            // الصيغة المساوية لما كتبه المستخدم لا تستهلك خانة من السبعة.
-            if (key != typedKey && key.startsWith(typedKey) && accept(word)) {
+            // الصيغة المكتملة نفسها تظهر أيضاً، مثل مايكتب عند كتابتها
+            // كاملة بمفتاح اليمني، كما يظهر الاسم المكتمل في المعجم.
+            // وتقديم المفعول به عند إكمال صيغة فاعل (عصبت) يبقي
+            // عصّبتني وعصّبتهم ضمن السبعة قبلها.
+            if (key.startsWith(typedKey) && accept(word)) {
                 result.putIfAbsent(key, word)
             }
             return result.size >= limit
