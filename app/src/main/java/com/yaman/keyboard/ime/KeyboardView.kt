@@ -9,7 +9,6 @@ import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
-import android.graphics.Typeface
 import android.os.Handler
 import android.os.Looper
 import android.view.HapticFeedbackConstants
@@ -394,11 +393,8 @@ class KeyboardView(context: android.content.Context) : View(context) {
                 else -> preferences.fontSize.toFloat()
             }
             textPaint.textSize = dp(fontSize)
-            textPaint.typeface = when {
-                preferences.fontWeight >= 650 -> Typeface.create("sans-serif", Typeface.BOLD)
-                preferences.fontWeight <= 325 -> Typeface.create("sans-serif-light", Typeface.NORMAL)
-                else -> Typeface.create("sans-serif", Typeface.NORMAL)
-            }
+            // الخط المختار يشمل الحروف وزر المسافة ولغته والأرقام والرموز.
+            textPaint.typeface = KeyboardFonts.typefaceForText(context, label, layout.id, preferences)
             if (!diacriticLabel && label.length > 1) {
                 val availableWidth = (kr.rect.width() - dp(10f)).coerceAtLeast(dp(1f))
                 textPaint.textSize = fittedKeyboardLabelTextSize(
@@ -436,6 +432,7 @@ class KeyboardView(context: android.content.Context) : View(context) {
                     canvas.drawRoundRect(l + 2, popupTop + 2, l + popupItemW - 2, popupTop + itemHeight - 2, radius, radius, keyPaint)
                 }
                 textPaint.color = colors.text
+                textPaint.typeface = KeyboardFonts.typefaceForText(context, s, layout.id, preferences)
                 val preferredSize = if (languagePopup) dp((preferences.fontSize * 0.62f).coerceIn(10f, 13f))
                     else dp(preferences.fontSize.toFloat())
                 textPaint.textSize = if (languagePopup) fittedKeyboardLabelTextSize(
@@ -459,6 +456,7 @@ class KeyboardView(context: android.content.Context) : View(context) {
                     canvas.drawRoundRect(left + 2, popupTop + 2, left + popupItemW - 2, popupTop + keyH - 2, radius, radius, keyPaint)
                 }
                 textPaint.color = colors.text
+                textPaint.typeface = KeyboardFonts.latinTypeface(context, preferences)
                 textPaint.textSize = dp(preferences.fontSize.toFloat())
                 val fm = textPaint.fontMetrics
                 canvas.drawText(text, left + popupItemW / 2, popupTop + keyH / 2 - (fm.ascent + fm.descent) / 2, textPaint)
@@ -503,7 +501,7 @@ class KeyboardView(context: android.content.Context) : View(context) {
                 canvas.drawRoundRect(border, dp(16f), dp(16f), keyPaint)
                 keyPaint.style = Paint.Style.FILL
                 textPaint.color = Color.WHITE
-                textPaint.typeface = Typeface.create("sans-serif", Typeface.BOLD)
+                textPaint.typeface = KeyboardFonts.arabicTypeface(context, preferences)
                 drawMarkLabel(canvas, cell.mark, cell.bounds.centerX(), cell.bounds.centerY(), (preferences.fontSize * 1.6f).coerceAtLeast(30f), cell.bounds)
             }
         }

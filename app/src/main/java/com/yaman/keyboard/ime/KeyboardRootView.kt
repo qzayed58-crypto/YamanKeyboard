@@ -1475,6 +1475,7 @@ private val specialColor get() = colors.special
     private fun bindExpandedSuggestionView(view: TextView, word: String) {
         val isProfanityReminder = word == SharedSuggestionPolicy.REMINDER_PHRASE
         view.text = word
+        view.typeface = KeyboardFonts.typefaceForText(context, word, keyboardLayout.id, lastPrefs)
         view.textSize = if (isProfanityReminder) 12f else englishSuggestionTextSize(17f, word)
         view.gravity = Gravity.CENTER
         view.setTextColor(appearanceColors.suggestionText)
@@ -1709,6 +1710,7 @@ private val specialColor get() = colors.special
             val isClipboardSuggestion = showClipboardSuggestion && index == 0
             val v = suggestions.getChildAt(index) as TextView
             v.text = word
+            v.typeface = KeyboardFonts.typefaceForText(context, word, keyboardLayout.id, lastPrefs)
             v.textSize = if (arabicSuggestions) 14f else englishSuggestionTextSize(16f, word)
             v.gravity = Gravity.CENTER
             v.setTextColor(appearanceColors.suggestionText)
@@ -3041,6 +3043,7 @@ private val specialColor get() = colors.special
             "languages" -> { languagesSettingsPanel(panel); return }
             "properties" -> { propertiesSettingsPanel(panel); return }
             "appearance" -> { appearanceSettingsPanel(panel); return }
+            "fonts" -> { fontsSettingsPanel(panel); return }
             "appearance_color_palette" -> { appearanceColorPalettePanel(panel); return }
             "appearance_background_palette" -> { appearanceColorPalettePanel(panel); return }
             QuranDisplayStyles.PREFERENCE_KEY -> { quranDisplayStylesPanel(panel); return }
@@ -3168,6 +3171,19 @@ private val specialColor get() = colors.special
                 "✦",
                 label("ألوان لوحة المفاتيح", "Keyboard colors"),
                 label("الصورة والألوان المستقلة", "Photo and independent colors"),
+            )),
+            LayoutParams(LayoutParams.MATCH_PARENT, dp(82)).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) },
+        )
+
+        panel.addView(
+            settingCard(SettingCard(
+                "fonts",
+                "خط",
+                label("الخط", "Font"),
+                label(
+                    "${KeyboardFonts.arabicOption(lastPrefs.arabicFont).nameAr} · ${KeyboardFonts.latinOption(lastPrefs.latinFont).nameAr}",
+                    "${KeyboardFonts.arabicOption(lastPrefs.arabicFont).nameEn} · ${KeyboardFonts.latinOption(lastPrefs.latinFont).nameEn}",
+                ),
             )),
             LayoutParams(LayoutParams.MATCH_PARENT, dp(82)).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) },
         )
@@ -4372,6 +4388,85 @@ private val specialColor get() = colors.special
         card.addView(heading, LayoutParams(0, dp(48), 1f).apply { setMargins(dp(8), 0, dp(8), 0) })
         card.setOnClickListener { toggle.performClick() }
         return card
+    }
+
+    /** قسم الخط: قائمة خطوط عربية وقائمة خطوط لاتينية فقط، كل صف معاينة حية بالخط نفسه. */
+    private fun fontsSettingsPanel(panel: LinearLayout) {
+        settingsSubpanelHeader(panel, label("الخط", "Font")) {
+            settingsSubpanel = null
+            settingsParentSubpanel = null
+            renderBody()
+        }
+        panel.addView(title(label(
+            "الخط العربي يطبق على العربية، واللاتيني على التركية وكل لغة لاتينية، في حروف المفاتيح والاقتراحات وزر المسافة واللغة المكتوبة فيه والأرقام والرموز.",
+            "The Arabic font applies to Arabic and the Latin font to Turkish and every Latin language, on key letters, suggestions, the Space bar and its language name, numbers and symbols.",
+        )).apply {
+            textSize = 12f
+            setTextColor(mutedColor)
+            setPadding(dp(6), dp(2), dp(6), dp(8))
+        }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+
+        panel.addView(settingsSectionHeading(label("الخطوط العربية", "Arabic fonts")), LayoutParams(LayoutParams.MATCH_PARENT, dp(34)))
+        KeyboardFonts.arabicOptions.forEach { option ->
+            panel.addView(
+                fontOptionRow(option, KeyboardFonts.ARABIC_PREFERENCE_KEY, option.id == lastPrefs.arabicFont, "العربية أبجد ١٢٣ ؟!"),
+                LayoutParams(LayoutParams.MATCH_PARENT, dp(70)).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) },
+            )
+        }
+        panel.addView(settingsSectionHeading(label("الخطوط اللاتينية", "Latin fonts")), LayoutParams(LayoutParams.MATCH_PARENT, dp(34)))
+        KeyboardFonts.latinOptions.forEach { option ->
+            panel.addView(
+                fontOptionRow(option, KeyboardFonts.LATIN_PREFERENCE_KEY, option.id == lastPrefs.latinFont, "Türkçe Abc ÇĞİÖŞÜ 123 ?!"),
+                LayoutParams(LayoutParams.MATCH_PARENT, dp(70)).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) },
+            )
+        }
+    }
+
+    private fun fontOptionRow(
+        option: KeyboardFonts.FontOption,
+        preferenceKey: String,
+        selected: Boolean,
+        sample: String,
+    ): View {
+        val previewTypeface = KeyboardFonts.previewTypeface(context, option, lastPrefs.fontWeight)
+        val row = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+            setPadding(dp(10), dp(6), dp(10), dp(6))
+            background = roundedStroke(keyColor, 12, if (selected) accent else withAlpha(textColor, 20), dp(if (selected) 2 else 1))
+            isClickable = true
+            isFocusable = true
+            contentDescription = label(option.nameAr, option.nameEn) +
+                if (selected) label("، محدد", ", selected") else ""
+            setOnClickListener { listener.onUiAction("setting", "$preferenceKey|${option.id}") }
+        }
+        val info = LinearLayout(context).apply {
+            orientation = VERTICAL
+            gravity = if (isArabic) Gravity.RIGHT or Gravity.CENTER_VERTICAL else Gravity.LEFT or Gravity.CENTER_VERTICAL
+            layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+        }
+        info.addView(title(label(option.nameAr, option.nameEn)).apply {
+            textSize = 14f
+            typeface = previewTypeface
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        info.addView(title(sample).apply {
+            textSize = 16f
+            typeface = previewTypeface
+            setTextColor(mutedColor)
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        row.addView(info, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+        if (selected) row.addView(title("✓").apply {
+            textSize = 18f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(accent)
+            gravity = Gravity.CENTER
+        }, LayoutParams(dp(26), LayoutParams.MATCH_PARENT))
+        return row
     }
 
     private fun lettersSectionCard(): View {

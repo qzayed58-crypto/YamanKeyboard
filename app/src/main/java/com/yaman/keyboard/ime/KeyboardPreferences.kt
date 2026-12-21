@@ -11,6 +11,10 @@ data class KeyboardPreferences(
     val keyGap: Int = 6,
     val fontSize: Int = 17,
     val fontWeight: Int = 300,
+    /** خط العربية المختار من قسم الخط (KeyboardFonts.arabicOptions). */
+    val arabicFont: String = KeyboardFonts.DEFAULT_ID,
+    /** خط اللاتينية المختار من قسم الخط، للتركية وكل لغة لاتينية. */
+    val latinFont: String = KeyboardFonts.DEFAULT_ID,
     val theme: String = "",
     val quranDisplayStyle: String = QuranDisplayStyles.DEFAULT_STYLE,
     val quranTextStyle: String = QuranTextStyles.DEFAULT_STYLE,
@@ -77,6 +81,8 @@ data class KeyboardPreferences(
                 keyGap = p.getInt("key_gap", 6).coerceIn(2, 8),
                 fontSize = p.getInt("font_size", 17).coerceIn(16, 25),
                 fontWeight = p.getInt("font_weight", 300).coerceIn(300, 700),
+                arabicFont = KeyboardFonts.normalizeArabic(p.getString(KeyboardFonts.ARABIC_PREFERENCE_KEY, null)),
+                latinFont = KeyboardFonts.normalizeLatin(p.getString(KeyboardFonts.LATIN_PREFERENCE_KEY, null)),
                 theme = p.getString("theme", "") ?: "",
                 quranDisplayStyle = QuranDisplayStyles.normalize(p.getString(QuranDisplayStyles.PREFERENCE_KEY, null)),
                 quranTextStyle = QuranTextStyles.normalize(p.getString(QuranTextStyles.PREFERENCE_KEY, null)),
@@ -186,6 +192,8 @@ data class KeyboardPreferences(
                 "key_gap" -> e.putInt(key, value.toIntOrNull()?.coerceIn(2, 8) ?: 6)
                 "font_size" -> e.putInt(key, value.toIntOrNull()?.coerceIn(16, 25) ?: 17)
                 "font_weight" -> e.putInt(key, value.toIntOrNull()?.coerceIn(300, 700) ?: 300)
+                KeyboardFonts.ARABIC_PREFERENCE_KEY -> e.putString(key, KeyboardFonts.normalizeArabic(value))
+                KeyboardFonts.LATIN_PREFERENCE_KEY -> e.putString(key, KeyboardFonts.normalizeLatin(value))
                 "learn_words" -> e.putBoolean(key, value == "true")
                 "arabic_prefix_rule" -> e.putBoolean(key, value == "true")
                 "dialect_yemen", "dialect_maghreb", "dialect_egypt", "dialect_gulf",
