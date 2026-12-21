@@ -296,8 +296,10 @@ class KeyboardView(context: android.content.Context) : View(context) {
             wallpaper.setBounds(0, 0, width, height)
             wallpaper.draw(canvas)
         } else if (backgroundColor == null && colors.backgroundEnd != null) {
-            // Designed theme background: calm diagonal gradient with a faint
-            // pair of concentric arcs in the corner, behind the keys.
+            // Decorated Yemeni background (the default): calm diagonal
+            // gradient with a faint Yemeni geometric ornament — a diamond
+            // lattice with a small diamond at each crossing — drawn behind
+            // the keys at very low alpha so letters stay perfectly clear.
             backgroundPaint.shader = LinearGradient(
                 0f, 0f, width.toFloat(), height.toFloat(),
                 colors.background, colors.backgroundEnd, Shader.TileMode.CLAMP,
@@ -306,11 +308,39 @@ class KeyboardView(context: android.content.Context) : View(context) {
             canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), backgroundPaint)
             backgroundPaint.shader = null
             backgroundPaint.style = Paint.Style.STROKE
-            backgroundPaint.strokeWidth = dp(1.5f)
-            backgroundPaint.color = Color.argb(26, Color.red(colors.accent), Color.green(colors.accent), Color.blue(colors.accent))
-            val arcRadius = height * 0.85f
-            canvas.drawCircle(width.toFloat(), height.toFloat(), arcRadius, backgroundPaint)
-            canvas.drawCircle(width.toFloat(), height.toFloat(), arcRadius * 0.78f, backgroundPaint)
+            backgroundPaint.strokeWidth = dp(1f)
+            backgroundPaint.color = Color.argb(30, Color.red(colors.accent), Color.green(colors.accent), Color.blue(colors.accent))
+            val step = dp(38f)
+            val half = step / 2f
+            var row = 0
+            var cy = -half
+            while (cy < height + half) {
+                var cx = if (row % 2 == 0) -half else 0f
+                while (cx < width + half) {
+                    // Outer diamond of the lattice.
+                    val diamond = android.graphics.Path().apply {
+                        moveTo(cx, cy - half)
+                        lineTo(cx + half, cy)
+                        lineTo(cx, cy + half)
+                        lineTo(cx - half, cy)
+                        close()
+                    }
+                    canvas.drawPath(diamond, backgroundPaint)
+                    // Small inner diamond at the crossing.
+                    val inner = half * 0.34f
+                    val small = android.graphics.Path().apply {
+                        moveTo(cx, cy - inner)
+                        lineTo(cx + inner, cy)
+                        lineTo(cx, cy + inner)
+                        lineTo(cx - inner, cy)
+                        close()
+                    }
+                    canvas.drawPath(small, backgroundPaint)
+                    cx += step
+                }
+                cy += half
+                row++
+            }
             backgroundPaint.style = Paint.Style.FILL
         } else {
             canvas.drawColor(backgroundColor ?: colors.background)

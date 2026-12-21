@@ -1304,7 +1304,10 @@ private val specialColor get() = colors.special
 
     private fun label(ar: String, en: String) = if (isArabic) ar else en
 
-    private fun displayLanguageName(language: Lang): String = language.displayNameFor(if (isArabic) "ar" else "en")
+    // Space bar shows the current language name; for Arabic it always reads
+    // «العربية» and nothing else, whatever the app language is.
+    private fun displayLanguageName(language: Lang): String =
+        if (language == Lang.AR) "العربية" else language.displayNameFor(if (isArabic) "ar" else "en")
 
     private fun updateTranslationBar() {
         suppressTranslationSelectionEvents = true
@@ -4860,7 +4863,7 @@ private val specialColor get() = colors.special
         "font_weight" -> listOf("300" to label("رفيع", "Thin"), "400" to label("عادي", "Regular"), "700" to label("عريض", "Bold"))
         "key_gap" -> listOf("2" to label("ضيق", "Tight"), "4" to label("متوسط", "Medium"), "8" to label("واسع", "Wide"))
         "theme" -> listOf(
-            "yaman" to label("يماني (الافتراضي)", "Yamani (default)"),
+            "yaman" to label("يمنية مزخرفة (الافتراضية)", "Decorated Yemeni (default)"),
             "" to label("تلقائي", "Auto"), "light" to label("فاتح", "Light"), "dark" to label("داكن", "Dark"),
             "ocean" to label("أزرق محيطي", "Ocean blue"), "ruby" to label("أحمر ياقوتي", "Ruby red"),
             "midnight" to label("أزرق ليلي", "Midnight blue"), "rose" to label("وردي", "Rose"),
@@ -4908,7 +4911,7 @@ private val specialColor get() = colors.special
 
     private fun themeSwatch(id: String, selected: Boolean): GradientDrawable {
         val pair = when (id) {
-            "", "yaman" -> Color.parseColor("#F4EDDE") to Color.parseColor("#12836F")
+            "", "yaman" -> Color.parseColor("#F4EDDE") to Color.parseColor("#A9742C")
             "light" -> Color.WHITE to Color.parseColor("#C9CEDB")
             "dark" -> Color.parseColor("#1B1B1F") to Color.parseColor("#3A3B42")
             else -> KeyboardThemes.resolve(context, id).let { it.background to it.accent }
