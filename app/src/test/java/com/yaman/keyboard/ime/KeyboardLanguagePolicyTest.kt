@@ -164,4 +164,18 @@ class KeyboardLanguagePolicyTest {
         assertFalse(KeyboardLanguagePolicy.shouldSwitchOnSpaceSwipe(39f, 40f, true))
         assertFalse(KeyboardLanguagePolicy.shouldSwitchOnSpaceSwipe(100f, 40f, false))
     }
+
+    @Test fun spaceSwipeInSymbolsSwitchesToOtherLanguageSymbols() {
+        // The swipe is resolved from the current language, not the symbols
+        // layout id, so it works in the symbols section exactly as in letters.
+        val enabled = listOf("ar", "en")
+        assertEquals("en", KeyboardLanguagePolicy.languageForSpaceSwipe(45f, 40f, "ar", enabled, available))
+        assertEquals("ar", KeyboardLanguagePolicy.languageForSpaceSwipe(-45f, 40f, "en", enabled, available))
+        val arabicSymbols = KeyboardLayouts.symbolsFor(Lang.AR)
+        val englishSymbols = KeyboardLayouts.symbolsFor(Lang.EN)
+        assertEquals("symbols", arabicSymbols.id)
+        assertEquals("symbols", englishSymbols.id)
+        fun texts(layout: KeyboardLayout) = layout.rows.flatten().map { it.label }
+        assertTrue(texts(arabicSymbols) != texts(englishSymbols))
+    }
 }

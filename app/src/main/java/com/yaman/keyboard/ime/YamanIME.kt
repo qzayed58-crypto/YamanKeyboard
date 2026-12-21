@@ -190,6 +190,13 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private var permissionRequestInProgress = false
     private var pendingSpaceDictationSetting = false
     private var speechRestartRunnable: Runnable? = null
+    // جيل جلسة الإملاء: إيقافها يبطل أي نتيجة/إعادة تشغيل متأخرة منها،
+    // فلا تعود إلا بتشغيل يدوي جديد.
+    private var dictationGeneration = 0
+    // تحرك المؤشر الناتج عن إدراج النص المتعرف عليه نفسه لا يوقف الإملاء.
+    private var dictationOwnSelectionUntil = 0L
+    private var dictationExpectedCursor = -1
+    private var lastGoogleSearchSelection = -1 to -1
     private var systemVoiceSessionMode: SystemVoiceButtonMode? = null
     private var systemVoiceButtonHoldActive = false
     private var systemVoiceButtonHoldReleased = false
@@ -853,6 +860,9 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         if (voiceAudioRecorder != null && activeEditorIdentity != null && activeEditorIdentity != editorIdentity) {
             stopDictation(refreshUi = false)
         }
+        if (activeEditorIdentity != null && activeEditorIdentity != editorIdentity) {
+            stopContinuousDictation(ContinuousDictationStopTrigger.CURSOR_MOVED)
+        }
         if (voiceTranscriptionInFlight && activeEditorIdentity != null && activeEditorIdentity != editorIdentity) {
             cancelVoiceTranscription()
         }
@@ -995,6 +1005,12 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         candidatesEnd: Int,
     ) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
+        if (dictationActive && (newSelStart != oldSelStart || newSelEnd != oldSelEnd)) {
+            val ownChange = newSelStart == dictationExpectedCursor && newSelEnd == dictationExpectedCursor ||
+                SystemClock.uptimeMillis() <= dictationOwnSelectionUntil &&
+                newSelStart >= oldSelStart && newSelEnd >= oldSelEnd
+            stopContinuousDictation(ContinuousDictationStopTrigger.CURSOR_MOVED, ownSelectionChange = ownChange)
+        }
         harakat = false
         val generatedByTranslation = translationSelectionFocusGuard.consumeIfExpected(
             newSelStart,
@@ -1061,6 +1077,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     }
 
     override fun onWindowHidden() {
+        stopContinuousDictation(ContinuousDictationStopTrigger.OTHER_BUTTON)
         // Respect the hide: until a genuine tap or a different editor, host
         // restart/tool-type callbacks must not re-show the keyboard.
         editorShowRetryGeneration++
@@ -1071,6 +1088,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        stopContinuousDictation(ContinuousDictationStopTrigger.KEY_PRESS)
         if (keyCode == KeyEvent.KEYCODE_BACK && activePanel == "clip") {
             if (root?.dismissClipboardDeleteConfirmation() == true) return true
             cancelClipboardSearchSuggestionUpdate()
@@ -1154,6 +1172,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     }
 
     override fun onKey(action: KeyAction) {
+        stopContinuousDictation(ContinuousDictationStopTrigger.KEY_PRESS)
         repeatedSuggestionSender.stopByUser()
         if (action != KeyAction.Backspace || currentDeletedTextUndoContext() == null) {
             clearDeletedTextUndoHistory()
@@ -1226,9 +1245,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                     resetJapaneseTranslationComposition()
                     resetKoreanComposition()
                     resetKoreanTranslationComposition()
-                    symbols = false
-                    symbolPage = 0
-                    symbolShifted = false
+                    // تبديل اللغة يبقي قسم الرموز إن كنا فيه: رموز اللغة الأخرى.
                     shift = ShiftState.OFF
                 }
                 else -> root?.handleTranslationApiKeyInput(action)
@@ -1441,7 +1458,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 japanesePage = 0
                 pendingChinesePinyinSelection = null
                 pendingChineseContext = null
-                symbols = false; symbolPage = 0; symbolShifted = false; shift = ShiftState.OFF
+                shift = ShiftState.OFF // يبقى قسم الرموز إن كنا فيه
                 autoCap()
             }
         }
@@ -1839,9 +1856,8 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         pendingChineseContext = null
         lang = selectedLanguage
         japanesePage = 0
-        symbols = false
-        symbolPage = 0
-        symbolShifted = false
+        // السحب على المسافة في قسم الرموز ينقل إلى رموز اللغة الأخرى،
+        // فلا نخرج من قسم الرموز عند تبديل اللغة.
         shift = ShiftState.OFF
         autoCap()
         refresh()
@@ -2300,9 +2316,6 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 if (lang == Lang.ZH) chinesePinyinLearning.discardPendingSentence()
                 lang = Lang.fromId(KeyboardLanguagePolicy.nextLanguage(lang.id, prefs.enabledKeyboardLanguages, prefs.availableKeyboardLanguages))
                 japanesePage = 0
-                symbols = false
-                symbolPage = 0
-                symbolShifted = false
                 shift = ShiftState.OFF
             }
         }
@@ -2344,15 +2357,26 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 if (lang == Lang.ZH) chinesePinyinLearning.discardPendingSentence()
                 lang = Lang.fromId(KeyboardLanguagePolicy.nextLanguage(lang.id, prefs.enabledKeyboardLanguages, prefs.availableKeyboardLanguages))
                 japanesePage = 0
-                symbols = false
-                symbolPage = 0
-                symbolShifted = false
                 shift = ShiftState.OFF
             }
         }
     }
 
     override fun onUiAction(action: String, value: String) {
+        if (action == "google_search_changed") {
+            val payload = runCatching { JSONObject(value) }.getOrNull()
+            val selection = (payload?.optInt("selectionStart", -1) ?: -1) to
+                (payload?.optInt("selectionEnd", -1) ?: -1)
+            if (dictationActive && dictationTarget == TARGET_SEARCH &&
+                lastGoogleSearchSelection.first >= 0 && selection != lastGoogleSearchSelection &&
+                SystemClock.uptimeMillis() > dictationOwnSelectionUntil
+            ) {
+                stopContinuousDictation(ContinuousDictationStopTrigger.CURSOR_MOVED)
+            }
+            if (selection.first >= 0) lastGoogleSearchSelection = selection
+        } else if (ContinuousDictationStopPolicy.shouldStopForUiAction(action, value, systemVoiceSessionMode)) {
+            stopContinuousDictation(ContinuousDictationStopTrigger.OTHER_BUTTON)
+        }
         if (action != "clipboard_suggestion") discardIgnoredClipboardSuggestion()
         var shouldRefresh = true
         var showOfflineNotice = false
@@ -2524,6 +2548,9 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             }
             "google_suggestion" -> root?.applyGoogleSearchSuggestion(value)
             "google_search_voice" -> toggleDictation(TARGET_SEARCH)
+            // زر البحث/إظهار اللوحة في بحث جوجل: أوقف الإملاء أعلاه، ولا
+            // إعادة رسم حتى لا تلغي إخفاء اللوحة الذي فعله الزر نفسه.
+            "google_search_submitted", "google_search_keyboard_toggle" -> shouldRefresh = false
             "ai_close" -> {
                 cancelAiRequest()
                 activePanel = null
@@ -4349,9 +4376,6 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 if (lang == Lang.ZH) chinesePinyinLearning.discardPendingSentence()
                 lang = Lang.fromId(KeyboardLanguagePolicy.nextLanguage(lang.id, prefs.enabledKeyboardLanguages, prefs.availableKeyboardLanguages))
                 japanesePage = 0
-                symbols = false
-                symbolPage = 0
-                symbolShifted = false
                 shift = ShiftState.OFF
             }
         }
@@ -4783,6 +4807,21 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         updateVoiceSettingsPopup()
     }
 
+    /**
+     * الإملاء المستمر من جوجل يعيد تشغيل نفسه بعد كل نتيجة، فأي فعل يدوي
+     * (مفتاح، تحريك مؤشر، إرسال، بحث، أي زر آخر) ينهيه نهائياً ولا يعود
+     * إلا بتشغيله يدوياً. التسجيل السحابي وجلسات الضغطة الواحدة/الضغط
+     * المطول لها دورة حياتها الخاصة ولا تمس هنا.
+     */
+    private fun stopContinuousDictation(
+        trigger: ContinuousDictationStopTrigger,
+        ownSelectionChange: Boolean = false,
+    ) {
+        if (!dictationActive || voiceAudioRecorder != null) return
+        if (!ContinuousDictationStopPolicy.shouldStop(systemVoiceSessionMode, trigger, ownSelectionChange)) return
+        stopDictation(refreshUi = false)
+    }
+
     private fun toggleDictation(target: String, systemMode: SystemVoiceButtonMode? = null) {
         if (voiceTranscriptionInFlight) {
             Toast.makeText(this, if (uiLanguage == "ar") "انتظر انتهاء تفريغ التسجيل الحالي." else "Wait for the current transcription to finish.", Toast.LENGTH_SHORT).show()
@@ -4843,6 +4882,8 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             return
         }
         dictationActive = true
+        dictationGeneration++
+        dictationExpectedCursor = -1
         if (dictationTarget == TARGET_TRANSLATION) {
             translationStatus = if (uiLanguage == "ar") "جارٍ الاستماع… اضغط الميكروفون للإيقاف." else "Listening… tap the microphone to stop."
         }
@@ -5140,14 +5181,16 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         systemVoiceButtonHoldPanel = null
     }
 
-    private fun createRecognitionListener() = object : RecognitionListener {
+    private fun createRecognitionListener(): RecognitionListener {
+        val generation = dictationGeneration
+        return object : RecognitionListener {
         override fun onReadyForSpeech(params: Bundle?) { }
         override fun onBeginningOfSpeech() { }
         override fun onRmsChanged(rmsdB: Float) { }
         override fun onBufferReceived(buffer: ByteArray?) { }
         override fun onEndOfSpeech() { }
         override fun onError(error: Int) {
-            if (!dictationActive) return
+            if (!dictationActive || generation != dictationGeneration) return
             if (systemVoiceSessionMode == SystemVoiceButtonMode.HOLD_TO_TALK) {
                 if (systemVoiceButtonHoldReleased) {
                     finishSystemVoiceButtonHold()
@@ -5171,7 +5214,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             scheduleSpeechRestart(delay)
         }
         override fun onResults(results: Bundle?) {
-            if (!dictationActive) return
+            if (!dictationActive || generation != dictationGeneration) return
             val recognized = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
             when (SystemVoiceSessionPolicy.afterResult(systemVoiceSessionMode, systemVoiceButtonHoldReleased)) {
                 SystemVoiceResultAction.RESTART -> {
@@ -5194,13 +5237,15 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         }
         override fun onPartialResults(partialResults: Bundle?) { }
         override fun onEvent(eventType: Int, params: Bundle?) { }
+        }
     }
 
     private fun scheduleSpeechRestart(delayMs: Long) {
         speechRestartRunnable?.let(mainHandler::removeCallbacks)
+        val generation = dictationGeneration
         val task = Runnable {
             speechRestartRunnable = null
-            if (dictationActive) startSpeechSession()
+            if (dictationActive && generation == dictationGeneration) startSpeechSession()
         }
         speechRestartRunnable = task
         mainHandler.postDelayed(task, delayMs)
@@ -5216,6 +5261,8 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     }
 
     private fun stopDictation(refreshUi: Boolean = true) {
+        dictationGeneration++
+        dictationExpectedCursor = -1
         val wasActive = dictationActive
         val hadCloudRecording = voiceAudioRecorder != null
         voiceAudioRecorder?.cancel()
@@ -5415,6 +5462,10 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         val cleanText = text.trim()
         if (cleanText.isEmpty()) return
         val insertionText = cleanText + if (appendTrailingSpace) " " else ""
+        dictationOwnSelectionUntil = SystemClock.uptimeMillis() + 1500L
+        dictationExpectedCursor = if (hostSelectionStart >= 0 && hostSelectionEnd >= 0) {
+            minOf(hostSelectionStart, hostSelectionEnd) + insertionText.length
+        } else -1
         suggestionSuppression.resetManualProgress()
         if (target == TARGET_TRANSLATION) {
             val insertionPoint = minOf(translationSelectionStart, translationSelectionEnd)

@@ -56,4 +56,35 @@ class SystemVoiceButtonModeTest {
         assertTrue(cancelledHold.onLongPress())
         assertEquals(SystemVoiceHoldGestureAction.CANCEL, cancelledHold.onCancel())
     }
+
+    @Test fun continuousDictationStopsOnKeyCursorSendSearchAndOtherButtons() {
+        for (trigger in ContinuousDictationStopTrigger.entries) {
+            assertTrue(ContinuousDictationStopPolicy.shouldStop(SystemVoiceButtonMode.CONTINUOUS, trigger))
+            assertTrue(ContinuousDictationStopPolicy.shouldStop(null, trigger))
+            assertFalse(ContinuousDictationStopPolicy.shouldStop(SystemVoiceButtonMode.SINGLE_TAP, trigger))
+            assertFalse(ContinuousDictationStopPolicy.shouldStop(SystemVoiceButtonMode.HOLD_TO_TALK, trigger))
+        }
+    }
+
+    @Test fun insertingRecognizedTextDoesNotStopContinuousDictation() {
+        assertFalse(
+            ContinuousDictationStopPolicy.shouldStop(
+                SystemVoiceButtonMode.CONTINUOUS,
+                ContinuousDictationStopTrigger.CURSOR_MOVED,
+                ownSelectionChange = true,
+            ),
+        )
+    }
+
+    @Test fun onlyVoiceStartButtonsAndPassiveNotificationsKeepDictationRunning() {
+        val mode = SystemVoiceButtonMode.CONTINUOUS
+        assertFalse(ContinuousDictationStopPolicy.shouldStopForUiAction("tool", "mic", mode))
+        assertFalse(ContinuousDictationStopPolicy.shouldStopForUiAction("google_search_voice", "", mode))
+        assertFalse(ContinuousDictationStopPolicy.shouldStopForUiAction("dictate_translation", "", mode))
+        assertFalse(ContinuousDictationStopPolicy.shouldStopForUiAction("google_search_changed", "{}", mode))
+        assertTrue(ContinuousDictationStopPolicy.shouldStopForUiAction("tool", "clip", mode))
+        assertTrue(ContinuousDictationStopPolicy.shouldStopForUiAction("google_search_submitted", "", mode))
+        assertTrue(ContinuousDictationStopPolicy.shouldStopForUiAction("keyboard_language_selected", "en", mode))
+        assertTrue(ContinuousDictationStopPolicy.shouldStopForUiAction("emoji_insert", "x", mode))
+    }
 }

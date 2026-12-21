@@ -480,6 +480,7 @@ private val specialColor get() = colors.special
         keyboard.previousSpaceLabel = Lang.values().firstOrNull { it.id == previousLanguage }
             ?.let(::displayLanguageName).orEmpty()
         keyboard.languageSwitchEnabled = prefs.enabledKeyboardLanguages.size > 1
+        keyboard.currentLanguageId = lang.id
         val baseHeight = dp(prefs.keyHeight * layout.rows.size + prefs.keyGap * (layout.rows.size - 1) + 8)
         body.layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, baseHeight)
         renderToolbar()
@@ -737,6 +738,7 @@ private val specialColor get() = colors.special
         keyboard.nextSpaceLabel = Lang.values().firstOrNull { it.id == nextKeyboardLanguage }?.let(::displayLanguageName).orEmpty()
         keyboard.previousSpaceLabel = Lang.values().firstOrNull { it.id == previousKeyboardLanguage }?.let(::displayLanguageName).orEmpty()
         keyboard.languageSwitchEnabled = prefs.enabledKeyboardLanguages.size > 1
+        keyboard.currentLanguageId = lang.id
         updateTranslationBar()
         renderToolbar()
         renderSuggestions()
@@ -1899,8 +1901,14 @@ private val specialColor get() = colors.special
             listener.onUiAction("google_search_close")
         }, initialUrl = GoogleSearchUrlPolicy.DEFAULT_URL, themeAccentColor = { accent },
             onDictateSearch = { listener.onUiAction("google_search_voice") },
-            onSearchSubmitted = { setGoogleSearchKeyboardVisible(false) },
-            onKeyboardVisibilityToggle = { setGoogleSearchKeyboardVisible(it) },
+            onSearchSubmitted = {
+                setGoogleSearchKeyboardVisible(false)
+                listener.onUiAction("google_search_submitted")
+            },
+            onKeyboardVisibilityToggle = {
+                setGoogleSearchKeyboardVisible(it)
+                listener.onUiAction("google_search_keyboard_toggle", it.toString())
+            },
             onQueryChanged = { query, selectionStart, selectionEnd ->
                 listener.onUiAction(
                     "google_search_changed",

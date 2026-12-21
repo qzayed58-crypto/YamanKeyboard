@@ -77,3 +77,49 @@ internal class SystemVoiceButtonHoldGesture {
         return if (didStart) SystemVoiceHoldGestureAction.CANCEL else SystemVoiceHoldGestureAction.NONE
     }
 }
+
+/** What the user did while continuous Google voice typing was running. */
+internal enum class ContinuousDictationStopTrigger {
+    KEY_PRESS,
+    CURSOR_MOVED,
+    MESSAGE_SENT,
+    SEARCH_SUBMITTED,
+    OTHER_BUTTON,
+}
+
+/**
+ * Continuous voice typing restarts itself after every result, so any manual
+ * action ends the session for good: it only comes back when the user starts
+ * it again by hand. Single-tap and hold-to-talk sessions keep their own
+ * lifecycle and are not touched here. Selection changes caused by inserting
+ * the recognized text itself never stop the session.
+ */
+internal object ContinuousDictationStopPolicy {
+    fun shouldStop(
+        mode: SystemVoiceButtonMode?,
+        trigger: ContinuousDictationStopTrigger,
+        ownSelectionChange: Boolean = false,
+    ): Boolean = !ownSelectionChange &&
+        (mode == SystemVoiceButtonMode.CONTINUOUS || mode == null)
+
+    /** Voice-start buttons toggle the session themselves; they are not "other buttons". */
+    fun isVoiceStartAction(action: String, value: String): Boolean = when (action) {
+        "tool" -> value == "mic"
+        "google_search_voice", "dictate_translation", "dictate_ai",
+        "system_voice_button_hold_start", "system_voice_button_hold_end",
+        "system_voice_button_hold_cancel" -> true
+        else -> false
+    }
+
+    /** Passive change notifications are not button presses. */
+    fun isPassiveNotification(action: String): Boolean = action in setOf(
+        "google_search_changed",
+        "clipboard_search_changed",
+        "translation_input_changed",
+        "ai_prompt_changed",
+    )
+
+    fun shouldStopForUiAction(action: String, value: String, mode: SystemVoiceButtonMode?): Boolean =
+        !isVoiceStartAction(action, value) && !isPassiveNotification(action) &&
+            shouldStop(mode, ContinuousDictationStopTrigger.OTHER_BUTTON)
+}

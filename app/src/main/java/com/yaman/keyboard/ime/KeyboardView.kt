@@ -75,6 +75,8 @@ class KeyboardView(context: android.content.Context) : View(context) {
     var previousSpaceLabel: String = ""
         set(v) { field = v; invalidate() }
     var languageSwitchEnabled: Boolean = true
+    // لغة الحروف الحالية؛ في قسم الرموز معرف التخطيط "symbols" لا يصلح لحساب اللغة التالية.
+    var currentLanguageId: String = "en"
     var harakatPopupVisible: Boolean = false
         set(v) { field = v; invalidate() }
     var preferences: KeyboardPreferences = KeyboardPreferences()
@@ -151,7 +153,7 @@ class KeyboardView(context: android.content.Context) : View(context) {
         if (languages.size < 2) return
         languagePopupIds = languages.map { it.id }
         popupItems = languages.map { it.label }
-        popupIndex = languages.indexOfFirst { it.id == layout.id }.coerceAtLeast(0)
+        popupIndex = languages.indexOfFirst { it.id == currentLanguageId }.coerceAtLeast(0)
         val total = popupItems.size * popupItemW
         popupLeft = (keyRect.centerX() - total / 2 - dp(8f)).coerceIn(0f, (width - total).coerceAtLeast(0f))
         popupTop = (keyRect.top - popupItemH - dp(6f)).coerceAtLeast(0f)
@@ -768,7 +770,7 @@ class KeyboardView(context: android.content.Context) : View(context) {
                 val swipeDistance = spaceStartX?.let { e.x - it }
                 val swipedLanguageId = swipeDistance?.let { distance ->
                     KeyboardLanguagePolicy.languageForSpaceSwipe(
-                        distance, dp(40f), layout.id,
+                        distance, dp(40f), currentLanguageId,
                         preferences.enabledKeyboardLanguages, preferences.availableKeyboardLanguages,
                     )
                 }
