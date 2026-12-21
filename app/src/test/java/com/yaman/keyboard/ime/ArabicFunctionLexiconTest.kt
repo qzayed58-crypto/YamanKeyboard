@@ -178,6 +178,17 @@ class ArabicFunctionLexiconTest {
         assertTrue(VerbSuggestions.suggestImperativeForms("مات").isEmpty())
         assertTrue(VerbSuggestions.suggestImperativeForms("أخذ").contains("خذ"))
         assertTrue(VerbSuggestions.suggestImperativeForms("وفى").contains("في"))
+        // قلّد مستعمل بمفعوله قلّدني، وتقلّد غير مستعمل فلا يدخل.
+        assertTrue(VerbSuggestions.suggestObjectForms("قلّد").contains("قلّدني"))
+        assertTrue(VerbSuggestions.suggestVerbForms("تقلّد").isEmpty())
+        // مطابقة بلا شدة وتقديم المفعول به: عصبت تظهر عصّبتني وعصّبتهم
+        // ضمن السبعة، بلا تكرار.
+        val assabt = VerbSuggestions.suggestVerbCandidates("عصبت", 7)
+        assertTrue(assabt.toString(), "عصّبتني" in assabt)
+        assertTrue(assabt.toString(), "عصّبتهم" in assabt)
+        assertEquals(assabt.size, assabt.distinct().size)
+        val assabtShadda = VerbSuggestions.suggestVerbCandidates("عصّبت", 7)
+        assertTrue(assabtShadda.toString(), "عصّبتهم" in assabtShadda)
     }
 
     @Test fun lexiconWordsUseOnlyTheirUsedFunctions() {
@@ -197,6 +208,13 @@ class ArabicFunctionLexiconTest {
         assertFalse(lexicon.suggest("لمربع", 80).contains("لمربع"))
         assertTrue(lexicon.suggest("لمربعات", 80).contains("لمربعات"))
         assertFalse(lexicon.suggest("واحدت", 80).contains("واحدته"))
+        // أمثلة المستخدم: بناء وبناية ومباني وشبر أضيفت، وطاقة وسفر وذراع موجودة.
+        assertTrue(lexicon.suggest("بنا", 80).contains("بناء"))
+        assertTrue(lexicon.suggest("بناي", 80).contains("بناية"))
+        assertTrue(lexicon.suggest("مبان", 80).contains("مباني"))
+        assertTrue(lexicon.suggest("شب", 80).contains("شبر"))
+        assertTrue(lexicon.suggest("طاق", 80).contains("طاقة"))
+        assertTrue(lexicon.suggest("ذراع", 80).contains("ذراع"))
     }
 
     @Test fun dialectSwitchHidesItsVerbForms() {

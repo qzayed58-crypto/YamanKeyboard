@@ -113,8 +113,22 @@ class EnglishMorphologyTest {
         assertEquals("citadel", learnedFirst.first())
     }
 
+    @Test fun phoneTechWordsAndWideLetterShrink() {
+        // settings كانت غائبة، وdata وbattery موجودتان أصلاً.
+        for (word in listOf("settings", "data", "battery", "notifications",
+            "storage", "speakers", "browsers", "servers", "USB", "GPS")) {
+            assertTrue(word, word in EnglishMorphology.englishAllSuggestionForms())
+        }
+        // set بمضاعفة الحرف تولّد setting صحيحة لا seting.
+        assertEquals("setting", EnglishMorphology.englishIngForm("set"))
+        // m وw العريضتان بمكان حرفين: programmer طولها الفعّال 12
+        // فيصغر خطها إلى 10/12 وتظهر كاملة.
+        assertEquals(16f * 10f / 12f, englishSuggestionTextSize(16f, "programmer"), 0.01f)
+        assertEquals(16f, englishSuggestionTextSize(16f, "settings"), 0.01f)
+    }
+
     @Test fun classifiedCountBrandsAndNoDuplicateWithinSeven() {
-        assertEquals(10000, EnglishMorphology.englishClassifiedWordCount())
+        assertEquals(10160, EnglishMorphology.englishClassifiedWordCount())
         // No two-word compound is ever a suggestion: each word stands alone.
         assertTrue(EnglishMorphology.englishAllSuggestionForms().none { it.contains(' ') })
         for (single in listOf("Saudi", "Arabia", "Pacific", "conditioner", "Islam",

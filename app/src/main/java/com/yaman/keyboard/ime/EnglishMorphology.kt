@@ -7,7 +7,7 @@ package com.yaman.keyboard.ime
  * لماضي ed، والأسماء المعدودة وحدها للجمع والملكية، والصفات القصيرة
  * القابلة للتفضيل وحدها لـ er/est، وأدوات التعريف والتنكير كلمات عادية
  * لا دوال لها.
- * عشرة آلاف كلمة مصنفة بالضبط، بأهميتها من البدائية فالمتوسطة فالأعلى،
+ * 10160 كلمة مصنفة بالضبط، بأهميتها من البدائية فالمتوسطة فالأعلى،
  * ومنها الأديان وأشياءها وأسماء البرامج المشهورة بلا تصريف. لا مدخل من
  * كلمتين منفصلتين بمسافة أبداً؛ كل كلمة مفردة وحدها اقتراحاً.
  * قاعدة اللواحق: الأصل وحده في القائمة، والمشتق بأي لاحقة تولّده الدالة
@@ -21,7 +21,8 @@ package com.yaman.keyboard.ime
  * ============================================================
  * ENGLISH MORPHOLOGY — قواعد العمل لمن يعمل على هذا الملف
  * ============================================================
- * 1) الحد الأقصى عشرة آلاف كلمة مصنفة؛ العدد الآن عشرة آلاف بالضبط،
+ * 1) العدد الآن 10160 كلمة مصنفة بالضبط، بعد إضافة كلمات الهاتف
+ *    والتقنية الأساسية الناقصة مثل settings وnotifications،
  *    بأهميتها من البدائية فالمتوسطة فالأعلى حتى المستخدمة فعلاً، ومنها
  *    الأديان وأشياءها وأسماء البرامج المشهورة بلا أي تصريف،
  *    مثل Facebook وWhatsApp وGemini وClaude وChatGPT، وأسماء علم
@@ -471,6 +472,7 @@ internal object EnglishMorphology {
         "alienate", "alleviate", "allure", "amalgamate", "amass", "ameliorate", "annex", "apportion",
         "arraign", "assuage", "barrage", "barter", "befriend", "bestow", "bias", "bicker",
         "bisect", "blaze", "bolster", "boom", "broach", "brood", "buck", "cajole",
+        "unmute", "unfollow", "tether", "autocorrect", "cache", "configure", "screencast",
     ).distinct() }
 
     // ------------------------------------------------------------
@@ -846,6 +848,7 @@ internal object EnglishMorphology {
         "alienate", "alleviate", "allure", "amalgamate", "amass", "ameliorate", "annex", "apportion",
         "arraign", "assuage", "barrage", "barter", "befriend", "bestow", "bias", "bicker",
         "bisect", "blaze", "bolster", "boom", "broach", "brood", "buck", "cajole",
+        "unmute", "unfollow", "tether", "autocorrect", "cache", "configure",
     ) }
 
     // ------------------------------------------------------------
@@ -1416,6 +1419,14 @@ internal object EnglishMorphology {
         "premise", "paradigm", "archdiocese", "caliphate", "sultanate", "emirate", "abbot", "abbess",
         "abdomen", "aberration", "abortion", "absentee", "accessory", "accolade", "accomplice", "accord",
         "accretion", "acorn", "acre", "acrobat", "acronym", "actuary",
+        "vibration", "font", "sticker", "reminder", "widget", "shortcut", "toolbar", "banner",
+        "popup", "tab", "pixel", "megapixel", "processor", "chipset", "gyroscope", "accelerometer",
+        "earpiece", "token", "protocol", "firewall", "trojan", "hotspot", "spreadsheet", "powerbank",
+        "trackpad", "controller", "protector", "holder", "translator", "magnifier", "launcher", "guideline",
+        "violation", "caption", "subtitle", "timezone", "passcode", "passkey", "barcode", "authenticator",
+        "gigabyte", "megabyte", "kilobyte", "terabyte", "watt", "volt", "ampere", "orientation",
+        "timeout", "setup", "rollback", "config", "admin", "kernel", "acknowledgement", "plugin",
+        "addon", "proxy", "antivirus",
     ).distinct() }
 
     // ------------------------------------------------------------
@@ -1550,6 +1561,8 @@ internal object EnglishMorphology {
         "surveillance", "espionage", "terrorism", "extremism", "radicalism", "fundamentalism", "theocracy", "capitalism",
         "socialism", "communism", "liberalism", "conservatism", "deflation", "underemployment", "workforce", "proletariat",
         "bourgeoisie",
+        "storage", "feedback", "audio", "firmware", "bandwidth", "latency", "tethering", "encryption",
+        "spyware", "ransomware", "wellbeing", "usage", "personalization", "baseband",
     ).distinct() }
 
     // ------------------------------------------------------------
@@ -1877,6 +1890,16 @@ internal object EnglishMorphology {
         "Hausa", "Yoruba", "Igbo", "Zulu", "Xhosa", "Afrikaans", "Yiddish", "Esperanto",
         "GitHub", "Huawei", "Xiaomi", "Lenovo", "Sony", "Toyota", "Tesla", "Boeing",
         "Airbus", "UNESCO", "UNICEF", "FIFA",
+        "settings", "notifications", "speakers", "browsers", "servers", "applications", "connections", "permissions",
+        "preferences", "recordings", "developers", "automations", "extensions", "resolutions", "ratings", "translations",
+        "followers", "antennas", "printers", "scanners", "trackers", "histories", "configurations", "hackers",
+        "sent", "signin", "signup", "hertz", "standby", "USB", "GPS", "NFC",
+        "VPN", "URL", "URLs", "PDF", "GIF", "eSIM", "iOS", "macOS",
+        "QR", "OTP", "IMEI", "CPU", "GPU", "ROM", "SD", "microSD",
+        "GB", "MB", "KB", "TB", "mAh", "SMS", "AI", "5G",
+        "4G", "LTE", "Siri", "Bing", "Yahoo", "Dropbox", "iCloud", "OneDrive",
+        "Hotmail", "Oppo", "Vivo", "Realme", "OnePlus", "Nokia", "Motorola", "LG",
+        "Ubuntu",
     ).distinct() }
 
     // ------------------------------------------------------------
@@ -2105,6 +2128,7 @@ internal object EnglishMorphology {
         "deviant", "dexterous", "didactic", "diffident", "disadvantageous", "disciplinary", "discordant", "alkaline",
         "alpine", "ambient", "amenable", "arduous", "asymmetric", "audacious", "bicultural", "biennial",
         "bigoted", "bipartisan", "bisexual", "botanical", "bridal", "brusque", "budgetary", "bulletproof",
+        "haptic", "incognito", "muted", "assistive", "regulatory", "dual", "beta",
     ).distinct() }
 
     // ------------------------------------------------------------
@@ -2481,6 +2505,7 @@ internal object EnglishMorphology {
         "authenticate", "deduct", "petrify", "lubricate", "resurrect", "retaliate", "solicit", "deflect",
         "traumatize", "deform", "retract", "degrade", "dehydrate", "revel", "pluralize", "deify",
         "revert", "delineate", "postulate", "revolt", "demarcate", "truncate", "demoralize", "manifest",
+        "configure",
     ) }
 
     // ------------------------------------------------------------
@@ -2693,6 +2718,7 @@ internal object EnglishMorphology {
             "annul", "slur", "jut", "appall", "snag", "lag", "remit", "snip",
         "snivel", "repel", "snog", "snub", "defer", "sop", "plod", "span",
         "plop", "revel", "enthrall", "entrap", "rig", "gel",
+        "set",
     ) }
 
     // ------------------------------------------------------------
