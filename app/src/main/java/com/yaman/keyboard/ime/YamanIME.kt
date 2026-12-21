@@ -210,6 +210,9 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     // حتى لا يعيد كل حرف محذوف تحميلها فتتداخل الدوال ويصير تعليق.
     private val backspaceSuggestionPolicy = BackspaceSuggestionPolicy()
     private var pendingBackspaceSuggestionResume: Runnable? = null
+    // دمج تحديث الاقتراحات عند النقر السريع على الحروف والمسافة:
+    // الحرف يظهر فوراً، والبحث وحده يُدمج بسقف انتظار قصير.
+    private val suggestionRefreshPolicy = SuggestionRefreshPolicy()
     // حفظ سياق الكلمة المكتملة (تعلمها وسياقها ولهجتها) عمل خلفي:
     // زر المسافة يكتب المسافة فوراً مثل بقية الأزرار، والحفظ يلحقه هنا
     // دون حجب الكتابة. خيط واحد حتى يبقى ترتيب الكلمات كما كُتبت.
@@ -3261,8 +3264,12 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         pendingKeyRefresh = task
         // دمج قصير: النقر المتكرر على المسافة أو الحروف يلغي التحديث
         // المعلق ويؤجله، فلا يُحسب الاقتراح كاملاً مع كل نقرة ولا
-        // تتسارع الدوال وتتداخل فيعلق الإدخال؛ يظهر بعد توقف قصير.
-        mainHandler.postDelayed(task, KEY_REFRESH_COALESCE_MS)
+        // تتسارع الدوال وتتداخل فيعلق الإدخال؛ يظهر بعد توقف قصير،
+        // وبسقف انتظار أثناء الكتابة المتواصلة فلا يتجمد حتى التوقف.
+        mainHandler.postDelayed(
+            task,
+            suggestionRefreshPolicy.onKey(SystemClock.uptimeMillis()),
+        )
     }
 
     private fun scheduleBackspaceSuggestionResume() {
@@ -3282,6 +3289,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         if (backspaceSuggestionPolicy.isSuppressed(SystemClock.uptimeMillis())) return
         pendingKeyRefresh?.let(mainHandler::removeCallbacks)
         pendingKeyRefresh = null
+        suggestionRefreshPolicy.onRefreshed()
         if (clipboardDeleteUndoState.expireIfNeeded(System.currentTimeMillis())) clearClipboardDeleteUndoPersistence()
         val v = root ?: return
         val current = prefs
@@ -6310,7 +6318,6 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         private const val MAX_LEARNED_WORDS = 1000
         private const val MAX_LEARNED_TRANSITIONS = 10_000
         private const val LEARNED_WORDS_PERSIST_DELAY_MS = 3_000L
-        private const val KEY_REFRESH_COALESCE_MS = 40L
         private const val MAX_LEARNED_EMOJI_CONTEXTS = 400
         private const val MAX_DIALECT_PROFILE_SCORE = 100000
         private const val MAX_DIALECT_FAVORITES = 120

@@ -58,47 +58,57 @@ internal class ArabicFunctionLexicon private constructor(private val rows: List<
     fun suggest(typed: String, max: Int = 7, applyCoverageRule: Boolean = false): List<String> {
         val key = suggestionIdentityKey(typed, Lang.AR)
         if (key.isEmpty() || max <= 0) return emptyList()
-        val rowCap = minOf(ROWS_PER_LEAD, maxOf(max * 8, 28))
+        // حد البحث عند كل حرف: عشرون صفاً من دالة السابقة وعشرون من
+        // الكلمات الأصلية المبدوءة بنفس الحروف، فلا يُفحص المعجم كله
+        // ولا تتزاحم الاقتراحات؛ والعرض سبعة فقط. إن لم توجد مطابقة
+        // في العشرين يُقترح الموجود ولو أقل من سبعة.
+        val rowCap = ROWS_PER_LEAD
         // The determined function: the longest lead the typed text starts with.
         val lead = LEADS.firstOrNull { it.isNotEmpty() && key.startsWith(it) }
         val candidateRows = LinkedHashMap<Int, Row>()
+        // ميزانية المصدر الحالي: عشرون صفاً، فلا تملأ دالة السابقة
+        // مكان الكلمات الأصلية ولا العكس.
+        var sourceBudgetEnd = MAX_CANDIDATE_ROWS
+        fun addRow(row: Row) {
+            if (candidateRows.size < minOf(MAX_CANDIDATE_ROWS, sourceBudgetEnd)) {
+                candidateRows.putIfAbsent(row.order, row)
+            }
+        }
         fun addRowsFor(text: String) {
-            for (row in rowsWithPrefix(text, rowCap)) candidateRows.putIfAbsent(row.order, row)
+            for (row in rowsWithPrefix(text, rowCap)) addRow(row)
             for (len in 1..minOf(text.length, MAX_WORD_LENGTH)) {
                 val prefix = text.take(len)
-                byIdentity[prefix]?.forEach { candidateRows.putIfAbsent(it.order, it) }
+                byIdentity[prefix]?.forEach { addRow(it) }
                 // كتب داخل صيغة الجمع: السيارا من سيارة، فالألف المكتوبة
                 // مكان ة الأصل، فيُكتشف صف سيارة بصيغته بالتاء أيضاً.
                 if (prefix.endsWith("ا")) {
-                    byIdentity[prefix.dropLast(1) + "ة"]
-                        ?.forEach { candidateRows.putIfAbsent(it.order, it) }
+                    byIdentity[prefix.dropLast(1) + "ة"]?.forEach { addRow(it) }
                 }
                 // كتب داخل صيغة ة+ضمير: مهمت من مهمة، فالتاء المكتوبة
                 // مكان ة الأصل، فيُكتشف صف مهمة بصيغته بالتاء أيضاً.
                 if (prefix.endsWith("ت")) {
-                    byIdentity[prefix.dropLast(1) + "ة"]
-                        ?.forEach { candidateRows.putIfAbsent(it.order, it) }
+                    byIdentity[prefix.dropLast(1) + "ة"]?.forEach { addRow(it) }
                 }
             }
             // الأصل نفسه قد يبدأ بما كُتب مع ألف مكان تائه: سيارا/سيارة.
             if (text.endsWith("ا")) {
-                for (row in rowsWithPrefix(text.dropLast(1) + "ة", rowCap)) {
-                    candidateRows.putIfAbsent(row.order, row)
-                }
+                for (row in rowsWithPrefix(text.dropLast(1) + "ة", rowCap)) addRow(row)
             }
         }
+        sourceBudgetEnd = candidateRows.size + ROWS_PER_LEAD
         if (lead != null) {
             val rem = key.drop(lead.length)
             if (rem.isEmpty()) {
                 // Bare function prefix (ال وحدها مثلاً): the function's own pool.
                 val pool = if (lead in AL_LEADS) alRows else rows
-                for (row in pool.take(rowCap)) candidateRows.putIfAbsent(row.order, row)
+                for (row in pool.take(rowCap)) addRow(row)
             } else {
                 addRowsFor(rem)
             }
         }
         // Original words starting with the typed letters are never blocked by
         // the function search (ألماس with ال, لحن/لحم/لبن/ليمون with ل).
+        sourceBudgetEnd = candidateRows.size + ROWS_PER_LEAD
         addRowsFor(key)
         if (candidateRows.isEmpty()) return emptyList()
         data class Hit(val form: String, val tier: Int, val length: Int, val order: Int)
@@ -215,7 +225,10 @@ internal class ArabicFunctionLexicon private constructor(private val rows: List<
     }
 
     companion object {
-        private const val ROWS_PER_LEAD = 60
+        // عشرون صفاً من كل مصدر عند كل حرف (دالة السابقة، والأصلية).
+        private const val ROWS_PER_LEAD =
+            SuggestionSearchPolicy.MAX_CANDIDATES_PER_KEYSTROKE
+        private const val MAX_CANDIDATE_ROWS = ROWS_PER_LEAD * 2
         private const val MAX_WORD_LENGTH = 12
         private val PRONOUNS = listOf("ه", "ها", "هم", "هما", "هن", "ك", "كم", "كن", "كما", "نا", "ي")
 

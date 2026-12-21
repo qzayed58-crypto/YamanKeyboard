@@ -7,7 +7,7 @@ package com.yaman.keyboard.ime
  * لماضي ed، والأسماء المعدودة وحدها للجمع والملكية، والصفات القصيرة
  * القابلة للتفضيل وحدها لـ er/est، وأدوات التعريف والتنكير كلمات عادية
  * لا دوال لها.
- * 10160 كلمة مصنفة بالضبط، بأهميتها من البدائية فالمتوسطة فالأعلى،
+ * 10563 كلمة مصنفة بالضبط، بأهميتها من البدائية فالمتوسطة فالأعلى،
  * ومنها الأديان وأشياءها وأسماء البرامج المشهورة بلا تصريف. لا مدخل من
  * كلمتين منفصلتين بمسافة أبداً؛ كل كلمة مفردة وحدها اقتراحاً.
  * قاعدة اللواحق: الأصل وحده في القائمة، والمشتق بأي لاحقة تولّده الدالة
@@ -21,8 +21,9 @@ package com.yaman.keyboard.ime
  * ============================================================
  * ENGLISH MORPHOLOGY — قواعد العمل لمن يعمل على هذا الملف
  * ============================================================
- * 1) العدد الآن 10160 كلمة مصنفة بالضبط، بعد إضافة كلمات الهاتف
- *    والتقنية الأساسية الناقصة مثل settings وnotifications،
+ * 1) العدد الآن 10563 كلمة مصنفة بالضبط، بعد إضافة كلمات الهاتف
+ *    والتقنية الأساسية الناقصة مثل settings وnotifications
+ *    وكلمات شائعة ناقصة مثل payment،
  *    بأهميتها من البدائية فالمتوسطة فالأعلى حتى المستخدمة فعلاً، ومنها
  *    الأديان وأشياءها وأسماء البرامج المشهورة بلا أي تصريف،
  *    مثل Facebook وWhatsApp وGemini وClaude وChatGPT، وأسماء علم
@@ -473,6 +474,9 @@ internal object EnglishMorphology {
         "arraign", "assuage", "barrage", "barter", "befriend", "bestow", "bias", "bicker",
         "bisect", "blaze", "bolster", "boom", "broach", "brood", "buck", "cajole",
         "unmute", "unfollow", "tether", "autocorrect", "cache", "configure", "screencast",
+        // أفعال ناقصة شائعة، وqualify/can/dry/object أصول موجودة أُسندت للفعل (unwind غير منتظم فبلا ed).
+        "interface", "demo", "unfriend", "unblock", "resize", "backspace", "indent", "cruise",
+        "organise", "reheat", "recharge", "unwind", "qualify", "can", "dry", "object",
     ).distinct() }
 
     // ------------------------------------------------------------
@@ -852,6 +856,9 @@ internal object EnglishMorphology {
         "kill", "record", "believe", "desire", "favour", "remark", "value", "reason",
         "publish", "gather", "sew", "sow", "light", "wake", "broadcast", "kneel",
         "hang", "shine", "strive", "weave",
+        // المنتظمة من الأفعال المضافة، وqualify/can/dry/object لماضي ed.
+        "interface", "demo", "unfriend", "unblock", "resize", "backspace", "indent", "cruise",
+        "organise", "reheat", "recharge", "qualify", "can", "dry", "object",
 
     ) }
 
@@ -1069,6 +1076,8 @@ internal object EnglishMorphology {
         "create", "educate", "edit", "govern", "illustrate", "imitate", "instruct", "investigate",
         "operate", "possess", "practice", "regulate", "restrict", "select", "separate", "tolerate",
         "translate", "calculate", "communicate", "compete", "detect", "beg",
+        // ثغرات er: lover/believer/consumer.
+        "love", "believe", "consume",
 
     ) }
 
@@ -1519,6 +1528,40 @@ internal object EnglishMorphology {
         "equity", "inequality", "disparity", "privilege", "diaspora", "naturalization", "citizenship", "jurisdiction",
         "sovereignty", "autonomy", "theocracy", "workforce", "bandwidth", "latency", "usage", "beauty",
         "meaning", "prayer", "flaw", "defense", "child",
+        // أسماء معدودة ناقصة، وصيغ مولّدة أُسندت للجمع فقط (في generatedOnlyForms فلا تُحسب أصولاً)، وأصول موجودة أُسندت للجمع.
+        "payment", "transaction", "signature", "airline", "complaint", "inquiry", "coupon", "voucher",
+        "romance", "documentary", "thriller", "exposure", "dashboard", "timeline", "avatar", "meme",
+        "outbox", "keypad", "spacebar", "memo", "checklist", "todo", "header", "footer",
+        "alignment", "engagement", "subscription", "administrator", "marketplace", "influencer", "referral", "promo",
+        "gateway", "portal", "captcha", "dataset", "node", "beginner", "bookstore", "microscope",
+        "touchpad", "thumbnail", "soundtrack", "ebook", "panorama", "voiceover", "foreground", "lockscreen",
+        "homescreen", "webinar", "blockchain", "itinerary", "dialer", "timelapse", "equalizer", "motherboard",
+        "amplifier", "ad", "announcement", "creature", "disadvantage", "kilometre", "measurement", "offence",
+        "programme", "rubber", "traveller", "object", "poison", "lifestyle", "ambition", "headline",
+        "improvement", "slave", "characteristic", "commitment", "criticism", "judgment", "offense", "kilogram",
+        "gram", "liter", "litre", "centimeter", "centimetre", "ton", "tonne", "ounce",
+        "fraction", "eraser", "drugstore", "barbershop", "workplace", "workload", "applicant", "supervisor",
+        "salesman", "loser", "explorer", "taxpayer", "renter", "motorist", "fireman", "miner",
+        "trucker", "robber", "burglar", "milestone", "hybrid", "windshield", "transmission", "layoff",
+        "burnout", "workflow", "snowstorm", "rainstorm", "cyclone", "typhoon", "velocity", "snowflake",
+        "neighbor", "kilometer", "corporation", "curriculum", "graph", "economist", "enrollment", "shipment",
+        "payroll", "paycheck", "trainee", "seaport", "condo", "fortress", "outfit", "chore",
+        "errand", "surname", "nickname", "diaper", "pacifier", "formula", "condom", "reunion",
+        "adolescence", "heir", "beneficiary", "lifespan", "checkup", "banknote", "cellphone", "landline",
+        "lottery", "workspace", "pathway", "handbook", "footstep", "handshake", "handout", "suntan",
+        "snowball", "snowman", "saucer", "carbohydrate", "cookbook", "donut", "soybean", "drumstick",
+        "utensil", "washcloth", "pore", "mustache", "butt", "arch", "treadmill", "dumbbell",
+        "miscarriage", "cesarean", "probiotic", "laxative", "antihistamine", "antidepressant", "headscarf", "heavyweight",
+        "mama", "papa", "granny", "granddad", "playmate", "soulmate", "mistress", "widower",
+        "housewife", "livelihood", "backyard", "entryway", "furnace", "footstool", "superstition", "bankruptcy",
+        "bazaar", "roster", "demotion", "resignation", "stairway", "walkway", "passageway", "storeroom",
+        "courtroom", "newsroom", "boardroom", "bookclub", "yearbook", "scrapbook", "phonebook", "guidebook",
+        "storybook", "picturebook", "footnote", "handyman", "sunhat", "raincheck", "raindrop", "snowmobile",
+        "planner", "countdown", "cleanup", "foyer", "courtyard", "placemat", "whitelist", "autocomplete",
+        "strikethrough", "hyperlink", "playback", "fiber", "dialog", "thong", "direction", "instruction",
+        "subscriber", "viewer", "listener", "reader", "writer", "creator", "celebrity", "saving",
+        "stocking", "trainer", "drawer", "refund", "relation", "other", "flat", "crisp",
+        "total", "relative", "quiz", "ash",
 
     ).distinct() }
 
@@ -1543,7 +1586,7 @@ internal object EnglishMorphology {
         "dirt", 
         "gold", "silver", "steel", "mathematics", "biology",
         "chemistry", "physics", "economics", "politics", "luck",
-        "oxygen", "privacy", "internet", "remorse", "tact", "mud", "ash", 
+        "oxygen", "privacy", "internet", "remorse", "tact", "mud", 
         "awe", "wrath", "bacteria", "logic", 
         "ice", "might", "fuzz", "police", 
         "garlic", "ginger", "corn", "wheat", "vinegar", "policeman", "policewoman",
@@ -1661,6 +1704,19 @@ internal object EnglishMorphology {
         "legislation", "bruxism", "citrus", "mistletoe", "clover", "spearmint", "chamomile", "paracetamol",
         "ibuprofen", "antivirus", "nighttime", "dinnertime", "midday", "noon", "mister", "bliss",
         "plenty",
+        // أسماء غير معدودة ناقصة بلا دالة جمع.
+        "coverage", "photography", "gaming", "analytics", "cashback", "merchandise", "anime", "manga",
+        "saturation", "haptics", "crypto", "mindfulness", "treble", "dubbing", "graphics", "goods",
+        "patience", "involvement", "encouragement", "ownership", "disability", "affection", "amusement", "artwork",
+        "availability", "confusion", "convenience", "importance", "violence", "tolerance", "instinct", "intuition",
+        "distraction", "disagreement", "forgiveness", "rumor", "overtime", "yogurt", "chili", "custody",
+        "ancestry", "kin", "junk", "embroidery", "ceramics", "trivia", "poker", "sunblock",
+        "cilantro", "gluten", "dairy", "lactose", "takeout", "caramel", "toffee", "marshmallow",
+        "silverware", "moisturizer", "disinfectant", "sanitizer", "digestion", "inflammation", "indigestion", "acupuncture",
+        "physiotherapy", "aerobics", "cardio", "contraception", "childbirth", "anesthesia", "sportswear", "swimwear",
+        "lingerie", "tweed", "motherhood", "fatherhood", "willpower", "rivalry", "fidelity", "infidelity",
+        "sexuality", "significance", "ecommerce", "lodging", "postage", "turnover", "teatime", "summertime",
+        "springtime", "housekeeping", "leftovers", "ethics", "jewelry", "pajamas",
 
     ).distinct() }
 
@@ -2013,6 +2069,13 @@ internal object EnglishMorphology {
         "Hotmail", "Oppo", "Vivo", "Realme", "OnePlus", "Nokia", "Motorola", "LG",
         "Ubuntu",
         "may",
+        // ظروف واختصارات وكلمات عادية ناقصة بلا دوال (aloud ظرف).
+        "aloud", "altogether", "could've", "should've", "must've", "might've", "she'll", "they'll",
+        "she'd", "where's", "when's", "why's", "how's", "there'll", "that'll", "what'll",
+        "mustn't", "sorta", "dunno", "FAQ", "ASAP", "FYI", "BTW", "OMG",
+        "IDK", "TBH", "IMO", "HD", "VR", "AR", "HDMI", "VAT",
+        "UTC", "GMT", "UAE", "DIY", "max", "ID", "BMI", "nightly",
+        "sooner", "repeatedly", "continually", "presently",
 
     ).distinct() }
 
@@ -2244,6 +2307,9 @@ internal object EnglishMorphology {
         "bigoted", "bipartisan", "bisexual", "botanical", "bridal", "brusque", "budgetary", "bulletproof",
         "haptic", "incognito", "muted", "assistive", "regulatory", "dual", "beta",
         "faux",
+        // صفات ناقصة بلا دوال إضافية (menstrual/herbal صفتان).
+        "unlimited", "prepaid", "postpaid", "menstrual", "herbal", "unread", "seen", "fullscreen",
+        "neural", "savory", "lightweight", "oversized", "impending", "mountainous", "rechargeable",
 
     ).distinct() }
 
@@ -2556,6 +2622,8 @@ internal object EnglishMorphology {
         "watchful", "watery", "waxy", "wealthy", "wearable", "weary", "weightless", "weighty",
         "widespread", "willful", "wily", "windy", "wireless", "witless", "woeful", "wonderful",
         "wordless", "worthless", "worthy", "wrathful", "youthful",
+        // ثغرات ly: certainly/hardly/highly/largely/mostly/surely/partly/increasingly.
+        "certain", "hard", "high", "large", "most", "sure", "part", "increasing",
 
     ) }
 
@@ -2700,6 +2768,8 @@ internal object EnglishMorphology {
         "warty", "wasteful", "watchful", "watery", "wavy", "wealthy", "weary", "webby",
         "weightless", "weighty", "whole", "willful", "windy", "wintry", "woeful", "woody",
         "woolly", "wordless", "worthless", "worthy", "wrathful", "wrinkly", "youthful",
+        // ثغرة ness على lonely المولّدة من lone: loneliness.
+        "lonely",
 
     ) }
 
@@ -2739,6 +2809,8 @@ internal object EnglishMorphology {
         "original", "pardonable", "perishable", "practical", "preventable", "professional", "quantifiable", "readable",
         "reasonable", "reliable", "remarkable", "retrievable", "social", "successful", "suitable", "touchable",
         "traditional", "truthful", "usable", "workable", "worthy",
+        // ثغرات un على صيغ مولّدة: unemployed/unexpected/unfriendly.
+        "employed", "expected", "friendly",
 
     ) }
 
@@ -2818,6 +2890,8 @@ internal object EnglishMorphology {
         "revoke", "preclude", "ordain", "absolve", "abstain", "redeem", "exalt", "intercede",
         "conform", "conserve", "incline", "intervene", "intrude", "invoke", "presume", "proclaim",
         "supplement", "secede", "admonish", "extinct", "transmute", "transpose",
+        // ثغرة tion: add تولّد addition.
+        "add",
 
     ) }
 
@@ -2874,6 +2948,8 @@ internal object EnglishMorphology {
         "invincible", "invulnerable", "irreconcilable", "irreplaceable", "irresistible", "irreversible", "irrevocable", "justifiable",
         "legible", "liveable", "navigable", "negotiable", "observable", "passable", "payable", "perceptible",
         "permissible", "predictable", "recoverable", "reversible", "deplorable", "lamentable",
+        // ثغرة ity باستثناء إملائي: celebrate تولّد celebrity.
+        "celebrate",
 
     ) }
 
@@ -2952,6 +3028,8 @@ internal object EnglishMorphology {
         "tissue", "vine", "herb", "perfume", "jungle", "pebble", "snake", "pillow",
         "chop", "zip", "drip", "cat", "dog", "leg", "egg", "lip",
         "hip", "rat", "frog", "bit", "gap", "gum",
+        // ثغرتا y: delivery/discovery.
+        "deliver", "discover",
 
     ) }
 
@@ -3044,6 +3122,8 @@ internal object EnglishMorphology {
         "compress", "diffuse", "extract", "contract", "react", "conduct", "reduce", "deduce",
         "form", "mass", "transgress", "accuse", "concede", "succeed", "exceed", "permit",
         "attend", "erode", "intrude", "emit", "transmit",
+        // ثغرة ive: initiate تولّد initiative.
+        "initiate",
 
     ) }
 
@@ -3100,6 +3180,10 @@ internal object EnglishMorphology {
         "enviable", "grammatical", "inhabitable", "marketable", "measurable", "methodical", "official", "original",
         "pardonable", "perishable", "practical", "preventable", "professional", "quantifiable", "readable", "reliable",
         "remarkable", "retrievable", "social", "suitable", "touchable", "traditional", "usable", "workable",
+        // صيغ مولّدة أُسندت لدالة تالية فقط، لا أصول مصنفة جديدة.
+        "direction", "instruction", "subscriber", "viewer", "listener", "reader", "writer", "creator",
+        "celebrity", "saving", "stocking", "trainer", "drawer", "refund", "relation", "employed",
+        "expected", "friendly", "lonely", "qualify",
 
     ) }
 
@@ -3144,6 +3228,8 @@ internal object EnglishMorphology {
         "housesit", "petsit", "dogsit", "catsit", "offset", "overrun", "outrun", "outbid",
         "input", "output", "preset", "drum", "worship",
         "dim", "drab", "fit", "flat", "glad", "grim", "mad",
+        // مضاعفة: winner/winning وcancelled/cancelling وcanned/canning.
+        "win", "cancel", "can",
 
     ) }
 
@@ -3218,6 +3304,11 @@ internal object EnglishMorphology {
         "freshman" -> "freshmen"
         "foreman" -> "foremen"
         "thesis" -> "theses"
+        "salesman" -> "salesmen"
+        "fireman" -> "firemen"
+        "snowman" -> "snowmen"
+        "handyman" -> "handymen"
+        "quiz" -> "quizzes"
         else -> addEnglishS(noun)
     }
 
@@ -3233,6 +3324,7 @@ internal object EnglishMorphology {
         "go" -> "goes"
         "undo" -> "undoes"
         "overdo" -> "overdoes"
+        "quiz" -> "quizzes"
         else -> addEnglishS(verb)
     }
 
@@ -3369,6 +3461,7 @@ internal object EnglishMorphology {
     // ------------------------------------------------------------
     /** دالة اسم الفاعل بـ er: teach تصير teacher وrun تصير runner. */
     fun englishAgentErNounForm(verb: String): String = when (verb) {
+        "object" -> "objector"
         "edit" -> "editor"
         "practice" -> "practitioner"
         "create" -> "creator"
@@ -3449,6 +3542,7 @@ internal object EnglishMorphology {
     // ------------------------------------------------------------
     /** دالة اسم tion: create تصير creation وdecide تصير decision وapply تصير application. */
     fun englishTionNounForm(verb: String): String = when (verb) {
+        "add" -> "addition"
         "distill" -> "distillation"
         "deport" -> "deportation"
         "configure" -> "configuration"
@@ -3682,6 +3776,7 @@ internal object EnglishMorphology {
     // ------------------------------------------------------------
     /** دالة اسم ity وty: active تصير activity وpossible تصير possibility وsafe تصير safety. */
     fun englishItyNounForm(adjective: String): String = when (adjective) {
+        "celebrate" -> "celebrity"
         "anxious" -> "anxiety"
         "accurate" -> "accuracy"
         "acute" -> "acuity"
@@ -4508,6 +4603,7 @@ internal object EnglishMorphology {
         return bucket.asSequence()
             .distinctBy { it.second }
             .filter { it.second.startsWith(typed) && it.second != typed }
+            .take(20)
             .filter { !applyCoverageRule || typed.length * 4 >= it.first.length }
             .take(limit.coerceAtMost(7))
             .map { it.first }

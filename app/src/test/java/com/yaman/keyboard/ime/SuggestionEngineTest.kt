@@ -54,17 +54,18 @@ class SuggestionEngineTest {
         assertEquals(listOf("مسلم", "منه", "من"), suggestions.take(3))
     }
 
-    @Test fun arabicCandidateWindowFetchesTenForSevenSuggestions() {
+    @Test fun arabicCandidateWindowFetchesTwentyForSevenSuggestions() {
+        // حد البحث عشرون مرشحة من الإضافة، والعرض سبعة فقط.
         var inspected = 0
         val window = SuggestionCandidateScanWindow()
-        assertEquals(10, window.limitFor(7))
+        assertEquals(20, window.limitFor(7))
         val candidates = window.scan(
             sequence { for (candidate in 1..100) { inspected++; yield(candidate) } },
             neededSuggestions = 7,
         ).toList()
 
-        assertEquals((1..10).toList(), candidates)
-        assertEquals(10, inspected)
+        assertEquals((1..20).toList(), candidates)
+        assertEquals(20, inspected)
     }
 
     private fun maskExceptFirstForTest(word: String): String {

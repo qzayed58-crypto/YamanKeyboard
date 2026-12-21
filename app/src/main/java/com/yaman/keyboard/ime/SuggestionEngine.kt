@@ -8,8 +8,11 @@ import java.text.Normalizer
 import java.util.Locale
 import java.util.PriorityQueue
 
-internal const val MAX_SUGGESTION_CANDIDATE_WINDOW = 10
-internal const val TARGET_SUGGESTION_COUNT = 7
+// حد بحث الإضافة عند كل حرف: عشرون مرشحة تُفحص، وسبع تُعرض.
+// المتعلم والسياق خارج هذا الحد ولهما الأولوية (SuggestionSearchPolicy).
+internal const val MAX_SUGGESTION_CANDIDATE_WINDOW =
+    SuggestionSearchPolicy.MAX_CANDIDATES_PER_KEYSTROKE
+internal const val TARGET_SUGGESTION_COUNT = SuggestionSearchPolicy.MAX_SUGGESTIONS
 
 internal class SuggestionCandidateScanWindow(
     private val maxCandidates: Int = MAX_SUGGESTION_CANDIDATE_WINDOW,
@@ -500,24 +503,17 @@ class SuggestionEngine private constructor(
             yieldAll(learnedRecentWords)
             yieldAll(learnedRecentNextWords[LocalSuggestionLearningData.GLOBAL_RECENT_WORDS_CONTEXT].orEmpty())
         }.distinctBy { suggestionIdentityKey(it, language) }
+        // المتعلم/المستخدم مسبقاً أولاً وخارج حد العشرين: لا يُقتطع
+        // منه شيء قبل فحصه، فيأخذ مكانه قبل مرشحات الإضافة.
         val personalRecent = if (language == Lang.AR) {
-            recentCandidates.take(MAX_SUGGESTION_CANDIDATE_WINDOW).toList()
+            recentCandidates.toList()
         } else {
             buildList {
                 addAll(learnedRecentWords)
                 addAll(learnedRecentNextWords[LocalSuggestionLearningData.GLOBAL_RECENT_WORDS_CONTEXT].orEmpty())
             }
         }
-        val learnedFallbackWords = if (language == Lang.AR) {
-            val newest = java.util.ArrayDeque<String>()
-            learned.keys.forEach { word ->
-                if (newest.size == MAX_SUGGESTION_CANDIDATE_WINDOW) newest.removeFirst()
-                newest.addLast(word)
-            }
-            newest.toList().asReversed()
-        } else {
-            learned.keys.toList().asReversed()
-        }
+        val learnedFallbackWords = learned.keys.toList().asReversed()
         val staticNextByContext = when (language) {
             Lang.AR -> arabicNextWordsByContext
             Lang.EN -> englishNextWordsByContext
@@ -1264,12 +1260,15 @@ class SuggestionEngine private constructor(
             addPluralSalim("ب", baRemainder, genitiveYenOnly = true)
         } else if (ordered.size < limit) {
             val neededSuggestions = (limit - ordered.size).coerceAtLeast(0)
+            // حد البحث عند كل حرف: عشرون مرشحة من الإضافة/القاموس
+            // تُفحص، وسبع فقط تُعرض. المتعلم والسياق أُضيفا قبل هذا
+            // وخارج الحد. الفهرسة بالأحرف الأولى تضيّق قبل الفحص.
             val dictionaryLimit = if (language == Lang.AR) {
                 candidateWindow.limitFor(neededSuggestions)
             } else {
-                maxOf(64, neededSuggestions * 16)
+                SuggestionSearchPolicy.MAX_CANDIDATES_PER_KEYSTROKE
             }
-            val indexedDictionary = if (language == Lang.AR) {
+            val rawIndexedDictionary = if (language == Lang.AR) {
                 candidateWordsForPrefix(prefixKey)
             } else when (language) {
                 Lang.TR -> turkishMappedIndex?.candidatesForPrefix(prefixKey)?.take(dictionaryLimit)?.asIterable()
@@ -1294,6 +1293,15 @@ class SuggestionEngine private constructor(
                 Lang.ES -> spanishDictionary?.candidatesForPrefix(prefixKey, dictionaryLimit)
                     ?: wordsForPrefix(dictionaryWords, dictionaryIndex, prefixKey, language)
                 else -> wordsForPrefix(dictionaryWords, dictionaryIndex, prefixKey, language)
+            }
+            // تُجمع العشرون مرة واحدة وتُعاد قراءتها، فلا يُعاد مسح
+            // الفهرس في فحص الإملاء المشكّل ثم في الإضافة.
+            val indexedDictionary = if (language == Lang.AR) {
+                rawIndexedDictionary
+            } else {
+                rawIndexedDictionary.asSequence()
+                    .take(SuggestionSearchPolicy.MAX_CANDIDATES_PER_KEYSTROKE)
+                    .toList()
             }
             // English morphology functions: attached one-word forms only
             // (cities, writing, bigger, unhappy), each word in its own
@@ -1487,13 +1495,9 @@ class SuggestionEngine private constructor(
                 add(word, personal = true)
             }
             if (prefixKey.isNotEmpty() && ordered.size < limit) {
-                // Newest learned words only, without copying the whole map.
-                val newest = java.util.ArrayDeque<String>()
-                for (word in learned.keys) {
-                    if (newest.size == MAX_SUGGESTION_CANDIDATE_WINDOW) newest.removeFirst()
-                    newest.addLast(word)
-                }
-                for (word in newest.reversed()) {
+                // المتعلم خارج حد العشرين وله الأولوية: الأحدث أولاً،
+                // ويُفحص كله حتى تمتلئ السبعة قبل بحث الإضافة.
+                for (word in learned.keys.toList().asReversed()) {
                     if (ordered.size >= limit) break
                     add(word, personal = true)
                 }
@@ -1516,14 +1520,21 @@ class SuggestionEngine private constructor(
                     variants += "أ" + literalPrefix.drop(1)
                     variants += "إ" + literalPrefix.drop(1)
                 }
-                variants.flatMap { variant ->
-                    VerbSuggestions.suggestVerbCandidates(
-                        variant,
-                        remaining,
-                        arabicEnabledDialects,
-                    ) { form ->
-                        !arabicPrefixRuleEnabled ||
-                            ArabicPrefixCoveragePolicy.covers(literalPrefix, form)
+                // صيغ الهمزة تُبحث واحدة واحدة وتتوقف متى امتلأت
+                // الحاجة، فلا يُعاد بحث العشرين ثلاث مرات بلا داعٍ.
+                buildList {
+                    for (variant in variants) {
+                        if (size >= remaining) break
+                        addAll(
+                            VerbSuggestions.suggestVerbCandidates(
+                                variant,
+                                remaining - size,
+                                arabicEnabledDialects,
+                            ) { form ->
+                                !arabicPrefixRuleEnabled ||
+                                    ArabicPrefixCoveragePolicy.covers(literalPrefix, form)
+                            },
+                        )
                     }
                 }
             }
@@ -1608,6 +1619,9 @@ class SuggestionEngine private constructor(
             when (primaryLanguage) {
                 Lang.AR -> {
                     ArabicFunctionLexicon.install(context)
+                    // فهرس مرشحي الأفعال يُجهز هنا في الخلفية، فلا يدفع
+                    // أول حرف كلفة بنائه ولا يتزاحم البحث عند النقر.
+                    VerbSuggestions.prepareCandidateIndex()
                     arabicWords = readArabicPoolWords(context) ?: readWords(
                         context, "suggestion_words_ar.txt", arabicFallback,
                     ).filter { isSuggestionLanguageText(it, Lang.AR) }
@@ -1673,6 +1687,9 @@ class SuggestionEngine private constructor(
             return when (language) {
                 Lang.AR -> {
                     ArabicFunctionLexicon.install(context)
+                    // فهرس مرشحي الأفعال يُجهز هنا في الخلفية، فلا يدفع
+                    // أول حرف كلفة بنائه ولا يتزاحم البحث عند النقر.
+                    VerbSuggestions.prepareCandidateIndex()
                     val dialect = ArabicDialectSuggestions.load(context)
                     val pool = readArabicPoolWords(context)
                     SuggestionEngine(
@@ -1769,6 +1786,9 @@ class SuggestionEngine private constructor(
                 when (language) {
                     Lang.AR -> {
                         ArabicFunctionLexicon.install(context)
+                        // فهرس مرشحي الأفعال يُجهز هنا في الخلفية، فلا يدفع
+                        // أول حرف كلفة بنائه ولا يتزاحم البحث عند النقر.
+                        VerbSuggestions.prepareCandidateIndex()
                         prebuiltPool = warmupArabic ?: readArabicPoolWords(context)
                         arabicWords = prebuiltPool ?: readWords(context, "suggestion_words_ar.txt", arabicFallback)
                             .filter { isSuggestionLanguageText(it, Lang.AR) }

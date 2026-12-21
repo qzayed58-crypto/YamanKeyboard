@@ -823,8 +823,19 @@ internal object VerbSuggestions {
         Group.ALIF_HAMZA -> transformAlifHamza(null, null)
     }
 
-    private fun findGroup(verb: String): Group? =
-        Group.values().firstOrNull { verb in rootsOf(it) }
+    // بحث بالمجموعات الجاهزة لا بمسح قوائم الجذور خطياً مع كل صيغة:
+    // المسح كان يجعل بحث كل حرف تربيعياً في عدد الجذور فيعلق.
+    // ترتيب المجموعات نفسه كما كان، فالنتيجة لا تتغير.
+    private fun findGroup(verb: String): Group? = when (verb) {
+        in soundRootSet -> Group.SOUND
+        in hollowRootSet -> Group.HOLLOW
+        in finalWeakRootSet -> Group.FINAL_WEAK
+        in doubledRootSet -> Group.DOUBLED
+        in dialectSpecialRootSet -> Group.DIALECT_SPECIAL
+        in irregularRootSet -> Group.IRREGULAR
+        in alifHamzaRootSet -> Group.ALIF_HAMZA
+        else -> null
+    }
 
     private fun transformIn(group: Group, verb: String, slot: String?): List<String> =
         when (group) {
@@ -1345,8 +1356,8 @@ internal object VerbSuggestions {
      *   سامح -> سامح، كلّم -> كلّم، أرسل -> رسل.
      * وما لا يصح فيه الماضي ولا الأمر ففي قائمة الاستثناءات.
      */
-    private fun presentStem(group: Group, verb: String): String? {
-        val exceptions = mapOf(
+    // استثناءات جذع المضارع: تُبنى مرة واحدة فقط، لا مع كل حرف وكل جذر.
+    private val presentStemExceptions by lazy { mapOf(
             // صحيح لا يصح جذعه من الماضي ولا من الأمر كما هو.
             "كان" to "كون", "مات" to "موت", "جاع" to "جوع",
             "طاح" to "طيح", "فات" to "فوت", "شال" to "شيل",
@@ -1417,7 +1428,10 @@ internal object VerbSuggestions {
                     "بقي" to "بقى", "آمن" to "ؤمن", "امتدّ" to "متدّ", "امتصّ" to "متصّ",
                     "اختصّ" to "ختصّ", "ائتمن" to "أتمن",
                 )
-        exceptions[verb]?.let { return it }
+    }
+
+    private fun presentStem(group: Group, verb: String): String? {
+        presentStemExceptions[verb]?.let { return it }
         return when (group) {
             Group.SOUND -> when {
                 // أكّد وأجّل وأمّن: يؤكّد ويؤجّل ويؤمّن.
@@ -1926,6 +1940,83 @@ internal object VerbSuggestions {
         return result.toList()
     }
 
+    /** تجاهل الشدة والتشكيل عند المطابقة، والهمزة لا تُطوى. */
+    private fun stripVerbMarks(text: String): String = text.filter { char ->
+        char != 'ـ' && Character.getType(char.code) != Character.NON_SPACING_MARK.toInt() &&
+            Character.getType(char.code) != Character.COMBINING_SPACING_MARK.toInt() &&
+            Character.getType(char.code) != Character.ENCLOSING_MARK.toInt()
+    }
+
+    /** كل الجذور بترتيب مجموعاتها الأصلي، وهو ترتيب الاقتراح نفسه. */
+    private val orderedVerbRoots by lazy {
+        Group.values().flatMap { group -> rootsOf(group).map { group to it } }
+    }
+
+    /**
+     * فهرس مرشحي الأفعال بالأحرف الأولى: كل جذر تحت أول حرف وحرفين
+     * من صيغه الأساسية (الماضي والأمر وانـ والمضارع وباء المضارع
+     * وجذع المضارع)، وصيغ المفعول به واللهجات والنفي تشترك معها في
+     * البداية بعد حذف سابقتها. يُبنى مرة واحدة في الخلفية عند تحميل
+     * المحرك، فبحث كل حرف يفحص عشرين جذراً مرشحاً فقط بدل توليد
+     * صيغ كل الجذور مع كل نقرة فيتزاحم البحث ويعلق.
+     */
+    private val verbCandidateIndex by lazy {
+        val index = HashMap<String, MutableList<Int>>()
+        orderedVerbRoots.forEachIndexed { rootIndex, (group, root) ->
+            val keys = HashSet<String>()
+            fun addForm(form: String?) {
+                if (form.isNullOrEmpty()) return
+                val key = stripVerbMarks(form)
+                if (key.isEmpty()) return
+                keys += key.take(1)
+                keys += key.take(minOf(2, key.length))
+            }
+            addForm(root)
+            addForm(presentStem(group, root))
+            suggestVerbForms(root).forEach { addForm(it) }
+            suggestPresentForms(root).forEach { addForm(it) }
+            suggestGeneralBaPresentForms(root).forEach { addForm(it) }
+            for (key in keys) index.getOrPut(key) { mutableListOf() }.add(rootIndex)
+        }
+        index
+    }
+
+    /** تجهيز فهرس المرشحين في الخلفية حتى لا يدفع أول حرف كلفته. */
+    internal fun prepareCandidateIndex() {
+        verbCandidateIndex.size
+    }
+
+    /**
+     * الجذور المرشحة لما كُتب، بترتيبها الأصلي وبحد عشرين جذراً
+     * يُفحص عند كل حرف. السوابق اللهجية والنفي تُحذف أولاً فيُبحث
+     * عن باقيها في الفهرس (شايكتب باقيها يكتب، وماكتب باقيها كتب،
+     * ومبيكتب باقيها بيكتب). السابقة وحدها بلا باقٍ (شا، با، دا،
+     * ما) تأخذ أول عشرين جذراً بترتيبها كما كانت تظهر.
+     */
+    private fun candidateRootIndices(typedKey: String): List<Int> {
+        val limit = SuggestionSearchPolicy.MAX_CANDIDATES_PER_KEYSTROKE
+        if (typedKey in setOf("شا", "با", "دا", "ما")) {
+            return orderedVerbRoots.indices.take(limit)
+        }
+        val keys = linkedSetOf<String>()
+        fun addKey(text: String) {
+            if (text.isNotEmpty()) keys += text.take(minOf(2, text.length))
+        }
+        addKey(typedKey)
+        for (prefix in listOf("شا", "با", "دا", "ع", "ك", "غ", "ه", "ح", "س")) {
+            if (typedKey.startsWith(prefix) && typedKey.length > prefix.length) {
+                addKey(typedKey.drop(prefix.length))
+                // دااكتب: الباقي ألف وجذع، والجذع نفسه مفهرس.
+                if (prefix == "دا") addKey(typedKey.drop(prefix.length + 1))
+            }
+        }
+        if (typedKey.startsWith("ما") && typedKey.length > 2) addKey(typedKey.drop(2))
+        if (typedKey.startsWith("م") && typedKey.length > 1) addKey(typedKey.drop(1))
+        val indices = sortedSetOf<Int>()
+        for (key in keys) verbCandidateIndex[key]?.let { indices.addAll(it) }
+        return indices.take(limit)
+    }
+
     /** اقتراحات أثناء الكتابة من كل الدوال والأقسام، مرتبة ومصفاة من التكرار، وبحد أقصى يحدده المستدعي. */
     @JvmStatic
     fun suggestVerbCandidates(
@@ -1945,11 +2036,7 @@ internal object VerbSuggestions {
         // مطابقة تتجاهل الشدة والتشكيل: عصبت بلا شدة تطابق عصّبتني،
         // والعرض يبقى بالشدة، وإزالة التكرار بالنص بلا علامات فلا
         // تظهر كلمة مرتين ضمن السبعة. والهمزة لا تطوى: أكتب غير اكتب.
-        fun stripMarks(text: String): String = text.filter { char ->
-            char != 'ـ' && Character.getType(char.code) != Character.NON_SPACING_MARK.toInt() &&
-                Character.getType(char.code) != Character.COMBINING_SPACING_MARK.toInt() &&
-                Character.getType(char.code) != Character.ENCLOSING_MARK.toInt()
-        }
+        fun stripMarks(text: String): String = stripVerbMarks(text)
         val typedKey = stripMarks(typed)
 
         fun offer(word: String): Boolean {
@@ -2037,90 +2124,93 @@ internal object VerbSuggestions {
                 }
             }
         }
-        for (group in Group.values()) {
-            for (root in rootsOf(group)) {
-                val words: List<String> = when {
-                    // Root-initial forms: past, object pronouns, خلّي، سيب، بوس...
-                    typed.first() == root.first() -> when (group) {
-                        Group.ALIF_HAMZA -> {
-                            val generated = ArrayList<String>()
-                            generated.add(root)
-                            for (slot in listOf(
-                                "feminineTa", "wa", "ta", "feminineTi", "na", "tum"
-                            )) {
-                                generated.addAll(transformAlifHamza(root, slot))
-                            }
-                            generated.addAll(suggestPresentForms(root))
-                            generated.addAll(suggestGeneralBaPresentForms(root))
-                            generated
+        // حد البحث عند كل حرف: عشرون جذراً مرشحاً فقط من فهرس
+        // الأحرف الأولى، بترتيب الجذور الأصلي، فلا تُولَّد صيغ
+        // كل الجذور مع كل حرف فيتزاحم البحث ويعلق. إن لم توجد
+        // مطابقة في العشرين يُقترح الموجود ولو أقل من سبعة.
+        for (rootIndex in candidateRootIndices(typedKey)) {
+            val (group, root) = orderedVerbRoots[rootIndex]
+            val words: List<String> = when {
+                // Root-initial forms: past, object pronouns, خلّي، سيب، بوس...
+                typed.first() == root.first() -> when (group) {
+                    Group.ALIF_HAMZA -> {
+                        val generated = ArrayList<String>()
+                        generated.add(root)
+                        for (slot in listOf(
+                            "feminineTa", "wa", "ta", "feminineTi", "na", "tum"
+                        )) {
+                            generated.addAll(transformAlifHamza(root, slot))
                         }
-                        Group.HOLLOW -> {
-                            val generated = ArrayList<String>()
-                            generated.add(root)
-                            for (slot in listOf(
-                                "feminineTa", "wa", "ta", "feminineTi", "na", "tum", "tuwa"
-                            )) {
-                                generated.addAll(transformHollow(root, slot))
-                            }
-                            generated.addAll(suggestInForms(root))
-                            generated.addAll(suggestImperativeForms(root))
-                            generated.addAll(suggestPresentForms(root))
-                            generated.addAll(suggestObjectForms(root))
-                            generated.addAll(suggestImperativeObjectForms(root))
-                            generated.addAll(suggestPresentObjectForms(root))
-                            generated.addAll(suggestGeneralBaPresentForms(root))
-                            generated.addAll(suggestGeneralBaPresentObjectForms(root))
-                            generated
-                        }
-                        else -> {
-                            val generated = ArrayList<String>()
-                            generated.add(root)
-                            generated.addAll(suggestVerbForms(root))
-                            generated.addAll(suggestPresentForms(root))
-                            generated.addAll(suggestObjectForms(root))
-                            generated.addAll(suggestImperativeObjectForms(root))
-                            generated.addAll(suggestPresentObjectForms(root))
-                            generated.addAll(suggestGeneralBaPresentForms(root))
-                            generated.addAll(suggestGeneralBaPresentObjectForms(root))
-                            generated
-                        }
+                        generated.addAll(suggestPresentForms(root))
+                        generated.addAll(suggestGeneralBaPresentForms(root))
+                        generated
                     }
-                    // Present-initial forms only: يكتب، تكتب، نكتب، أكتب (+ object).
-                    typed.first() in "يتنأ" ->
-                        suggestPresentForms(root) + suggestPresentObjectForms(root)
-                    // Alif-initial forms only: اكتب، انكتب، آكل (+ object imperative).
-                    typed.first() == 'ا' ->
-                        suggestInForms(root) + suggestImperativeForms(root) +
-                            suggestImperativeObjectForms(root) + suggestPresentForms(root)
-                    // General باء plain forms only here: بيكتب، بكتب. Object
-                    // forms come after the dialect functions below, so they
-                    // do not fill the seven before بكتبش الفلسطينية.
-                    typed.first() == 'ب' ->
-                        suggestGeneralBaPresentForms(root)
-                    // Any other first letter reaches this root only through a
-                    // determined dialect/negation function, handled below.
-                    else -> emptyList()
+                    Group.HOLLOW -> {
+                        val generated = ArrayList<String>()
+                        generated.add(root)
+                        for (slot in listOf(
+                            "feminineTa", "wa", "ta", "feminineTi", "na", "tum", "tuwa"
+                        )) {
+                            generated.addAll(transformHollow(root, slot))
+                        }
+                        generated.addAll(suggestInForms(root))
+                        generated.addAll(suggestImperativeForms(root))
+                        generated.addAll(suggestPresentForms(root))
+                        generated.addAll(suggestObjectForms(root))
+                        generated.addAll(suggestImperativeObjectForms(root))
+                        generated.addAll(suggestPresentObjectForms(root))
+                        generated.addAll(suggestGeneralBaPresentForms(root))
+                        generated.addAll(suggestGeneralBaPresentObjectForms(root))
+                        generated
+                    }
+                    else -> {
+                        val generated = ArrayList<String>()
+                        generated.add(root)
+                        generated.addAll(suggestVerbForms(root))
+                        generated.addAll(suggestPresentForms(root))
+                        generated.addAll(suggestObjectForms(root))
+                        generated.addAll(suggestImperativeObjectForms(root))
+                        generated.addAll(suggestPresentObjectForms(root))
+                        generated.addAll(suggestGeneralBaPresentForms(root))
+                        generated.addAll(suggestGeneralBaPresentObjectForms(root))
+                        generated
+                    }
                 }
+                // Present-initial forms only: يكتب، تكتب، نكتب، أكتب (+ object).
+                typed.first() in "يتنأ" ->
+                    suggestPresentForms(root) + suggestPresentObjectForms(root)
+                // Alif-initial forms only: اكتب، انكتب، آكل (+ object imperative).
+                typed.first() == 'ا' ->
+                    suggestInForms(root) + suggestImperativeForms(root) +
+                        suggestImperativeObjectForms(root) + suggestPresentForms(root)
+                // General باء plain forms only here: بيكتب، بكتب. Object
+                // forms come after the dialect functions below, so they
+                // do not fill the seven before بكتبش الفلسطينية.
+                typed.first() == 'ب' ->
+                    suggestGeneralBaPresentForms(root)
+                // Any other first letter reaches this root only through a
+                // determined dialect/negation function, handled below.
+                else -> emptyList()
+            }
 
-                // أكمل المستخدم صيغة فاعل (عصّبت): تقدّم صيغ المفعول به
-                // على صيغ الفاعل الأطول (عصّبتي، عصّبتم، عصّبتوا) فتظهر
-                // عصّبتهم ضمن السبعة. وإلا يبقى الترتيب كما هو.
-                val orderedWords = if (words.any { stripMarks(it) == typedKey }) {
-                    val objectForms = (suggestObjectForms(root) +
-                        suggestImperativeObjectForms(root) +
-                        suggestPresentObjectForms(root) +
-                        suggestGeneralBaPresentObjectForms(root)).toSet()
-                    words.filter { it in objectForms } + words.filter { it !in objectForms }
-                } else words
-                for (word in orderedWords) {
+            // أكمل المستخدم صيغة فاعل (عصّبت): تقدّم صيغ المفعول به
+            // على صيغ الفاعل الأطول (عصّبتي، عصّبتم، عصّبتوا) فتظهر
+            // عصّبتهم ضمن السبعة. وإلا يبقى الترتيب كما هو.
+            val orderedWords = if (words.any { stripMarks(it) == typedKey }) {
+                val objectForms = (suggestObjectForms(root) +
+                    suggestImperativeObjectForms(root) +
+                    suggestPresentObjectForms(root) +
+                    suggestGeneralBaPresentObjectForms(root)).toSet()
+                words.filter { it in objectForms } + words.filter { it !in objectForms }
+            } else words
+            for (word in orderedWords) {
+                if (offer(word)) return result.values.toList()
+            }
+            offerPrefixForms(root)
+            if (result.size >= limit) return result.values.toList()
+            if (typed.first() == 'ب') {
+                for (word in suggestGeneralBaPresentObjectForms(root)) {
                     if (offer(word)) return result.values.toList()
-                }
-                offerPrefixForms(root)
-                if (result.size >= limit) return result.values.toList()
-                if (typed.first() == 'ب') {
-                    for (word in suggestGeneralBaPresentObjectForms(root)) {
-                        if (offer(word)) return result.values.toList()
-                    }
                 }
             }
         }

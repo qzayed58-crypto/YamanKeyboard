@@ -134,7 +134,7 @@ class EnglishMorphologyTest {
     }
 
     @Test fun classifiedCountBrandsAndNoDuplicateWithinSeven() {
-        assertEquals(10160, EnglishMorphology.englishClassifiedWordCount())
+        assertEquals(10563, EnglishMorphology.englishClassifiedWordCount())
         // No two-word compound is ever a suggestion: each word stands alone.
         assertTrue(EnglishMorphology.englishAllSuggestionForms().none { it.contains(' ') })
         for (single in listOf("Saudi", "Arabia", "Pacific", "conditioner", "Islam",
