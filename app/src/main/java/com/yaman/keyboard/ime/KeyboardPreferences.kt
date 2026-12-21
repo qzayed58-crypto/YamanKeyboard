@@ -10,11 +10,11 @@ data class KeyboardPreferences(
     val keyHeight: Int = 54,
     val keyGap: Int = 6,
     val fontSize: Int = 17,
-    val fontWeight: Int = 300,
+    val fontWeight: Int = 700,
     /** خط العربية المختار من قسم الخط (KeyboardFonts.arabicOptions). */
-    val arabicFont: String = KeyboardFonts.DEFAULT_ID,
+    val arabicFont: String = KeyboardFonts.ARABIC_DEFAULT_ID,
     /** خط اللاتينية المختار من قسم الخط، للتركية وكل لغة لاتينية. */
-    val latinFont: String = KeyboardFonts.DEFAULT_ID,
+    val latinFont: String = KeyboardFonts.LATIN_DEFAULT_ID,
     val theme: String = "",
     val quranDisplayStyle: String = QuranDisplayStyles.DEFAULT_STYLE,
     val quranTextStyle: String = QuranTextStyles.DEFAULT_STYLE,

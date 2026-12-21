@@ -7,16 +7,22 @@ import org.junit.Test
 
 class KeyboardFontsTest {
 
-    @Test fun currentDefaultIsFirstInBothLists() {
-        assertEquals(KeyboardFonts.DEFAULT_ID, KeyboardFonts.arabicOptions.first().id)
-        assertEquals(KeyboardFonts.DEFAULT_ID, KeyboardFonts.latinOptions.first().id)
+    @Test fun knownBoldFontsAreFirstInBothLists() {
+        assertEquals("naskh", KeyboardFonts.arabicOptions.first().id)
+        assertEquals("noto-sans", KeyboardFonts.latinOptions.first().id)
+        assertEquals(listOf("naskh", "kufi", "amiri", "ruqaa", "noto-arabic"), KeyboardFonts.arabicOptions.map { it.id })
+        assertEquals(listOf("noto-sans", "noto-serif", "lato"), KeyboardFonts.latinOptions.map { it.id })
+        assertTrue(KeyboardFonts.arabicOptions.all { it.assetPath != null })
+        assertTrue(KeyboardFonts.latinOptions.all { it.assetPath != null })
     }
 
     @Test fun unknownFontFallsBackToDefault() {
-        assertEquals(KeyboardFonts.DEFAULT_ID, KeyboardFonts.normalizeArabic("missing"))
-        assertEquals(KeyboardFonts.DEFAULT_ID, KeyboardFonts.normalizeLatin(null))
-        assertEquals("naskh", KeyboardFonts.normalizeArabic("naskh"))
-        assertEquals("monospace", KeyboardFonts.normalizeLatin("monospace"))
+        assertEquals("naskh", KeyboardFonts.normalizeArabic("missing"))
+        assertEquals("noto-sans", KeyboardFonts.normalizeLatin(null))
+        assertEquals("kufi", KeyboardFonts.normalizeArabic("kufi"))
+        assertEquals("naskh", KeyboardFonts.normalizeArabic("light"))
+        assertEquals("lato", KeyboardFonts.normalizeLatin("lato"))
+        assertEquals("noto-sans", KeyboardFonts.normalizeLatin("monospace"))
     }
 
     @Test fun latinFontCoversTurkishAndLatinLayoutsOnly() {

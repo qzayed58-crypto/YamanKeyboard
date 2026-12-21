@@ -4409,14 +4409,14 @@ private val specialColor get() = colors.special
         panel.addView(settingsSectionHeading(label("الخطوط العربية", "Arabic fonts")), LayoutParams(LayoutParams.MATCH_PARENT, dp(34)))
         KeyboardFonts.arabicOptions.forEach { option ->
             panel.addView(
-                fontOptionRow(option, KeyboardFonts.ARABIC_PREFERENCE_KEY, option.id == lastPrefs.arabicFont, "العربية أبجد ١٢٣ ؟!"),
+                fontOptionRow(option, KeyboardFonts.ARABIC_PREFERENCE_KEY, option.id == lastPrefs.arabicFont, "ألف با تا"),
                 LayoutParams(LayoutParams.MATCH_PARENT, dp(70)).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) },
             )
         }
         panel.addView(settingsSectionHeading(label("الخطوط اللاتينية", "Latin fonts")), LayoutParams(LayoutParams.MATCH_PARENT, dp(34)))
         KeyboardFonts.latinOptions.forEach { option ->
             panel.addView(
-                fontOptionRow(option, KeyboardFonts.LATIN_PREFERENCE_KEY, option.id == lastPrefs.latinFont, "Türkçe Abc ÇĞİÖŞÜ 123 ?!"),
+                fontOptionRow(option, KeyboardFonts.LATIN_PREFERENCE_KEY, option.id == lastPrefs.latinFont, "ABC"),
                 LayoutParams(LayoutParams.MATCH_PARENT, dp(70)).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) },
             )
         }
@@ -4501,7 +4501,7 @@ private val specialColor get() = colors.special
             textSize = 14f
             typeface = Typeface.create("sans-serif", Typeface.BOLD)
         }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-        info.addView(title(label("الحجم، التباعد، السمك", "Size, spacing, weight")).apply {
+        info.addView(title(label("الحجم، التباعد", "Size, spacing")).apply {
             textSize = 12f
             setTextColor(mutedColor)
         }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
@@ -4530,7 +4530,6 @@ private val specialColor get() = colors.special
         val items = listOf(
             SettingCard("font_size", "Aa", label("حجم الأحرف", "Letter size"), sizeLabel(lastPrefs.fontSize)),
             SettingCard("key_gap", "⊞", label("تباعد المفاتيح", "Key spacing"), gapLabel(lastPrefs.keyGap)),
-            SettingCard("font_weight", "B", label("سمك الأحرف", "Letter weight"), weightLabel(lastPrefs.fontWeight)),
         )
         items.forEach { item ->
             panel.addView(settingCard(item), LayoutParams(LayoutParams.MATCH_PARENT, dp(82)).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) })
@@ -7364,28 +7363,28 @@ private val DIALECT_TOGGLES = listOf(
         listOf(
             DialectNote(
                 "شا — سابقة المستقبل", "sha- — future prefix",
-                "تدل على أن الفعل سيقع في المستقبل. تضاف قبل الفعل المضارع فقط: شايكتب، شاتكتب، شاأكتب لأنا، شانكتب لنحن. ولا تضاف إلى الماضي ولا إلى الأمر ولا إلى الاسم، فلا شاكتب ولا شااكتب. وتأتي مع ضمير المفعول به: شايقتلني.",
-                "Marks a future action. Added only before the present-tense verb: shayaktub (he will write), shaaktub (I will write), shanaktub (we will write). Never added to the past tense, the imperative, or a noun. Also with object pronouns: shayaqtulni (he will kill me).",
+                "تدل على أن الفعل سيقع في المستقبل. تضاف قبل الفعل المضارع فقط: شايكتب، شاتكتب، شاأكتب لأنا، شانكتب لنحن. ولا تضاف إلى الماضي ولا إلى الأمر ولا إلى الاسم، فلا شاكتب ولا شااكتب. وتأتي مع ضمير المفعول به: شايعرفني.",
+                "Marks a future action. Added only before the present-tense verb: shayaktub (he will write), shaaktub (I will write), shanaktub (we will write). Never added to the past tense, the imperative, or a noun. Also with object pronouns: shaya'rifni (he will know me).",
             ),
             DialectNote(
                 "با — سابقة المستقبل", "ba- — future prefix",
-                "تدل على المستقبل مثل شا، وهي الصورة الثانية المستعملة في اليمن. تضاف قبل المضارع فقط: بايكتب، باتكتب، باأكتب لأنا، بانكتب لنحن. ولا تضاف إلى الماضي ولا إلى الأمر. وهي غير الباء العامة الدائمة (بيكتب، بكتب) التي تدل على الحال لا المستقبل. وتأتي مع ضمير المفعول به: بايقتلني.",
+                "تدل على المستقبل مثل شا، وهي الصورة الثانية المستعملة في اليمن. تضاف قبل المضارع فقط: بايكتب، باتكتب، باأكتب لأنا، بانكتب لنحن. ولا تضاف إلى الماضي ولا إلى الأمر. وهي غير الباء العامة الدائمة (بيكتب، بكتب) التي تدل على الحال لا المستقبل. وتأتي مع ضمير المفعول به: بايعرفني.",
                 "Marks the future like sha-, the second form used in Yemen. Added only before the present tense: bayaktub, baaktub (I), banaktub (we). Never added to the past or imperative. It differs from the always-on general ba- present (bayaktub/baktub in the general sense of 'is writing'). Also with object pronouns.",
             ),
             DialectNote(
-                "ع — سابقة المستقبل أيضاً", "ain- — future prefix too",
-                "تستخدم للمستقبل أيضاً مثل با وشا، فالثلاث كلها — با وشا وع — تدل على المستقبل في اللهجة اليمنية. تضاف قبل المضارع: عيكتب، عتكتب، عنكتب لنحن. وليس لها صيغة لأنا، فلا عكتب ولا عأكتب. ولا تضاف إلى الماضي ولا إلى الأمر. وتأتي مع ضمير المفعول به: عيقتلني.",
-                "Also used for the future like ba- and sha-: all three — ba-, sha- and ain- — mark the future in Yemeni. Added before the present tense: ayaktub (he will write), anaktub (we will write). It has no I-form, so there is no 'aktub with ain. Never added to the past or imperative. Also with object pronouns.",
+                "ع — سابقة المستقبل", "ain- — future prefix",
+                "تدل على المستقبل مثل با وشا، فالثلاث كلها — با وشا وع — تدل على المستقبل في اللهجة اليمنية، لا على الحال. تضاف قبل المضارع: عيكتب، عتكتب، عنكتب لنحن. وليس لها صيغة لأنا، فلا عكتب ولا عأكتب. ولا تضاف إلى الماضي ولا إلى الأمر. وتأتي مع ضمير المفعول به: عيعرفني.",
+                "Marks the future like ba- and sha-: all three — ba-, sha- and ain- — mark the future in Yemeni, not the present. Added before the present tense: ayaktub (he will write), anaktub (we will write). It has no I-form, so there is no 'aktub with ain. Never added to the past or imperative. Also with object pronouns.",
             ),
             DialectNote(
                 "ما — سابقة النفي", "ma- — negation prefix",
-                "تنفي الفعل. مع المضارع تكفي وحدها في اليمنية: مايكتب، مايقول، مايعمل. ومع الماضي تأتي مع الشين في آخره: ماكتبش. ولا تضاف إلى الأمر، ولا إلى الاسم. وتأتي مع ضمير المفعول به: مايقتلني.",
+                "تنفي الفعل. مع المضارع تكفي وحدها في اليمنية: مايكتب، مايقول، مايعمل. ومع الماضي تأتي مع الشين في آخره: ماكتبش. ولا تضاف إلى الأمر، ولا إلى الاسم. وتأتي مع ضمير المفعول به: مايعرفني.",
                 "Negates the verb. With the present tense it suffices on its own in Yemeni: mayaktub (he does not write). With the past tense it comes with -sh at the end: makatabsh (he did not write). Never added to the imperative or a noun. Also with object pronouns.",
             ),
             DialectNote(
                 "ش — لاحقة النفي", "-sh — negation ending",
-                "تأتي في آخر الفعل المنفي بما، وهي اختيارية في نفي المضارع: مايكتبش ومايكتب كلاهما صحيح، ولازمة في نفي الماضي: ماكتبش. ولا تأتي وحدها بلا ما في اليمنية، فبكتبش صيغة فلسطينية لا يمنية. وتأتي بعد ضمير المفعول به: مايقتلنيش.",
-                "Comes at the end of a verb negated with ma-. Optional in present negation: mayaktubsh and mayaktub are both correct; required in past negation: makatabsh. It never stands alone without ma- in Yemeni; baktubsh is the Palestinian form. It comes after the object pronoun: mayaqtulnish.",
+                "تأتي في آخر الفعل المنفي بما، وهي اختيارية في نفي المضارع: مايكتبش ومايكتب كلاهما صحيح، ولازمة في نفي الماضي: ماكتبش. ولا تأتي وحدها بلا ما في اليمنية، فبكتبش صيغة فلسطينية لا يمنية. وتأتي بعد ضمير المفعول به: مايعرفنيش.",
+                "Comes at the end of a verb negated with ma-. Optional in present negation: mayaktubsh and mayaktub are both correct; required in past negation: makatabsh. It never stands alone without ma- in Yemeni; baktubsh is the Palestinian form. It comes after the object pronoun: maya'rifnish.",
             ),
         ),
     ),
@@ -7396,12 +7395,12 @@ private val DIALECT_TOGGLES = listOf(
         listOf(
             DialectNote(
                 "ك — سابقة العادة والحال الجاري", "ka- — habit / ongoing prefix",
-                "تدل على العادة أو أن الفعل جارٍ الآن. تضاف قبل المضارع: كيكتب، كتكتب، كنكتب لأنا، كنكتبوا لنحن. ولا تضاف إلى الماضي ولا إلى الأمر. وتأتي مع ضمير المفعول به: كيقتلني.",
+                "تدل على العادة أو أن الفعل جارٍ الآن. تضاف قبل المضارع: كيكتب، كتكتب، كنكتب لأنا، كنكتبوا لنحن. ولا تضاف إلى الماضي ولا إلى الأمر. وتأتي مع ضمير المفعول به: كيعرفني.",
                 "Marks habit or an action happening now. Added before the present tense: kayaktub (he writes / is writing), kanktub (I write), kanktubua (we write). Never added to the past or imperative. Also with object pronouns.",
             ),
             DialectNote(
                 "غ — سابقة المستقبل", "gha- — future prefix",
-                "تدل على أن الفعل سيقع في المستقبل. تضاف قبل المضارع فقط: غيكتب، غتكتب، غنكتب لأنا، غنكتبوا لنحن. ولا تضاف إلى الماضي ولا إلى الأمر. وتأتي مع ضمير المفعول به: غيقتلني.",
+                "تدل على أن الفعل سيقع في المستقبل. تضاف قبل المضارع فقط: غيكتب، غتكتب، غنكتب لأنا، غنكتبوا لنحن. ولا تضاف إلى الماضي ولا إلى الأمر. وتأتي مع ضمير المفعول به: غيعرفني.",
                 "Marks a future action. Added only before the present tense: ghayaktub (he will write), ghanktub (I will write), ghanktubua (we will write). Never added to the past or imperative. Also with object pronouns.",
             ),
         ),
@@ -7413,7 +7412,7 @@ private val DIALECT_TOGGLES = listOf(
         listOf(
             DialectNote(
                 "دا — سابقة الحال الجاري", "da- — ongoing present prefix",
-                "تدل على أن الفعل جارٍ الآن وقت الكلام. تضاف قبل المضارع: دايكتب، داتكتب، دااكتب لأنا، دانكتب لنحن. ولا تضاف إلى الماضي ولا إلى الأمر، ولا تدل على المستقبل. وتأتي مع ضمير المفعول به: دايقتلني.",
+                "تدل على أن الفعل جارٍ الآن وقت الكلام. تضاف قبل المضارع: دايكتب، داتكتب، دااكتب لأنا، دانكتب لنحن. ولا تضاف إلى الماضي ولا إلى الأمر، ولا تدل على المستقبل. وتأتي مع ضمير المفعول به: دايعرفني.",
                 "Marks an action happening right now. Added before the present tense: dayaktub (he is writing), daaktub (I am writing), danaktub (we are writing). Never added to the past or imperative, and it does not mark the future. Also with object pronouns.",
             ),
         ),
@@ -7437,7 +7436,7 @@ private val DIALECT_TOGGLES = listOf(
         listOf(
             DialectNote(
                 "ح — سابقة المستقبل", "ha- — future prefix",
-                "تدل على أن الفعل سيقع في المستقبل. تضاف قبل المضارع فقط: حيكتب، حتكتب، حكتب لأنا، حنكتب لنحن. ولا تضاف إلى الماضي ولا إلى الأمر. وتأتي مع ضمير المفعول به: حيقتلني.",
+                "تدل على أن الفعل سيقع في المستقبل. تضاف قبل المضارع فقط: حيكتب، حتكتب، حكتب لأنا، حنكتب لنحن. ولا تضاف إلى الماضي ولا إلى الأمر. وتأتي مع ضمير المفعول به: حيعرفني.",
                 "Marks a future action. Added only before the present tense: hayaktub (he will write), haktub (I will write), hanktub (we will write). Never added to the past or imperative. Also with object pronouns.",
             ),
         ),
@@ -7449,17 +7448,17 @@ private val DIALECT_TOGGLES = listOf(
         listOf(
             DialectNote(
                 "ه — سابقة المستقبل", "ha- — future prefix",
-                "تدل على أن الفعل سيقع في المستقبل. تضاف قبل المضارع فقط: هيكتب، هتكتب، هكتب لأنا، هنكتب لنحن. ولا تضاف إلى الماضي ولا إلى الأمر. وتأتي مع ضمير المفعول به: هيقتلني.",
+                "تدل على أن الفعل سيقع في المستقبل. تضاف قبل المضارع فقط: هيكتب، هتكتب، هكتب لأنا، هنكتب لنحن. ولا تضاف إلى الماضي ولا إلى الأمر. وتأتي مع ضمير المفعول به: هيعرفني.",
                 "Marks a future action. Added only before the present tense: hayaktub (he will write), haktub (I will write), hanktub (we will write). Never added to the past or imperative. Also with object pronouns.",
             ),
             DialectNote(
                 "م — سابقة نفي المضارع", "m- — present negation prefix",
-                "تنفي المضارع في المصرية وتأتي قبل فعل الباء العامة، ولا تأتي وحدها بل مع الشين في آخر الفعل: مبيكتبش، مبيقولش. ولا تضاف إلى الماضي، فنفي الماضي بما…ش: ماكتبش. وتأتي مع ضمير المفعول به: مبيقتلنيش.",
+                "تنفي المضارع في المصرية وتأتي قبل فعل الباء العامة، ولا تأتي وحدها بل مع الشين في آخر الفعل: مبيكتبش، مبيقولش. ولا تضاف إلى الماضي، فنفي الماضي بما…ش: ماكتبش. وتأتي مع ضمير المفعول به: مبيعرفنيش.",
                 "Negates the present tense in Egyptian, coming before the general ba- verb, and never alone but with -sh at the end: mabyaktubsh (he does not write). Never added to the past tense; past negation uses ma-…-sh: makatabsh. Also with object pronouns.",
             ),
             DialectNote(
                 "ش — لاحقة النفي", "-sh — negation ending",
-                "تأتي في آخر الفعل المنفي: مع م قبل فعل الباء في المضارع مبيكتبش، ومع ما قبل الماضي ماكتبش وهو مشترك مع اليمنية. ولا تأتي وحدها بلا م أو ما قبلها في المصرية، فبكتبش صيغة فلسطينية. وتأتي بعد ضمير المفعول به: مبيقتلنيش.",
+                "تأتي في آخر الفعل المنفي: مع م قبل فعل الباء في المضارع مبيكتبش، ومع ما قبل الماضي ماكتبش وهو مشترك مع اليمنية. ولا تأتي وحدها بلا م أو ما قبلها في المصرية، فبكتبش صيغة فلسطينية. وتأتي بعد ضمير المفعول به: مبيعرفنيش.",
                 "Comes at the end of the negated verb: with m- before the ba- present, mabyaktubsh, and with ma- before the past, makatabsh, shared with Yemeni. It never stands alone without m- or ma- before it in Egyptian; baktubsh is the Palestinian form. It comes after the object pronoun.",
             ),
         ),
@@ -7471,7 +7470,7 @@ private val DIALECT_TOGGLES = listOf(
         listOf(
             DialectNote(
                 "س — سابقة المستقبل", "sa- — future prefix",
-                "تدل على أن الفعل سيقع في المستقبل بصيغة فصيحة. تضاف قبل المضارع فقط: سيكتب، ستكتب، سأكتب لأنا بالهمزة، سنكتب لنحن. ولا تضاف إلى الماضي ولا إلى الأمر. وتأتي مع ضمير المفعول به: سيقتلني.",
+                "تدل على أن الفعل سيقع في المستقبل بصيغة فصيحة. تضاف قبل المضارع فقط: سيكتب، ستكتب، سأكتب لأنا بالهمزة، سنكتب لنحن. ولا تضاف إلى الماضي ولا إلى الأمر. وتأتي مع ضمير المفعول به: سيعرفني.",
                 "Marks a future action in the standard form. Added only before the present tense: sayaktub (he will write), saaktub (I will write, with hamza), sanaktub (we will write). Never added to the past or imperative. Also with object pronouns.",
             ),
         ),

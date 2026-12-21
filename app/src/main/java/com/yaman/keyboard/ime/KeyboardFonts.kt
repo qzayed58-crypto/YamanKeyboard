@@ -11,13 +11,16 @@ import android.graphics.Typeface
  * والخط اللاتيني يطبق على التركية وكل لغة لاتينية بالطريقة نفسها،
  * ومنها الأرقام والرموز في التخطيطات اللاتينية.
  *
- * كلها خطوط نظام أندرويد الحرة أو الخط النسخي المضمّن أصلاً في التطبيق،
- * فلا ترخيص مدفوعاً ولا تحميل من الشبكة. والافتراضي الحالي أول كل قائمة.
+ * كلها خطوط معروفة بأسمائها ومضمّنة في التطبيق بوزنها العريض Bold فقط:
+ * العربية نسخ وكوفي وأميري ورقعة ونوتو عربي، واللاتينية نوتو سانس
+ * ونوتو سيريف ولاتو. لا خطوط نظام عامة ولا أوزان رفيعة.
  */
 object KeyboardFonts {
     const val ARABIC_PREFERENCE_KEY = "arabic_font"
     const val LATIN_PREFERENCE_KEY = "latin_font"
-    const val DEFAULT_ID = "default"
+    const val DEFAULT_ID = "naskh"
+    const val ARABIC_DEFAULT_ID = "naskh"
+    const val LATIN_DEFAULT_ID = "noto-sans"
 
     data class FontOption(
         val id: String,
@@ -30,31 +33,24 @@ object KeyboardFonts {
     )
 
     val arabicOptions: List<FontOption> = listOf(
-        FontOption(DEFAULT_ID, "الافتراضي الحالي", "Current default"),
         FontOption("naskh", "نسخ", "Naskh", assetPath = "fonts/noto_naskh_arabic_bold.ttf"),
-        FontOption("serif", "كلاسيكي", "Classic serif", family = "serif"),
-        FontOption("condensed", "مكثّف", "Condensed", family = "sans-serif-condensed"),
-        FontOption("light", "خفيف", "Light", family = "sans-serif-light"),
-        FontOption("medium", "متوسط", "Medium", family = "sans-serif-medium"),
-        FontOption("black", "عريض جداً", "Extra bold", family = "sans-serif-black"),
+        FontOption("kufi", "كوفي", "Kufi", assetPath = "fonts/noto_kufi_arabic_bold.ttf"),
+        FontOption("amiri", "أميري", "Amiri", assetPath = "fonts/amiri_bold.ttf"),
+        FontOption("ruqaa", "رقعة", "Ruqaa", assetPath = "fonts/aref_ruqaa_bold.ttf"),
+        FontOption("noto-arabic", "نوتو عربي", "Noto Sans Arabic", assetPath = "fonts/noto_sans_arabic_bold.ttf"),
     )
 
     val latinOptions: List<FontOption> = listOf(
-        FontOption(DEFAULT_ID, "الافتراضي الحالي", "Current default"),
-        FontOption("serif", "كلاسيكي", "Classic serif", family = "serif"),
-        FontOption("condensed", "مكثّف", "Condensed", family = "sans-serif-condensed"),
-        FontOption("light", "خفيف", "Light", family = "sans-serif-light"),
-        FontOption("medium", "متوسط", "Medium", family = "sans-serif-medium"),
-        FontOption("black", "عريض جداً", "Extra bold", family = "sans-serif-black"),
-        FontOption("monospace", "أحادي العرض", "Monospace", family = "monospace"),
-        FontOption("cursive", "يدوي", "Cursive", family = "cursive"),
+        FontOption("noto-sans", "نوتو سانس", "Noto Sans", assetPath = "fonts/noto_sans_bold.ttf"),
+        FontOption("noto-serif", "نوتو سيريف", "Noto Serif", assetPath = "fonts/noto_serif_bold.ttf"),
+        FontOption("lato", "لاتو", "Lato", assetPath = "fonts/lato_bold.ttf"),
     )
 
     fun normalizeArabic(id: String?): String =
-        arabicOptions.firstOrNull { it.id == id }?.id ?: DEFAULT_ID
+        arabicOptions.firstOrNull { it.id == id }?.id ?: ARABIC_DEFAULT_ID
 
     fun normalizeLatin(id: String?): String =
-        latinOptions.firstOrNull { it.id == id }?.id ?: DEFAULT_ID
+        latinOptions.firstOrNull { it.id == id }?.id ?: LATIN_DEFAULT_ID
 
     fun arabicOption(id: String?): FontOption =
         arabicOptions.firstOrNull { it.id == normalizeArabic(id) } ?: arabicOptions.first()
@@ -102,30 +98,24 @@ object KeyboardFonts {
     fun previewTypeface(context: Context, option: FontOption, fontWeight: Int): Typeface =
         typeface(context, option, fontWeight)
 
-    private var cachedAssetPath: String? = null
-    private var cachedAssetTypeface: Typeface? = null
+    private val cachedAssetTypefaces = mutableMapOf<String, Typeface?>()
 
+    /** كل الخطوط عريضة Bold دائماً، بلا أوزان رفيعة أو عادية. */
     private fun typeface(context: Context, option: FontOption, fontWeight: Int): Typeface {
-        val style = if (fontWeight >= 650) Typeface.BOLD else Typeface.NORMAL
         option.assetPath?.let { path ->
             val base = synchronized(this) {
-                if (cachedAssetPath == path) cachedAssetTypeface
+                if (path in cachedAssetTypefaces) cachedAssetTypefaces[path]
                 else runCatching { Typeface.createFromAsset(context.assets, path) }.getOrNull().also {
-                    cachedAssetPath = path
-                    cachedAssetTypeface = it
+                    cachedAssetTypefaces[path] = it
                 }
             }
-            if (base != null) return Typeface.create(base, style)
+            if (base != null) return Typeface.create(base, Typeface.BOLD)
             return defaultTypeface(fontWeight)
         }
         val family = option.family ?: return defaultTypeface(fontWeight)
-        return Typeface.create(family, style)
+        return Typeface.create(family, Typeface.BOLD)
     }
 
-    /** الافتراضي الحالي كما كان قبل قسم الخط تماماً. */
-    private fun defaultTypeface(fontWeight: Int): Typeface = when {
-        fontWeight >= 650 -> Typeface.create("sans-serif", Typeface.BOLD)
-        fontWeight <= 325 -> Typeface.create("sans-serif-light", Typeface.NORMAL)
-        else -> Typeface.create("sans-serif", Typeface.NORMAL)
-    }
+    private fun defaultTypeface(fontWeight: Int): Typeface =
+        Typeface.create("sans-serif", Typeface.BOLD)
 }

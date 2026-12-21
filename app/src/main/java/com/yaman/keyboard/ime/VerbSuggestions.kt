@@ -1251,7 +1251,7 @@ internal object VerbSuggestions {
     /**
      * إلحاق ضمير المفعول به بصيغة جاهزة، مع الاستثناءات:
      * - وا وتوا تحذف ألفهما: قتلوا + ني = قتلوني،
-     *   قتلتوا + ني = قتلتوني، اقتلوا + ه = اقتلوه.
+     *   قتلتوا + ني = عرفتوني، اقتلوا + ه = اعرفوه.
      * - تم تزيد واواً: قتلتم + ني = قتلتموني.
      * - الألف المقصورة تقلب ألفاً: خلّى + ني = خلّاني.
      * - لا صيغ انعكاسية غير مستعملة: لا قتلناني مع نحن،
@@ -1280,7 +1280,7 @@ internal object VerbSuggestions {
         }
     }
 
-    /** الماضي + ضمير فاعل + ضمير مفعول به، للمتعدية المعينة فقط، مثل قتلني وقتلتني وقتلتوني. */
+    /** الماضي + ضمير فاعل + ضمير مفعول به، للمتعدية المعينة فقط، مثل عرفني وعرفتني وعرفتوني. */
     @JvmStatic
     fun suggestObjectForms(verb: String): List<String> {
         val group = findGroup(verb) ?: return emptyList()
@@ -1323,7 +1323,7 @@ internal object VerbSuggestions {
         return result.toList()
     }
 
-    /** الأمر + ضمير مفعول به مباشرة، للمعينة فقط، مثل اقتلني واقتليها واقتلوه. */
+    /** الأمر + ضمير مفعول به مباشرة، للمعينة فقط، مثل اعرفني واعرفيها واعرفوه. */
     @JvmStatic
     fun suggestImperativeObjectForms(verb: String): List<String> {
         val group = findGroup(verb) ?: return emptyList()
@@ -1521,7 +1521,7 @@ internal object VerbSuggestions {
         return result.toList()
     }
 
-    /** المضارع + ضمير مفعول به، للمعينة فقط، مثل يقتلني وتقتليني وتقتلوهم. */
+    /** المضارع + ضمير مفعول به، للمعينة فقط، مثل يعرفني وتعرفيني وتعرفوهم. */
     @JvmStatic
     fun suggestPresentObjectForms(verb: String): List<String> {
         val group = findGroup(verb) ?: return emptyList()
@@ -1568,7 +1568,7 @@ internal object VerbSuggestions {
         return result.toList()
     }
 
-    /** قسم عام: الباء + المضارع + ضمير مفعول به، للمعينة فقط، مثل بيقتلني وبتقتليني. */
+    /** قسم عام: الباء + المضارع + ضمير مفعول به، للمعينة فقط، مثل بيعرفني وبتعرفيني. */
     @JvmStatic
     fun suggestGeneralBaPresentObjectForms(verb: String): List<String> {
         val group = findGroup(verb) ?: return emptyList()
@@ -1591,7 +1591,7 @@ internal object VerbSuggestions {
      * قسم اليمنية:
      * - شا للمستقبل، شايكتب، وشاأكتب لأنا بالهمزة.
      * - با للمستقبل أيضاً، بايكتب، وباأكتب لأنا.
-     * - ع للمستقبل أيضاً مثل با وشا، فالثلاث كلها للمستقبل: عيكتب، ولا تأتي مع أنا، فلا ععمل بل بعمل وشاأعمل.
+     * - ع للمستقبل مثل با وشا، فالثلاث كلها للمستقبل لا للحال: عيكتب، ولا تأتي مع أنا، فلا ععمل بل بعمل وشاأعمل.
      * - طرق النفي: ما...ش، وما وحدها بدون الشين.
      *
      * قسم الجزائر والمغرب معاً:
@@ -1665,7 +1665,7 @@ internal object VerbSuggestions {
         return result.toList()
     }
 
-    /** سابقة لهجية + المضارع + ضمير مفعول به، للمعينة فقط، مثل شايقتلني وحيقتلني وكيقتلني. */
+    /** سابقة لهجية + المضارع + ضمير مفعول به، للمعينة فقط، مثل شايعرفني وحيعرفني وكيعرفني. */
     @JvmStatic
     fun suggestDialectPrefixPresentObjectForms(
         prefix: String,
@@ -1755,7 +1755,7 @@ internal object VerbSuggestions {
         return result.toList()
     }
 
-    /** نفي ما...ش مع ضمير مفعول به، للمعينة فقط، مثل ماقتلنيش ومايقتلنيش ومبيقتلنيش. */
+    /** نفي ما...ش مع ضمير مفعول به، للمعينة فقط، مثل ماعرفنيش ومايعرفنيش ومبيعرفنيش. */
     @JvmStatic
     fun suggestMaShinNegationObjectForms(verb: String): List<String> =
         suggestMaShinNegationObjectForms(verb, yemeni = true, egyptian = true)
@@ -1813,7 +1813,7 @@ internal object VerbSuggestions {
         return result.toList()
     }
 
-    /** قسم اليمنية: ما وحدها + الفعل + ضمير مفعول به، للمعينة فقط، مثل ماقتلني ومايقتلني. */
+    /** قسم اليمنية: ما وحدها + الفعل + ضمير مفعول به، للمعينة فقط، مثل ماعرفني ومايعرفني. */
     @JvmStatic
     fun suggestYemeniMaNegationObjectForms(verb: String): List<String> {
         val result = LinkedHashSet<String>()
@@ -1837,7 +1837,7 @@ internal object VerbSuggestions {
         return result.toList()
     }
 
-    /** قسم الفلسطينية: باء المضارع + ضمير مفعول به + الشين، للمعينة فقط، مثل بقتلنيش وبيقتلنيش. */
+    /** قسم الفلسطينية: باء المضارع + ضمير مفعول به + الشين، للمعينة فقط، مثل بعرفنيش وبيعرفنيش. */
     @JvmStatic
     fun suggestPalestinianShinNegationObjectForms(verb: String): List<String> {
         val result = LinkedHashSet<String>()
@@ -1856,7 +1856,7 @@ internal object VerbSuggestions {
     @JvmStatic
     fun suggestYemeniBaPresentForms(verb: String) =
         suggestDialectPrefixPresentForms("با", verb)
-    /** قسم اليمنية: ع للمستقبل أيضاً مثل با وشا، عيكتب، ولا تأتي مع أنا فلا ععمل. */
+    /** قسم اليمنية: ع للمستقبل مثل با وشا لا للحال، عيكتب، ولا تأتي مع أنا فلا ععمل. */
     @JvmStatic
     fun suggestYemeniAinPresentForms(verb: String) =
         suggestDialectPrefixPresentForms("ع", verb)
@@ -1885,39 +1885,39 @@ internal object VerbSuggestions {
     fun suggestFushaSeenPresentForms(verb: String) =
         suggestDialectPrefixPresentForms("س", verb)
 
-    /** قسم اليمنية: شا + المضارع + ضمير مفعول به، للمعينة فقط، مثل شايقتلني. */
+    /** قسم اليمنية: شا + المضارع + ضمير مفعول به، للمعينة فقط، مثل شايعرفني. */
     @JvmStatic
     fun suggestYemeniShaPresentObjectForms(verb: String) =
         suggestDialectPrefixPresentObjectForms("شا", verb)
-    /** قسم اليمنية: با + المضارع + ضمير مفعول به، للمعينة فقط، مثل بايقتلني. */
+    /** قسم اليمنية: با + المضارع + ضمير مفعول به، للمعينة فقط، مثل بايعرفني. */
     @JvmStatic
     fun suggestYemeniBaPresentObjectForms(verb: String) =
         suggestDialectPrefixPresentObjectForms("با", verb)
-    /** قسم اليمنية: ع + المضارع + ضمير مفعول به، للمعينة فقط، مثل عيقتلني، ولا أنا. */
+    /** قسم اليمنية: ع + المضارع + ضمير مفعول به، للمعينة فقط، مثل عيعرفني، ولا أنا. */
     @JvmStatic
     fun suggestYemeniAinPresentObjectForms(verb: String) =
         suggestDialectPrefixPresentObjectForms("ع", verb)
-    /** قسم الجزائر والمغرب: ك + المضارع + ضمير مفعول به، للمعينة فقط، مثل كيقتلني. */
+    /** قسم الجزائر والمغرب: ك + المضارع + ضمير مفعول به، للمعينة فقط، مثل كيعرفني. */
     @JvmStatic
     fun suggestAlgeriaMoroccoKafPresentObjectForms(verb: String) =
         suggestDialectPrefixPresentObjectForms("ك", verb)
-    /** قسم الجزائر والمغرب: غ + المضارع + ضمير مفعول به، للمعينة فقط، مثل غيقتلني. */
+    /** قسم الجزائر والمغرب: غ + المضارع + ضمير مفعول به، للمعينة فقط، مثل غيعرفني. */
     @JvmStatic
     fun suggestAlgeriaMoroccoGhainPresentObjectForms(verb: String) =
         suggestDialectPrefixPresentObjectForms("غ", verb)
-    /** قسم مصر والسودان: ه + المضارع + ضمير مفعول به، للمعينة فقط، مثل هيقتلني. */
+    /** قسم مصر والسودان: ه + المضارع + ضمير مفعول به، للمعينة فقط، مثل هيعرفني. */
     @JvmStatic
     fun suggestEgyptSudanHaPresentObjectForms(verb: String) =
         suggestDialectPrefixPresentObjectForms("ه", verb)
-    /** قسم الخليج: ح + المضارع + ضمير مفعول به، للمعينة فقط، مثل حيقتلني. */
+    /** قسم الخليج: ح + المضارع + ضمير مفعول به، للمعينة فقط، مثل حيعرفني. */
     @JvmStatic
     fun suggestGulfHaPresentObjectForms(verb: String) =
         suggestDialectPrefixPresentObjectForms("ح", verb)
-    /** قسم العراقية: دا + المضارع + ضمير مفعول به، للمعينة فقط، مثل دايقتلني. */
+    /** قسم العراقية: دا + المضارع + ضمير مفعول به، للمعينة فقط، مثل دايعرفني. */
     @JvmStatic
     fun suggestIraqiDaPresentObjectForms(verb: String) =
         suggestDialectPrefixPresentObjectForms("دا", verb)
-    /** قسم عام: س فصحى + المضارع + ضمير مفعول به، للمعينة فقط، مثل سيقتلني. */
+    /** قسم عام: س فصحى + المضارع + ضمير مفعول به، للمعينة فقط، مثل سيعرفني. */
     @JvmStatic
     fun suggestFushaSeenPresentObjectForms(verb: String) =
         suggestDialectPrefixPresentObjectForms("س", verb)
