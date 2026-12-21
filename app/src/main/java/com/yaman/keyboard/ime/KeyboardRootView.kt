@@ -279,6 +279,7 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
     private var selectedEmojiCategory = "ibdaa"
     private val pickerScrollPositions = PickerScrollPositionState()
     private var emojiCategoryScrollView: HorizontalScrollView? = null
+    private var emojiCategoryArrow: TextView? = null
     private var emojiContentScrollView: ScrollView? = null
     private var emojiPanelRoot: LinearLayout? = null
     private val emojiCategoryTabs = linkedMapOf<String, TextView>()
@@ -5739,7 +5740,8 @@ private val specialColor get() = colors.special
         emojiCategoryScrollView = categoriesScroll
         val categories = LinearLayout(context).apply { orientation = HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_LTR; gravity = Gravity.CENTER_VERTICAL }
         emojiCategoryTabs.clear()
-        EmojiCatalog.categories.forEach { category ->
+        // الترتيب المحفوظ إن وجد، وإلا فالوجوه والأيدي أول واحدة بجانب المستخدمة مؤخراً.
+        orderedEmojiCategories().forEach { category ->
             val tab = TextView(context).apply {
                 text = category.icon
                 textSize = if (category.id == "brackets") 17f else 21f
@@ -5749,6 +5751,7 @@ private val specialColor get() = colors.special
                 contentDescription = if (isArabic) category.nameAr else category.nameEn
                 isClickable = true
                 isFocusable = true
+                tag = category.id
                 setOnClickListener {
                     if (selectedEmojiCategory != category.id) {
                         rememberEmojiScrollPosition()
@@ -5757,11 +5760,31 @@ private val specialColor get() = colors.special
                     }
                 }
             }
+            // النقر المطول ثم السحب يميناً أو يساراً يقدم القسم أو يؤخره ويغير مكانه، ويُحفظ الترتيب.
+            configureEmojiCategoryDrag(tab, categories, categoriesScroll)
             emojiCategoryTabs[category.id] = tab
             categories.addView(tab, LayoutParams(dp(44), dp(38)).apply { setMargins(dp(2), 0, dp(2), 0) })
         }
         categoriesScroll.addView(categories, ViewGroup.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT))
-        container.addView(categoriesScroll, LayoutParams(LayoutParams.MATCH_PARENT, dp(42)))
+        // سهم جانبي في الطرف يدل على أن هناك ما زال المزيد من الأقسام، ونقره يمرر الصف.
+        val categoriesFrame = FrameLayout(context)
+        categoriesFrame.addView(categoriesScroll, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        val moreArrow = TextView(context).apply {
+            text = "›"
+            textSize = 24f
+            gravity = Gravity.CENTER
+            setTextColor(accent)
+            background = rounded(withAlpha(panelColor, 220), 9)
+            contentDescription = label("المزيد من أقسام الإيموجي", "More emoji categories")
+            isClickable = true
+            isFocusable = true
+            setOnClickListener {
+                categoriesScroll.smoothScrollBy(dp(44) * 4, 0)
+            }
+        }
+        emojiCategoryArrow = moreArrow
+        categoriesFrame.addView(moreArrow, FrameLayout.LayoutParams(dp(28), LayoutParams.MATCH_PARENT, Gravity.END or Gravity.CENTER_VERTICAL))
+        container.addView(categoriesFrame, LayoutParams(LayoutParams.MATCH_PARENT, dp(42)))
 
         val contentCategory = selectedEmojiCategory
         val contentScroll = ScrollView(context).apply {
@@ -5776,6 +5799,7 @@ private val specialColor get() = colors.special
 
         emojiCategoryScrollListener = View.OnScrollChangeListener { _, scrollX, _, _, _ ->
             pickerScrollPositions.rememberEmojiCategoryStripScrollX(scrollX)
+            updateEmojiCategoryArrow()
         }
         emojiContentScrollListener = View.OnScrollChangeListener { _, _, scrollY, _, _ ->
             displayedEmojiCategory?.let { pickerScrollPositions.rememberEmojiContentScrollY(it, scrollY) }
@@ -5786,6 +5810,86 @@ private val specialColor get() = colors.special
         restoreEmojiScrollPositionsAfterLayout(categoriesScroll, contentScroll, contentCategory)
         addFloatingKeyboardButton()
         addFloatingEmojiDeleteButton()
+    }
+
+    /** أقسام الإيموجي بترتيبها المحفوظ، والافتراضي: المستخدمة مؤخراً ثم الوجوه والأيدي أول واحدة بجانبها ثم الباقي. */
+    private fun orderedEmojiCategories(): List<EmojiCategory> {
+        val byId = EmojiCatalog.categories.associateBy { it.id }
+        val defaults = listOfNotNull(byId["recent"], byId["smileys"]) +
+            EmojiCatalog.categories.filter { it.id != "recent" && it.id != "smileys" }
+        val saved = context.getSharedPreferences(KeyboardPreferences.FILE, Context.MODE_PRIVATE)
+            .getString("emoji_category_order", null)?.split(',').orEmpty()
+        val ordered = saved.mapNotNull { byId[it] }.distinctBy { it.id }.toMutableList()
+        defaults.filterNot { category -> ordered.any { it.id == category.id } }.forEach { ordered.add(it) }
+        return ordered
+    }
+
+    private fun saveEmojiCategoryOrder(categories: LinearLayout) {
+        val ids = (0 until categories.childCount).mapNotNull { categories.getChildAt(it).tag as? String }
+        context.getSharedPreferences(KeyboardPreferences.FILE, Context.MODE_PRIVATE)
+            .edit().putString("emoji_category_order", ids.joinToString(",")).apply()
+    }
+
+    /** النقر المطول على قسم ثم سحبه يميناً أو يساراً يقدمه أو يؤخره، ويُحفظ الترتيب عند رفع الإصبع. */
+    private fun configureEmojiCategoryDrag(tab: TextView, categories: LinearLayout, categoriesScroll: HorizontalScrollView) {
+        var dragging = false
+        var downRawX = 0f
+        var startIndex = 0
+        tab.isLongClickable = true
+        tab.setOnLongClickListener { view ->
+            dragging = true
+            startIndex = categories.indexOfChild(view)
+            categoriesScroll.requestDisallowInterceptTouchEvent(true)
+            view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            view.scaleX = 1.18f
+            view.scaleY = 1.18f
+            view.elevation = dp(6).toFloat()
+            view.bringToFront()
+            true
+        }
+        tab.setOnTouchListener { view, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downRawX = event.rawX
+                    false
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (!dragging) return@setOnTouchListener false
+                    val step = dp(48).toFloat()
+                    val dx = event.rawX - downRawX
+                    val target = (startIndex + Math.round(dx / step)).coerceIn(0, categories.childCount - 1)
+                    val current = categories.indexOfChild(view)
+                    if (target != current) {
+                        categories.removeView(view)
+                        categories.addView(view, target, LayoutParams(dp(44), dp(38)).apply { setMargins(dp(2), 0, dp(2), 0) })
+                    }
+                    view.translationX = dx - (target - startIndex) * step
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    if (!dragging) return@setOnTouchListener false
+                    dragging = false
+                    view.translationX = 0f
+                    view.scaleX = 1f
+                    view.scaleY = 1f
+                    view.elevation = 0f
+                    categoriesScroll.requestDisallowInterceptTouchEvent(false)
+                    saveEmojiCategoryOrder(categories)
+                    updateEmojiCategoryArrow()
+                    true
+                }
+                else -> dragging
+            }
+        }
+    }
+
+    /** السهم الجانبي يظهر ما دام هناك أقسام لم تظهر بعد في الطرف، ويختفي عند بلوغ آخر الصف. */
+    private fun updateEmojiCategoryArrow() {
+        val scroll = emojiCategoryScrollView ?: return
+        val arrow = emojiCategoryArrow ?: return
+        val contentWidth = scroll.getChildAt(0)?.width ?: 0
+        val maxScroll = contentWidth - scroll.width
+        arrow.visibility = if (maxScroll > 0 && scroll.scrollX < maxScroll - dp(4)) View.VISIBLE else View.GONE
     }
 
     private fun buildEmojiContent(category: String): LinearLayout {
@@ -5911,6 +6015,7 @@ private val specialColor get() = colors.special
             it.scrollTo(categoryX, 0)
             pickerScrollPositions.rememberEmojiCategoryStripScrollX(it.scrollX)
             it.setOnScrollChangeListener(emojiCategoryScrollListener)
+            updateEmojiCategoryArrow()
         }
         contentScroll.doOnNextLayout {
             it.scrollTo(0, contentY)
