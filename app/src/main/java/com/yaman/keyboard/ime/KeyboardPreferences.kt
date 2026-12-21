@@ -24,7 +24,7 @@ data class KeyboardPreferences(
     val sevenSuggestions: Boolean = true,
     val arabicPrefixRule: Boolean = true,
     /** اللهجات المفعّلة لاقتراحات الأفعال (المعرّفات في VerbSuggestions.allDialects). */
-    val arabicDialects: Set<String> = VerbSuggestions.allDialects,
+    val arabicDialects: Set<String> = emptySet(), // مغلقة افتراضياً؛ العربية العامة تلقائية دائماً خارج هذا الزر
     val alefSwap: Boolean = true,
     val toolbarOrder: List<String> = DEFAULT_TOOLBAR,
     val spaceLongPressAction: KeyLongPressAction = KeyLongPressSettings.defaultAction(LongPressKeyTarget.SPACE),
@@ -91,7 +91,7 @@ data class KeyboardPreferences(
                 communityNoticeShown = p.getBoolean("community_notice_shown", false),
                 sevenSuggestions = p.getBoolean("seven_suggestions", true),
                 arabicPrefixRule = p.getBoolean("arabic_prefix_rule", true),
-                arabicDialects = VerbSuggestions.allDialects.filterTo(linkedSetOf()) { p.getBoolean("dialect_$it", true) },
+                arabicDialects = VerbSuggestions.allDialects.filterTo(linkedSetOf()) { p.getBoolean("dialect_$it", false) },
                 alefSwap = p.getBoolean("alef_swap", true),
                 toolbarOrder = normalizeToolbarOrder(order),
                 spaceLongPressAction = KeyLongPressSettings.normalizeAction(

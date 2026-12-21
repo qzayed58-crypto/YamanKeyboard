@@ -3012,6 +3012,7 @@ private val specialColor get() = colors.special
     )
 
     private fun settingsPanel(panel: LinearLayout) {
+        if (settingsSubpanel == "dialects") { dialectsSettingsPanel(panel); return }
         if (settingsSubpanel?.startsWith("dialect_") == true) {
             dialectSettingsPanel(panel, settingsSubpanel!!.removePrefix("dialect_")); return
         }
@@ -3080,10 +3081,10 @@ private val specialColor get() = colors.special
         )
         panel.addView(sevenSuggestionsToggleCard(), LayoutParams(LayoutParams.MATCH_PARENT, dp(74)).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) })
         panel.addView(arabicPrefixRuleToggleCard(), LayoutParams(LayoutParams.MATCH_PARENT, dp(74)).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) })
-        panel.addView(settingsSectionHeading(label("اللهجات (الدول)", "Dialects (countries)")), LayoutParams(LayoutParams.MATCH_PARENT, dp(34)))
-        for ((id, ar, en, descAr, descEn) in DIALECT_TOGGLES) {
-            panel.addView(dialectEntryCard(id, label(ar, en), label(descAr, descEn)), LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) })
-        }
+        panel.addView(
+            settingCard(SettingCard("dialects", "◉", label("اللهجات", "Dialects"), label("العربية العامة تلقائية دائماً، وبقية اللهجات مغلقة حتى تفعّلها", "General Arabic is always automatic; other dialects are off until you enable them"))),
+            LayoutParams(LayoutParams.MATCH_PARENT, dp(82)).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) },
+        )
         panel.addView(alefSwapToggleCard(), LayoutParams(LayoutParams.MATCH_PARENT, dp(74)).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) })
         panel.addView(lettersSectionCard(), LayoutParams(LayoutParams.MATCH_PARENT, dp(74)).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) })
         panel.addView(
@@ -4068,6 +4069,27 @@ private val specialColor get() = colors.special
     }
 
 
+
+    /** صفحة اللهجات: لا تظهر اللهجات في الإعدادات مباشرة، بل بعد الدخول من زر اللهجات. */
+    private fun dialectsSettingsPanel(panel: LinearLayout) {
+        settingsSubpanelHeader(panel, label("اللهجات", "Dialects")) {
+            settingsSubpanel = null
+            settingsParentSubpanel = null
+            renderBody()
+        }
+        panel.addView(title(label(
+            "العربية العامة تلقائية دائماً، لا تُفعّل ولا تُقفل، وباؤها العامة (بيكتب، بكتب) دائمة. وبقية اللهجات مغلقة افتراضياً، فإذا أردت لهجة معينة ادخل إليها وفعّلها من صفحتها.",
+            "General Arabic is always automatic and cannot be turned on or off; its general ba- present is always on. Other dialects are off by default; open one to enable it.",
+        )).apply {
+            textSize = 12f
+            setTextColor(mutedColor)
+            setPadding(dp(4), dp(2), dp(4), dp(8))
+        }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        for ((id, ar, en, descAr, descEn) in DIALECT_TOGGLES) {
+            panel.addView(dialectEntryCard(id, label(ar, en), label(descAr, descEn)), LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) })
+        }
+    }
+
     /** بطاقة اللهجة في القائمة: لا تفعيل من الشاشة مباشرة، بل الدخول إلى صفحة اللهجة. */
     private fun dialectEntryCard(id: String, text: String, description: String): View {
         val card = LinearLayout(context).apply {
@@ -4117,7 +4139,7 @@ private val specialColor get() = colors.special
             return
         }
         settingsSubpanelHeader(panel, label(dialect.titleAr, dialect.titleEn)) {
-            settingsSubpanel = null
+            settingsSubpanel = "dialects"
             settingsParentSubpanel = null
             renderBody()
         }
