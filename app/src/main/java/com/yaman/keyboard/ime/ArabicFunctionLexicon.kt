@@ -273,17 +273,22 @@ internal class ArabicFunctionLexicon private constructor(private val rows: List<
         return out
     }
 
-    /** مجموعة ضمائر الغائب، بما فيها المثنى. */
+    /** ضمائر الغائب: ه، ها، هما، هم، هن. */
     private fun absentPronouns(example: String): List<String> =
         replacePronounSuffix(example, ABSENT_PRONOUNS)
 
-    /** مجموعة ضمائر المخاطب والمتكلم، بما فيها المثنى؛ والشين لليمنية فقط. */
+    /** ضمائر المخاطب والمتكلم: ك، ي، والشين لليمنية فقط. */
     private fun addresseeSpeakerPronouns(example: String): List<String> =
         replacePronounSuffix(example, ADDRESSEE_SPEAKER_PRONOUNS)
 
-    /** تُطبّق المجموعتان فقط على الخلايا التي تحدد أن الكلمة تقبل الضمائر. */
+    /** ضمائر الجمع: نا، كم، كن. */
+    private fun pluralPronouns(example: String): List<String> =
+        replacePronounSuffix(example, PLURAL_PRONOUNS)
+
+    /** تجمع المجموعات الثلاث للخلايا التي تقرر قبول الضمائر. */
     private fun allPronouns(example: String): List<String> =
-        (absentPronouns(example) + addresseeSpeakerPronouns(example)).distinct()
+        (absentPronouns(example) + addresseeSpeakerPronouns(example) +
+            pluralPronouns(example)).distinct()
 
     private fun replacePronounSuffix(example: String, suffixes: List<String>): List<String> {
         if (!example.endsWith("ه")) return listOf(example)
@@ -299,17 +304,21 @@ internal class ArabicFunctionLexicon private constructor(private val rows: List<
             SuggestionSearchPolicy.MAX_CANDIDATES_PER_KEYSTROKE
         private const val MAX_CANDIDATE_ROWS = ROWS_PER_LEAD * 2
         private const val MAX_WORD_LENGTH = 12
-        private val ABSENT_PRONOUNS = listOf("ه", "ها", "هم", "هما", "هن")
+        // الغائب: المفرد والمثنى والجمع، مذكراً ومؤنثاً.
+        private val ABSENT_PRONOUNS = listOf("ه", "ها", "هما", "هم", "هن")
 
-        // الشين للمخاطبة المفردة المؤنثة في اللهجة اليمنية فقط.
+        // المخاطب والمتكلم: ك، ي، والشين للمخاطبة المؤنثة في اللهجة اليمنية فقط.
         private val ADDRESSEE_SPEAKER_PRONOUNS: List<String>
             get() = if ("yemen" in SuggestionEngine.arabicEnabledDialects)
-                listOf("ك", "ش", "كم", "كما", "كن", "نا", "ي")
-            else listOf("ك", "كم", "كما", "كن", "نا", "ي")
+                listOf("ك", "ش", "ي")
+            else listOf("ك", "ي")
+
+        // الجمع: جمع المخاطب المذكر والمؤنث وجمع المتكلم.
+        private val PLURAL_PRONOUNS = listOf("كم", "كن", "نا")
 
         // تستخدم في التراكيب التي تُولّد لاحقاً من الصف بعد ثبوت قبول الضمائر.
         private val ALL_PRONOUN_SUFFIXES: List<String>
-            get() = ABSENT_PRONOUNS + ADDRESSEE_SPEAKER_PRONOUNS
+            get() = ABSENT_PRONOUNS + ADDRESSEE_SPEAKER_PRONOUNS + PLURAL_PRONOUNS
 
         // السوابق المحتملة قبل الأصل، من الأطول إلى الأقصر.
         private val LEADS = listOf("وبال", "ولل", "وال", "بال", "وب", "ول", "لل", "ال", "و", "ب", "ل")
