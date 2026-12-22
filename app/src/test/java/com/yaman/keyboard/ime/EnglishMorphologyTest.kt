@@ -121,10 +121,10 @@ class EnglishMorphologyTest {
         }
         // set بمضاعفة الحرف تولّد setting صحيحة لا seting.
         assertEquals("setting", EnglishMorphology.englishIngForm("set"))
-        // كلمة فيها mm وأطول من ثمانية أحرف تعامل معاملة خمسة عشر
-        // حرفاً: programmer يصغر خطها إلى 10/15 = 67% وتظهر كاملة.
-        assertEquals(16f * 10f / 15f, englishSuggestionTextSize(16f, "programmer"), 0.01f)
-        assertEquals(16f, englishSuggestionTextSize(16f, "settings"), 0.01f)
+        // الدالة الموحدة: programmer عشرة حروف وكل m بعرض حرفين فتصير
+        // اثني عشر، وسعة أربع خانات نحو 10.2 حرف فيصغر خطها وتظهر كاملة.
+        assertEquals(16f * (654f / (4 * 16f)) / 12f, suggestionTextSize(16f, "programmer", slots = 4), 0.01f)
+        assertEquals(16f, suggestionTextSize(16f, "settings", slots = 4), 0.01f)
         // program كان موجوداً لكنه لم يكن في دالة اسم الفاعل er،
         // فلم تكن programmer تتولد أصلاً؛ الآن تتولد وتظهر ضمن السبعة.
         assertEquals("programmer", EnglishMorphology.englishAgentErNounForm("program"))
