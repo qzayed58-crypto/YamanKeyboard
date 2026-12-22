@@ -6,7 +6,7 @@ import android.content.Context
  * معجم الدوال العربي: كل صف كلمة أساسية واحدة، وكل ما يلتصق بها (و، ب، ل، ال،
  * الضمائر، الجمع، التأنيث، المقصور، التنوين) يُولَّد عند الطلب فقط من خلايا الصف.
  *
- * ملف arabic_function_words.tsv: عمود الكلمة ثم 20 عموداً، "-" يعني لا تقبل.
+ * ملف arabic_function_words.tsv: عمود الكلمة ثم 20 عموداً للصيغ، ثم 3 أعمدة لقبول مجموعات الضمائر؛ 1 يعني تقبل و- يعني لا تقبل. الصفوف القديمة بلا أعمدة إضافية تُعامل على أنها تقبل المجموعات الثلاث.
  * ترتيب الأعمدة (بعد الكلمة): 0 ال (والمشتقات من خلية "ال")، 1 و، 2 و+ضمير، 3 ب،
  * 4 ب+ضمير، 5 ضمير، 6 جمع مذكر ون، 7 ب+ين، 8 بال+ين، 9 جمع مؤنث، 10 جمع مؤنث+ضمير،
  * 11 مقصور ألف+ضمير، 12 مقصور ياء+ضمير، 13 تأنيث بالتاء، 14 ل، 15 ل+ضمير، 16 ل+ين،
@@ -205,27 +205,27 @@ internal class ArabicFunctionLexicon private constructor(private val rows: List<
             out += "و$lamForm" to 0
         }
         cell(1)?.let { out += it to 0 }            // و + الكلمة
-        cell(2)?.let { cell2 -> allPronouns(cell2).forEach { out += it to 1 } } // و + ضمير
+        cell(2)?.let { cell2 -> pronounsFor(row, cell2).forEach { out += it to 1 } } // و + ضمير
         fun withWaw(form: String, tier: Int) {
             out += form to tier
             out += "و$form" to tier
         }
         cell(3)?.let { withWaw(it, 0) }           // ب
-        cell(4)?.let { x -> allPronouns(x).forEach { withWaw(it, 1) } }   // ب + ضمير
-        cell(5)?.let { x -> allPronouns(x).forEach { withWaw(it, 1) } }   // ضمير
+        cell(4)?.let { x -> pronounsFor(row, x).forEach { withWaw(it, 1) } }   // ب + ضمير
+        cell(5)?.let { x -> pronounsFor(row, x).forEach { withWaw(it, 1) } }   // ضمير
         cell(6)?.let { withWaw(it, 1) }           // ـون
         cell(7)?.let { withWaw(it, 1) }           // ب + ين
         cell(8)?.let { withWaw(it, 1) }           // بال + ين
         cell(9)?.let { withWaw(it, 1) }           // جمع مؤنث
-        cell(10)?.let { x -> allPronouns(x).forEach { withWaw(it, 1) } }  // جمع مؤنث + ضمير
-        cell(11)?.let { x -> allPronouns(x).forEach { withWaw(it, 1) } }  // مقصور ألف
-        cell(12)?.let { x -> allPronouns(x).forEach { withWaw(it, 1) } }  // مقصور ياء
+        cell(10)?.let { x -> pronounsFor(row, x).forEach { withWaw(it, 1) } }  // جمع مؤنث + ضمير
+        cell(11)?.let { x -> pronounsFor(row, x).forEach { withWaw(it, 1) } }  // مقصور ألف
+        cell(12)?.let { x -> pronounsFor(row, x).forEach { withWaw(it, 1) } }  // مقصور ياء
         cell(13)?.let { withWaw(it, 1) }          // تأنيث بالتاء
         cell(14)?.let { withWaw(it, 0) }          // ل + الكلمة
-        cell(15)?.let { x -> allPronouns(x).forEach { withWaw(it, 1) } }  // ل + ضمير
+        cell(15)?.let { x -> pronounsFor(row, x).forEach { withWaw(it, 1) } }  // ل + ضمير
         cell(16)?.let { withWaw(it, 1) }          // ل + ين
         cell(17)?.let { withWaw(it, 1) }          // ل + جمع مؤنث
-        cell(18)?.let { x -> allPronouns(x).forEach { withWaw(it, 1) } }  // ل + جمع مؤنث + ضمير
+        cell(18)?.let { x -> pronounsFor(row, x).forEach { withWaw(it, 1) } }  // ل + جمع مؤنث + ضمير
         cell(19)?.let { withWaw(it, 1) }          // تنوين
         // صيغ بنيوية مستعملة تولّد من الخلايا نفسها:
         // ال+جمع وب+جمع وبال+جمع ولل+جمع (السيارات، بسيارات،
@@ -255,7 +255,7 @@ internal class ArabicFunctionLexicon private constructor(private val rows: List<
                 withWaw(if (yen.startsWith("ل")) "لل" + yen.drop(1) else "لل$yen", 1)
                 // الجمع الذي يقبل الضمير تضاف الكاف ونحوها بشكل طبيعي
                 // دون حذف النون: متابعينك، لا متابعيك ولا متابعوك.
-                ALL_PRONOUN_SUFFIXES.forEach { withWaw(yen + it, 1) }
+                pronounSuffixes(row).forEach { withWaw(yen + it, 1) }
             }
         }
         cell(13)?.let { feminine ->
@@ -267,7 +267,7 @@ internal class ArabicFunctionLexicon private constructor(private val rows: List<
             // والمؤنث الذي يقبل الضمير وحده (مهمة/مهمته) له صفه المستقل.
             if (feminine.endsWith("ة") && cell(5) != null) {
                 val stem = feminine.dropLast(1) + "ت"
-                ALL_PRONOUN_SUFFIXES.forEach { withWaw(stem + it, 1) }
+                pronounSuffixes(row).forEach { withWaw(stem + it, 1) }
             }
         }
         return out
@@ -285,12 +285,25 @@ internal class ArabicFunctionLexicon private constructor(private val rows: List<
     private fun pluralPronouns(example: String): List<String> =
         replacePronounSuffix(example, PLURAL_PRONOUNS)
 
-    /** تجمع المجموعات الثلاث للخلايا التي تقرر قبول الضمائر. */
-    private fun allPronouns(example: String): List<String> =
-        (absentPronouns(example) + addresseeSpeakerPronouns(example) +
-            pluralPronouns(example)).distinct()
+    /**
+     * أعمدة قبول الضمائر في نهاية الصف: 20 الغائب، 21 المخاطب والمتكلم،
+     * 22 الجمع. إذا لم توجد الأعمدة في صف قديم، نحافظ على السلوك السابق.
+     */
+    private fun pronounSuffixes(row: Row): List<String> {
+        val cells = row.cells
+        if (cells.size < PRONOUN_FLAGS_START + 3) return ALL_PRONOUN_SUFFIXES
+        val suffixes = ArrayList<String>(ABSENT_PRONOUNS.size + ADDRESSEE_SPEAKER_PRONOUNS.size + PLURAL_PRONOUNS.size)
+        if (cells[PRONOUN_FLAGS_START] == "1") suffixes.addAll(ABSENT_PRONOUNS)
+        if (cells[PRONOUN_FLAGS_START + 1] == "1") suffixes.addAll(ADDRESSEE_SPEAKER_PRONOUNS)
+        if (cells[PRONOUN_FLAGS_START + 2] == "1") suffixes.addAll(PLURAL_PRONOUNS)
+        return suffixes
+    }
+
+    private fun pronounsFor(row: Row, example: String): List<String> =
+        replacePronounSuffix(example, pronounSuffixes(row))
 
     private fun replacePronounSuffix(example: String, suffixes: List<String>): List<String> {
+        if (suffixes.isEmpty()) return emptyList()
         if (!example.endsWith("ه")) return listOf(example)
         val stem = example.dropLast(1)
         return suffixes.mapNotNull { suffix ->
@@ -304,6 +317,7 @@ internal class ArabicFunctionLexicon private constructor(private val rows: List<
             SuggestionSearchPolicy.MAX_CANDIDATES_PER_KEYSTROKE
         private const val MAX_CANDIDATE_ROWS = ROWS_PER_LEAD * 2
         private const val MAX_WORD_LENGTH = 12
+        private const val PRONOUN_FLAGS_START = 20
         // الغائب: المفرد والمثنى والجمع، مذكراً ومؤنثاً.
         private val ABSENT_PRONOUNS = listOf("ه", "ها", "هما", "هم", "هن")
 
