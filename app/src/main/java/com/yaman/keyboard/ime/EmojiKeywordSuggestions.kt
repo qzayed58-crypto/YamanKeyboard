@@ -3,21 +3,43 @@ package com.yaman.keyboard.ime
 import android.content.Context
 
 /**
- * اقتراح الإيموجي من سياق الكلمة المكتوبة: اسم الدولة والجنسية يقترحان
- * العلم، وضحك ويضحك وهههه فأكثر 😂، وقلب وحب ❤️ و🌹.
- * ملف emoji_keywords.tsv: الكلمة، الإيموجي، الاسم الشائع.
- * تحميل كسول مرة واحدة وخريطة في الذاكرة، فلا إبطاء للكتابة:
- * البحث مطابقة كاملة للكلمة المكتوبة في الخريطة فقط.
+ * اقتراح الإيموجي من سياق الكلمة المكتوبة بالحروف الجذرية: الجذر الأساسي
+ * ثلاثة أحرف أو حرفان، وطالما حروفه موجودة في الكلمة بترتيبها يقترح
+ * الإيموجي، فبسم في يبتسم وبسامة وابتسامة، وضحك في يضحك وضحكت ومضحك،
+ * ويمن في اليمن ويمني يقترح علمها، وسعود في السعودية وسعودي يقترح علمها،
+ * وهههه فأكثر 😂.
+ * ملف emoji_keywords.tsv: الكلمة، الإيموجي، الاسم الشائع، الجذر.
+ * تحميل كسول مرة واحدة وخريطة وقائمة جذور في الذاكرة، فلا إبطاء للكتابة.
  */
 internal class EmojiKeywordSuggestions private constructor(
     private val byWord: Map<String, List<String>>,
+    private val roots: List<Pair<String, String>>,
 ) {
     fun suggestFor(typed: String): List<String> {
         val word = typed.trim()
         if (word.isEmpty()) return emptyList()
         // الهاء أكثر من ثلاث مرات ضحك، مهما طالت: هههه وهههههه.
         if (word.length >= 4 && word.all { it == 'ه' }) return listOf("😂")
-        return byWord[suggestionIdentityKey(word, Lang.AR)].orEmpty()
+        val key = suggestionIdentityKey(word, Lang.AR)
+        byWord[key]?.let { return it }
+        // حروف الجذر موجودة في الكلمة بترتيبها، ولو تخللتها حروف أخرى
+        // أو سبقتها ال وو وب ول: يبتسم فيها ب س م، وبالقهوة فيها ق ه و.
+        val result = mutableListOf<String>()
+        for ((root, emoji) in roots) {
+            if (emoji !in result && rootInOrder(root, key)) {
+                result += emoji
+                if (result.size >= 4) break
+            }
+        }
+        return result
+    }
+
+    private fun rootInOrder(root: String, word: String): Boolean {
+        var i = 0
+        for (ch in word) {
+            if (i < root.length && ch == root[i]) i++
+        }
+        return i == root.length
     }
 
     companion object {
@@ -25,6 +47,7 @@ internal class EmojiKeywordSuggestions private constructor(
 
         internal fun parse(lines: Sequence<String>): EmojiKeywordSuggestions {
             val map = LinkedHashMap<String, MutableList<String>>()
+            val roots = mutableListOf<Pair<String, String>>()
             lines.forEach { line ->
                 if (line.isBlank() || line.startsWith("#")) return@forEach
                 val cols = line.split('\t')
@@ -34,8 +57,13 @@ internal class EmojiKeywordSuggestions private constructor(
                 if (word.isEmpty() || emoji.isEmpty()) return@forEach
                 val list = map.getOrPut(suggestionIdentityKey(word, Lang.AR)) { mutableListOf() }
                 if (emoji !in list) list += emoji
+                val root = cols.getOrNull(3)?.trim().orEmpty()
+                if (root.isNotEmpty() && root != "-") {
+                    val pair = suggestionIdentityKey(root, Lang.AR) to emoji
+                    if (pair !in roots) roots += pair
+                }
             }
-            return EmojiKeywordSuggestions(map)
+            return EmojiKeywordSuggestions(map, roots)
         }
 
         internal fun install(context: Context): EmojiKeywordSuggestions? {

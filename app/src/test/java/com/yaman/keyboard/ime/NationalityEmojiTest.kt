@@ -68,6 +68,23 @@ class NationalityEmojiTest {
         assertTrue("❤️" in emojis.suggestFor("حب"))
     }
 
+    @Test fun emojiByRootLettersInOrder() {
+        // الجذر بسم: يبتسم وابتسامة وبسامة تقترح إيموجي الابتسامة.
+        assertTrue("😊" in emojis.suggestFor("يبتسم"))
+        assertTrue("😊" in emojis.suggestFor("ابتسامة"))
+        assertTrue("😊" in emojis.suggestFor("بسامة"))
+        // الجذر ضحك: يضحك وضحكت ومضحك تقترح 😂.
+        assertTrue("😂" in emojis.suggestFor("ضحكت"))
+        assertTrue("😂" in emojis.suggestFor("مضحك"))
+        // الدول بجذرها: يمن وسعود.
+        assertTrue("🇾🇪" in emojis.suggestFor("يمن"))
+        assertTrue("🇾🇪" in emojis.suggestFor("يمنيين"))
+        assertTrue("🇸🇦" in emojis.suggestFor("سعود"))
+        assertTrue("🇸🇦" in emojis.suggestFor("سعوديين"))
+        // كلمة لا جذر فيها لا تقترح شيئاً.
+        assertTrue(emojis.suggestFor("طاولة").isEmpty())
+    }
+
     @Test fun engineSuggestsEmojiWithCompleteWord() {
         val engine = SuggestionEngine.defaultForTests(arabicWords = listOf("اليمن", "ضحك", "قلب"))
         assertTrue(
