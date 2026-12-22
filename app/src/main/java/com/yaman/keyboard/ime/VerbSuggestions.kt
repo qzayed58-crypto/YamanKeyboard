@@ -1237,8 +1237,10 @@ internal object VerbSuggestions {
     /**
      * ضمائر المفعول به المتصلة. والشين ضمير متصل للمخاطب المؤنث المفرد
      * في اليمنية فقط، ليس ضمير ملكية: يكتب مفعولاً به مع الماضي عرفش
-     * وعرفوش، ومضافاً إليه مع الاسم قلبش وروحش وكرمش. ولا يكتب مع
-     * الأمر ولا مع المضارع، فلا اعرفش ولا يعرفش. ولا يظهر إلا بتفعيل
+     * وعرفتش وعرفنش وعرفوش، ومع المضارع والباء بإضافة حروف البداية فقط
+     * أعرفش ويعرفش وتعرفش ونعرفش ويعرفوش، ومضافاً إليه مع الاسم قلبش
+     * وروحش وكرمش. ولا يكتب مع الأمر، ولا تعرفوش لأن المخاطب لا يعرف
+     * نفسه. ولا يظهر إلا بتفعيل
      * اللهجة اليمنية، ولذلك لا تدخل الشين إلا حيث سمح بها صراحة.
      */
     private fun objectPronouns(
@@ -1288,7 +1290,7 @@ internal object VerbSuggestions {
         // عرفش وعرفتش لهي وعرفوش لهم وعرفنش لنحن بحذف ألف نا، ولا عرفتموش ولا عرفتوش
         // فتلك لا تستعمل في اليمنية، ولا مع أنتِ ولا أمر ولا مضارع.
         if (objectPronoun == "ش" && subject in setOf(
-                "tum", "tuwa", "feminineTi",
+                "tum", "tuwa", "feminineTi", "presentAntu", "presentAnti",
                 "imperativeMasculine", "imperativeFeminine", "imperativePlural",
             )
         ) return null
@@ -1552,7 +1554,7 @@ internal object VerbSuggestions {
         val subjectForms = presentSubjectForms(stem)
         val result = LinkedHashSet<String>()
         for ((subject, base) in subjectForms) {
-            for (objectPronoun in objectPronouns(dialects)) {
+            for (objectPronoun in objectPronouns(dialects, yemeniShin = true)) {
                 attachObjectPronoun(base, subject, objectPronoun)
                     ?.let { result.add(it) }
             }
@@ -1598,7 +1600,7 @@ internal object VerbSuggestions {
         val stem = presentStem(group, verb) ?: return emptyList()
         val result = LinkedHashSet<String>()
         for ((subject, base) in baPresentSubjectForms(stem)) {
-            for (objectPronoun in objectPronouns(dialects)) {
+            for (objectPronoun in objectPronouns(dialects, yemeniShin = true)) {
                 attachObjectPronoun(base, subject, objectPronoun)
                     ?.let { result.add(it) }
             }
@@ -1699,7 +1701,7 @@ internal object VerbSuggestions {
         val stem = presentStem(group, verb) ?: return emptyList()
         val result = LinkedHashSet<String>()
         for ((subject, base) in prefixPresentSubjectForms(prefix, stem)) {
-            for (objectPronoun in objectPronouns(dialects)) {
+            for (objectPronoun in objectPronouns(dialects, yemeniShin = true)) {
                 attachObjectPronoun(base, subject, objectPronoun)
                     ?.let { result.add(it) }
             }

@@ -7552,7 +7552,7 @@ private val DIALECT_TOGGLES = listOf(
             ),
             DialectNote(
                 "ش — ضمير المخاطبة المتصل", "-sh — feminine addressee pronoun",
-                "ضمير متصل للمخاطب المؤنث المفرد في اليمنية، ليس ضمير ملكية: يكتب مفعولاً به مع الماضي: عرفش، عرفوش، ويكتب مع الاسم مضافاً إليه: قلبش، روحش، كرمش. ولا يكتب مع الأمر ولا مع المضارع. وهي غير شين النفي في ما…ش، ولا تظهر إلا مع اللهجة اليمنية.",
+                "ضمير متصل للمخاطب المؤنث المفرد في اليمنية، ليس ضمير ملكية: يكتب مفعولاً به مع الماضي: عرفش، عرفتش، عرفنش، عرفوش، ومع المضارع والباء بإضافة حروف البداية فقط: أعرفش، يعرفش، تعرفش، نعرفش، يعرفوش، ويكتب مع الاسم مضافاً إليه: قلبش، روحش، كرمش. ولا يكتب مع الأمر، ولا تعرفوش لأن المخاطب لا يعرف نفسه. وهي غير شين النفي في ما…ش، ولا تظهر إلا مع اللهجة اليمنية.",
                 "Attached pronoun for the singular feminine addressee in Yemeni, not a possessive pronoun: object with the past tense (arafish, arafush) and genitive with nouns (qalbish, ruhish, karamish). Never with the imperative or present tense. Distinct from negation -sh, and only with Yemeni enabled.",
             ),
             DialectNote(

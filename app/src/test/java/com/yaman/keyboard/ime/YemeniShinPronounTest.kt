@@ -18,9 +18,17 @@ class YemeniShinPronounTest {
         assertFalse("عرفش" in general)
     }
 
-    @Test fun shinNeverWithPresentOrImperative() {
-        assertFalse("يعرفش" in VerbSuggestions.suggestPresentObjectForms("عرف", setOf("yemen")))
+    @Test fun shinWithPresentAndBaByPrefixLettersOnly() {
+        val present = VerbSuggestions.suggestPresentObjectForms("عرف", setOf("yemen"))
+        assertTrue("أعرفش" in present)
+        assertTrue("يعرفش" in present)
+        assertTrue("تعرفش" in present)
+        assertTrue("نعرفش" in present)
+        assertTrue("يعرفوش" in present)
+        assertFalse("تعرفوش" in present)
+        val ba = VerbSuggestions.suggestGeneralBaPresentObjectForms("عرف", setOf("yemen"))
+        assertTrue("بيعرفش" in ba)
+        assertFalse("بتعرفوش" in ba)
         assertFalse("اعرفش" in VerbSuggestions.suggestImperativeObjectForms("عرف", setOf("yemen")))
-        assertFalse("بيعرفش" in VerbSuggestions.suggestGeneralBaPresentObjectForms("عرف", setOf("yemen")))
     }
 }
