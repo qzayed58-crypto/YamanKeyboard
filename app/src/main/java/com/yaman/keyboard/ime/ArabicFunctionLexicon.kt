@@ -230,8 +230,10 @@ internal class ArabicFunctionLexicon private constructor(private val rows: List<
         // صيغ بنيوية مستعملة تولّد من الخلايا نفسها:
         // ال+جمع وب+جمع وبال+جمع ولل+جمع (السيارات، بسيارات،
         // بالسيارات، للسيارات)، وال+ون وال+ين ولل+ين وين مجردة
-        // (المعلمون، المعلمين، للمعلمين، معلمين)، وون/ين+ضمير
-        // (معلموهم، معلميهم)، وال+ة وب+ة ول+ة وة+ضمير
+        // (المعلمون، المعلمين، للمعلمين، معلمين)، وين+ضمير بلا حذف
+        // النون كما في اللهجة الحالية (متابعينك)، لا معلموهم ولا
+        // معلميهم فحذف النون فصحى غير موجودة في كلامنا، وال+ة وب+ة
+        // ول+ة وة+ضمير
         // (المديرة، بمديرة، لمديرة، مديرته).
         cell(9)?.let { plural ->
             if (!plural.startsWith("ال")) {
@@ -243,8 +245,7 @@ internal class ArabicFunctionLexicon private constructor(private val rows: List<
         }
         cell(6)?.let { wawNun ->
             if (!wawNun.startsWith("ال")) out += "ال$wawNun" to 0
-            val stem = wawNun.removeSuffix("ون") + "و"
-            PRONOUNS.filter { it != "ي" }.forEach { withWaw(stem + it, 1) }
+            // لا واو+ضمير بحذف النون: لا مستسلموك ولا متابعوك.
         }
         cell(7)?.let { baYen ->
             val yen = baYen.removePrefix("ب")
@@ -252,10 +253,9 @@ internal class ArabicFunctionLexicon private constructor(private val rows: List<
                 out += "ال$yen" to 0
                 withWaw(yen, 1)
                 withWaw(if (yen.startsWith("ل")) "لل" + yen.drop(1) else "لل$yen", 1)
-                val stem = yen.removeSuffix("ين") + "ي"
-                // مشتريين: لا مشترييي بياء ثالثة لضمير المتكلم.
-                PRONOUNS.filter { it != "ي" || !stem.endsWith("ي") }
-                    .forEach { withWaw(stem + it, 1) }
+                // الجمع الذي يقبل الضمير تضاف الكاف ونحوها بشكل طبيعي
+                // دون حذف النون: متابعينك، لا متابعيك ولا متابعوك.
+                PRONOUNS.forEach { withWaw(yen + it, 1) }
             }
         }
         cell(13)?.let { feminine ->

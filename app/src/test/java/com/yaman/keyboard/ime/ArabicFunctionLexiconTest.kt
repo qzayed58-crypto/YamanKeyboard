@@ -66,10 +66,9 @@ class ArabicFunctionLexiconTest {
         val forms = lexicon.suggest("ال", 7, applyCoverageRule = true)
         assertTrue(forms.isNotEmpty())
         assertTrue(forms.size <= 7)
-        // ال-function nouns plus original ال-initial words (إلى، ألم، إله، إلا، ألماس، آلة).
-        // آلة is an original word whose آ folds to ا in identity matching, like ألماس.
+        // ال-function nouns plus original ال-initial words (إلى، ألم، إله، إلا، ألماس).
         assertTrue(forms.all {
-            it.startsWith("ال") || it.startsWith("أل") || it.startsWith("إل") || it.startsWith("آل")
+            it.startsWith("ال") || it.startsWith("أل") || it.startsWith("إل")
         })
         // Original words starting with ال are not blocked by the ال-function.
         val almas = lexicon.suggest("الم", 7, applyCoverageRule = true)
@@ -210,7 +209,7 @@ class ArabicFunctionLexiconTest {
         assertTrue(lexicon.suggest("السيارا", 80).contains("السيارات"))
         assertTrue(lexicon.suggest("للسيارا", 80).contains("للسيارات"))
         assertTrue(lexicon.suggest("المعلمو", 80).contains("المعلمون"))
-        assertTrue(lexicon.suggest("معلميه", 80).contains("معلميهم"))
+        assertTrue(lexicon.suggest("معلمينه", 80).contains("معلمينهم"))
         assertTrue(lexicon.suggest("المدير", 80).contains("المديرة"))
         assertTrue(lexicon.suggest("مديرت", 80).contains("مديرته"))
         // لام وباء ناقصتان أضيفتا، وما لا يقبل ال أخرج منها.
