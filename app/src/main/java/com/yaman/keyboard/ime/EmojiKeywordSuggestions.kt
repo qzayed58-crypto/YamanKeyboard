@@ -19,12 +19,13 @@ internal class EmojiKeywordSuggestions private constructor(
         val word = typed.trim()
         if (word.isEmpty()) return emptyList()
         // الهاء أكثر من ثلاث مرات ضحك، مهما طالت: هههه وهههههه.
-        if (word.length >= 4 && word.all { it == 'ه' }) return listOf("😂")
+        if (word.length >= 4 && word.all { it == 'ه' }) return listOf("🤣")
         val key = suggestionIdentityKey(word, Lang.AR)
-        byWord[key]?.let { return it }
+        // الكلمة نفسها وجذرها معاً: يضحك لها 😂 و🤣، وقلب له ❤️ و🌹.
+        val exact = byWord[key].orEmpty()
         // حروف الجذر موجودة في الكلمة بترتيبها، ولو تخللتها حروف أخرى
         // أو سبقتها ال وو وب ول: يبتسم فيها ب س م، وبالقهوة فيها ق ه و.
-        val result = mutableListOf<String>()
+        val result = exact.toMutableList()
         for ((root, emoji) in roots) {
             if (emoji !in result && rootInOrder(root, key)) {
                 result += emoji

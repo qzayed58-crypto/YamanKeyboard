@@ -221,7 +221,9 @@ internal class ArabicFunctionLexicon private constructor(
             out += form to tier
             out += "و$form" to tier
         }
-        cell(3)?.let { withWaw(it, 0) }           // ب
+        // ب + الكلمة، وإن غابت الخلية للجنسية والمعروفة تولّد من الأصل:
+        // بسعودي وبيمني تقال، وإنما الممنوع الضمير وحده.
+        (cell(3) ?: if (noPronouns) "ب${row.word}" else null)?.let { withWaw(it, 0) }
         if (!noPronouns) cell(4)?.let { x -> pronouns(x).forEach { withWaw(it, 1) } }   // ب + ضمير
         if (!noPronouns) cell(5)?.let { x -> pronouns(x).forEach { withWaw(it, 1) } }   // ضمير
         cell(6)?.let { withWaw(it, 1) }           // ـون
@@ -258,7 +260,10 @@ internal class ArabicFunctionLexicon private constructor(
             if (!wawNun.startsWith("ال")) out += "ال$wawNun" to 0
             // لا واو+ضمير بحذف النون: لا مستسلموك ولا متابعوك.
         }
-        cell(7)?.let { baYen ->
+        // ين مجردة من ب+ين، وإن غابت الخلية اشتقت من ون: يمنيون/يمنيين
+        // بلا ضمير، فالجمع نفسه يقال وإنما الممنوع إلحاق الضمير به.
+        (cell(7) ?: cell(6)?.takeIf { it.endsWith("ون") }
+            ?.let { "ب" + it.dropLast(2) + "ين" })?.let { baYen ->
             val yen = baYen.removePrefix("ب")
             if (yen != baYen) {
                 out += "ال$yen" to 0

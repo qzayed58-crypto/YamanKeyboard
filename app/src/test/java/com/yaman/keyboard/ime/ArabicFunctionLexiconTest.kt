@@ -34,7 +34,7 @@ class ArabicFunctionLexiconTest {
         assertTrue(lexicon.suggest("أشكا", 7).contains("أشكال"))
         assertTrue(lexicon.suggest("الأشكا", 7).contains("الأشكال"))
         assertTrue(lexicon.suggest("أرص", 7).contains("أرصفة"))
-        assertFalse(lexicon.suggest("أرصفت", 80).any { it.startsWith("أرصفت") })
+        assertFalse(lexicon.suggest("أرصفت", 80).any { it.startsWith("أرصفت") && it != "أرصفة" })
         assertTrue(lexicon.suggest("بيضا", 7).contains("بيضاء"))
         assertTrue(lexicon.suggest("فتيا", 7).contains("فتيات"))
         assertFalse(lexicon.suggest("فتاا", 80).contains("فتاات"))
