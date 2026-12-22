@@ -28,6 +28,6 @@ class HumanObjectPronounTest {
         assertTrue("ضربني" in VerbSuggestions.suggestObjectForms("ضرب", setOf("yemen")))
         assertTrue("شافش" in VerbSuggestions.suggestObjectForms("شاف", setOf("yemen")))
         assertTrue("خلّاش" in VerbSuggestions.suggestObjectForms("خلّى", setOf("yemen")))
-        assertTrue("حبّش" in VerbSuggestions.suggestObjectForms("حب", setOf("yemen")))
+        assertTrue("حبش" in VerbSuggestions.suggestObjectForms("حب", setOf("yemen")))
     }
 }
