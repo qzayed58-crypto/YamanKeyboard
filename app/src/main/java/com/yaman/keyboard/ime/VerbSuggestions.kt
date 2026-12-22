@@ -647,6 +647,85 @@ internal object VerbSuggestions {
             "مسّ", "سرّ", "حفّ", "عقّ", "أمّ", "استفزّ", "امتصّ",
     ) }
 
+    // تصنيف المفعول به البشري: أفعال مفعولها بشر بطبيعته فيقال عرفني وضربني
+    // وساعدني، فتدخلها ضمائر البشر ني وك وش ونا وكم وهم. وما مفعوله شيء عادة
+    // مثل كتب وشرب وفتح فلا كتبك ولا كتبني ولا كتبش، وتبقى له ه وها للشيء: كتبها.
+    // عند الشك في فعل جديد يترك خارج هذه القوائم حتى يثبت أن مفعوله بشر.
+    // صحيح مفعوله بشر
+    private val soundHumanObjectEligible by lazy { setOf(
+        "مسك", "ترك", "حط", "شال", "دفع", "رفض", "عرف", "فهم",
+        "سمع", "سأل", "طلب", "شغل", "رفع", "سحب", "جذب", "ربط",
+        "قطع", "فصل", "حفظ", "فقد", "وجد", "أرسل", "بعث", "كشف",
+        "ستر", "حمل", "دفن", "ذبح", "خطف", "قهر", "ظلم", "دعس",
+        "دهس", "سحق", "خنق", "حرق", "حبس", "سجن", "طعن", "طرد",
+        "رجم", "ركل", "جلد", "صعق", "لسع", "قرص", "لدغ", "خبط",
+        "حرم", "ذكر", "ضبط", "سرق", "أخذ", "علّم", "رسم", "احتاج",
+        "كره", "فضّل", "اختار", "وعد", "تذكر", "ظن", "انتظر", "قابل",
+        "جرب", "استخدم", "ضيّع", "فتش", "اكتشف", "لاحظ", "راقب", "تابع",
+        "راجع", "اختبر", "فحص", "سجّل", "حوّل", "نقل", "شارك", "نزّل",
+        "حمّل", "ناقش", "جادل", "أقنع", "نصح", "حذر", "شكر", "مدح",
+        "انتقد", "اعتبر", "صدّق", "كذّب", "تخيل", "درّب", "بغض", "نفع",
+        "ضرّ", "فاد", "ساعد", "عاون", "خدم", "استقبل", "ودع", "صاحب",
+        "رافق", "تبع", "لحق", "سبق", "نافس", "هدد", "حكم", "أمر",
+        "منع", "أجبر", "تجاهل", "احترم", "أطاع", "خالف", "قصد", "أقرض",
+        "كلف", "استأجر", "غادر", "استضاف", "صافح", "عانق", "قبّل", "رفس",
+        "صفع", "خدش", "أنقذ", "هاجم", "حارب", "قاتل", "حضن", "أنكر",
+        "خطب", "طلق", "أرضع", "قدّم", "سلّم", "عرّف", "راسل", "أبلغ",
+        "أخبر", "كفل", "حاور", "فاوض", "ساوم", "تحمل", "أمسك", "تفقد",
+        "أبعد", "أسقط", "تجنب", "ساند", "هزم", "صدم", "خدع", "قرّب",
+        "بعّد", "رزع", "لطش", "طنّش", "هزّأ", "ورّط", "فضح", "بهذل",
+        "حسد", "غلب", "كلّم", "وقّف", "طلّع", "دخّل", "رجّع", "بوّس",
+        "عزّم", "ضيّف", "وحّش", "افتقد", "عشق", "عالج", "سامح", "قبل",
+        "شتم", "حظر", "بلّك", "عاقب", "كافأ", "شجّع", "خوّف", "نبّه",
+        "وظّف", "دعّم", "سند", "خذل", "دلّع", "أطعم", "لبّس", "حمّم",
+        "أكّل", "شرّب", "ونّس", "صالح", "عاتب", "وبّخ", "سكّت", "ضحّك",
+        "وعظ", "أغضب", "أفرح", "أحزن", "أضحك", "أيقظ", "أجلس", "استشار",
+        "استحمل", "استبعد", "استحقر", "استضعف", "افتكر", "ضارب", "جبر", "نغز",
+        "وخز", "درّس", "خبّر", "بلّغ", "عزم", "صادف", "اختطف", "ذكّر",
+        "أحرج", "مثّل", "فرّج", "وصّل", "خرّج", "سفّر", "قعّد", "فرّح",
+        "تعّب", "مرّض", "أحضر", "أخّر", "هرّب", "غسّل", "فطّر", "سهّر",
+        "رقّد", "زوّج", "طلّق", "نجّح", "أطلق", "غرّق", "أعدم", "صبّر",
+        "ندّم", "آلم", "أربك", "زهّق", "طفّش", "رقّص", "شاور", "نرفز",
+        "فاجأ", "عيّن", "عوّر", "صوّر", "نوّم", "فوّق", "حيّر", "ريّح",
+        "غيّظ", "خوّن", "سيّب", "لوّم", "هدّد", "دلّل", "ذلّل", "ضلّل",
+        "غرّم", "وكّل", "احتقر", "أهمل", "نكّد", "نكّل", "ودّع", "حفّز",
+        "شغّل", "حاسب", "خاطب", "واجه", "قلّد", "قاطع", "عوّض", "ألهم",
+        "انتخب", "وافق", "لمس", "جاوب", "عصّب", "هنأ", "بارك", "تزوج",
+        "أوقف", "حرّر", "رشّح", "فوّض", "أحبط", "أعلم", "أكرم", "عيّر",
+        "استصغر", "استدرج", "اغتصب", "لعن", "حاصر", "توعّد", "أدّب", "امتحن",
+        "تتبّع", "تعقّب", "قيّد", "حاكم", "برّأ", "اعتقل", "احتجز", "شرّد",
+        "هجّر", "رحّل", "عزل", "رحم", "أخرج", "أدخل", "أنزل", "سرّح",
+        "أسعف", "أرجع", "حذّر", "أرشد", "خاصم", "طمأن", "ألزم", "لمح",
+        "شاهد", "اتهم", "أزعج", "أتعب", "سابق", "أرعب", "قدّر", "وجّه",
+        "تفهّم", "عاند", "أسعد", "أدهش", "أبهج", "طارد", "لاحق", "طالب",
+        "هجر", "لكم", "فتن", "مازح", "داعب", "لطم", "سئم", "أرهق",
+        "أنهك", "جامل", "صارع", "عايد", "عامل", "تقبّل", "احتضن", "أيّد",
+        "كرّم", "دوّخ", "عاهد", "عارض", "أنصف", "زعّل", "فارق", "أخجل",
+        "أوصل", "اتّبع", "أوجع", "زامل", "ساير", "ائتمن", "دغدغ", "ضرب",
+        "جرح", "قتل",
+    ) }
+    // أجوف مفعوله بشر
+    private val hollowHumanObjectEligible by lazy { setOf(
+        "شاف", "ساب", "باس", "لام", "زار", "داس", "غاظ", "قاد",
+        "صان", "أصاب", "أجاب", "هاب", "خان", "أراد", "أثار", "أعان",
+        "أهان", "أقال", "جاب", "استمال", "أدان", "أراح", "أخاف", "أفاد",
+        "اغتاب", "أعاق", "أضاف",
+    ) }
+    // معتل الآخر مفعوله بشر
+    private val finalWeakHumanObjectEligible by lazy { setOf(
+        "تبنّى", "خلّى", "دعا", "هنّى", "واسى", "سلّى", "بكّى", "صحّى",
+        "نسى", "أعطى", "ودّى", "نادى", "لقى", "آذى", "حمى", "عزّى",
+        "تناسى", "استدعى", "تفادى", "تحاشى", "داوى", "ربّى", "لاقى", "أرضى",
+        "أبكى", "هدى", "وعّى", "عشّى", "غدّى", "نسّى", "نجّى", "عصى",
+        "تحدى", "استرضى", "رأى", "شفى", "حيّا", "عادى", "غذّى", "نسي",
+        "سمّى", "رمى", "أهدى", "سقى",
+    ) }
+    // مضاعف مفعوله بشر
+    private val doubledHumanObjectEligible by lazy { setOf(
+        "حب", "شدّ", "ذمّ", "عضّ", "ضمّ", "جرّ", "غشّ", "صدّ",
+        "سبّ", "استغلّ", "أذلّ", "ابتزّ", "استفزّ",
+    ) }
+
     // مجموعات للبحث السريع عن الأصل فقط؛ لا تحتوي على أي تصريفات.
     private val soundRootSet by lazy { soundRoots.toSet() }
     private val hollowRootSet by lazy { hollowRoots.toSet() }
@@ -1246,9 +1325,15 @@ internal object VerbSuggestions {
     private fun objectPronouns(
         dialects: Set<String>,
         yemeniShin: Boolean = false,
-    ): List<String> =
-        if (yemeniShin && "yemen" in dialects) listOf("ني", "ك", "ش", "ه", "ها", "نا", "كم", "هم")
-        else listOf("ني", "ك", "ه", "ها", "نا", "كم", "هم")
+        human: Boolean = true,
+    ): List<String> {
+        val all =
+            if (yemeniShin && "yemen" in dialects) listOf("ني", "ك", "ش", "ه", "ها", "نا", "كم", "هم")
+            else listOf("ني", "ك", "ه", "ها", "نا", "كم", "هم")
+        // مفعول الشيء لا يأخذ ضمائر البشر: لا كتبك ولا كتبني ولا كتبش،
+        // وتبقى ه وها للشيء مثل كتبها.
+        return if (human) all else all.filter { it in setOf("ه", "ها") }
+    }
 
     private fun objectEligible(group: Group, verb: String): Boolean =
         when (group) {
@@ -1260,6 +1345,15 @@ internal object VerbSuggestions {
             Group.DIALECT_SPECIAL,
             Group.IRREGULAR,
             Group.ALIF_HAMZA -> false
+        }
+
+    private fun humanObjectEligible(group: Group, verb: String): Boolean =
+        when (group) {
+            Group.SOUND -> verb in soundHumanObjectEligible
+            Group.HOLLOW -> verb in hollowHumanObjectEligible
+            Group.FINAL_WEAK -> verb in finalWeakHumanObjectEligible
+            Group.DOUBLED -> verb in doubledHumanObjectEligible
+            else -> false
         }
 
     /**
@@ -1338,7 +1432,7 @@ internal object VerbSuggestions {
         val result = LinkedHashSet<String>()
         for ((subject, bases) in subjectForms) {
             for (base in bases) {
-                for (objectPronoun in objectPronouns(dialects, yemeniShin = true)) {
+                for (objectPronoun in objectPronouns(dialects, yemeniShin = true, human = humanObjectEligible(group, verb))) {
                     attachObjectPronoun(base, subject, objectPronoun)
                         ?.let { result.add(it) }
                 }
@@ -1373,7 +1467,7 @@ internal object VerbSuggestions {
 
         val result = LinkedHashSet<String>()
         for ((subject, base) in bases) {
-            for (objectPronoun in objectPronouns(dialects)) {
+            for (objectPronoun in objectPronouns(dialects, human = humanObjectEligible(group, verb))) {
                 attachObjectPronoun(base, subject, objectPronoun)
                     ?.let { result.add(it) }
             }
@@ -1554,7 +1648,7 @@ internal object VerbSuggestions {
         val subjectForms = presentSubjectForms(stem)
         val result = LinkedHashSet<String>()
         for ((subject, base) in subjectForms) {
-            for (objectPronoun in objectPronouns(dialects, yemeniShin = true)) {
+            for (objectPronoun in objectPronouns(dialects, yemeniShin = true, human = humanObjectEligible(group, verb))) {
                 attachObjectPronoun(base, subject, objectPronoun)
                     ?.let { result.add(it) }
             }
@@ -1600,7 +1694,7 @@ internal object VerbSuggestions {
         val stem = presentStem(group, verb) ?: return emptyList()
         val result = LinkedHashSet<String>()
         for ((subject, base) in baPresentSubjectForms(stem)) {
-            for (objectPronoun in objectPronouns(dialects, yemeniShin = true)) {
+            for (objectPronoun in objectPronouns(dialects, yemeniShin = true, human = humanObjectEligible(group, verb))) {
                 attachObjectPronoun(base, subject, objectPronoun)
                     ?.let { result.add(it) }
             }
@@ -1701,7 +1795,7 @@ internal object VerbSuggestions {
         val stem = presentStem(group, verb) ?: return emptyList()
         val result = LinkedHashSet<String>()
         for ((subject, base) in prefixPresentSubjectForms(prefix, stem)) {
-            for (objectPronoun in objectPronouns(dialects, yemeniShin = true)) {
+            for (objectPronoun in objectPronouns(dialects, yemeniShin = true, human = humanObjectEligible(group, verb))) {
                 attachObjectPronoun(base, subject, objectPronoun)
                     ?.let { result.add(it) }
             }
@@ -1802,7 +1896,7 @@ internal object VerbSuggestions {
         val stem = presentStem(group, verb) ?: return result.toList()
         if (yemeni) {
             for ((subject, base) in presentSubjectForms(stem)) {
-                for (objectPronoun in objectPronouns(emptySet())) {
+                for (objectPronoun in objectPronouns(emptySet(), human = humanObjectEligible(group, verb))) {
                     attachObjectPronoun(base, subject, objectPronoun)
                         ?.let { result.add(negationForm(it)) }
                 }
@@ -1810,7 +1904,7 @@ internal object VerbSuggestions {
         }
         if (egyptian) {
             for ((subject, base) in baPresentSubjectForms(stem)) {
-                for (objectPronoun in objectPronouns(emptySet())) {
+                for (objectPronoun in objectPronouns(emptySet(), human = humanObjectEligible(group, verb))) {
                     attachObjectPronoun(base, subject, objectPronoun)
                         ?.let {
                             result.add(
