@@ -205,27 +205,27 @@ internal class ArabicFunctionLexicon private constructor(private val rows: List<
             out += "و$lamForm" to 0
         }
         cell(1)?.let { out += it to 0 }            // و + الكلمة
-        cell(2)?.let { cell2 -> pronouns(cell2).forEach { out += it to 1 } } // و + ضمير
+        cell(2)?.let { cell2 -> allPronouns(cell2).forEach { out += it to 1 } } // و + ضمير
         fun withWaw(form: String, tier: Int) {
             out += form to tier
             out += "و$form" to tier
         }
         cell(3)?.let { withWaw(it, 0) }           // ب
-        cell(4)?.let { x -> pronouns(x).forEach { withWaw(it, 1) } }   // ب + ضمير
-        cell(5)?.let { x -> pronouns(x).forEach { withWaw(it, 1) } }   // ضمير
+        cell(4)?.let { x -> allPronouns(x).forEach { withWaw(it, 1) } }   // ب + ضمير
+        cell(5)?.let { x -> allPronouns(x).forEach { withWaw(it, 1) } }   // ضمير
         cell(6)?.let { withWaw(it, 1) }           // ـون
         cell(7)?.let { withWaw(it, 1) }           // ب + ين
         cell(8)?.let { withWaw(it, 1) }           // بال + ين
         cell(9)?.let { withWaw(it, 1) }           // جمع مؤنث
-        cell(10)?.let { x -> pronouns(x).forEach { withWaw(it, 1) } }  // جمع مؤنث + ضمير
-        cell(11)?.let { x -> pronouns(x).forEach { withWaw(it, 1) } }  // مقصور ألف
-        cell(12)?.let { x -> pronouns(x).forEach { withWaw(it, 1) } }  // مقصور ياء
+        cell(10)?.let { x -> allPronouns(x).forEach { withWaw(it, 1) } }  // جمع مؤنث + ضمير
+        cell(11)?.let { x -> allPronouns(x).forEach { withWaw(it, 1) } }  // مقصور ألف
+        cell(12)?.let { x -> allPronouns(x).forEach { withWaw(it, 1) } }  // مقصور ياء
         cell(13)?.let { withWaw(it, 1) }          // تأنيث بالتاء
         cell(14)?.let { withWaw(it, 0) }          // ل + الكلمة
-        cell(15)?.let { x -> pronouns(x).forEach { withWaw(it, 1) } }  // ل + ضمير
+        cell(15)?.let { x -> allPronouns(x).forEach { withWaw(it, 1) } }  // ل + ضمير
         cell(16)?.let { withWaw(it, 1) }          // ل + ين
         cell(17)?.let { withWaw(it, 1) }          // ل + جمع مؤنث
-        cell(18)?.let { x -> pronouns(x).forEach { withWaw(it, 1) } }  // ل + جمع مؤنث + ضمير
+        cell(18)?.let { x -> allPronouns(x).forEach { withWaw(it, 1) } }  // ل + جمع مؤنث + ضمير
         cell(19)?.let { withWaw(it, 1) }          // تنوين
         // صيغ بنيوية مستعملة تولّد من الخلايا نفسها:
         // ال+جمع وب+جمع وبال+جمع ولل+جمع (السيارات، بسيارات،
@@ -255,7 +255,7 @@ internal class ArabicFunctionLexicon private constructor(private val rows: List<
                 withWaw(if (yen.startsWith("ل")) "لل" + yen.drop(1) else "لل$yen", 1)
                 // الجمع الذي يقبل الضمير تضاف الكاف ونحوها بشكل طبيعي
                 // دون حذف النون: متابعينك، لا متابعيك ولا متابعوك.
-                PRONOUNS.forEach { withWaw(yen + it, 1) }
+                ALL_PRONOUN_SUFFIXES.forEach { withWaw(yen + it, 1) }
             }
         }
         cell(13)?.let { feminine ->
@@ -267,17 +267,28 @@ internal class ArabicFunctionLexicon private constructor(private val rows: List<
             // والمؤنث الذي يقبل الضمير وحده (مهمة/مهمته) له صفه المستقل.
             if (feminine.endsWith("ة") && cell(5) != null) {
                 val stem = feminine.dropLast(1) + "ت"
-                PRONOUNS.forEach { withWaw(stem + it, 1) }
+                ALL_PRONOUN_SUFFIXES.forEach { withWaw(stem + it, 1) }
             }
         }
         return out
     }
 
-    /** الخلية تحمل مثال الهاء (ملفه)؛ تُستبدل الهاء بكل الضمائر المتصلة. */
-    private fun pronouns(example: String): List<String> {
+    /** مجموعة ضمائر الغائب، بما فيها المثنى. */
+    private fun absentPronouns(example: String): List<String> =
+        replacePronounSuffix(example, ABSENT_PRONOUNS)
+
+    /** مجموعة ضمائر المخاطب والمتكلم، بما فيها المثنى؛ والشين لليمنية فقط. */
+    private fun addresseeSpeakerPronouns(example: String): List<String> =
+        replacePronounSuffix(example, ADDRESSEE_SPEAKER_PRONOUNS)
+
+    /** تُطبّق المجموعتان فقط على الخلايا التي تحدد أن الكلمة تقبل الضمائر. */
+    private fun allPronouns(example: String): List<String> =
+        (absentPronouns(example) + addresseeSpeakerPronouns(example)).distinct()
+
+    private fun replacePronounSuffix(example: String, suffixes: List<String>): List<String> {
         if (!example.endsWith("ه")) return listOf(example)
         val stem = example.dropLast(1)
-        return PRONOUNS.mapNotNull { suffix ->
+        return suffixes.mapNotNull { suffix ->
             if (suffix == "ي" && stem.endsWith("ي")) null else stem + suffix
         }
     }
@@ -288,13 +299,17 @@ internal class ArabicFunctionLexicon private constructor(private val rows: List<
             SuggestionSearchPolicy.MAX_CANDIDATES_PER_KEYSTROKE
         private const val MAX_CANDIDATE_ROWS = ROWS_PER_LEAD * 2
         private const val MAX_WORD_LENGTH = 12
-        // الشين ضمير متصل للمخاطب المؤنث المفرد في اليمنية، ليس ضمير ملكية:
-        // يكتب مع الاسم مضافاً إليه: قلبش وروحش وكرمش.
-        // لا يظهر إلا بتفعيل اللهجة اليمنية.
-        private val PRONOUNS: List<String>
+        private val ABSENT_PRONOUNS = listOf("ه", "ها", "هم", "هما", "هن")
+
+        // الشين للمخاطبة المفردة المؤنثة في اللهجة اليمنية فقط.
+        private val ADDRESSEE_SPEAKER_PRONOUNS: List<String>
             get() = if ("yemen" in SuggestionEngine.arabicEnabledDialects)
-                listOf("ه", "ها", "هم", "هما", "هن", "ك", "ش", "كم", "كن", "كما", "نا", "ي")
-            else listOf("ه", "ها", "هم", "هما", "هن", "ك", "كم", "كن", "كما", "نا", "ي")
+                listOf("ك", "ش", "كم", "كما", "كن", "نا", "ي")
+            else listOf("ك", "كم", "كما", "كن", "نا", "ي")
+
+        // تستخدم في التراكيب التي تُولّد لاحقاً من الصف بعد ثبوت قبول الضمائر.
+        private val ALL_PRONOUN_SUFFIXES: List<String>
+            get() = ABSENT_PRONOUNS + ADDRESSEE_SPEAKER_PRONOUNS
 
         // السوابق المحتملة قبل الأصل، من الأطول إلى الأقصر.
         private val LEADS = listOf("وبال", "ولل", "وال", "بال", "وب", "ول", "لل", "ال", "و", "ب", "ل")
