@@ -79,7 +79,9 @@ class NationalityEmojiTest {
         assertTrue("🤣" in emojis.suggestFor("هههه"))
         assertTrue("🤣" in emojis.suggestFor("هههههه"))
         assertTrue("❤️" in emojis.suggestFor("قلب"))
-        assertTrue("🌹" in emojis.suggestFor("قلب"))
+        assertFalse("🌹" in emojis.suggestFor("قلب"))
+        assertTrue("🌹" in emojis.suggestFor("ورد"))
+        assertFalse("🌹" in emojis.suggestFor("حب"))
         assertTrue("❤️" in emojis.suggestFor("حب"))
     }
 
@@ -96,8 +98,9 @@ class NationalityEmojiTest {
         assertTrue("🇾🇪" in emojis.suggestFor("يمنيين"))
         assertTrue("🇸🇦" in emojis.suggestFor("سعود"))
         assertTrue("🇸🇦" in emojis.suggestFor("سعوديين"))
+        assertTrue("🪑" in emojis.suggestFor("طاولة"))
         // كلمة لا جذر فيها لا تقترح شيئاً.
-        assertTrue(emojis.suggestFor("طاولة").isEmpty())
+        assertTrue(emojis.suggestFor("زخرفة").isEmpty())
     }
 
     @Test fun engineSuggestsEmojiWithCompleteWord() {
