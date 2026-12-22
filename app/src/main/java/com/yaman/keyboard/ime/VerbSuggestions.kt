@@ -1285,7 +1285,7 @@ internal object VerbSuggestions {
             objectPronoun in setOf("ك", "ش")
         ) return null
         // الشين اليمنية للمخاطبة المفردة مفعولاً به مع الماضي فقط:
-        // عرفش وعرفتش لهي وعرفوش لهم وعرفناش، ولا عرفتموش ولا عرفتوش
+        // عرفش وعرفتش لهي وعرفوش لهم وعرفنش لنحن بحذف ألف نا، ولا عرفتموش ولا عرفتوش
         // فتلك لا تستعمل في اليمنية، ولا مع أنتِ ولا أمر ولا مضارع.
         if (objectPronoun == "ش" && subject in setOf(
                 "tum", "tuwa", "feminineTi",
@@ -1293,6 +1293,8 @@ internal object VerbSuggestions {
             )
         ) return null
         return when {
+            // نحن مع الشين تحذف ألف نا: عرفنا + ش = عرفنش، لا عرفناش.
+            objectPronoun == "ش" && base.endsWith("نا") -> base.dropLast(1) + objectPronoun
             base.endsWith("وا") -> base.dropLast(1) + objectPronoun
             base.endsWith("تم") -> base + "و" + objectPronoun
             base.endsWith('ى') -> base.dropLast(1) + "ا" + objectPronoun

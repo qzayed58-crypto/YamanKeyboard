@@ -9,6 +9,8 @@ class YemeniShinPronounTest {
         val yemeni = VerbSuggestions.suggestObjectForms("عرف", setOf("yemen"))
         assertTrue("عرفش" in yemeni)
         assertTrue("عرفوش" in yemeni)
+        assertTrue("عرفنش" in yemeni)
+        assertFalse("عرفناش" in yemeni)
         assertFalse("عرفتموش" in yemeni)
         assertFalse("عرفتوش" in yemeni)
         val general = VerbSuggestions.suggestObjectForms("عرف", emptySet())
