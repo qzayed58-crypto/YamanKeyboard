@@ -4484,6 +4484,11 @@ private val specialColor get() = colors.special
                 "Typing ء then ء becomes إ. Example: ءءسلام becomes إسلام.",
             ),
             DialectNote(
+                "ووو — الواو التي عليها همزة ؤ", "ووو — waw with hamza ؤ",
+                "الواو التي عليها همزة ؤ تكتب بثلاث واوات: إذا كتبت و ثم و ثم و صارت ؤ، وتبقى وو كما هي بلا تبديل. مثال: مووومن تصبح مؤمن، وروووس تصبح رؤوس.",
+                "The waw with hamza ؤ is typed with three waws: و then و then و becomes ؤ, while وو stays as it is. Example: مووومن becomes مؤمن.",
+            ),
+            DialectNote(
                 "متى يعمل التبديل", "When the swap applies",
                 "يعمل أثناء الكتابة العربية فقط، ويمكن إيقافه من المفتاح أعلاه فتبقى الحروف كما كتبتها تماماً.",
                 "It applies while typing Arabic only, and can be turned off with the switch above so letters stay exactly as typed.",

@@ -29,6 +29,10 @@ class PunctuationKeyPolicyTest {
         assertEquals("آ", ArabicAlefSwapPolicy.replacement("ا", "اا"))
         assertNull(ArabicAlefSwapPolicy.replacement("ا", "ا"))
         assertEquals(2, ArabicAlefSwapPolicy.deleteCount("آ"))
+        // الواو التي عليها همزة بثلاث واوات: ووو -> ؤ، وتبقى وو كما هي.
+        assertEquals("ؤ", ArabicAlefSwapPolicy.replacement("و", "وو"))
+        assertNull(ArabicAlefSwapPolicy.replacement("و", "و"))
+        assertEquals(2, ArabicAlefSwapPolicy.deleteCount("ؤ"))
         assertEquals(1, ArabicAlefSwapPolicy.deleteCount("إ"))
         assertNull(ArabicAlefSwapPolicy.replacement("ا", "ب"))
         assertNull(ArabicAlefSwapPolicy.replacement("ء", "ا"))

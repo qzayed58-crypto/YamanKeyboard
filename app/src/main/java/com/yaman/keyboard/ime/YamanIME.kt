@@ -1355,7 +1355,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 if (t.length == 1 && t in listOf(",", ".", "!", "?", ":", ";", "،", "؛", "؟") &&
                     ic.getTextBeforeCursor(1, 0)?.toString() == " ") ic.deleteSurroundingText(1, 0)
                 var committed = t
-                if (lang == Lang.AR && !symbols && prefs.alefSwap && (t == "ء" || t == "ا")) {
+                if (lang == Lang.AR && !symbols && prefs.alefSwap && (t == "ء" || t == "ا" || t == "و")) {
                     val swapped = ArabicAlefSwapPolicy.replacement(t, ic.getTextBeforeCursor(2, 0)?.toString())
                     if (swapped != null) {
                         ic.deleteSurroundingText(ArabicAlefSwapPolicy.deleteCount(swapped), 0)
