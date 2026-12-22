@@ -7526,7 +7526,7 @@ private data class DialectToggle(
 
 private val DIALECT_TOGGLES = listOf(
     DialectToggle(
-        "yemen", "اللهجة اليمنية: شا، با، ع، ما…ش", "Yemeni: sha, ba, ain, ma…sh",
+        "yemen", "اللهجة اليمنية: شا، با، ع، ما…ش، ضمير ش", "Yemeni: sha, ba, ain, ma…sh, -sh pronoun",
         "عند تفعيلك للهجة اليمنية تحصل على: شا وبا وع وكلها للمستقبل، ونفي المضارع بما وحدها أو ما…ش، ونفي الماضي ما…ش. وكل واحدة مشروحة وحدها في إطارها أدناه.",
         "When you enable Yemeni you get: sha-, ba- and ain-, all of them for the future, present negation with ma- alone or ma-…-sh, and past negation ma-…-sh. Each one is explained on its own in its frame below.",
         listOf(
@@ -7549,6 +7549,11 @@ private val DIALECT_TOGGLES = listOf(
                 "ما — سابقة النفي", "ma- — negation prefix",
                 "تنفي الفعل. مع المضارع تكفي وحدها في اليمنية: مايكتب، مايقول، مايعمل. ومع الماضي تأتي مع الشين في آخره: ماكتبش. ولا تضاف إلى الأمر، ولا إلى الاسم. وتأتي مع ضمير المفعول به: مايعرفني.",
                 "Negates the verb. With the present tense it suffices on its own in Yemeni: mayaktub (he does not write). With the past tense it comes with -sh at the end: makatabsh (he did not write). Never added to the imperative or a noun. Also with object pronouns.",
+            ),
+            DialectNote(
+                "ش — ضمير المخاطبة المتصل", "-sh — feminine addressee pronoun",
+                "ضمير متصل للمخاطبة المفردة في اليمنية، ملكية ومفعولاً به، يتصل بكل ما تتصل به كاف المخاطب: قلبش، روحش، كرمش، عرفش، عرفوش. وهي غير شين النفي في ما…ش.",
+                "Attached pronoun for the singular feminine addressee in Yemeni, possessive and object, attaching wherever the masculine -k attaches: qalbish, ruhish, karamish, arafish, arafush. Distinct from the negation -sh in ma-…-sh.",
             ),
             DialectNote(
                 "ش — لاحقة النفي", "-sh — negation ending",

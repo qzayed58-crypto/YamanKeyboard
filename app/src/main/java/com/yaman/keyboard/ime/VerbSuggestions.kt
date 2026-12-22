@@ -1234,7 +1234,14 @@ internal object VerbSuggestions {
     }
 
     // ضمائر المفعول به بترتيب الفرز نفسه في كل الدوال.
-    private val objectPronouns = listOf("ني", "ك", "ه", "ها", "نا", "كم", "هم")
+    /**
+     * ضمائر المفعول به المتصلة. والشين ضمير متصل يمني للمخاطبة المفردة،
+     * ملكية ومفعولاً به، يتصل بكل ما تتصل به كاف المخاطب: قلبش وروحش
+     * وكرمش وعرفش وعرفوش. لا يظهر إلا بتفعيل اللهجة اليمنية.
+     */
+    private fun objectPronouns(dialects: Set<String>): List<String> =
+        if ("yemen" in dialects) listOf("ني", "ك", "ش", "ه", "ها", "نا", "كم", "هم")
+        else listOf("ني", "ك", "ه", "ها", "نا", "كم", "هم")
 
     private fun objectEligible(group: Group, verb: String): Boolean =
         when (group) {
@@ -1270,7 +1277,7 @@ internal object VerbSuggestions {
             objectPronoun == "كم"
         ) return null
         if (subject in setOf("imperativeFeminine", "presentAnti") &&
-            objectPronoun == "ك"
+            objectPronoun in setOf("ك", "ش")
         ) return null
         return when {
             base.endsWith("وا") -> base.dropLast(1) + objectPronoun
@@ -1282,7 +1289,7 @@ internal object VerbSuggestions {
 
     /** الماضي + ضمير فاعل + ضمير مفعول به، للمتعدية المعينة فقط، مثل عرفني وعرفتني وعرفتوني. */
     @JvmStatic
-    fun suggestObjectForms(verb: String): List<String> {
+    fun suggestObjectForms(verb: String, dialects: Set<String> = allDialects): List<String> {
         val group = findGroup(verb) ?: return emptyList()
         if (!objectEligible(group, verb)) return emptyList()
 
@@ -1314,7 +1321,7 @@ internal object VerbSuggestions {
         val result = LinkedHashSet<String>()
         for ((subject, bases) in subjectForms) {
             for (base in bases) {
-                for (objectPronoun in objectPronouns) {
+                for (objectPronoun in objectPronouns(dialects)) {
                     attachObjectPronoun(base, subject, objectPronoun)
                         ?.let { result.add(it) }
                 }
@@ -1325,7 +1332,7 @@ internal object VerbSuggestions {
 
     /** الأمر + ضمير مفعول به مباشرة، للمعينة فقط، مثل اعرفني واعرفيها واعرفوه. */
     @JvmStatic
-    fun suggestImperativeObjectForms(verb: String): List<String> {
+    fun suggestImperativeObjectForms(verb: String, dialects: Set<String> = allDialects): List<String> {
         val group = findGroup(verb) ?: return emptyList()
         if (!objectEligible(group, verb)) return emptyList()
 
@@ -1349,7 +1356,7 @@ internal object VerbSuggestions {
 
         val result = LinkedHashSet<String>()
         for ((subject, base) in bases) {
-            for (objectPronoun in objectPronouns) {
+            for (objectPronoun in objectPronouns(dialects)) {
                 attachObjectPronoun(base, subject, objectPronoun)
                     ?.let { result.add(it) }
             }
@@ -1523,14 +1530,14 @@ internal object VerbSuggestions {
 
     /** المضارع + ضمير مفعول به، للمعينة فقط، مثل يعرفني وتعرفيني وتعرفوهم. */
     @JvmStatic
-    fun suggestPresentObjectForms(verb: String): List<String> {
+    fun suggestPresentObjectForms(verb: String, dialects: Set<String> = allDialects): List<String> {
         val group = findGroup(verb) ?: return emptyList()
         if (!objectEligible(group, verb)) return emptyList()
         val stem = presentStem(group, verb) ?: return emptyList()
         val subjectForms = presentSubjectForms(stem)
         val result = LinkedHashSet<String>()
         for ((subject, base) in subjectForms) {
-            for (objectPronoun in objectPronouns) {
+            for (objectPronoun in objectPronouns(dialects)) {
                 attachObjectPronoun(base, subject, objectPronoun)
                     ?.let { result.add(it) }
             }
@@ -1570,13 +1577,13 @@ internal object VerbSuggestions {
 
     /** قسم عام: الباء + المضارع + ضمير مفعول به، للمعينة فقط، مثل بيعرفني وبتعرفيني. */
     @JvmStatic
-    fun suggestGeneralBaPresentObjectForms(verb: String): List<String> {
+    fun suggestGeneralBaPresentObjectForms(verb: String, dialects: Set<String> = allDialects): List<String> {
         val group = findGroup(verb) ?: return emptyList()
         if (!objectEligible(group, verb)) return emptyList()
         val stem = presentStem(group, verb) ?: return emptyList()
         val result = LinkedHashSet<String>()
         for ((subject, base) in baPresentSubjectForms(stem)) {
-            for (objectPronoun in objectPronouns) {
+            for (objectPronoun in objectPronouns(dialects)) {
                 attachObjectPronoun(base, subject, objectPronoun)
                     ?.let { result.add(it) }
             }
@@ -1669,14 +1676,15 @@ internal object VerbSuggestions {
     @JvmStatic
     fun suggestDialectPrefixPresentObjectForms(
         prefix: String,
-        verb: String
+        verb: String,
+        dialects: Set<String> = allDialects
     ): List<String> {
         val group = findGroup(verb) ?: return emptyList()
         if (!objectEligible(group, verb)) return emptyList()
         val stem = presentStem(group, verb) ?: return emptyList()
         val result = LinkedHashSet<String>()
         for ((subject, base) in prefixPresentSubjectForms(prefix, stem)) {
-            for (objectPronoun in objectPronouns) {
+            for (objectPronoun in objectPronouns(dialects)) {
                 attachObjectPronoun(base, subject, objectPronoun)
                     ?.let { result.add(it) }
             }
@@ -1770,14 +1778,14 @@ internal object VerbSuggestions {
         if (!objectEligible(group, verb)) return emptyList()
         val result = LinkedHashSet<String>()
         if (yemeni || egyptian) {
-            for (form in suggestObjectForms(verb)) {
+            for (form in suggestObjectForms(verb, if (yemeni) setOf("yemen") else emptySet())) {
                 result.add(negationForm(form))
             }
         }
         val stem = presentStem(group, verb) ?: return result.toList()
         if (yemeni) {
             for ((subject, base) in presentSubjectForms(stem)) {
-                for (objectPronoun in objectPronouns) {
+                for (objectPronoun in objectPronouns(setOf("yemen"))) {
                     attachObjectPronoun(base, subject, objectPronoun)
                         ?.let { result.add(negationForm(it)) }
                 }
@@ -1785,7 +1793,7 @@ internal object VerbSuggestions {
         }
         if (egyptian) {
             for ((subject, base) in baPresentSubjectForms(stem)) {
-                for (objectPronoun in objectPronouns) {
+                for (objectPronoun in objectPronouns(emptySet())) {
                     attachObjectPronoun(base, subject, objectPronoun)
                         ?.let {
                             result.add(
@@ -1839,9 +1847,12 @@ internal object VerbSuggestions {
 
     /** قسم الفلسطينية: باء المضارع + ضمير مفعول به + الشين، للمعينة فقط، مثل بعرفنيش وبيعرفنيش. */
     @JvmStatic
-    fun suggestPalestinianShinNegationObjectForms(verb: String): List<String> {
+    fun suggestPalestinianShinNegationObjectForms(
+        verb: String,
+        dialects: Set<String> = allDialects
+    ): List<String> {
         val result = LinkedHashSet<String>()
-        for (form in suggestGeneralBaPresentObjectForms(verb)) {
+        for (form in suggestGeneralBaPresentObjectForms(verb, dialects)) {
             result.add(form + "ش")
         }
         return result.toList()
@@ -1939,12 +1950,12 @@ internal object VerbSuggestions {
 
     /** صيغة التفضيل + ضمير فقط، بلا ماضٍ ولا مضارع ولا أمر، مثل أحسنهم وأجملني وأوسخك. والألف المقصورة تتحول إلى ألف قائمة قبل الضمير: أغباك وأذكاك وأغلاك. */
     @JvmStatic
-    fun suggestComparativePronounForms(form: String): List<String> {
+    fun suggestComparativePronounForms(form: String, dialects: Set<String> = allDialects): List<String> {
         if (form !in comparativeForms) return emptyList()
         val base = if (form.endsWith("ى")) form.dropLast(1) + "ا" else form
         val result = LinkedHashSet<String>()
         result.add(form)
-        for (pronoun in objectPronouns) {
+        for (pronoun in objectPronouns(dialects)) {
             result.add(base + pronoun)
         }
         return result.toList()
@@ -2099,7 +2110,7 @@ internal object VerbSuggestions {
                 for (word in suggestDialectPrefixPresentForms(prefix, root)) {
                     if (offer(word)) return
                 }
-                for (word in suggestDialectPrefixPresentObjectForms(prefix, root)) {
+                for (word in suggestDialectPrefixPresentObjectForms(prefix, root, dialects)) {
                     if (offer(word)) return
                 }
             }
@@ -2109,7 +2120,7 @@ internal object VerbSuggestions {
                 for (word in suggestPalestinianShinNegationForms(root)) {
                     if (offer(word)) return
                 }
-                for (word in suggestPalestinianShinNegationObjectForms(root)) {
+                for (word in suggestPalestinianShinNegationObjectForms(root, dialects)) {
                     if (offer(word)) return
                 }
             }
@@ -2156,7 +2167,7 @@ internal object VerbSuggestions {
                     formKey.startsWith(typedKey) || typedKey.startsWith(formKey)
                 }
                 .take(SuggestionSearchPolicy.MAX_CANDIDATES_PER_KEYSTROKE)) {
-                for (word in suggestComparativePronounForms(form)) {
+                for (word in suggestComparativePronounForms(form, dialects)) {
                     if (offer(word)) return result.values.toList()
                 }
             }
@@ -2193,11 +2204,11 @@ internal object VerbSuggestions {
                         generated.addAll(suggestInForms(root))
                         generated.addAll(suggestImperativeForms(root))
                         generated.addAll(suggestPresentForms(root))
-                        generated.addAll(suggestObjectForms(root))
-                        generated.addAll(suggestImperativeObjectForms(root))
-                        generated.addAll(suggestPresentObjectForms(root))
+                        generated.addAll(suggestObjectForms(root, dialects))
+                        generated.addAll(suggestImperativeObjectForms(root, dialects))
+                        generated.addAll(suggestPresentObjectForms(root, dialects))
                         generated.addAll(suggestGeneralBaPresentForms(root))
-                        generated.addAll(suggestGeneralBaPresentObjectForms(root))
+                        generated.addAll(suggestGeneralBaPresentObjectForms(root, dialects))
                         generated
                     }
                     else -> {
@@ -2205,21 +2216,21 @@ internal object VerbSuggestions {
                         generated.add(root)
                         generated.addAll(suggestVerbForms(root))
                         generated.addAll(suggestPresentForms(root))
-                        generated.addAll(suggestObjectForms(root))
-                        generated.addAll(suggestImperativeObjectForms(root))
-                        generated.addAll(suggestPresentObjectForms(root))
+                        generated.addAll(suggestObjectForms(root, dialects))
+                        generated.addAll(suggestImperativeObjectForms(root, dialects))
+                        generated.addAll(suggestPresentObjectForms(root, dialects))
                         generated.addAll(suggestGeneralBaPresentForms(root))
-                        generated.addAll(suggestGeneralBaPresentObjectForms(root))
+                        generated.addAll(suggestGeneralBaPresentObjectForms(root, dialects))
                         generated
                     }
                 }
                 // Present-initial forms only: يكتب، تكتب، نكتب، أكتب (+ object).
                 typed.first() in "يتنأ" ->
-                    suggestPresentForms(root) + suggestPresentObjectForms(root)
+                    suggestPresentForms(root) + suggestPresentObjectForms(root, dialects)
                 // Alif-initial forms only: اكتب، انكتب، آكل (+ object imperative).
                 typed.first() == 'ا' ->
                     suggestInForms(root) + suggestImperativeForms(root) +
-                        suggestImperativeObjectForms(root) + suggestPresentForms(root)
+                        suggestImperativeObjectForms(root, dialects) + suggestPresentForms(root)
                 // General باء plain forms only here: بيكتب، بكتب. Object
                 // forms come after the dialect functions below, so they
                 // do not fill the seven before بكتبش الفلسطينية.
@@ -2238,10 +2249,10 @@ internal object VerbSuggestions {
             // وإلا يبقى الترتيب كما هو.
             val exactWord = words.firstOrNull { stripMarks(it) == typedKey }
             val orderedWords = if (exactWord != null) {
-                val objectForms = (suggestObjectForms(root) +
-                    suggestImperativeObjectForms(root) +
-                    suggestPresentObjectForms(root) +
-                    suggestGeneralBaPresentObjectForms(root)).toSet()
+                val objectForms = (suggestObjectForms(root, dialects) +
+                    suggestImperativeObjectForms(root, dialects) +
+                    suggestPresentObjectForms(root, dialects) +
+                    suggestGeneralBaPresentObjectForms(root, dialects)).toSet()
                 val objects = words.filter { it in objectForms && it != exactWord }
                 val prioritizedObjects =
                     objects.filter { stripMarks(it).endsWith("ني") } +
@@ -2259,7 +2270,7 @@ internal object VerbSuggestions {
             offerPrefixForms(root)
             if (result.size >= limit) return result.values.toList()
             if (typed.first() == 'ب') {
-                for (word in suggestGeneralBaPresentObjectForms(root)) {
+                for (word in suggestGeneralBaPresentObjectForms(root, dialects)) {
                     if (offer(word)) return result.values.toList()
                 }
             }
