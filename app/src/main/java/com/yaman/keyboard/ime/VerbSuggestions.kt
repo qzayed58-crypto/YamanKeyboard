@@ -1284,6 +1284,14 @@ internal object VerbSuggestions {
         if (subject in setOf("imperativeFeminine", "presentAnti") &&
             objectPronoun in setOf("ك", "ش")
         ) return null
+        // الشين اليمنية للمخاطبة المفردة مفعولاً به مع الماضي فقط:
+        // عرفش وعرفتش لهي وعرفوش لهم وعرفناش، ولا عرفتموش ولا عرفتوش
+        // فتلك لا تستعمل في اليمنية، ولا مع أنتِ ولا أمر ولا مضارع.
+        if (objectPronoun == "ش" && subject in setOf(
+                "tum", "tuwa", "feminineTi",
+                "imperativeMasculine", "imperativeFeminine", "imperativePlural",
+            )
+        ) return null
         return when {
             base.endsWith("وا") -> base.dropLast(1) + objectPronoun
             base.endsWith("تم") -> base + "و" + objectPronoun
