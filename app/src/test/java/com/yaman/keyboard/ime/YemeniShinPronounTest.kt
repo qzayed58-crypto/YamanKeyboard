@@ -14,8 +14,9 @@ class YemeniShinPronounTest {
         assertFalse("عرفش" in general)
     }
 
-    @Test fun shinAttachesInPresentAndImperativeLikeKaf() {
-        assertTrue("يعرفش" in VerbSuggestions.suggestPresentObjectForms("عرف", setOf("yemen")))
-        assertTrue("اعرفش" in VerbSuggestions.suggestImperativeObjectForms("عرف", setOf("yemen")))
+    @Test fun shinNeverWithPresentOrImperative() {
+        assertFalse("يعرفش" in VerbSuggestions.suggestPresentObjectForms("عرف", setOf("yemen")))
+        assertFalse("اعرفش" in VerbSuggestions.suggestImperativeObjectForms("عرف", setOf("yemen")))
+        assertFalse("بيعرفش" in VerbSuggestions.suggestGeneralBaPresentObjectForms("عرف", setOf("yemen")))
     }
 }

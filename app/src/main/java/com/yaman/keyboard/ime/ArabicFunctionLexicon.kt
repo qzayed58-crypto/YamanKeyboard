@@ -288,8 +288,8 @@ internal class ArabicFunctionLexicon private constructor(private val rows: List<
             SuggestionSearchPolicy.MAX_CANDIDATES_PER_KEYSTROKE
         private const val MAX_CANDIDATE_ROWS = ROWS_PER_LEAD * 2
         private const val MAX_WORD_LENGTH = 12
-        // الشين ضمير متصل يمني للمخاطبة المفردة، مضافاً إليه ومفعولاً به،
-        // يتصل بكل ما تتصل به كاف المخاطب: قلبش وروحش وكرمش.
+        // الشين ضمير متصل للمخاطب المؤنث المفرد في اليمنية، ليس ضمير ملكية:
+        // يكتب مع الاسم مضافاً إليه: قلبش وروحش وكرمش.
         // لا يظهر إلا بتفعيل اللهجة اليمنية.
         private val PRONOUNS: List<String>
             get() = if ("yemen" in SuggestionEngine.arabicEnabledDialects)
