@@ -1,0 +1,83 @@
+package com.yaman.keyboard.ime
+
+import java.io.File
+import org.junit.After
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+class NationalityEmojiTest {
+    private lateinit var lexicon: ArabicFunctionLexicon
+    private lateinit var emojis: EmojiKeywordSuggestions
+
+    private fun asset(name: String): File =
+        listOf("src/main/assets", "app/src/main/assets")
+            .map { File(it, name) }
+            .first { it.isFile }
+
+    @Before fun load() {
+        val nationalities = asset("nationalities.tsv").readLines()
+        lexicon = asset("arabic_function_words.tsv").useLines { lines ->
+            ArabicFunctionLexicon.parse(lines, nationalities.asSequence())
+        }
+        ArabicFunctionLexicon.current = lexicon
+        emojis = asset("emoji_keywords.tsv").useLines { EmojiKeywordSuggestions.parse(it) }
+        EmojiKeywordSuggestions.current = emojis
+    }
+
+    @After fun unload() {
+        ArabicFunctionLexicon.current = null
+        EmojiKeywordSuggestions.current = null
+    }
+
+    @Test fun nationalityTakesNoPronounSingularOrPlural() {
+        // الجنسية كاملة بلا ضمير أبداً، ولا حتى ياء ونون مع ضمير.
+        val yemeni = lexicon.suggest("يمني", 80)
+        assertTrue("يمني" in yemeni)
+        assertTrue("يمنيين" in yemeni)
+        assertFalse(yemeni.any { it.startsWith("يمنيين") && it != "يمنيين" })
+        assertFalse("يمنيك" in yemeni)
+        assertFalse("يمنيهم" in yemeni)
+        assertFalse("يمنيتك" in lexicon.suggest("يمنيت", 80))
+        val saudi = lexicon.suggest("سعودي", 80)
+        assertFalse(saudi.any { it.startsWith("سعوديين") && it != "سعوديين" })
+        assertFalse("سعوديك" in saudi)
+    }
+
+    @Test fun knownWordsTakeNoPronounButDoubtfulStay() {
+        // المعروفة فقط: مسلم ومجرم بلا ضمير مفرداً وجمعاً.
+        assertFalse("مسلمك" in lexicon.suggest("مسلم", 80))
+        assertFalse(lexicon.suggest("مسلمين", 80).any { it.startsWith("مسلمين") && it != "مسلمين" })
+        assertFalse("مجرمك" in lexicon.suggest("مجرم", 80))
+        // المشتبهة والمستخدمة تبقى: معلمك ومتابعينك وظروفك.
+        assertTrue("معلمك" in lexicon.suggest("معلم", 80))
+        assertTrue("متابعينك" in lexicon.suggest("متابعين", 80))
+        assertTrue("ظروفك" in lexicon.suggest("ظروف", 80))
+    }
+
+    @Test fun emojiFromWordContext() {
+        assertTrue("🇾🇪" in emojis.suggestFor("اليمن"))
+        assertTrue("🇾🇪" in emojis.suggestFor("يمني"))
+        assertTrue("😂" in emojis.suggestFor("ضحك"))
+        assertTrue("😂" in emojis.suggestFor("يضحك"))
+        assertTrue("😂" in emojis.suggestFor("هههه"))
+        assertTrue("😂" in emojis.suggestFor("هههههه"))
+        assertTrue("❤️" in emojis.suggestFor("قلب"))
+        assertTrue("🌹" in emojis.suggestFor("قلب"))
+        assertTrue("❤️" in emojis.suggestFor("حب"))
+    }
+
+    @Test fun engineSuggestsEmojiWithCompleteWord() {
+        val engine = SuggestionEngine.defaultForTests(arabicWords = listOf("اليمن", "ضحك", "قلب"))
+        assertTrue(
+            "🇾🇪" in engine.suggest(prefix = "اليمن", beforeWord = "", language = Lang.AR, maxSuggestions = 7),
+        )
+        assertTrue(
+            "😂" in engine.suggest(prefix = "هههه", beforeWord = "", language = Lang.AR, maxSuggestions = 7),
+        )
+        assertTrue(
+            "❤️" in engine.suggest(prefix = "قلب", beforeWord = "", language = Lang.AR, maxSuggestions = 7),
+        )
+    }
+}

@@ -6,13 +6,18 @@ import android.content.Context
  * معجم الدوال العربي: كل صف كلمة أساسية واحدة، وكل ما يلتصق بها (و، ب، ل، ال،
  * الضمائر، الجمع، التأنيث، المقصور، التنوين) يُولَّد عند الطلب فقط من خلايا الصف.
  *
- * ملف arabic_function_words.tsv: عمود الكلمة ثم 20 عموداً للصيغ، ثم 3 أعمدة لقبول مجموعات الضمائر؛ 1 يعني تقبل و- يعني لا تقبل. الصفوف القديمة بلا أعمدة إضافية تُعامل على أنها تقبل المجموعات الثلاث.
+ * ملف arabic_function_words.tsv: عمود الكلمة ثم 20 عموداً، "-" يعني لا تقبل.
  * ترتيب الأعمدة (بعد الكلمة): 0 ال (والمشتقات من خلية "ال")، 1 و، 2 و+ضمير، 3 ب،
  * 4 ب+ضمير، 5 ضمير، 6 جمع مذكر ون، 7 ب+ين، 8 بال+ين، 9 جمع مؤنث، 10 جمع مؤنث+ضمير،
  * 11 مقصور ألف+ضمير، 12 مقصور ياء+ضمير، 13 تأنيث بالتاء، 14 ل، 15 ل+ضمير، 16 ل+ين،
  * 17 ل+جمع مؤنث، 18 ل+جمع مؤنث+ضمير، 19 تنوين.
  */
-internal class ArabicFunctionLexicon private constructor(private val rows: List<Row>) {
+internal class ArabicFunctionLexicon private constructor(
+    private val rows: List<Row>,
+    // هويات صيغ الجنسية كاملة (الدولة والمذكر والمؤنث وون وين):
+    // الجنسية لا يضاف إليها الضمير المتصل بأي حال أبداً.
+    private val nationalityForms: Set<String> = emptySet(),
+) {
 
     internal class Row(val word: String, val identity: String, val order: Int, val cells: List<String>)
 
@@ -192,6 +197,12 @@ internal class ArabicFunctionLexicon private constructor(private val rows: List<
         val c = row.cells
         fun cell(index: Int): String? = c.getOrNull(index)?.takeIf { it != "-" && it.isNotEmpty() }
 
+        // الجنسية والمعروفة فقط تخرج من توليد الضمائر مفرداً وجمعاً،
+        // ولا حتى ياء ونون مع ضمير: لا يمنيينك ولا مسلمك ولا مجرمونك.
+        // المشتبهة تترك كما هي، فلا توسّع الحذف إليها.
+        val noPronouns = row.identity in nationalityForms ||
+            row.identity in KNOWN_NO_PRONOUN ||
+            c.any { suggestionIdentityKey(it, Lang.AR) in nationalityForms }
         out += row.word to 0
         // ال وأخواتها: ال، وال، بال، وبال، لل، ولل
         cell(0)?.let { al ->
@@ -205,27 +216,27 @@ internal class ArabicFunctionLexicon private constructor(private val rows: List<
             out += "و$lamForm" to 0
         }
         cell(1)?.let { out += it to 0 }            // و + الكلمة
-        cell(2)?.let { cell2 -> pronounsFor(row, cell2).forEach { out += it to 1 } } // و + ضمير
+        if (!noPronouns) cell(2)?.let { cell2 -> pronouns(cell2).forEach { out += it to 1 } } // و + ضمير
         fun withWaw(form: String, tier: Int) {
             out += form to tier
             out += "و$form" to tier
         }
         cell(3)?.let { withWaw(it, 0) }           // ب
-        cell(4)?.let { x -> pronounsFor(row, x).forEach { withWaw(it, 1) } }   // ب + ضمير
-        cell(5)?.let { x -> pronounsFor(row, x).forEach { withWaw(it, 1) } }   // ضمير
+        if (!noPronouns) cell(4)?.let { x -> pronouns(x).forEach { withWaw(it, 1) } }   // ب + ضمير
+        if (!noPronouns) cell(5)?.let { x -> pronouns(x).forEach { withWaw(it, 1) } }   // ضمير
         cell(6)?.let { withWaw(it, 1) }           // ـون
         cell(7)?.let { withWaw(it, 1) }           // ب + ين
         cell(8)?.let { withWaw(it, 1) }           // بال + ين
         cell(9)?.let { withWaw(it, 1) }           // جمع مؤنث
-        cell(10)?.let { x -> pronounsFor(row, x).forEach { withWaw(it, 1) } }  // جمع مؤنث + ضمير
-        cell(11)?.let { x -> pronounsFor(row, x).forEach { withWaw(it, 1) } }  // مقصور ألف
-        cell(12)?.let { x -> pronounsFor(row, x).forEach { withWaw(it, 1) } }  // مقصور ياء
+        if (!noPronouns) cell(10)?.let { x -> pronouns(x).forEach { withWaw(it, 1) } }  // جمع مؤنث + ضمير
+        if (!noPronouns) cell(11)?.let { x -> pronouns(x).forEach { withWaw(it, 1) } }  // مقصور ألف
+        if (!noPronouns) cell(12)?.let { x -> pronouns(x).forEach { withWaw(it, 1) } }  // مقصور ياء
         cell(13)?.let { withWaw(it, 1) }          // تأنيث بالتاء
         cell(14)?.let { withWaw(it, 0) }          // ل + الكلمة
-        cell(15)?.let { x -> pronounsFor(row, x).forEach { withWaw(it, 1) } }  // ل + ضمير
+        if (!noPronouns) cell(15)?.let { x -> pronouns(x).forEach { withWaw(it, 1) } }  // ل + ضمير
         cell(16)?.let { withWaw(it, 1) }          // ل + ين
         cell(17)?.let { withWaw(it, 1) }          // ل + جمع مؤنث
-        cell(18)?.let { x -> pronounsFor(row, x).forEach { withWaw(it, 1) } }  // ل + جمع مؤنث + ضمير
+        if (!noPronouns) cell(18)?.let { x -> pronouns(x).forEach { withWaw(it, 1) } }  // ل + جمع مؤنث + ضمير
         cell(19)?.let { withWaw(it, 1) }          // تنوين
         // صيغ بنيوية مستعملة تولّد من الخلايا نفسها:
         // ال+جمع وب+جمع وبال+جمع ولل+جمع (السيارات، بسيارات،
@@ -255,7 +266,7 @@ internal class ArabicFunctionLexicon private constructor(private val rows: List<
                 withWaw(if (yen.startsWith("ل")) "لل" + yen.drop(1) else "لل$yen", 1)
                 // الجمع الذي يقبل الضمير تضاف الكاف ونحوها بشكل طبيعي
                 // دون حذف النون: متابعينك، لا متابعيك ولا متابعوك.
-                pronounSuffixes(row).forEach { withWaw(yen + it, 1) }
+                if (!noPronouns) PRONOUNS.forEach { withWaw(yen + it, 1) }
             }
         }
         cell(13)?.let { feminine ->
@@ -265,48 +276,19 @@ internal class ArabicFunctionLexicon private constructor(private val rows: List<
             // ة+ضمير (مديرته) فقط إن قبلت الكلمة الضمير أصلاً (خلية
             // الضمير)؛ وإلا خرجت صيغ غير مستعملة مثل سعيدته وسعوديته.
             // والمؤنث الذي يقبل الضمير وحده (مهمة/مهمته) له صفه المستقل.
-            if (feminine.endsWith("ة") && cell(5) != null) {
+            if (!noPronouns && feminine.endsWith("ة") && cell(5) != null) {
                 val stem = feminine.dropLast(1) + "ت"
-                pronounSuffixes(row).forEach { withWaw(stem + it, 1) }
+                PRONOUNS.forEach { withWaw(stem + it, 1) }
             }
         }
         return out
     }
 
-    /** ضمائر الغائب: ه، ها، هما، هم، هن. */
-    private fun absentPronouns(example: String): List<String> =
-        replacePronounSuffix(example, ABSENT_PRONOUNS)
-
-    /** ضمائر المخاطب والمتكلم: ك، ي، والشين لليمنية فقط. */
-    private fun addresseeSpeakerPronouns(example: String): List<String> =
-        replacePronounSuffix(example, ADDRESSEE_SPEAKER_PRONOUNS)
-
-    /** ضمائر الجمع: نا، كم، كن. */
-    private fun pluralPronouns(example: String): List<String> =
-        replacePronounSuffix(example, PLURAL_PRONOUNS)
-
-    /**
-     * أعمدة قبول الضمائر في نهاية الصف: 20 الغائب، 21 المخاطب والمتكلم،
-     * 22 الجمع. إذا لم توجد الأعمدة في صف قديم، نحافظ على السلوك السابق.
-     */
-    private fun pronounSuffixes(row: Row): List<String> {
-        val cells = row.cells
-        if (cells.size < PRONOUN_FLAGS_START + 3) return ALL_PRONOUN_SUFFIXES
-        val suffixes = ArrayList<String>(ABSENT_PRONOUNS.size + ADDRESSEE_SPEAKER_PRONOUNS.size + PLURAL_PRONOUNS.size)
-        if (cells[PRONOUN_FLAGS_START] == "1") suffixes.addAll(ABSENT_PRONOUNS)
-        if (cells[PRONOUN_FLAGS_START + 1] == "1") suffixes.addAll(ADDRESSEE_SPEAKER_PRONOUNS)
-        if (cells[PRONOUN_FLAGS_START + 2] == "1") suffixes.addAll(PLURAL_PRONOUNS)
-        return suffixes
-    }
-
-    private fun pronounsFor(row: Row, example: String): List<String> =
-        replacePronounSuffix(example, pronounSuffixes(row))
-
-    private fun replacePronounSuffix(example: String, suffixes: List<String>): List<String> {
-        if (suffixes.isEmpty()) return emptyList()
+    /** الخلية تحمل مثال الهاء (ملفه)؛ تُستبدل الهاء بكل الضمائر المتصلة. */
+    private fun pronouns(example: String): List<String> {
         if (!example.endsWith("ه")) return listOf(example)
         val stem = example.dropLast(1)
-        return suffixes.mapNotNull { suffix ->
+        return PRONOUNS.mapNotNull { suffix ->
             if (suffix == "ي" && stem.endsWith("ي")) null else stem + suffix
         }
     }
@@ -317,31 +299,47 @@ internal class ArabicFunctionLexicon private constructor(private val rows: List<
             SuggestionSearchPolicy.MAX_CANDIDATES_PER_KEYSTROKE
         private const val MAX_CANDIDATE_ROWS = ROWS_PER_LEAD * 2
         private const val MAX_WORD_LENGTH = 12
-        private const val PRONOUN_FLAGS_START = 20
-        // الغائب: المفرد والمثنى والجمع، مذكراً ومؤنثاً.
-        private val ABSENT_PRONOUNS = listOf("ه", "ها", "هما", "هم", "هن")
-
-        // المخاطب والمتكلم: ك، ي، والشين للمخاطبة المؤنثة في اللهجة اليمنية فقط.
-        private val ADDRESSEE_SPEAKER_PRONOUNS: List<String>
+        // الشين ضمير متصل للمخاطب المؤنث المفرد في اليمنية، ليس ضمير ملكية:
+        // يكتب مع الاسم مضافاً إليه: قلبش وروحش وكرمش.
+        // لا يظهر إلا بتفعيل اللهجة اليمنية.
+        private val PRONOUNS: List<String>
             get() = if ("yemen" in SuggestionEngine.arabicEnabledDialects)
-                listOf("ك", "ش", "ي")
-            else listOf("ك", "ي")
-
-        // الجمع: جمع المخاطب المذكر والمؤنث وجمع المتكلم.
-        private val PLURAL_PRONOUNS = listOf("كم", "كن", "نا")
-
-        // تستخدم في التراكيب التي تُولّد لاحقاً من الصف بعد ثبوت قبول الضمائر.
-        private val ALL_PRONOUN_SUFFIXES: List<String>
-            get() = ABSENT_PRONOUNS + ADDRESSEE_SPEAKER_PRONOUNS + PLURAL_PRONOUNS
+                listOf("ه", "ها", "هم", "هما", "هن", "ك", "ش", "كم", "كن", "كما", "نا", "ي")
+            else listOf("ه", "ها", "هم", "هما", "هن", "ك", "كم", "كن", "كما", "نا", "ي")
 
         // السوابق المحتملة قبل الأصل، من الأطول إلى الأقصر.
         private val LEADS = listOf("وبال", "ولل", "وال", "بال", "وب", "ول", "لل", "ال", "و", "ب", "ل")
         // سوابق دالة الألف واللام: لا تقبل إلا الكلمة مباشرة (المصدر/الاسم).
         private val AL_LEADS = setOf("وبال", "ولل", "وال", "بال", "لل", "ال")
 
+        // معروفة فقط لا تقبل ضميراً في الاستعمال، والمشتبهة تترك:
+        // مسلم ومجرم ومستسلم ومستخدم ونجار ومطب، مفرداً وجمعاً.
+        private val KNOWN_NO_PRONOUN = setOf(
+            "مسلم", "مسلمة", "مجرم", "مجرمة", "مستسلم", "مستسلمة",
+            "مستخدم", "مستخدمة", "نجار", "مطب",
+        ).mapTo(hashSetOf()) { suggestionIdentityKey(it, Lang.AR) }
+
         @Volatile internal var current: ArabicFunctionLexicon? = null
 
-        internal fun parse(lines: Sequence<String>): ArabicFunctionLexicon {
+        internal fun parseNationalityForms(lines: Sequence<String>): Set<String> {
+            val forms = hashSetOf<String>()
+            lines.forEach { line ->
+                if (line.isBlank() || line.startsWith("#")) return@forEach
+                val cols = line.split('\t')
+                if (cols[0].trim() == "الدولة") return@forEach
+                // الدولة والمذكر والمؤنث وون وين، لا العلم.
+                for (index in listOf(0, 2, 3, 4, 5)) {
+                    cols.getOrNull(index)?.trim()?.takeIf { it.isNotEmpty() }
+                        ?.let { forms += suggestionIdentityKey(it, Lang.AR) }
+                }
+            }
+            return forms
+        }
+
+        internal fun parse(
+            lines: Sequence<String>,
+            nationalityLines: Sequence<String>? = null,
+        ): ArabicFunctionLexicon {
             val rows = ArrayList<Row>()
             lines.forEach { line ->
                 if (line.isBlank()) return@forEach
@@ -350,13 +348,26 @@ internal class ArabicFunctionLexicon private constructor(private val rows: List<
                 if (word.isEmpty()) return@forEach
                 rows += Row(word, suggestionIdentityKey(word, Lang.AR), rows.size, cols.drop(1))
             }
-            return ArabicFunctionLexicon(rows)
+            return ArabicFunctionLexicon(
+                rows,
+                nationalityLines?.let { parseNationalityForms(it) }.orEmpty(),
+            )
         }
 
         internal fun install(context: Context): ArabicFunctionLexicon? {
             current?.let { return it }
+            EmojiKeywordSuggestions.install(context)
             return runCatching {
-                context.assets.open("arabic_function_words.tsv").bufferedReader().useLines { parse(it) }
+                val nationalities = runCatching {
+                    context.assets.open("nationalities.tsv").bufferedReader()
+                        .useLines { parseNationalityForms(it) }
+                }.getOrDefault(emptySet())
+                context.assets.open("arabic_function_words.tsv").bufferedReader().useLines { lines ->
+                    ArabicFunctionLexicon(
+                        parse(lines).rows,
+                        nationalities,
+                    )
+                }
             }.getOrNull()?.also { current = it }
         }
     }

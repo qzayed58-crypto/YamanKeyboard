@@ -1515,8 +1515,15 @@ class SuggestionEngine private constructor(
                 }
             }
         }
+        // إيموجي سياق الكلمة الكاملة: اليمن 🇾🇪، ضحك وهههه 😂، قلب ❤️ و🌹.
+        // يحجز مكانه من السبعة فلا تزاحمه الكلمات ولا يزاحمها.
+        val emojis = if (prefixKey.isNotEmpty()) {
+            EmojiKeywordSuggestions.current?.suggestFor(literalPrefix).orEmpty()
+        } else {
+            emptyList()
+        }
         if (prefixKey.isNotEmpty() && ordered.size < limit) {
-            val remaining = limit - ordered.size
+            val remaining = (limit - ordered.size - emojis.size).coerceAtLeast(0)
             // Search inside the determined function only: ال (and وال/بال/وبال/
             // لل/ولل) accepts only the word itself (noun/masdar), so no verb
             // forms are searched there; original ال-words such as ألماس still
@@ -1552,9 +1559,17 @@ class SuggestionEngine private constructor(
             }
             val max = maxOf(nouns.size, verbs.size)
             for (i in 0 until max) {
-                if (ordered.size >= limit) break
+                if (ordered.size >= limit - emojis.size) break
                 nouns.getOrNull(i)?.let { add(it, personal = false) }
-                verbs.getOrNull(i)?.let { add(it, personal = false) }
+                if (ordered.size < limit - emojis.size) {
+                    verbs.getOrNull(i)?.let { add(it, personal = false) }
+                }
+            }
+            for (emoji in emojis) {
+                if (ordered.size >= limit) break
+                if (emoji !in ordered && suggestionIdentityKey(emoji, language) !in suppressed) {
+                    ordered[emoji] = emoji
+                }
             }
         }
         val sentenceStart = contextWords.isEmpty()
