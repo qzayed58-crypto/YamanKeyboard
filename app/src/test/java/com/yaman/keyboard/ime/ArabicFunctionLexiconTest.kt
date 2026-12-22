@@ -15,7 +15,12 @@ class ArabicFunctionLexiconTest {
         val file = listOf("src/main/assets", "app/src/main/assets")
             .map { File(it, "arabic_function_words.tsv") }
             .first { it.isFile }
-        lexicon = file.useLines { ArabicFunctionLexicon.parse(it) }
+        // كما في التثبيت الحقيقي: الجنسية تحمل مع المعجم فتخرج من
+        // توليد الضمائر، وتبقى بسعودي وبيمني بلا ضمير.
+        val nationalities = listOf("src/main/assets", "app/src/main/assets")
+            .map { File(it, "nationalities.tsv") }
+            .firstOrNull { it.isFile }?.readLines()
+        lexicon = file.useLines { ArabicFunctionLexicon.parse(it, nationalities?.asSequence()) }
         ArabicFunctionLexicon.current = lexicon
     }
 

@@ -31,15 +31,21 @@ internal class ArabicFunctionLexicon private constructor(
      * من هويتها، فبحث كل حرف يفحص عشرين صفاً منها فقط.
      */
     private val derivedFormsByRow: Map<Int, List<String>> = rows.associate { row ->
-        row.order to listOf(6, 9, 13).mapNotNull { index ->
+        // ب وون وين والجمع والمؤنث: بسعودي ويمنيين وأرصفة تكتشف
+        // بصيغتها نفسها ولو لم تبدأ بالأصل أو غابت خلية من الخلايا.
+        val forms = listOf(3, 6, 7, 9, 10, 13, 17, 18).mapNotNull { index ->
             row.cells.getOrNull(index)?.takeIf { it != "-" && it.isNotEmpty() }
+        }.flatMap { form ->
+            // ين مجردة من ب+ين: يمنيين من بيمنيين.
+            if (form.startsWith("ب") && form.endsWith("ين")) listOf(form, form.drop(1))
+            else listOf(form)
         }.map { suggestionIdentityKey(it, Lang.AR) }
-            .filter { it.isNotEmpty() && !it.startsWith(row.identity) }
+        row.order to forms.filter { it.isNotEmpty() && !it.startsWith(row.identity) }
     }
     private val derivedIndex: Map<String, List<Row>> = buildMap<String, MutableList<Row>> {
         for (row in rows) {
             for (form in derivedFormsByRow[row.order].orEmpty()) {
-                val bucket = getOrPut(form.take(minOf(2, form.length))) { mutableListOf() }
+                val bucket = getOrPut(form.take(minOf(3, form.length))) { mutableListOf() }
                 if (bucket.lastOrNull() !== row) bucket += row
             }
         }
@@ -123,7 +129,7 @@ internal class ArabicFunctionLexicon private constructor(
             // جمع التكسير والمؤنث وون التي لا تبدأ بالأصل: أشكال،
             // أرصفة، بيضاء، محامون. عشرون صفاً منها فقط عند كل حرف.
             var derivedAdded = 0
-            for (row in derivedIndex[text.take(minOf(2, text.length))].orEmpty()) {
+            for (row in derivedIndex[text.take(minOf(3, text.length))].orEmpty()) {
                 if (derivedAdded >= rowCap) break
                 if (derivedFormsByRow[row.order].orEmpty().any { it.startsWith(text) }) {
                     addRow(row)
@@ -256,14 +262,20 @@ internal class ArabicFunctionLexicon private constructor(
                 withWaw(if (plural.startsWith("ل")) "لل" + plural.drop(1) else "لل$plural", 1)
             }
         }
-        cell(6)?.let { wawNun ->
-            if (!wawNun.startsWith("ال")) out += "ال$wawNun" to 0
-            // لا واو+ضمير بحذف النون: لا مستسلموك ولا متابعوك.
-        }
+        (cell(6) ?: if (noPronouns && row.word != "مطب") "${row.word}ون" else null)
+            ?.let { wawNun ->
+                if (!wawNun.startsWith("ال")) out += "ال$wawNun" to 0
+                if (cell(6) == null) withWaw(wawNun, 1)
+                // لا واو+ضمير بحذف النون: لا مستسلموك ولا متابعوك.
+            }
         // ين مجردة من ب+ين، وإن غابت الخلية اشتقت من ون: يمنيون/يمنيين
         // بلا ضمير، فالجمع نفسه يقال وإنما الممنوع إلحاق الضمير به.
         (cell(7) ?: cell(6)?.takeIf { it.endsWith("ون") }
-            ?.let { "ب" + it.dropLast(2) + "ين" })?.let { baYen ->
+            ?.let { "ب" + it.dropLast(2) + "ين" }
+            // جنسية أو معروفة بلا خلية جمع: يمني/يمنيين وسعودي/سعوديين
+            // ومسلم/مسلمين باشتقاق ين من الأصل، بلا ضمير أبداً. مطب
+            // جمعها مطبات فلا مطبين.
+            ?: if (noPronouns && row.word != "مطب") "ب${row.word}ين" else null)?.let { baYen ->
             val yen = baYen.removePrefix("ب")
             if (yen != baYen) {
                 out += "ال$yen" to 0

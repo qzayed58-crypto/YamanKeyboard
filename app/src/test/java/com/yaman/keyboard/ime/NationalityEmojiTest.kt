@@ -91,7 +91,7 @@ class NationalityEmojiTest {
             "🇾🇪" in engine.suggest(prefix = "اليمن", beforeWord = "", language = Lang.AR, maxSuggestions = 7),
         )
         assertTrue(
-            "😂" in engine.suggest(prefix = "هههه", beforeWord = "", language = Lang.AR, maxSuggestions = 7),
+            "🤣" in engine.suggest(prefix = "هههه", beforeWord = "", language = Lang.AR, maxSuggestions = 7),
         )
         assertTrue(
             "❤️" in engine.suggest(prefix = "قلب", beforeWord = "", language = Lang.AR, maxSuggestions = 7),

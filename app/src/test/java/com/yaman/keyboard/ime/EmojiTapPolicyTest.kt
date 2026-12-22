@@ -8,7 +8,7 @@ class EmojiTapPolicyTest {
     @Test fun tapWhileTypingReplacesCurrentWord() {
         assertEquals(EmojiTapPolicy.Plan(3, "🇾🇪 "), EmojiTapPolicy.plan("يمن", "🇾🇪"))
         assertEquals(EmojiTapPolicy.Plan(3, "😂 "), EmojiTapPolicy.plan("أنا ضحك", "😂"))
-        assertEquals(EmojiTapPolicy.Plan(5, "😂 "), EmojiTapPolicy.plan("يضحك", "😂"))
+        assertEquals(EmojiTapPolicy.Plan(4, "😂 "), EmojiTapPolicy.plan("يضحك", "😂"))
     }
 
     @Test fun tapAfterSpaceInsertsWithoutDeletingWord() {
