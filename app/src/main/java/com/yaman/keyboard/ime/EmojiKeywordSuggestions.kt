@@ -74,3 +74,36 @@ internal class EmojiKeywordSuggestions private constructor(
         }
     }
 }
+
+/**
+ * سلوك نقر اقتراح الإيموجي أو العلم:
+ * - أثناء كتابة الكلمة: نقر الاقتراح يستبدل الكلمة الجارية بالإيموجي،
+ *   فيمن تصبح 🇾🇪 وضحك تصبح 😂.
+ * - بعد نقر الكلمة نفسها أو ضغط المسافة: يبقى الاقتراح ظاهراً، ونقره
+ *   يدرجه بعد الفراغ دون حذف الكلمة، فيمن 🇾🇪 وضحك 😂.
+ */
+internal object EmojiTapPolicy {
+    data class Plan(val deleteBeforeCursor: Int, val textToCommit: String)
+
+    fun plan(before: String, emoji: String): Plan {
+        if (before.isEmpty() || before.last().isWhitespace()) {
+            return Plan(0, "$emoji ")
+        }
+        val word = before.takeLastWhile { it.isLetter() || it.category == CharCategory.NON_SPACING_MARK }
+        return if (word.isEmpty()) {
+            // بعد علامة ترقيم ونحوها لا كلمة جارية تستبدل.
+            Plan(0, " $emoji ")
+        } else {
+            Plan(word.length, "$emoji ")
+        }
+    }
+
+    /** الكلمة السابقة للفراغ، لعرض إيموجيها بعد المسافة أو نقر الكلمة. */
+    fun previousWord(before: String): String? {
+        if (before.isEmpty() || !before.last().isWhitespace()) return null
+        val word = before.trimEnd().takeLastWhile {
+            it.isLetter() || it.category == CharCategory.NON_SPACING_MARK
+        }
+        return word.ifEmpty { null }
+    }
+}

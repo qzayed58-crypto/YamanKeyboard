@@ -3489,7 +3489,17 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         val quranMuqattaatSuggestion = if (lang == Lang.AR && activePanel == null && !dictationActive) {
             QuranMuqattaatSuggestionPolicy.suggestionFor(activePrefix, prefs.quranTextStyle)
         } else null
-        val candidates = (listOfNotNull(quranMuqattaatSuggestion) + wordSuggestions + emojiSuggestions).distinct()
+        // بعد المسافة أو نقر الكلمة يبقى إيموجي الكلمة السابقة ظاهراً
+        // في الشريط، فيمن 🇾🇪 وضحك 😂، ونقره يدرجه بعد الفراغ.
+        val previousWordEmojis = if (lang == Lang.AR && activePrefix.isEmpty()) {
+            EmojiTapPolicy.previousWord(before)?.let {
+                EmojiKeywordSuggestions.current?.suggestFor(it)
+            }.orEmpty()
+        } else {
+            emptyList()
+        }
+        val candidates = (listOfNotNull(quranMuqattaatSuggestion) + previousWordEmojis +
+            wordSuggestions + emojiSuggestions).distinct()
             .filterNot(suggestionSuppression::isSuppressed)
             .filterNot {
                 suggestionAttemptSuppression.isSuppressed(it, lang, activePrefix, japaneseReadingMatcher)
@@ -3959,8 +3969,11 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         val ic = currentInputConnection ?: return
         val before = ic.getTextBeforeCursor(120, 0)?.toString().orEmpty()
         recordEmojiChoice(before, emoji)
-        if (before.isNotEmpty() && !before.last().isWhitespace() && before.last() !in "([\"{") ic.commitText(" ", 1)
-        ic.commitText("$emoji ", 1)
+        // أثناء الكتابة يستبدل الإيموجي الكلمة الجارية، وبعد المسافة
+        // أو نقر الكلمة يدرج بعد الفراغ دون حذفها.
+        val plan = EmojiTapPolicy.plan(before, emoji)
+        if (plan.deleteBeforeCursor > 0) ic.deleteSurroundingText(plan.deleteBeforeCursor, 0)
+        ic.commitText(plan.textToCommit, 1)
         rememberRecentEmoji(emoji)
         shift = ShiftState.OFF
         autoCap()
