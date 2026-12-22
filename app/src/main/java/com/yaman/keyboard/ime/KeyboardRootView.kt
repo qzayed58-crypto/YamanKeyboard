@@ -72,6 +72,14 @@ import kotlin.math.abs
  * نحو 0.55 من حجم الخط، فما زاد عن سعة الخلية صغّر بنفس النسبة حتى
  * تظهر الكلمة كاملة، ولا ينزل الحجم عن 7.5.
  */
+/**
+ * الحجم الأساسي لخط الاقتراحات واحد في الصفين: الأربعة التي في الأعلى
+ * والثلاثة التي في الأسفل (الشريط الموسّع) بنفس الحجم تماماً، فلا تكون
+ * الثلاثة أكبر من الأربعة. التصغير بعدد الحروف في [suggestionTextSize]
+ * وحدها، وعدد الخانات فيها لعرض الخلية فقط.
+ */
+internal fun suggestionBaseSize(arabic: Boolean): Float = if (arabic) 14f else 16f
+
 internal fun suggestionTextSize(baseSize: Float, word: String, slots: Int): Float {
     if (word.isBlank() || slots <= 0) return baseSize
     var letters = 0f
@@ -1493,7 +1501,9 @@ private val specialColor get() = colors.special
         val isProfanityReminder = word == SharedSuggestionPolicy.REMINDER_PHRASE
         view.text = word
         view.typeface = KeyboardFonts.typefaceForText(context, word, keyboardLayout.id, lastPrefs)
-        view.textSize = if (isProfanityReminder) 12f else suggestionTextSize(17f, word, slots = 3)
+        view.textSize = if (isProfanityReminder) 12f else suggestionTextSize(
+            suggestionBaseSize(keyboardLayout.id == "ar"), word, slots = 3,
+        )
         view.gravity = Gravity.CENTER
         view.setTextColor(appearanceColors.suggestionText)
         view.isClickable = word.isNotEmpty() && !isProfanityReminder
@@ -1739,7 +1749,7 @@ private val specialColor get() = colors.special
             val v = suggestions.getChildAt(index) as TextView
             v.text = word
             v.typeface = KeyboardFonts.typefaceForText(context, word, keyboardLayout.id, lastPrefs)
-            v.textSize = suggestionTextSize(if (arabicSuggestions) 14f else 16f, word, suggestionCount)
+            v.textSize = suggestionTextSize(suggestionBaseSize(arabicSuggestions), word, suggestionCount)
             v.gravity = Gravity.CENTER
             v.setTextColor(appearanceColors.suggestionText)
             v.isClickable = word.isNotEmpty()

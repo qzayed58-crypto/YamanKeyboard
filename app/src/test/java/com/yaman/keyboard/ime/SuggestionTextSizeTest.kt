@@ -5,6 +5,24 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SuggestionTextSizeTest {
+    @Test fun bottomThreeShareTheTopFourBaseSize() {
+        // الثلاثة التي في الأسفل بنفس حجم الأربعة التي في الأعلى تماماً:
+        // أساس واحد للصفين، عربياً ولاتينياً، والكلمة القصيرة تظهر به
+        // في الصفين سواء.
+        assertEquals(14f, suggestionBaseSize(arabic = true), 0.01f)
+        assertEquals(16f, suggestionBaseSize(arabic = false), 0.01f)
+        assertEquals(
+            suggestionTextSize(suggestionBaseSize(arabic = true), "كتاب", slots = 4),
+            suggestionTextSize(suggestionBaseSize(arabic = true), "كتاب", slots = 3),
+            0.01f,
+        )
+        assertEquals(
+            suggestionTextSize(suggestionBaseSize(arabic = false), "book", slots = 4),
+            suggestionTextSize(suggestionBaseSize(arabic = false), "book", slots = 3),
+            0.01f,
+        )
+    }
+
     @Test fun shortWordsKeepBaseSizeInArabicAndLatin() {
         assertEquals(14f, suggestionTextSize(14f, "كتاب", slots = 7), 0.01f)
         assertEquals(16f, suggestionTextSize(16f, "book", slots = 4), 0.01f)

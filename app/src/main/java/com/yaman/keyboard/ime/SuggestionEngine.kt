@@ -1565,6 +1565,21 @@ class SuggestionEngine private constructor(
                     verbs.getOrNull(i)?.let { add(it, personal = false) }
                 }
             }
+            // الكلمة المكتوبة كاملة تبقى وحدها في الاقتراحات حتى ينقر
+            // عليها أو يضغط مسافة، إذا لم يبقَ إكمال أحق منها: مسلمات
+            // بعد التاء الأخيرة تبقى مسلمات. أما أثناء الكتابة المبكرة
+            // فلا تزاحم مشتقاتها: مسلم لا يُقترح لأن مسلمة ومسلمون
+            // ومسلمين أحق، فإذا وجد إكمال واحد لم تظهر بعينها أبداً
+            // ولو بقيت أماكن فارغة. ولا تزيح إيموجي محجوزاً مكانه،
+            // ولا تعود كلمة محذوفة أو محظورة بعينها.
+            if (ordered.isEmpty() && ordered.size + emojis.size < limit &&
+                prefixKey !in suppressed &&
+                isLearnableSuggestionWord(literalPrefix, language) &&
+                !ArabicWordExclusionPolicyProvider.current().containsBlockedWord(literalPrefix) &&
+                !SharedSuggestionPolicy.containsBlockedWord(literalPrefix)
+            ) {
+                ordered[prefixKey] = literalPrefix
+            }
             for (emoji in emojis) {
                 if (ordered.size >= limit) break
                 if (emoji !in ordered && suggestionIdentityKey(emoji, language) !in suppressed) {

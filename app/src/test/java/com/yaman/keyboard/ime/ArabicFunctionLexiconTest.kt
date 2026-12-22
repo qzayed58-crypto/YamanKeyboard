@@ -67,6 +67,25 @@ class ArabicFunctionLexiconTest {
         assertTrue(result.all { it.startsWith("ملفا") })
     }
 
+    @Test fun fullyTypedWordStaysAloneWhenNoCompletionRemains() {
+        // كتب مسلمات حتى التاء الأخيرة ولم يبقَ إكمال أحق، فتبقى
+        // مسلمات وحدها في الاقتراحات حتى ينقر عليها أو يضغط مسافة.
+        val engine = SuggestionEngine.defaultForTests(arabicWords = listOf("انا", "هو"))
+        val result = engine.suggest(prefix = "مسلمات", beforeWord = "", language = Lang.AR, maxSuggestions = 7)
+        assertEquals(listOf("مسلمات"), result)
+    }
+
+    @Test fun typedWordDoesNotCrowdOutItsDerivatives() {
+        // كتب مسلم فلا يُقترح مسلم نفسه، لأن مسلمة ومسلمون ومسلمين
+        // أحق منه، ولو بقيت أماكن فارغة في السبعة.
+        val engine = SuggestionEngine.defaultForTests(arabicWords = listOf("انا", "هو"))
+        val result = engine.suggest(prefix = "مسلم", beforeWord = "", language = Lang.AR, maxSuggestions = 7)
+        assertFalse("مسلم" in result)
+        assertTrue("مسلمة" in result)
+        assertTrue("مسلمون" in result)
+        assertTrue("مسلمين" in result)
+    }
+
     @Test fun alFunctionSearchesAlNounsAndOriginalAlWords() {
         val forms = lexicon.suggest("ال", 7, applyCoverageRule = true)
         assertTrue(forms.isNotEmpty())

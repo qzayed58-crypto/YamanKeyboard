@@ -56,6 +56,21 @@ class NationalityEmojiTest {
         assertTrue("ظروفك" in lexicon.suggest("ظروف", 80))
     }
 
+    @Test fun pluralPronounOnlyWhereCommonlyUsed() {
+        // تنقية الجمع بالشيوع: العاقل ات بلا ضمير، وغير العاقل
+        // المستخدم يبقى ببقاء التاء، وين+ضمير لمن ثبت شيوعه فقط.
+        assertFalse(lexicon.suggest("معلمات", 80).any { it.startsWith("معلمات") && it != "معلمات" })
+        assertFalse(lexicon.suggest("مسلمات", 80).any { it.startsWith("مسلمات") && it != "مسلمات" })
+        assertTrue("حفلاتهم" in lexicon.suggest("حفلات", 80))
+        assertTrue("متابعينك" in lexicon.suggest("متابعين", 80))
+        assertTrue("معلمينهم" in lexicon.suggest("معلمين", 80))
+        assertFalse(lexicon.suggest("مسلمين", 80).any { it.startsWith("مسلمين") && it != "مسلمين" })
+        assertFalse(lexicon.suggest("مجرمين", 80).any { it.startsWith("مجرمين") && it != "مجرمين" })
+        assertFalse(lexicon.suggest("يمنيين", 80).any { it.startsWith("يمنيين") && it != "يمنيين" })
+        assertFalse(lexicon.suggest("مهندسين", 80).any { it.startsWith("مهندسين") && it != "مهندسين" })
+        assertTrue("ظروفك" in lexicon.suggest("ظروف", 80))
+    }
+
     @Test fun emojiFromWordContext() {
         assertTrue("🇾🇪" in emojis.suggestFor("اليمن"))
         assertTrue("🇾🇪" in emojis.suggestFor("يمني"))
