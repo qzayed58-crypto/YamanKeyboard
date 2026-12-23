@@ -18,13 +18,13 @@ class NumberKeyFunctionsTest {
             7 to NumberKeyFunctions.Function.UNDO_DELETE,
             8 to NumberKeyFunctions.Function.SEARCH,
             9 to NumberKeyFunctions.Function.FONT,
-            0 to NumberKeyFunctions.Function.CONVERT_DIGITS,
+            0 to NumberKeyFunctions.Function.TOGGLE_DIGIT_ROW,
         )
         expected.forEach { (digit, function) ->
             assertEquals(function, NumberKeyFunctions.functionFor(digit))
             assertTrue(function.cornerGlyph.isNotEmpty())
         }
-        // علامة زاوية الصفر ٠١ تدل على تحويل الأرقام،
+        // علامة زاوية الصفر ٠١ تدل على تبديل صف الأرقام،
         // وعلامة 8 البحث 🔍.
         assertEquals("٠١", NumberKeyFunctions.functionFor(0)?.cornerGlyph)
         assertEquals("🔍", NumberKeyFunctions.functionFor(8)?.cornerGlyph)
@@ -66,37 +66,20 @@ class NumberKeyFunctionsTest {
 
 
     @Test
-    fun convertDigitsTogglesArabicAndEnglishNumerals() {
-        // إلى العربية ٠١٢٣٤٥٦٧٨٩ ثم العودة إلى الإنجليزية بالنقرة التالية.
-        assertEquals("٠١٢٣٤٥٦٧٨٩", NumberKeyFunctions.convertDigits("0123456789"))
-        assertEquals("0123456789", NumberKeyFunctions.convertDigits("٠١٢٣٤٥٦٧٨٩"))
-        val once = NumberKeyFunctions.convertDigits("السعر 123 ريالاً")
-        assertEquals("السعر ١٢٣ ريالاً", once)
-        assertEquals("السعر 123 ريالاً", NumberKeyFunctions.convertDigits(once))
-        // غير الأرقام يبقى كما هو.
-        assertEquals("سلام", NumberKeyFunctions.convertDigits("سلام"))
-    }
-
-    @Test
-    fun zeroCornerGlyphFollowsCurrentDigits() {
-        // أرقام عربية: العلامة 01 تدل على ما ستتحول إليه.
-        assertEquals("01", NumberKeyFunctions.digitCornerGlyph("السعر ١٢٣ ريالاً"))
-        // أرقام إنجليزية: العلامة ٠١.
-        assertEquals("٠١", NumberKeyFunctions.digitCornerGlyph("السعر 123 ريالاً"))
-        // لا أرقام أو نص فارغ: الافتراضية ٠١.
-        assertEquals("٠١", NumberKeyFunctions.digitCornerGlyph("سلام"))
-        assertEquals("٠١", NumberKeyFunctions.digitCornerGlyph(""))
-        // الغلبة تحسم المختلط، والتعادل يرجع إلى الافتراضية.
-        assertEquals("01", NumberKeyFunctions.digitCornerGlyph("١٢3"))
-        assertEquals("٠١", NumberKeyFunctions.digitCornerGlyph("12٣"))
-        assertEquals("٠١", NumberKeyFunctions.digitCornerGlyph("١2"))
-        // بعد التحويل تنقلب العلامة إلى الجهة الأخرى.
-        val converted = NumberKeyFunctions.convertDigits("123")
-        assertEquals("01", NumberKeyFunctions.digitCornerGlyph(converted))
-        assertEquals(
-            "٠١",
-            NumberKeyFunctions.digitCornerGlyph(NumberKeyFunctions.convertDigits(converted)),
-        )
+    fun digitRowTogglesBetweenArabicAndEnglishForms() {
+        // الصف نفسه يتبدّل: عربي ٠١٢٣٤٥٦٧٨٩ وإنجليزي 0123456789،
+        // والنقرة القصيرة تكتب الرقم بصيغة الصف الحالية، ومنها الصفر.
+        assertEquals("٠١٢٣٤٥٦٧٨٩", (0..9).joinToString("") {
+            NumberKeyFunctions.digitLabel(it, arabicRow = true)
+        })
+        assertEquals("0123456789", (0..9).joinToString("") {
+            NumberKeyFunctions.digitLabel(it, arabicRow = false)
+        })
+        assertEquals("٠", NumberKeyFunctions.digitLabel(0, arabicRow = true))
+        assertEquals("0", NumberKeyFunctions.digitLabel(0, arabicRow = false))
+        // علامة الزاوية تدل على الصيغة الأخرى التي سيبدّل إليها الصف.
+        assertEquals("01", NumberKeyFunctions.digitRowCornerGlyph(arabicRow = true))
+        assertEquals("٠١", NumberKeyFunctions.digitRowCornerGlyph(arabicRow = false))
     }
 
     @Test

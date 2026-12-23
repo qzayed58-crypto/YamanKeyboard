@@ -30,6 +30,8 @@ data class KeyboardPreferences(
     /** اللهجات المفعّلة لاقتراحات الأفعال (المعرّفات في VerbSuggestions.allDialects). */
     val arabicDialects: Set<String> = emptySet(), // مغلقة افتراضياً؛ العربية العامة تلقائية دائماً خارج هذا الزر
     val alefSwap: Boolean = true,
+    /** صف الأرقام بالعربية ٠١٢٣٤؛ يُبدَّل بالنقر المطوّل على الصفر ويُحفظ. */
+    val arabicDigitRow: Boolean = false,
     val toolbarOrder: List<String> = DEFAULT_TOOLBAR,
     val spaceLongPressAction: KeyLongPressAction = KeyLongPressAction.OPEN_LANGUAGE_POPUP, // اختيار لغة اللوحة افتراضياً
     val enterLongPressAction: KeyLongPressAction = KeyLongPressSettings.defaultAction(LongPressKeyTarget.ENTER),
@@ -105,6 +107,7 @@ data class KeyboardPreferences(
                 arabicPrefixRule = p.getBoolean("arabic_prefix_rule", true),
                 arabicDialects = VerbSuggestions.allDialects.filterTo(linkedSetOf()) { p.getBoolean("dialect_$it", false) },
                 alefSwap = p.getBoolean("alef_swap", true),
+                arabicDigitRow = p.getBoolean("arabic_digit_row", false),
                 toolbarOrder = normalizeToolbarOrder(order),
                 spaceLongPressAction = KeyLongPressSettings.normalizeAction(
                     LongPressKeyTarget.SPACE,
@@ -209,6 +212,7 @@ data class KeyboardPreferences(
                 "dialect_yemen", "dialect_maghreb", "dialect_egypt", "dialect_gulf",
                 "dialect_iraq", "dialect_levant", "dialect_fusha" -> e.putBoolean(key, value == "true")
                 "alef_swap" -> e.putBoolean(key, value == "true")
+                "arabic_digit_row" -> e.putBoolean(key, value == "true")
                 "community_sharing" -> e.putBoolean(key, false)
                 "community_notice_shown" -> e.putBoolean(key, value == "true")
                 "seven_suggestions" -> e.putBoolean(key, value == "true")

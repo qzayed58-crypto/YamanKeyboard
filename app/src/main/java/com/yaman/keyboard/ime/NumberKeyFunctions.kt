@@ -20,9 +20,9 @@ object NumberKeyFunctions {
         SEARCH("search", "🔍"),
         // علامة 9 الافتراضية Aa، وفي العربية ع، في fontCornerGlyph.
         FONT("font", "Aa"),
-        // علامة الصفر الافتراضية ٠١، وتتغير بحسب أرقام النص
-        // الحالي في digitCornerGlyph: تدل على ما ستتحول إليه.
-        CONVERT_DIGITS("convert_digits", "٠١"),
+        // علامة الصفر تدل على صيغة صف الأرقام الأخرى التي سيبدّل
+        // إليها النقر المطوّل: ٠١ إن كان الصف إنجليزياً و01 إن عربياً.
+        TOGGLE_DIGIT_ROW("convert_digits", "٠١"),
     }
 
     private val byDigit = mapOf(
@@ -35,46 +35,23 @@ object NumberKeyFunctions {
         7 to Function.UNDO_DELETE,
         8 to Function.SEARCH,
         9 to Function.FONT,
-        0 to Function.CONVERT_DIGITS,
+        0 to Function.TOGGLE_DIGIT_ROW,
     )
 
     fun functionFor(digit: Int): Function? = byDigit[digit]
 
     /**
-     * تحويل أرقام النص بين العربية ٠١٢٣٤٥٦٧٨٩ والإنجليزية
-     * 0123456789: كل رقم ينتقل إلى الأخرى، فالنقرة المطوّلة
-     * التالية على الصفر تعيدها كما كانت، ذهاباً وإياباً.
-     * غير الأرقام يبقى كما هو.
+     * صيغة رقم في صف الأرقام نفسه: عربية ٠١٢٣٤٥٦٧٨٩ أو إنجليزية
+     * 0123456789. النقر المطوّل على الصفر يبدّل الصف كله بينهما
+     * ذهاباً وإياباً، ولا يغيّر نص مكان الإدخال أبداً، والنقرة
+     * القصيرة على أي رقم تكتبه بصيغة الصف الحالية.
      */
-    fun convertDigits(text: String): String = buildString(text.length) {
-        for (c in text) {
-            append(
-                when (c) {
-                    in '0'..'9' -> '٠' + (c - '0')
-                    in '٠'..'٩' -> '0' + (c - '٠')
-                    else -> c
-                },
-            )
-        }
-    }
+    fun digitLabel(digit: Int, arabicRow: Boolean): String =
+        if (arabicRow) ('٠' + digit).toString() else digit.toString()
 
-    /**
-     * علامة زاوية الصفر بحسب أرقام النص الحالي: إن غلبت العربية
-     * ٠١٢ ظهرت 01 تدل على ما ستتحول إليه بالنقر المطوّل، وإن
-     * غلبت الإنجليزية 012 ظهرت ٠١. لا أرقام أو تعادل: الافتراضية
-     * ٠١. عدّ خفيف على عيّنة محدودة من النص، بلا عمل ثقيل.
-     */
-    fun digitCornerGlyph(text: CharSequence): String {
-        var arabic = 0
-        var english = 0
-        for (c in text) {
-            when (c) {
-                in '٠'..'٩' -> arabic++
-                in '0'..'9' -> english++
-            }
-        }
-        return if (arabic > english) "01" else "٠١"
-    }
+    /** علامة زاوية الصفر: صيغة الصف الأخرى التي سيبدّل إليها. */
+    fun digitRowCornerGlyph(arabicRow: Boolean): String =
+        if (arabicRow) "01" else "٠١"
 
     /** علامة زاوية الرقم 9 بحسب لغة اللوحة: عربية ع، ولاتينية Aa. */
     fun fontCornerGlyph(languageId: String): String =

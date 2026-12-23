@@ -105,7 +105,23 @@ internal class ArabicFunctionLexicon private constructor(
      *
      * مع [applyCoverageRule] لا تخرج إلا صيغة غطّى المكتوب 25% منها (ربع حروفها) على الأقل.
      */
+    // نتيجة البحث مخزّنة بمفتاحها: الكتابة والحذف يعيدان البادئات
+    // نفسها، فلا يُمسح نحو 3300 صيغة موسّعة عند كل حرف من جديد.
+    // حدّ 256 نتيجة، والأقدم يخرج أولاً. النتائج نفسها بلا تغيير.
+    private val suggestCache = object : LinkedHashMap<String, List<String>>(256, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<String>>?) = size > 256
+    }
+
     fun suggest(typed: String, max: Int = 7, applyCoverageRule: Boolean = false): List<String> {
+        val cacheKey = typed + "|" + max + "|" + applyCoverageRule + "|" +
+            ("yemen" in SuggestionEngine.arabicEnabledDialects)
+        synchronized(suggestCache) { suggestCache[cacheKey]?.let { return it } }
+        val result = suggestUncached(typed, max, applyCoverageRule)
+        synchronized(suggestCache) { suggestCache[cacheKey] = result }
+        return result
+    }
+
+    private fun suggestUncached(typed: String, max: Int, applyCoverageRule: Boolean): List<String> {
         val key = suggestionIdentityKey(typed, Lang.AR)
         if (key.isEmpty() || max <= 0) return emptyList()
         // حد البحث عند كل حرف: عشرون صفاً من دالة السابقة وعشرون من

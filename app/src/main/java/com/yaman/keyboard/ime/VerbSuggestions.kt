@@ -2072,11 +2072,22 @@ internal object VerbSuggestions {
         return result.toList()
     }
 
+    // مفاتيح الصيغ منزوعة العلامات مخزّنة: كانت تُبنى سلسلة جديدة
+    // لكل صيغة عند كل حرف. حدّ 8192 مفتاحاً، والأقدم يخرج أولاً.
+    private val stripMarksCache = object : LinkedHashMap<String, String>(8192, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?) = size > 8192
+    }
+
     /** تجاهل الشدة والتشكيل عند المطابقة، والهمزة لا تُطوى. */
-    private fun stripVerbMarks(text: String): String = text.filter { char ->
-        char != 'ـ' && Character.getType(char.code) != Character.NON_SPACING_MARK.toInt() &&
-            Character.getType(char.code) != Character.COMBINING_SPACING_MARK.toInt() &&
-            Character.getType(char.code) != Character.ENCLOSING_MARK.toInt()
+    private fun stripVerbMarks(text: String): String {
+        synchronized(stripMarksCache) { stripMarksCache[text]?.let { return it } }
+        val stripped = text.filter { char ->
+            char != 'ـ' && Character.getType(char.code) != Character.NON_SPACING_MARK.toInt() &&
+                Character.getType(char.code) != Character.COMBINING_SPACING_MARK.toInt() &&
+                Character.getType(char.code) != Character.ENCLOSING_MARK.toInt()
+        }
+        synchronized(stripMarksCache) { stripMarksCache[text] = stripped }
+        return stripped
     }
 
     /** كل الجذور بترتيب مجموعاتها الأصلي، وهو ترتيب الاقتراح نفسه. */

@@ -94,24 +94,23 @@ class KeyboardView(context: android.content.Context) : View(context) {
         set(v) {
             val changed = field !== v
             field = v
-            if (changed) { rects = emptyList(); cancelPress(); requestLayout() }
-            invalidate()
+            if (changed) { rects = emptyList(); cancelPress(); requestLayout(); invalidate() }
         }
     var shift: ShiftState = ShiftState.OFF
-        set(v) { field = v; invalidate() }
+        set(v) { if (field != v) { field = v; invalidate() } }
     var enterLabel: String = "⏎"
-        set(v) { field = v; invalidate() }
+        set(v) { if (field != v) { field = v; invalidate() } }
     var spaceLabel: String = ""
-        set(v) { field = v; invalidate() }
+        set(v) { if (field != v) { field = v; invalidate() } }
     var nextSpaceLabel: String = ""
-        set(v) { field = v; invalidate() }
+        set(v) { if (field != v) { field = v; invalidate() } }
     var previousSpaceLabel: String = ""
-        set(v) { field = v; invalidate() }
+        set(v) { if (field != v) { field = v; invalidate() } }
     var languageSwitchEnabled: Boolean = true
     // لغة الحروف الحالية؛ في قسم الرموز معرف التخطيط "symbols" لا يصلح لحساب اللغة التالية.
     var currentLanguageId: String = "en"
     var harakatPopupVisible: Boolean = false
-        set(v) { field = v; invalidate() }
+        set(v) { if (field != v) { field = v; invalidate() } }
     var preferences: KeyboardPreferences = KeyboardPreferences()
         set(v) {
             if (field == v) return
@@ -167,10 +166,6 @@ class KeyboardView(context: android.content.Context) : View(context) {
     // لغة مؤقتة تعمل: زر اللغة يظل متشبع اللون حتى النقر عليه فيغلقها.
     var temporaryLanguageActive: Boolean = false
         set(v) { if (field != v) { field = v; invalidate() } }
-    // علامة زاوية الصفر المتغيرة: 01 إن كانت أرقام النص عربية،
-    // و٠١ إن كانت إنجليزية أو لا أرقام، تدل على ما ستتحول إليه.
-    var zeroCornerGlyph: String = "٠١"
-        set(v) { if (field != v) { field = v; invalidate() } }
     // علامة زاوية الرقم 9: ع في العربية وAa في اللاتينية.
     var nineCornerGlyph: String = "Aa"
         set(v) { if (field != v) { field = v; invalidate() } }
@@ -190,6 +185,13 @@ class KeyboardView(context: android.content.Context) : View(context) {
     private val keyPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val backgroundPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
+    // تدرّج الخلفية مخزّن بمقاسه ولونيه، فلا يُنشأ عند كل رسم.
+    private var cachedGradient: LinearGradient? = null
+    private var cachedGradientKey: Long = 0L
+    // مسار زخرفة ومقاييس خط يُعاد استعمالهما بدل نحو 400 تخصيص
+    // مسار وتخصيص مقاييس لكل مفتاح عند كل رسم.
+    private val ornamentPath = Path()
+    private val reusableFontMetrics = Paint.FontMetrics()
 
     private fun dp(v: Float) = v * resources.displayMetrics.density
     private val keyH get() = dp(preferences.keyHeight.toFloat())
@@ -376,7 +378,12 @@ class KeyboardView(context: android.content.Context) : View(context) {
         rects = out
     }
 
-    private fun labelFor(k: Key): String = when (k.action) {
+    private fun labelFor(k: Key, rowIndex: Int = -1): String {
+        // صف الأرقام بصيغته الحالية: عربية ٠١٢٣٤ أو إنجليزية 01234.
+        digitOfKey(k, rowIndex)?.let {
+            return NumberKeyFunctions.digitLabel(it, preferences.arabicDigitRow)
+        }
+        return when (k.action) {
         is KeyAction.Text -> when {
             layout.id == "ko" && shift != ShiftState.OFF -> KoreanHangulComposer.shiftedKey(k.label) ?: k.label
             shift != ShiftState.OFF && layout.id != "ar" && layout.id != "harakat" -> displayCase(k.label)
@@ -388,6 +395,7 @@ class KeyboardView(context: android.content.Context) : View(context) {
         } else "‹ $spaceLabel ›"
         KeyAction.Shift -> if (shift == ShiftState.CAPS) "⇪" else "⇧"
         else -> k.label
+        }
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -402,10 +410,16 @@ class KeyboardView(context: android.content.Context) : View(context) {
             // gradient with a faint Yemeni geometric ornament — a diamond
             // lattice with a small diamond at each crossing — drawn behind
             // the keys at very low alpha so letters stay perfectly clear.
-            backgroundPaint.shader = LinearGradient(
-                0f, 0f, width.toFloat(), height.toFloat(),
-                colors.background, colors.backgroundEnd, Shader.TileMode.CLAMP,
-            )
+            val gradientKey = (width.toLong() shl 42) or (height.toLong() shl 21) or
+                (colors.background.toLong() and 0x1FFFFF)
+            if (cachedGradient == null || cachedGradientKey != gradientKey) {
+                cachedGradientKey = gradientKey
+                cachedGradient = LinearGradient(
+                    0f, 0f, width.toFloat(), height.toFloat(),
+                    colors.background, colors.backgroundEnd, Shader.TileMode.CLAMP,
+                )
+            }
+            backgroundPaint.shader = cachedGradient
             backgroundPaint.style = Paint.Style.FILL
             canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), backgroundPaint)
             backgroundPaint.shader = null
@@ -420,24 +434,22 @@ class KeyboardView(context: android.content.Context) : View(context) {
                 var cx = if (row % 2 == 0) -half else 0f
                 while (cx < width + half) {
                     // Outer diamond of the lattice.
-                    val diamond = android.graphics.Path().apply {
-                        moveTo(cx, cy - half)
-                        lineTo(cx + half, cy)
-                        lineTo(cx, cy + half)
-                        lineTo(cx - half, cy)
-                        close()
-                    }
-                    canvas.drawPath(diamond, backgroundPaint)
+                    ornamentPath.reset()
+                    ornamentPath.moveTo(cx, cy - half)
+                    ornamentPath.lineTo(cx + half, cy)
+                    ornamentPath.lineTo(cx, cy + half)
+                    ornamentPath.lineTo(cx - half, cy)
+                    ornamentPath.close()
+                    canvas.drawPath(ornamentPath, backgroundPaint)
                     // Small inner diamond at the crossing.
                     val inner = half * 0.34f
-                    val small = android.graphics.Path().apply {
-                        moveTo(cx, cy - inner)
-                        lineTo(cx + inner, cy)
-                        lineTo(cx, cy + inner)
-                        lineTo(cx - inner, cy)
-                        close()
-                    }
-                    canvas.drawPath(small, backgroundPaint)
+                    ornamentPath.reset()
+                    ornamentPath.moveTo(cx, cy - inner)
+                    ornamentPath.lineTo(cx + inner, cy)
+                    ornamentPath.lineTo(cx, cy + inner)
+                    ornamentPath.lineTo(cx - inner, cy)
+                    ornamentPath.close()
+                    canvas.drawPath(ornamentPath, backgroundPaint)
                     cx += step
                 }
                 cy += half
@@ -488,7 +500,7 @@ class KeyboardView(context: android.content.Context) : View(context) {
                 )
                 continue
             }
-            val label = labelFor(kr.key)
+            val label = labelFor(kr.key, kr.rowIndex)
             textPaint.color = appearance.keyGlyph(kr.rowIndex, layout.rows.lastIndex, kr.key)
             val diacriticLabel = isHarakatLabel(label)
             val fontSize = when {
@@ -508,7 +520,7 @@ class KeyboardView(context: android.content.Context) : View(context) {
                     availableWidth = availableWidth,
                 )
             }
-            val fm = textPaint.fontMetrics
+            val fm = reusableFontMetrics.also { textPaint.getFontMetrics(it) }
             if (diacriticLabel) drawMarkLabel(canvas, label, kr.rect.centerX(), kr.rect.centerY(), fontSize)
             else if (kr.key.action == KeyAction.ToggleSymbolPage && layout.id == "ja" && label.endsWith("…")) {
                 drawJapanesePageToggleLabel(canvas, kr.rect, label)
@@ -522,7 +534,7 @@ class KeyboardView(context: android.content.Context) : View(context) {
                     textPaint.alpha = 170
                     canvas.drawText(
                         when (digit) {
-                            0 -> zeroCornerGlyph
+                            0 -> NumberKeyFunctions.digitRowCornerGlyph(preferences.arabicDigitRow)
                             9 -> nineCornerGlyph
                             else -> function.cornerGlyph
                         },
@@ -1199,7 +1211,14 @@ class KeyboardView(context: android.content.Context) : View(context) {
                     if (isChinesePinyinTonePickerKey(layout.id, p.key.action)) {
                         val variants = listener?.pinyinToneVariantsForCurrentInput().orEmpty()
                         showPinyinTonePopup(pinyinTonePickerOptions(variants), p.rect)
-                    } else listener?.onKey(p.key.action)
+                    } else {
+                        val digit = digitOfKey(p.key, p.rowIndex)
+                        if (digit != null) {
+                            listener?.onKey(KeyAction.Text(
+                                NumberKeyFunctions.digitLabel(digit, preferences.arabicDigitRow),
+                            ))
+                        } else listener?.onKey(p.key.action)
+                    }
                 }
                 finishActiveLongPress(cancelled = switchLanguage)
                 cancelPress(notifyLongPressEnd = false)

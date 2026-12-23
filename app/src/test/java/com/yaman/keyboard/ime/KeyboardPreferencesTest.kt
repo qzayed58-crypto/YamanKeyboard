@@ -20,7 +20,7 @@ class KeyboardPreferencesTest {
         assertEquals(listOf(Lang.EN.id, Lang.AR.id), defaults.enabledKeyboardLanguages)
         assertEquals("system", defaults.appLanguage)
         assertEquals("sunset", defaults.theme) // برتقالي غروب
-        assertEquals("noto-arabic", defaults.arabicFont) // نوتو عربي
+        assertEquals("amiri", defaults.arabicFont) // أميري عريض افتراضياً للعربية
         assertEquals(KeyLongPressAction.OPEN_LANGUAGE_POPUP, defaults.spaceLongPressAction)
         assertEquals(KeyLongPressAction.NONE, defaults.enterLongPressAction)
         assertEquals(KeyLongPressAction.PROGRESSIVE_DELETE, defaults.backspaceLongPressAction)

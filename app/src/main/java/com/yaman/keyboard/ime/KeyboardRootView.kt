@@ -364,6 +364,7 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
     private var clipboardFloatingKeyboardButton: View? = null
     private var googleClipboardBody: LinearLayout? = null
     private var currentTarget = "en"
+    private var translateTargetLoaded = false
     private var lastPrefs = KeyboardPreferences()
     private var keyboardBackgroundImagePath = ""
     private var keyboardBackgroundBitmap: Bitmap? = null
@@ -558,7 +559,6 @@ private val specialColor get() = colors.special
         lang: Lang,
         harakatPopupOpen: Boolean = false,
         temporaryLanguageActive: Boolean = false,
-        zeroCornerGlyph: String = "٠١",
     ) {
         lastPrefs = prefs
         quranActiveLanguage = lang
@@ -607,7 +607,6 @@ private val specialColor get() = colors.special
             ?.let(::displayLanguageName).orEmpty()
         keyboard.languageSwitchEnabled = prefs.enabledKeyboardLanguages.size > 1
         keyboard.currentLanguageId = lang.id
-        keyboard.zeroCornerGlyph = zeroCornerGlyph
         keyboard.nineCornerGlyph = NumberKeyFunctions.fontCornerGlyph(lang.id)
         applyTemporaryLanguageState(prefs, temporaryLanguageActive)
         val baseHeight = dp(prefs.keyHeight * layout.rows.size + prefs.keyGap * (layout.rows.size - 1) + 8)
@@ -787,7 +786,6 @@ private val specialColor get() = colors.special
         clipboardHasMore: Boolean = false,
         clipboardHistoryLoading: Boolean = false,
         temporaryLanguageActive: Boolean = false,
-        zeroCornerGlyph: String = "٠١",
     ) {
         lastPrefs = prefs
         quranActiveLanguage = lang
@@ -854,8 +852,13 @@ private val specialColor get() = colors.special
         micListening = listening
         dictationTarget = listeningTarget
         if (!heightMode) heightPreview = prefs.keyHeight
-        currentTarget = context.getSharedPreferences(KeyboardPreferences.FILE, Context.MODE_PRIVATE)
-            .getString("translate_target", currentTarget) ?: currentTarget
+        // لا قراءة إعدادات عند كل حرف: هدف الترجمة يُقرأ عند فتح
+        // لوحته أو أول رسم فقط، ويُحفظ في currentTarget بعدها.
+        if (selectedPanel == "translate" || !translateTargetLoaded) {
+            translateTargetLoaded = true
+            currentTarget = context.getSharedPreferences(KeyboardPreferences.FILE, Context.MODE_PRIVATE)
+                .getString("translate_target", currentTarget) ?: currentTarget
+        }
         body.layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
         applyKeyboardBackground(prefs.keyboardBackgroundImagePath)
         keyboard.preferences = prefs.copy(keyHeight = if (heightMode) heightPreview else prefs.keyHeight)
@@ -870,7 +873,6 @@ private val specialColor get() = colors.special
         keyboard.previousSpaceLabel = Lang.values().firstOrNull { it.id == previousKeyboardLanguage }?.let(::displayLanguageName).orEmpty()
         keyboard.languageSwitchEnabled = prefs.enabledKeyboardLanguages.size > 1
         keyboard.currentLanguageId = lang.id
-        keyboard.zeroCornerGlyph = zeroCornerGlyph
         keyboard.nineCornerGlyph = NumberKeyFunctions.fontCornerGlyph(lang.id)
         applyTemporaryLanguageState(prefs, temporaryLanguageActive)
         applyNumberFontOptions(prefs, lang)
@@ -1408,6 +1410,10 @@ private val specialColor get() = colors.special
         if (language == Lang.AR) "العربية" else language.displayNameFor(if (isArabic) "ar" else "en")
 
     private fun updateTranslationBar() {
+        // شريط الترجمة مخفي ولا لوحة ترجمة: لا عمل عند كل حرف.
+        if (translationBar.visibility != View.VISIBLE &&
+            selectedPanel != "translate" && clipboardReturnPanel != "translate"
+        ) return
         suppressTranslationSelectionEvents = true
         if (translationInput.text.toString() != translationDraft) {
             translationInput.setText(translationDraft)
@@ -1836,16 +1842,15 @@ private val specialColor get() = colors.special
             v.contentDescription = if (isClipboardSuggestion) label("لصق النص المنسوخ", "Paste copied text") else null
             v.maxLines = 1
             v.ellipsize = android.text.TextUtils.TruncateAt.END
-            if (word.isNotEmpty()) {
-                // ضمان أخير بالقياس الفعلي: إن بقيت الكلمة أوسع من خليتها صغّرت حتى تظهر كاملة.
-                v.post {
-                    if (v.text?.toString() != word) return@post
-                    val available = v.width - v.paddingLeft - v.paddingRight - dp(2)
-                    val measured = v.paint.measureText(word)
-                    if (available > 0 && measured > available) {
-                        v.textSize = (v.textSize / resources.displayMetrics.scaledDensity *
-                            available / measured).coerceAtLeast(7f)
-                    }
+            if (word.isNotEmpty() && v.width > 0) {
+                // ضمان أخير بالقياس الفعلي في الرسم نفسه، بلا post
+                // مؤجل لكل خانة عند كل حرف: إن بقيت الكلمة أوسع من
+                // خليتها صغّرت حتى تظهر كاملة.
+                val available = v.width - v.paddingLeft - v.paddingRight - dp(2)
+                val measured = v.paint.measureText(word)
+                if (available > 0 && measured > available) {
+                    v.textSize = (v.textSize / resources.displayMetrics.scaledDensity *
+                        available / measured).coerceAtLeast(7f)
                 }
             }
             // خانة فارغة لا تحجز اللمس أبداً: لا مستمع ولا قابلية نقر.
@@ -2446,7 +2451,10 @@ private val specialColor get() = colors.special
         } else {
             requestedBodyHeight
         }
-        body.layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, bodyHeight)
+        // لا إعادة تخطيط للشجرة كلها عند كل حرف إن لم يتغير الارتفاع.
+        if (body.layoutParams?.height != bodyHeight) {
+            body.layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, bodyHeight)
+        }
         if (!heightMode && selectedPanel == "clip") {
             renderClipboardOnlyBody()
             return

@@ -23,8 +23,8 @@ import android.graphics.Typeface
 object KeyboardFonts {
     const val ARABIC_PREFERENCE_KEY = "arabic_font"
     const val LATIN_PREFERENCE_KEY = "latin_font"
-    const val DEFAULT_ID = "noto-arabic" // الخط الافتراضي نوتو عربي
-    const val ARABIC_DEFAULT_ID = "noto-arabic"
+    const val DEFAULT_ID = "amiri" // الخط الافتراضي للعربية أميري عريض
+    const val ARABIC_DEFAULT_ID = "amiri"
     const val LATIN_DEFAULT_ID = "noto-sans"
 
     data class FontOption(
@@ -130,23 +130,34 @@ object KeyboardFonts {
         typeface(context, option, fontWeight)
 
     private val cachedAssetTypefaces = mutableMapOf<String, Typeface?>()
+    // الخط العريض الجاهز مخزّن بمساره أو عائلته: كان يُنشأ من جديد
+    // لكل مفتاح عند كل رسم، نحو أربعين إنشاء في الإطار الواحد.
+    private val cachedBoldTypefaces = mutableMapOf<String, Typeface>()
 
     /** كل الخطوط عريضة Bold دائماً، بلا أوزان رفيعة أو عادية. */
     private fun typeface(context: Context, option: FontOption, fontWeight: Int): Typeface {
         option.assetPath?.let { path ->
+            synchronized(this) { cachedBoldTypefaces[path]?.let { return it } }
             val base = synchronized(this) {
                 if (path in cachedAssetTypefaces) cachedAssetTypefaces[path]
                 else runCatching { Typeface.createFromAsset(context.assets, path) }.getOrNull().also {
                     cachedAssetTypefaces[path] = it
                 }
             }
-            if (base != null) return Typeface.create(base, Typeface.BOLD)
+            if (base != null) {
+                val bold = Typeface.create(base, Typeface.BOLD)
+                synchronized(this) { cachedBoldTypefaces[path] = bold }
+                return bold
+            }
             return defaultTypeface(fontWeight)
         }
         val family = option.family ?: return defaultTypeface(fontWeight)
-        return Typeface.create(family, Typeface.BOLD)
+        return synchronized(this) {
+            cachedBoldTypefaces.getOrPut("family:$family") { Typeface.create(family, Typeface.BOLD) }
+        }
     }
 
-    private fun defaultTypeface(fontWeight: Int): Typeface =
-        Typeface.create("sans-serif", Typeface.BOLD)
+    private val cachedDefaultTypeface: Typeface by lazy { Typeface.create("sans-serif", Typeface.BOLD) }
+
+    private fun defaultTypeface(fontWeight: Int): Typeface = cachedDefaultTypeface
 }
