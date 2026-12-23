@@ -23,10 +23,12 @@ internal object ArabicStartupSuggestionPolicy {
     }
 
     /**
-     * ترتيب العرض في الشريط. عبارة «لا إله إلا الله» وحدها تُعرض معكوسة
-     * عن ترتيب قائمتها، لأنها كانت تظهر في الشاشة من اليسار إلى اليمين
-     * و«لا» في اليسار؛ بعكسها تصير «لا» في اليمين و«الله» في اليسار
-     * فتُقرأ كما تُكتب. اتجاه بقية الاقتراحات لا يتغير.
+     * ترتيب العرض في الشريط. شريط الاقتراحات العربية اتجاهه من اليمين
+     * إلى اليسار، فأول عنصر في القائمة يظهر في اليمين؛ لذلك عبارة
+     * «لا إله إلا الله» تُعرض بترتيب قائمتها نفسه: «لا» في اليمين ثم
+     * «إله» ثم «إلا» ثم «الله» في اليسار، فتُقرأ كما تُكتب. عكسها
+     * كان يضع «الله» في اليمين و«لا» في اليسار. اتجاه بقية
+     * الاقتراحات لا يتغير.
      */
     fun visibleOrder(
         candidates: List<String>,
@@ -37,7 +39,7 @@ internal object ArabicStartupSuggestionPolicy {
         candidateCount: Int,
     ): List<String> {
         val isFixedInitialRow = isArabic && !hasInputText && candidates == INITIAL_ROW
-        if (isFixedInitialRow) return candidates.reversed()
+        if (isFixedInitialRow) return candidates
         val moveFirstToSecond = isArabic && !translationSuggestionsActive &&
             (!sevenSuggestions || candidateCount <= 4) && !isFixedInitialRow
         if (!moveFirstToSecond || candidates.size < 2) return candidates

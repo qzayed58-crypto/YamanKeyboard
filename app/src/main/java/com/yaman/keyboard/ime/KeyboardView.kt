@@ -16,6 +16,28 @@ import android.view.MotionEvent
 import android.view.View
 import kotlin.math.abs
 
+/**
+ * قائمة اللغة المؤقتة من زر اللغة: كل لغات إعدادات اللوحة دون
+ * المفعّلة أصلاً، أسماؤها بلغة نظام الهاتف فقط، أربعة في كل صف.
+ * اختيارها لا يفعّلها في الإعدادات؛ تبقى مؤقتة حتى النقر على زر
+ * اللغة فيغلقها وتعود اللوحة إلى لغتها العادية السابقة.
+ */
+internal object TemporaryLanguagePolicy {
+    const val COLUMNS = 4
+
+    fun options(
+        availableLanguageIds: List<String>,
+        enabledLanguageIds: List<String>,
+        systemLanguage: String,
+    ): List<EnabledLanguagePopupItem> = enabledLanguagePopupItems(
+        availableLanguageIds.filterNot { it in enabledLanguageIds },
+        systemLanguage,
+    )
+
+    fun rows(optionCount: Int): Int =
+        if (optionCount <= 0) 0 else (optionCount + COLUMNS - 1) / COLUMNS
+}
+
 internal fun fittedKeyboardLabelTextSize(baseSize: Float, measuredWidth: Float, availableWidth: Float): Float =
     if (measuredWidth <= availableWidth || measuredWidth <= 0f || availableWidth <= 0f) baseSize
     else baseSize * availableWidth / measuredWidth
@@ -43,6 +65,8 @@ class KeyboardView(context: android.content.Context) : View(context) {
         fun onNumberLanguageSelected(languageCode: String) {}
         /** اختيار خط من قائمة الرقم 9 المنسدلة للأسفل. */
         fun onNumberFontSelected(fontId: String) {}
+        /** اختيار لغة مؤقتة من قائمة زر اللغة المطوّلة. */
+        fun onTemporaryLanguageSelected(languageId: String) {}
     }
     private class KeyRect(val key: Key, val rowIndex: Int, val rect: RectF)
     private data class HarakatCell(val mark: String, val row: Int, val bounds: RectF)
@@ -138,7 +162,12 @@ class KeyboardView(context: android.content.Context) : View(context) {
     var currentLanguageCode: String = ""
     var fontOptions: List<Pair<String, String>> = emptyList()
     var currentFontId: String = ""
-    private var numberPopupKind = 0 // 0 لا قائمة، 1 خلفيات، 2 لغات، 3 خطوط
+    // لغات مؤقتة من زر اللغة: دون المفعّلة، أربعة في كل صف.
+    var temporaryLanguageOptions: List<Pair<String, String>> = emptyList()
+    // لغة مؤقتة تعمل: زر اللغة يظل متشبع اللون حتى النقر عليه فيغلقها.
+    var temporaryLanguageActive: Boolean = false
+        set(v) { if (field != v) { field = v; invalidate() } }
+    private var numberPopupKind = 0 // 0 لا قائمة، 1 خلفيات، 2 لغات ترجمة، 3 خطوط، 4 لغات مؤقتة
     private var numberPopupAnchor: RectF? = null
     private var numberPopupTouchActive = false
     private var pressedNumberPopupIndex: Int? = null
@@ -232,6 +261,19 @@ class KeyboardView(context: android.content.Context) : View(context) {
                 location[0] + p.rect.centerX().toInt(),
                 location[1] + p.rect.top.toInt(),
             )
+            invalidate()
+            return@Runnable
+        }
+        if (p.key.action == KeyAction.SwitchLanguage) {
+            // مطوّلة زر اللغة: قائمة اللغات غير المفعّلة، ولا تبديل عند الرفع.
+            longPressHandled = true
+            if (temporaryLanguageOptions.isNotEmpty()) {
+                performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                numberPopupKind = 4
+                numberPopupAnchor = RectF(p.rect)
+                numberPopupScrollY = 0f
+                numberPopupScrolling = false
+            }
             invalidate()
             return@Runnable
         }
@@ -408,6 +450,8 @@ class KeyboardView(context: android.content.Context) : View(context) {
             val fillColor = when {
                 kr === pressed -> colors.accent
                 kr.key.action == KeyAction.Shift && shift != ShiftState.OFF -> colors.accent
+                // اللغة المؤقتة تعمل: زر اللغة ممتلئ متشبع اللون حتى النقر عليه.
+                kr.key.action == KeyAction.SwitchLanguage && temporaryLanguageActive -> colors.accent
                 allSurfaceColor != null -> allSurfaceColor
                 kr.key.action == KeyAction.ToggleSymbolShift && layout.id.endsWith("-shifted") ->
                     appearance.keyBackground(kr.rowIndex, layout.rows.lastIndex, kr.key)
@@ -591,6 +635,7 @@ class KeyboardView(context: android.content.Context) : View(context) {
             val currentId = when (numberPopupKind) {
                 1 -> currentBackgroundId
                 3 -> currentFontId
+                4 -> "" // لا اختيار حالي في اللغات المؤقتة
                 else -> currentLanguageCode
             }
             // قصّ داخل حدود القائمة: الخلية الممرّرة جزئياً لا ترسم خارجها.
@@ -801,6 +846,7 @@ class KeyboardView(context: android.content.Context) : View(context) {
         val options = when (numberPopupKind) {
             1 -> backgroundOptions
             3 -> fontOptions
+            4 -> temporaryLanguageOptions
             else -> languageOptions
         }
         if (options.isEmpty()) return null
@@ -817,13 +863,18 @@ class KeyboardView(context: android.content.Context) : View(context) {
         val anchor = numberPopupAnchor
         val centerX = anchor?.centerX() ?: width / 2f
         val left = (centerX - paletteWidth / 2).coerceIn(0f, (width - paletteWidth).coerceAtLeast(0f))
-        // للأسفل لأن الأرقام في الأعلى، ولا تتجاوز أسفل اللوحة أبداً.
-        val desiredTop = (anchor?.bottom ?: 0f) + dp(6f)
-        val availableHeight = (height - desiredTop - dp(6f)).coerceAtLeast(cellHeight + padding * 2)
+        // قوائم الأرقام للأسفل لأن الأرقام في الأعلى؛ قائمة زر اللغة
+        // في الأسفل فتصعد للأعلى فوق الحروف، وكلها داخل حدود اللوحة.
+        val upward = numberPopupKind == 4
+        val desiredTop = if (upward) (anchor?.top ?: height.toFloat()) - contentHeight - dp(6f)
+            else (anchor?.bottom ?: 0f) + dp(6f)
+        val availableHeight = (if (upward) (anchor?.top ?: height.toFloat()) - dp(6f)
+            else height - desiredTop - dp(6f)).coerceAtLeast(cellHeight + padding * 2)
         val visibleHeight = NumberPopupScroll.visibleHeight(contentHeight, availableHeight)
         val maxScroll = NumberPopupScroll.maxScroll(contentHeight, availableHeight)
         val scroll = NumberPopupScroll.clampScroll(numberPopupScrollY, contentHeight, availableHeight)
-        val top = desiredTop.coerceIn(0f, (height - visibleHeight).coerceAtLeast(0f))
+        val top = (if (upward) (anchor?.top ?: height.toFloat()) - visibleHeight - dp(6f)
+            else desiredTop).coerceIn(0f, (height - visibleHeight).coerceAtLeast(0f))
         val bounds = RectF(left, top, left + paletteWidth, top + visibleHeight)
         val cells = options.mapIndexedNotNull { index, (id, label) ->
             val row = index / columns
@@ -994,10 +1045,12 @@ class KeyboardView(context: android.content.Context) : View(context) {
                     spaceSwipeTargetLabel = null
                 }
                 if (longPressTarget != null || kr.key.popup.isNotEmpty() || isLetterKey(kr.key) ||
-                    kr.key.action == KeyAction.Shift || digitOfKey(kr.key, kr.rowIndex) != null
+                    kr.key.action == KeyAction.Shift || kr.key.action == KeyAction.SwitchLanguage ||
+                    digitOfKey(kr.key, kr.rowIndex) != null
                 ) {
                     val delay = when {
-                        digitOfKey(kr.key, kr.rowIndex) != null -> NumberKeyFunctions.LONG_PRESS_MS
+                        digitOfKey(kr.key, kr.rowIndex) != null ||
+                            kr.key.action == KeyAction.SwitchLanguage -> NumberKeyFunctions.LONG_PRESS_MS
                         layout.id == "ja" && isLetterKey(kr.key) -> JapaneseKanaVariantPolicy.LONG_PRESS_DELAY_MS
                         longPressTarget != null && longPressAction != null -> KeyLongPressSettings.longPressStartDelayMs(
                             longPressTarget,
@@ -1064,12 +1117,12 @@ class KeyboardView(context: android.content.Context) : View(context) {
                         invalidate()
                         return true
                     }
-                    // نقرة على خيار: تختفي القائمة ويُطبَّق الاختيار.
                     val kind = numberPopupKind
                     val cell = numberPalette()?.itemAt(e.x, e.y)
                         ?.let { numberPalette()?.cells?.getOrNull(it) }
                     numberPopupTouchActive = false
                     pressedNumberPopupIndex = null
+                    // نقرة على خيار: تختفي القائمة ويُطبَّق الاختيار.
                     numberPopupKind = 0
                     numberPopupAnchor = null
                     numberPopupScrollY = 0f
@@ -1077,6 +1130,7 @@ class KeyboardView(context: android.content.Context) : View(context) {
                         when (kind) {
                             1 -> listener?.onNumberBackgroundSelected(cell.id)
                             3 -> listener?.onNumberFontSelected(cell.id)
+                            4 -> listener?.onTemporaryLanguageSelected(cell.id)
                             else -> listener?.onNumberLanguageSelected(cell.id)
                         }
                     }

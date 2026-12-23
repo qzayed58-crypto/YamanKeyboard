@@ -102,4 +102,21 @@ class KeyboardPreferencesTest {
     @Test fun quranTextStylePreferenceIsDeviceLocal() {
         assertFalse(ImeSyncPolicy.isSyncablePreference(QuranTextStyles.PREFERENCE_KEY))
     }
+
+    @Test fun emojiGridBackgroundDiffersFromKeyboardBackgroundInEveryThemeTone() {
+        // الافتراضي برتقالي غروب: اللوحة #FBD9B8 والشبكة أعمق منها بوضوح.
+        val sunset = KeyboardColors(
+            background = 0xFFFBD9B8.toInt(), key = 0xFFFFFFFF.toInt(),
+            special = 0xFFF4BB88.toInt(), text = 0xFF4A2108.toInt(), accent = 0xFFE0650A.toInt(),
+        )
+        assertEquals(0xFFF5BF92.toInt(), EmojiGridBackground.color(sunset))
+        assertTrue(EmojiGridBackground.color(sunset) != sunset.background)
+        // ومظهر داكن: الشبكة مختلفة عن الخلفية ومنسجمة مع لون تمييزه.
+        val midnight = KeyboardColors(
+            background = 0xFF101C3A.toInt(), key = 0xFF22345F.toInt(),
+            special = 0xFF172647.toInt(), text = 0xFFEAF1FF.toInt(), accent = 0xFF3F7DF0.toInt(),
+        )
+        assertEquals(0xFF1A3162.toInt(), EmojiGridBackground.color(midnight))
+        assertTrue(EmojiGridBackground.color(midnight) != midnight.background)
+    }
 }

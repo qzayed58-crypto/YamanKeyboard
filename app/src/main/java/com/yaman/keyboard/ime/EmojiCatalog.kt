@@ -79,6 +79,338 @@ fun reorderCompositeEmojiItems(items: List<EmojiItem>, recentKeys: List<String>)
     return prioritized + items.filterNot { emojiItemOrderKey(it) in prioritizedKeys }
 }
 
+/**
+ * الأقسام الظاهرة أولاً بترتيب المستخدم: المستخدمة مؤخراً، الوجوه، الأيدي،
+ * إبداع (رسومات من عدة أشياء)، القلوب، ثم الحيوانات، فالقلوب قبل القطط.
+ * بقية الأقسام تبقى بترتيبها النسبي بعدها، وسحب الأقسام يبقى محفوظاً بعد ذلك.
+ */
+val EMOJI_CATEGORY_FIRST_IDS = listOf("recent", "smileys", "people", "ibdaa", "hearts", "animals")
+
+fun orderedEmojiCategoriesFirst(categories: List<EmojiCategory>): List<EmojiCategory> {
+    val byId = categories.associateBy { it.id }
+    return EMOJI_CATEGORY_FIRST_IDS.mapNotNull { byId[it] } +
+        categories.filter { it.id !in EMOJI_CATEGORY_FIRST_IDS }
+}
+
+/**
+ * كل الورود والزهور والنباتات التي كانت في أسفل قسم الحيوانات، مكانها قسم
+ * القلوب لا الحيوانات. الدودة 🪱 وما بجانبها 🦠 ليستا منها وتبقيان في الحيوانات.
+ */
+val ANIMAL_FLOWER_EMOJIS = listOf(
+    "💐", "🌸", "💮", "🪷", "🏵️", "🌹", "🥀", "🌺", "🌻", "🌼", "🌷", "🪻",
+    "🌱", "🪴", "🌲", "🌳", "🌴", "🌵", "🌾", "🌿", "☘️", "🍀", "🍁", "🍂", "🍃", "🪹", "🪺", "🍄",
+)
+
+/**
+ * ينقل الورود والزهور والنباتات من قسم الحيوانات إلى قسم القلوب تحت عنوان
+ * «ورود ونباتات»، فلا تبقى منها واحدة في الحيوانات ولو عادت في ملف الكتالوج.
+ */
+fun moveAnimalFlowersToHearts(groups: Map<String, List<EmojiSection>>): Map<String, List<EmojiSection>> {
+    val animals = groups["animals"].orEmpty()
+    val flowers = animals.flatMap { it.items }
+        .filter { it.before in ANIMAL_FLOWER_EMOJIS }
+        .distinctBy { it.before }
+    if (flowers.isEmpty()) return groups
+    val result = groups.toMutableMap()
+    result["animals"] = animals.map { section ->
+        section.copy(items = section.items.filterNot { it.before in ANIMAL_FLOWER_EMOJIS })
+    }.filter { it.items.isNotEmpty() }
+    val hearts = groups["hearts"].orEmpty()
+    val alreadyInHearts = hearts.flatMap { it.items }.mapTo(mutableSetOf()) { it.before }
+    val newFlowers = flowers.filterNot { it.before in alreadyInHearts }
+    if (newFlowers.isNotEmpty()) {
+        result["hearts"] = hearts + EmojiSection("ورود ونباتات", EmojiGridStyle.STANDARD, newFlowers)
+    }
+    return result
+}
+
+/**
+ * المربعات وحدها في قسم خاص بها «مربعات»، لا في قسم القلوب ولا في الرموز:
+ * مربعات الخط الخارجي التي كانت في رسوم القلوب، والمربعات الملونة من الرموز.
+ */
+val SQUARE_EMOJIS = listOf(
+    "🟥", "🟧", "🟨", "🟩", "🟦", "🟪", "🟫", "⬛", "⬜", "◼️", "◻️", "◾", "◽", "▪️", "▫️", "🔳", "🔲",
+    "□", "▢", "◻", "❏", "❐", "❑", "❒",
+)
+
+/**
+ * الأسهم الملونة التي كانت في قسم الرموز، مكانها قسم الأسهم في الرسوم
+ * حيث الأسهم النصية، فلا تبقى في قسم القلب الأحمر ولا في الرموز.
+ */
+val SYMBOL_ARROW_EMOJIS = listOf(
+    "⬆️", "↗️", "➡️", "↘️", "⬇️", "↙️", "⬅️", "↖️", "↕️", "↔️",
+    "↩️", "↪️", "⤴️", "⤵️", "🔃", "🔄", "🔙", "🔚", "🔛", "🔜", "🔝", "◁", "▷",
+)
+
+/**
+ * قسم القلب الأحمر للقلوب بجميع أنواعها والورود فقط: تُحذف منه رسوم الخط
+ * الخارجي (مربعات وأشكال ونجوم)، وتخرج المربعات إلى قسمها الخاص، والأسهم
+ * إلى قسم الأسهم في الرسوم، ولو عادت في ملف الكتالوج.
+ */
+fun organizeHeartsSquaresArrows(groups: Map<String, List<EmojiSection>>): Map<String, List<EmojiSection>> {
+    val result = groups.toMutableMap()
+    val squares = mutableListOf<EmojiItem>()
+    val arrows = mutableListOf<EmojiItem>()
+    val outlineShapes = mutableListOf<EmojiItem>()
+    fun collect(items: List<EmojiItem>) {
+        items.forEach { item ->
+            when (item.before) {
+                in SQUARE_EMOJIS -> if (squares.none { it.before == item.before }) squares += item
+                in SYMBOL_ARROW_EMOJIS -> if (arrows.none { it.before == item.before }) arrows += item
+            }
+        }
+    }
+    // القلوب: قلوب ملونة أولاً، ثم النصية والخارجية وتركيباتها، والورود بعدها.
+    val heartOrder = listOf(
+        "قلوب ملونة (إيموجي)", "قلوب نصية أحادية اللون",
+        "قلب بخط خارجي فقط (بلا تعبئة)", "تركيبات قلوب بخط خارجي", "ورود ونباتات",
+    )
+    val hearts = groups["hearts"].orEmpty()
+    hearts.forEach { collect(it.items) }
+    // بقية رسوم الخط الخارجي (نجوم ودوائر وأشكال) إلى الأشكال الهندسية في
+    // الرسوم حتى لا تضيع، ما عدا ♡ فهو في قسم القلوب أصلاً.
+    hearts.filter { it.heading == "رسوم بخط خارجي فقط" }
+        .flatMap { it.items }
+        .filterNot { it.before in SQUARE_EMOJIS || it.before in SYMBOL_ARROW_EMOJIS || it.before == "♡" }
+        .forEach { item -> if (outlineShapes.none { it.before == item.before }) outlineShapes += item }
+    result["hearts"] = hearts
+        .filterNot { it.heading == "رسوم بخط خارجي فقط" }
+        .map { section ->
+            section.copy(items = section.items.filterNot {
+                it.before in SQUARE_EMOJIS || it.before in SYMBOL_ARROW_EMOJIS
+            })
+        }
+        .filter { it.items.isNotEmpty() }
+        .sortedBy { section ->
+            heartOrder.indexOf(section.heading).let { if (it < 0) heartOrder.size else it }
+        }
+    // الرموز: تخرج منها المربعات والأسهم، وتبقى العلامات والإشارات.
+    val symbols = groups["symbols"].orEmpty()
+    symbols.forEach { collect(it.items) }
+    if (symbols.isNotEmpty()) {
+        result["symbols"] = symbols.map { section ->
+            section.copy(items = section.items.filterNot {
+                it.before in SQUARE_EMOJIS || it.before in SYMBOL_ARROW_EMOJIS
+            })
+        }.filter { it.items.isNotEmpty() }
+    }
+    // المربعات في قسم خاص بها، بترتيب قائمتها لا بترتيب ورودها.
+    val orderedSquares = SQUARE_EMOJIS.mapNotNull { square -> squares.firstOrNull { it.before == square } }
+    if (orderedSquares.isNotEmpty()) {
+        result["squares"] = listOf(EmojiSection("مربعات", EmojiGridStyle.STANDARD, orderedSquares))
+    }
+    // الأسهم في قسم الأسهم في الرسوم، بعد الأسهم النصية الموجودة، وبقية
+    // رسوم الخط الخارجي في الأشكال الهندسية هناك.
+    if (arrows.isNotEmpty() || outlineShapes.isNotEmpty()) {
+        var draw = groups["draw"].orEmpty()
+        val existing = draw.flatMap { it.items }.mapTo(mutableSetOf()) { it.before }
+        val newArrows = arrows.filterNot { it.before in existing }
+        if (newArrows.isNotEmpty()) {
+            draw = if (draw.any { it.heading == "أسهم" }) {
+                draw.map { section ->
+                    if (section.heading == "أسهم") section.copy(items = section.items + newArrows) else section
+                }
+            } else {
+                listOf(EmojiSection("أسهم", EmojiGridStyle.STANDARD, newArrows)) + draw
+            }
+        }
+        val newShapes = outlineShapes.filterNot { it.before in existing }
+        if (newShapes.isNotEmpty()) {
+            draw = if (draw.any { it.heading == "أشكال هندسية" }) {
+                draw.map { section ->
+                    if (section.heading == "أشكال هندسية") section.copy(items = section.items + newShapes) else section
+                }
+            } else {
+                draw + EmojiSection("أشكال هندسية", EmojiGridStyle.STANDARD, newShapes)
+            }
+        }
+        result["draw"] = draw
+    }
+    return result
+}
+
+/**
+ * كل رمز ديني غير الإسلام محذوف نهائياً أينما كان، في الكتالوج واقتراحات
+ * الإيموجي والزخارف، بحدّ في الكود حتى لا يعود ولو عاد في ملف الكتالوج:
+ * الصلبان وأشباهها، وبابا نويل وشجرة الكريسمس والملاك ووجه الهالة وكنيسة
+ * الزفاف ويدا الصلاة على الطريقة غير الإسلامية والهالوين ووجوه الشياطين،
+ * ونجمة داود والشمعدان والكنيس اليهودي، وأوم ومعبد الهندوس ومصباح ديوالي
+ * والتريشول، وعجلة الدارما البوذية والسواتسيكا، والين يانغ، وضريح الشنتو،
+ * وخاندا السيخ وأدي شاكتي، وعنخ، وزنبقة فلور دي ليز، ومكان العبادة العام،
+ * ورمز الذرة/الإلحاد ورمز السلام في مجموعة الأديان، ووضعية اليوغا والتأمل،
+ * وتمثال مواي. رموز الإسلام وحدها تبقى وتُضاف في قسمها أدناه.
+ */
+val BANNED_NON_ISLAMIC_RELIGIOUS_EMOJIS = listOf(
+    // المسيحية والصلبان والكريسمس والهالوين والشياطين
+    "✝", "☦", "✙", "✚", "✛", "✜", "✞", "✟", "✠", "☨", "☩", "♰", "♱",
+    "⁜", "†", "‡", "⚜", "⛪", "🛐", "⛨", "⛑", "🎄", "🎅", "🤶",
+    "👼", "😇", "💒", "🙏", "🎃", "👻", "😈", "👿", "👹", "👺",
+    // اليهودية
+    "✡", "🔯", "🕎", "🕍",
+    // الهندوسية والبوذية والجاينية والطاوية والشنتو والسيخ والمصرية القديمة
+    "🕉", "🛕", "🪔", "🔱", "☸", "卐", "卍", "☯", "⛩", "🪯", "☬", "☥",
+    // مجموعة الأديان في يونيكود ووضعية اليوغا وتمثال مواي
+    "⚛", "☮", "🧘", "🗿",
+)
+
+/** اسم قديم محفوظ حتى لا ينكسر أي موضع يستعمله. */
+val BANNED_CROSS_EMOJIS = BANNED_NON_ISLAMIC_RELIGIOUS_EMOJIS
+
+fun isBannedNonIslamicReligiousEmoji(value: String): Boolean =
+    BANNED_NON_ISLAMIC_RELIGIOUS_EMOJIS.any { it in value }
+
+fun isBannedCrossEmoji(value: String): Boolean = isBannedNonIslamicReligiousEmoji(value)
+
+/** يحذف كل رمز ديني غير الإسلام من كل قسم، ولو عاد في الملف. */
+fun removeNonIslamicReligiousEmojis(
+    groups: Map<String, List<EmojiSection>>,
+): Map<String, List<EmojiSection>> = groups.mapValues { (_, sections) ->
+    sections.map { section ->
+        section.copy(items = section.items.filterNot {
+            isBannedNonIslamicReligiousEmoji(it.before) ||
+                isBannedNonIslamicReligiousEmoji(it.after)
+        })
+    }.filter { it.items.isNotEmpty() }
+}
+
+fun removeCrossesAndChristmasTree(
+    groups: Map<String, List<EmojiSection>>,
+): Map<String, List<EmojiSection>> = removeNonIslamicReligiousEmojis(groups)
+
+/**
+ * رموز الإسلام المعترف بها رسمياً، مجمعة في قسم الرموز تحت «إسلامية»:
+ * الهلال والنجمة والهلال النصي وأطوار القمر والنجوم، والمسجد والكعبة،
+ * والمسبحة والدعاء والسجود والحجاب والمصحف، وكف فاطمة وعين الحسد.
+ * لا رمز مخترعاً غير معترف به.
+ */
+val ISLAMIC_EMOJIS = listOf(
+    "☪️", "🌙", "☾", "☽", "🌛", "🌜",
+    "🌑", "🌒", "🌓", "🌔", "🌕", "🌖", "🌗", "🌘", "🌚", "🌝",
+    "⭐", "🌟", "✨", "🕌", "🕋", "📿", "🤲", "🧎", "🧕", "📖", "🪬", "🧿",
+)
+
+/**
+ * ورود وزهور أخرى معترف بها، مكانها قسم القلوب مع بقية الورود:
+ * زهور مرسومة بالرموز وشجرة بلا أوراق وفطر بني.
+ */
+val EXTRA_FLOWER_EMOJIS = listOf(
+    "❀", "✿", "❁", "✾", "✽", "❃", "❊", "❋", "⚘", "🪾", "🍄‍🟫",
+)
+
+/**
+ * أحدث إيموجي معترف به رسمياً (يونيكود 16) في أقسامه المختصة،
+ * حتى يكون الكتالوج أكبر قدر معترف به: وجه مرهق، وجذر خضار،
+ * وقيثارة ومجرفة وبقعة وبصمة، وعلم سارك.
+ */
+val RECOGNIZED_EMOJI_ADDITIONS = mapOf(
+    "smileys" to listOf("🫩"),
+    "food" to listOf("🫜"),
+    "objects" to listOf("🪉", "🪏", "🫟", "🫆"),
+    "flags" to listOf("🇨🇶"),
+)
+
+/**
+ * يضيف رموز الإسلام مجمعة في الرموز، والورود الأخرى في القلوب،
+ * وأحدث إيموجي معترف به في أقسامه، دون تكرار الموجود في القسم نفسه.
+ * يعمل مرة واحدة عند تحميل الكتالوج، فلا ثقل على الكتابة.
+ */
+fun addIslamicFlowersAndRecognizedEmojis(
+    groups: Map<String, List<EmojiSection>>,
+): Map<String, List<EmojiSection>> {
+    val result = groups.toMutableMap()
+    fun addSection(category: String, heading: String, emojis: List<String>, first: Boolean) {
+        val sections = result[category].orEmpty()
+        if (first) {
+            // القسم المجمع يضم رموزه كلها بترتيبها، وتخرج من بقية أقسام
+            // القسم نفسه حتى لا تتكرر فيه.
+            val rest = sections.map { section ->
+                section.copy(items = section.items.filterNot { it.before in emojis })
+            }.filter { it.items.isNotEmpty() }
+            val section = EmojiSection(
+                heading, EmojiGridStyle.STANDARD, emojis.map { EmojiItem(it, it) },
+            )
+            result[category] = listOf(section) + rest
+            return
+        }
+        val existing = sections.flatMap { it.items }.mapTo(mutableSetOf()) { it.before }
+        val missing = emojis.filterNot { it in existing }
+        if (missing.isEmpty()) return
+        val section = EmojiSection(
+            heading, EmojiGridStyle.STANDARD, missing.map { EmojiItem(it, it) },
+        )
+        result[category] = sections + section
+    }
+    addSection("symbols", "إسلامية", ISLAMIC_EMOJIS, first = true)
+    addSection("hearts", "ورود وزهور أخرى", EXTRA_FLOWER_EMOJIS, first = false)
+    RECOGNIZED_EMOJI_ADDITIONS.forEach { (category, emojis) ->
+        addSection(category, "", emojis, first = false)
+    }
+    return result
+}
+
+/**
+ * القلوب الملونة مكانها قسم القلوب وحده، لا مكررة في قسم الوجوه،
+ * فالوجوه للوجوه والقلوب للقلوب.
+ */
+val COLORED_HEART_EMOJIS = listOf(
+    "💌", "💘", "💝", "💖", "💗", "💓", "💞", "💕", "💟", "❣️", "💔",
+    "❤️‍🔥", "❤️‍🩹", "❤️", "🩷", "🧡", "💛", "💚", "💙", "🩵", "💜",
+    "🤎", "🖤", "🩶", "🤍",
+)
+
+/**
+ * القلوب المرسومة المتناثرة في الرسوم والمتنوعة والأنشطة والزهور والأقواس،
+ * مكانها قسم القلوب مع بقية القلوب، فكل القلوب في مكان واحد.
+ */
+val DRAWN_HEART_EMOJIS = listOf("❤", "♥", "♥️", "❣", "❥", "❦", "❧", "☙", "♡")
+
+/** رفاق الحديقة حيوانات، مكانهم قسم الحيوانات وحده لا قسم الزهور. */
+val GARDEN_ANIMAL_EMOJIS = listOf("🕊️", "🐌", "🦋", "🐛", "🐝", "🐞")
+
+/**
+ * كل أشياء بأقسامها: القلوب الملونة والمرسومة في قسم القلوب وحده،
+ * والوجوه في قسمها بلا قلوب مكررة، والحيوانات في قسمها بلا رفاق حديقة
+ * في الزهور، والأيدي في قسم الأشخاص لا مكررة في الرسوم. بقية الأقسام
+ * تبقى مختصة بما تختص به.
+ */
+fun unifyEmojiSections(groups: Map<String, List<EmojiSection>>): Map<String, List<EmojiSection>> {
+    val result = groups.toMutableMap()
+    fun strip(category: String, banned: List<String>) {
+        val sections = result[category].orEmpty()
+        if (sections.isEmpty()) return
+        result[category] = sections.map { section ->
+            section.copy(items = section.items.filterNot { it.before in banned })
+        }.filter { it.items.isNotEmpty() }
+    }
+    // الوجوه للوجوه: تخرج القلوب الملونة المكررة منها.
+    strip("smileys", COLORED_HEART_EMOJIS)
+    // الحيوانات في مكان واحد: يخرج رفاق الحديقة من الزهور.
+    strip("flowers", GARDEN_ANIMAL_EMOJIS)
+    // الأيدي في قسم الأشخاص: تخرج المكررة من الرسوم.
+    strip("draw", listOf("✋", "✊"))
+    // القلوب المرسومة من كل مكان إلى قسم القلوب، دون تكرار الموجود.
+    val drawn = mutableListOf<EmojiItem>()
+    listOf("activities", "draw", "flowers", "misc", "brackets").forEach { category ->
+        result[category].orEmpty().flatMap { it.items }
+            .filter { it.before in DRAWN_HEART_EMOJIS }
+            .forEach { item ->
+                val normalized = item.before.removeSuffix("️")
+                if (drawn.none { it.before.removeSuffix("️") == normalized }) drawn += item
+            }
+        strip(category, DRAWN_HEART_EMOJIS)
+    }
+    if (drawn.isNotEmpty()) {
+        val hearts = result["hearts"].orEmpty()
+        val existing = hearts.flatMap { it.items }
+            .mapTo(mutableSetOf()) { it.before.removeSuffix("️") }
+        val newDrawn = drawn.filterNot { it.before.removeSuffix("️") in existing }
+        if (newDrawn.isNotEmpty()) {
+            result["hearts"] = hearts + EmojiSection("قلوب مرسومة", EmojiGridStyle.STANDARD, newDrawn)
+        }
+    }
+    return result
+}
+
 private fun emojiGraphemeClusters(value: String): List<String> {
     val clusters = mutableListOf<String>()
     val current = StringBuilder()
@@ -156,22 +488,25 @@ class EmojiCatalog private constructor(private val groups: Map<String, List<Emoj
     fun items(category: String): List<EmojiItem> = sections(category).flatMap { it.items }
 
     companion object {
+        // الترتيب الافتراضي الظاهر أولاً: الأخيرة، الوجوه، الأيدي، إبداع،
+        // القلوب قبل الحيوانات، ثم بقية الأقسام.
         val categories = listOf(
             EmojiCategory("recent", "🕘", "الأخيرة", "Recent"),
-            EmojiCategory("ibdaa", "✿", "إبداع", "Ibdaa"),
-            EmojiCategory("rumooz", "✧", "زخارف", "Decorations"),
-            EmojiCategory("flowers", "🌹", "الزهور", "Flowers"),
-            EmojiCategory("hearts", "♡", "القلوب", "Hearts"),
-            EmojiCategory("brackets", "【】", "الأقواس", "Brackets"),
-            EmojiCategory("arabic", "ع", "عربي", "Arabic"),
             EmojiCategory("smileys", "😀", "وجوه", "Smileys"),
             EmojiCategory("people", "🧑", "أشخاص", "People"),
+            EmojiCategory("ibdaa", "✿", "إبداع", "Ibdaa"),
+            EmojiCategory("hearts", "❤️", "القلوب", "Hearts"),
             EmojiCategory("animals", "🐱", "حيوانات", "Animals"),
+            EmojiCategory("rumooz", "✧", "زخارف", "Decorations"),
+            EmojiCategory("flowers", "🌹", "الزهور", "Flowers"),
+            EmojiCategory("brackets", "【】", "الأقواس", "Brackets"),
+            EmojiCategory("arabic", "ع", "عربي", "Arabic"),
             EmojiCategory("food", "🍔", "طعام", "Food"),
             EmojiCategory("travel", "✈️", "سفر", "Travel"),
             EmojiCategory("activities", "⚽", "أنشطة", "Activities"),
             EmojiCategory("objects", "💡", "أشياء", "Objects"),
-            EmojiCategory("symbols", "❤️", "رموز", "Symbols"),
+            EmojiCategory("symbols", "🔣", "رموز", "Symbols"),
+            EmojiCategory("squares", "🟥", "مربعات", "Squares"),
             EmojiCategory("flags", "🏁", "أعلام", "Flags"),
             EmojiCategory("draw", "✏️", "رسوم", "Drawings"),
             EmojiCategory("punct", "§", "ترقيم", "Punctuation"),
@@ -204,7 +539,7 @@ class EmojiCatalog private constructor(private val groups: Map<String, List<Emoj
                     if (decorations.isNotEmpty()) allGroups[category] = decorations
                 }
             }
-            return EmojiCatalog(allGroups)
+            return EmojiCatalog(removeNonIslamicReligiousEmojis(addIslamicFlowersAndRecognizedEmojis(unifyEmojiSections(organizeHeartsSquaresArrows(moveAnimalFlowersToHearts(allGroups))))))
         }
 
         private fun parseSections(value: Any?, category: String): List<EmojiSection> = when (value) {

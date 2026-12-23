@@ -1515,7 +1515,7 @@ class SuggestionEngine private constructor(
                 }
             }
         }
-        // إيموجي سياق الكلمة الكاملة: اليمن 🇾🇪، ضحك وهههه 😂، قلب ❤️ و🌹.
+        // إيموجي الكلمة أو الجذر بربط مباشر: اليمن 🇾🇪، ضحك 😂، قلب ❤️.
         // يحجز مكانه من السبعة فلا تزاحمه الكلمات ولا يزاحمها.
         val emojis = if (prefixKey.isNotEmpty()) {
             EmojiKeywordSuggestions.current?.suggestFor(literalPrefix).orEmpty()

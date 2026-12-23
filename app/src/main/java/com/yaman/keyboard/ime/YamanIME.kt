@@ -24,6 +24,7 @@ import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
+import java.io.File
 import android.widget.Toast
 import androidx.core.content.ContextCompat
 import com.google.android.material.snackbar.Snackbar
@@ -110,6 +111,10 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private var root: KeyboardRootView? = null
     @Volatile private var imeDestroyed = false
     private var lang = Lang.EN
+    // لغة مؤقتة من قائمة زر اللغة المطوّلة: لغة العودة العادية قبلها،
+    // أو null إن لم تعمل مؤقتة. لا تُفعَّل في الإعدادات، وزر اللغة
+    // يظل متشبع اللون حتى النقر عليه فيغلقها ونعود إلى هذه اللغة.
+    private var temporaryReturnLanguageId: String? = null
     private var symbols = false
     private var symbolPage = 0
     private var japanesePage = 0
@@ -137,7 +142,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private var translationSelectionEnd = 0
     private data class DeletedTextCursorSnapshot(val context: String, val before: String, val after: String)
     private val deletedTextUndoHistory = DeletedTextUndoHistory()
-    // الرقم 7: آخر حذف يرجع مرة واحدة، والرقم 8 يعيد حذفه مرة واحدة.
+    // الرقم 7: آخر حذف يرجع مرة واحدة. الرقم 8: إعادة حذفه مرة واحدة.
     private val singleShotDeleteUndo = SingleShotDeleteUndo()
     // الرقم 1: ترجمة نص مكان الإدخال واستبداله، بنفس API زر الترجمة.
     private var numberTranslationReplaceAll = false
@@ -581,7 +586,9 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         // Load-once: everything enabled is already resident and complete.
         // Showing the keyboard, a new input session, a recreated service,
         // or a settings change must never reload it again.
-        if (suggestionResidency.isFullyResident(enabledLanguageIds)) return
+        if (suggestionResidency.isFullyResident(enabledLanguageIds) &&
+            priorityLanguageIds.all { suggestionResidency.isComplete(it) }
+        ) return
         // Resident engine exists but something is incomplete (warmup only,
         // or a language enabled later): load ONLY the missing difference,
         // additively. Already-resident languages are never rebuilt.
@@ -997,6 +1004,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 enterLabel = enterLabel(),
                 lang = lang,
                 harakatPopupOpen = harakat,
+                temporaryLanguageActive = temporaryReturnLanguageId != null,
             )
         } else {
             refresh()
@@ -1265,6 +1273,11 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             harakat = false
         }
         discardIgnoredClipboardSuggestion()
+        if (action == KeyAction.SwitchLanguage && temporaryReturnLanguageId != null) {
+            // نقرة واحدة على زر اللغة المتشبع: تغلق المؤقتة وتعود العادية.
+            closeTemporaryLanguage()
+            return
+        }
         if (lang == Lang.JA && !symbols) {
             val nextJapanesePage = japanesePageAfterKey(japanesePage, action)
             if (nextJapanesePage != japanesePage) {
@@ -1979,6 +1992,42 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         }
     }
 
+    /**
+     * فتح لوحة بحث زر البحث نفسه (Google) داخل اللوحة، بنفس مساره
+     * ومحركه. إن أُعطي استعلام وُضع فيها وأُرسل بحثه مباشرة، وإن
+     * كان فارغاً فُتحت فارغة كما يفعل زر البحث نفسه.
+     */
+    private fun openGoogleSearch(query: String = "") {
+        if (activePanel == "ai") cancelAiRequest()
+        if (activePanel == "translate") cancelTranslation()
+        clipboardReturnPanel = null
+        activePanel = "google"
+        // حد البحث: لا اقتراح إيموجي في شريط البحث، كلمات فقط،
+        // فلا يظل الإيموجي معلّقاً بالأزرار أثناء كتابة الحروف.
+        googleSearchSuggestions = EmojiSuggestionBounds.withoutEmoji(
+            GoogleSearchSuggestionsPolicy.snapshot(currentSuggestions(prefs.copy(sevenSuggestions = true))),
+        )
+        googleSearchHostIdentity = activeEditorIdentity
+        GoogleSearchSession.begin()
+        refresh()
+        if (query.isNotBlank()) {
+            root?.setGoogleSearchQuery(query)
+            root?.submitGoogleSearch()
+        }
+    }
+
+    /**
+     * الرقم 8: البحث عما في مكان الإدخال، المحدد إن وجد وإلا النص
+     * كله، في بحث زر البحث نفسه. الفارغ يفتح البحث فارغاً، ونص
+     * الحقول الحساسة لا يُبحث عنه.
+     */
+    private fun searchHostText(input: InputConnection) {
+        if (isSensitiveInput()) return
+        val (before, selected, after) = hostTextParts(input) ?: return
+        val query = (if (selected.isNotEmpty()) selected else before + after).trim()
+        openGoogleSearch(query)
+    }
+
     /** وظائف الأرقام بالنقر المطوّل ثلث ثانية؛ 5 و1 قائمتان في KeyboardView. */
     private fun performNumberLongPress(digit: Int) {
         val input = currentInputConnection ?: return
@@ -2025,23 +2074,11 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                     refresh()
                 }
             }
-            NumberKeyFunctions.Function.REDO_DELETE -> {
-                val context = currentDeletedTextUndoContext() ?: return
-                val text = singleShotDeleteUndo.redoOnce(context) ?: return
-                val selected = runCatching { input.getSelectedText(0)?.toString().orEmpty() }
-                    .getOrDefault("")
-                val before = runCatching {
-                    input.getTextBeforeCursor(text.length, 0)?.toString().orEmpty()
-                }.getOrDefault("")
-                when {
-                    selected == text -> input.commitText("", 1)
-                    before == text -> input.deleteSurroundingText(text.length, 0)
-                }
-                refresh()
-            }
-            NumberKeyFunctions.Function.CONVERT_DIGITS -> {
-                if (replaceHostText(NumberKeyFunctions::convertDigits)) refresh()
-            }
+            NumberKeyFunctions.Function.SEARCH -> searchHostText(input)
+            NumberKeyFunctions.Function.CONVERT_DIGITS ->
+                // الصفر: تحويل أرقام المحدد أو النص كله بين ٠١٢٣٤
+                // و01234، ونقرة مطوّلة أخرى تعيدها إلى الأخرى.
+                replaceHostText { NumberKeyFunctions.convertDigits(it) }
             else -> Unit
         }
     }
@@ -2070,7 +2107,40 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private fun selectKeyboardLanguageFromPopup(languageId: String) {
         if (languageId !in prefs.enabledKeyboardLanguages) return
         val selectedLanguage = Lang.values().firstOrNull { it.id == languageId } ?: return
+        if (selectedLanguage == lang && temporaryReturnLanguageId == null) return
+        // اختيار لغة مفعّلة يلغي المؤقتة إن كانت تعمل.
+        temporaryReturnLanguageId = null
+        switchKeyboardLanguage(selectedLanguage)
+    }
+
+    /**
+     * لغة مؤقتة من قائمة زر اللغة المطوّلة: من لغات الإعدادات غير
+     * المفعّلة، تُكتب بها طبيعياً دون تفعيلها في الإعدادات، وزر
+     * اللغة يظل متشبع اللون حتى النقر عليه فيغلقها.
+     */
+    private fun selectTemporaryLanguage(languageId: String) {
+        if (languageId !in prefs.availableKeyboardLanguages) return
+        if (languageId in prefs.enabledKeyboardLanguages) return
+        val selectedLanguage = Lang.values().firstOrNull { it.id == languageId } ?: return
         if (selectedLanguage == lang) return
+        // تبديل مؤقتة بأخرى يبقي لغة العودة العادية الأولى.
+        if (temporaryReturnLanguageId == null) temporaryReturnLanguageId = lang.id
+        switchKeyboardLanguage(selectedLanguage)
+        // اقتراحاتها تُحمَّل في الخلفية مرة واحدة، بلا ثقل على الكتابة.
+        loadSuggestionEngineInBackground(listOf(selectedLanguage.id))
+    }
+
+    /** النقر على زر اللغة المتشبع: إغلاق المؤقتة والعودة إلى العادية. */
+    private fun closeTemporaryLanguage() {
+        val returnId = temporaryReturnLanguageId ?: return
+        temporaryReturnLanguageId = null
+        val returnLanguage = Lang.values().firstOrNull {
+            it.id == returnId && it.id in prefs.enabledKeyboardLanguages
+        } ?: Lang.fromId(prefs.defaultLanguage)
+        switchKeyboardLanguage(returnLanguage)
+    }
+
+    private fun switchKeyboardLanguage(selectedLanguage: Lang) {
         clearDeletedTextUndoHistory()
         suggestionAttemptSuppression.resetAttempt()
         when {
@@ -2094,7 +2164,6 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         autoCap()
         refresh()
     }
-
     private fun currentDeletedTextUndoContext(): String? {
         if (isSensitiveInput() || root?.voiceApiKeyInputFocused == true || root?.aiApiKeyInputFocused == true ||
             root?.translationKeyInputFocused == true
@@ -2618,6 +2687,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         }
         when (action) {
             "keyboard_language_selected" -> selectKeyboardLanguageFromPopup(value)
+            "temporary_language_selected" -> selectTemporaryLanguage(value)
             "translation_input_changed" -> runCatching { JSONObject(value) }.getOrNull()?.let { payload ->
                 translationDraft = payload.optString("text")
                 translationSelectionStart = payload.optInt("selectionStart", translationDraft.length)
@@ -2664,13 +2734,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                     if (ToolbarSearchTogglePolicy.shouldCloseSearch(activePanel, googleSearchUiActive)) {
                         closeGoogleSearch(refreshUi = false)
                     } else {
-                        if (activePanel == "ai") cancelAiRequest()
-                        if (activePanel == "translate") cancelTranslation()
-                        clipboardReturnPanel = null
-                        activePanel = "google"
-                        googleSearchSuggestions = GoogleSearchSuggestionsPolicy.snapshot(currentSuggestions(prefs.copy(sevenSuggestions = true)))
-                        googleSearchHostIdentity = activeEditorIdentity
-                        GoogleSearchSession.begin()
+                        openGoogleSearch()
                     }
                 } else if (value == "clip") {
                     if (activePanel == "clip") {
@@ -2725,14 +2789,16 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             }
             "google_search_changed" -> runCatching { JSONObject(value) }.getOrNull()?.let { payload ->
                 val searchPrefs = prefs.copy(sevenSuggestions = true)
-                googleSearchSuggestions = GoogleSearchSuggestionsPolicy.suggestionsForQuery(
-                    query = payload.optString("query"),
-                    selectionStart = payload.optInt("selectionStart", -1),
-                    selectionEnd = payload.optInt("selectionEnd", -1),
-                    initialSuggestions = { currentSuggestions(searchPrefs) },
-                    suggestionsForText = { before ->
-                        suggestionsForText(before, searchPrefs, maxSuggestions = GoogleSearchSuggestionsPolicy.VISIBLE_COUNT)
-                    },
+                googleSearchSuggestions = EmojiSuggestionBounds.withoutEmoji(
+                    GoogleSearchSuggestionsPolicy.suggestionsForQuery(
+                        query = payload.optString("query"),
+                        selectionStart = payload.optInt("selectionStart", -1),
+                        selectionEnd = payload.optInt("selectionEnd", -1),
+                        initialSuggestions = { currentSuggestions(searchPrefs) },
+                        suggestionsForText = { before ->
+                            suggestionsForText(before, searchPrefs, maxSuggestions = GoogleSearchSuggestionsPolicy.VISIBLE_COUNT)
+                        },
+                    ),
                 )
                 refresh()
             }
@@ -3425,7 +3491,15 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         }
         KeyboardPreferences.set(this, "enabled_keyboard_languages", enabled.joinToString(","))
         notifySyncDataChanged("enabled_keyboard_languages")
-        if (lang.id !in prefs.enabledKeyboardLanguages) {
+        if (temporaryReturnLanguageId != null && lang.id in prefs.enabledKeyboardLanguages) {
+            // فُعّلت المؤقتة في الإعدادات: صارت عادية، لا إغلاق بالنقر.
+            temporaryReturnLanguageId = null
+        } else if (temporaryReturnLanguageId != null &&
+            temporaryReturnLanguageId !in prefs.enabledKeyboardLanguages
+        ) {
+            temporaryReturnLanguageId = prefs.defaultLanguage
+        }
+        if (temporaryReturnLanguageId == null && lang.id !in prefs.enabledKeyboardLanguages) {
             finishJapaneseHostComposition(currentInputConnection)
             finishJapaneseTranslationComposition()
             resetJapaneseComposition()
@@ -3577,7 +3651,8 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             clipboardUndoPending = clipboardDeleteUndoState.isPending,
             clipboardUndoRemainingMillis = clipboardDeleteUndoState.remainingMillis(System.currentTimeMillis()),
             clipboardHasMore = clipboardHistoryLoaded && ClipboardHistoryDisplayPolicy.hasMore(clips, visibleClips().size),
-            clipboardHistoryLoading = clipboardHistoryLoading)
+            clipboardHistoryLoading = clipboardHistoryLoading,
+            temporaryLanguageActive = temporaryReturnLanguageId != null)
         v.setGoogleSearchMode(googleSearchUiActive)
         v.setPanel(activePanel)
         v.setExpandedSuggestionMode(
@@ -3639,7 +3714,10 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         language: Lang,
         preferences: KeyboardPreferences,
     ): SuggestionEngine? {
-        val enabledLanguages = preferences.enabledKeyboardLanguages.toSet()
+        // المؤقتة تعمل كالمفعّلة في الاقتراحات دون أن تُحفظ مفعّلة.
+        val enabledLanguages = preferences.enabledKeyboardLanguages.toSet() +
+            if (temporaryReturnLanguageId != null && language == lang) setOf(language.id)
+            else emptySet()
         return SuggestionEngine.forLanguage(language, enabledLanguages, suggestionEngine)
             ?: SuggestionEngine.forLanguage(language, enabledLanguages, optionalSuggestionEngine)
     }
@@ -3730,8 +3808,12 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         } else {
             emptyList()
         }
-        val candidates = (listOfNotNull(quranMuqattaatSuggestion) + previousWordEmojis +
-            wordSuggestions + emojiSuggestions).distinct()
+        // حد صارم: إيموجيان على الأكثر في الشريط، فلا يزاحم الإيموجي
+        // الأزرار ولا يلتصق بها، ويختفي عند أول حرف جديد.
+        val candidates = EmojiSuggestionBounds.limit(
+            (listOfNotNull(quranMuqattaatSuggestion) + previousWordEmojis +
+                wordSuggestions + emojiSuggestions).distinct(),
+        )
             .filterNot(suggestionSuppression::isSuppressed)
             .filterNot {
                 suggestionAttemptSuppression.isSuppressed(it, lang, activePrefix, japaneseReadingMatcher)

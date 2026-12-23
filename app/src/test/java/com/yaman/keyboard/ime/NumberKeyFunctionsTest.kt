@@ -16,7 +16,7 @@ class NumberKeyFunctionsTest {
             5 to NumberKeyFunctions.Function.BACKGROUNDS,
             6 to NumberKeyFunctions.Function.PASTE_LATEST,
             7 to NumberKeyFunctions.Function.UNDO_DELETE,
-            8 to NumberKeyFunctions.Function.REDO_DELETE,
+            8 to NumberKeyFunctions.Function.SEARCH,
             9 to NumberKeyFunctions.Function.FONT,
             0 to NumberKeyFunctions.Function.CONVERT_DIGITS,
         )
@@ -24,6 +24,10 @@ class NumberKeyFunctionsTest {
             assertEquals(function, NumberKeyFunctions.functionFor(digit))
             assertTrue(function.cornerGlyph.isNotEmpty())
         }
+        // علامة زاوية الصفر ٠١ تدل على تحويل الأرقام،
+        // وعلامة 8 البحث 🔍.
+        assertEquals("٠١", NumberKeyFunctions.functionFor(0)?.cornerGlyph)
+        assertEquals("🔍", NumberKeyFunctions.functionFor(8)?.cornerGlyph)
         assertEquals(333L, NumberKeyFunctions.LONG_PRESS_MS)
         assertEquals(6, NumberKeyFunctions.digitOf("6"))
         assertEquals(6, NumberKeyFunctions.digitOf("٦"))
@@ -60,26 +64,17 @@ class NumberKeyFunctionsTest {
         assertEquals("ب", undo.undoOnce("host"))
     }
 
-    @Test
-    fun redoReappliesUndoneDeletionOnceOnly() {
-        val undo = SingleShotDeleteUndo()
-        undo.recordDeleted("سلام", "host", 0L)
-        assertEquals("سلام", undo.undoOnce("host"))
-        assertEquals("سلام", undo.redoOnce("host"))
-        assertNull(undo.redoOnce("host"))
-        // حذف جديد يلغي الإعادة.
-        undo.recordDeleted("أ", "host", 1_000L)
-        assertEquals("أ", undo.undoOnce("host"))
-        undo.recordDeleted("ب", "host", 2_000L)
-        assertNull(undo.redoOnce("host"))
-    }
 
     @Test
-    fun digitsConvertBothWays() {
-        assertEquals("عام ١٤٤٧ و٣ كتب", NumberKeyFunctions.convertDigits("عام 1447 و3 كتب"))
-        assertEquals("عام 1447 و3 كتب", NumberKeyFunctions.convertDigits("عام ١٤٤٧ و٣ كتب"))
-        assertEquals("بلا أرقام", NumberKeyFunctions.convertDigits("بلا أرقام"))
-        assertEquals("12", NumberKeyFunctions.convertDigits("۱۲"))
+    fun convertDigitsTogglesArabicAndEnglishNumerals() {
+        // إلى العربية ٠١٢٣٤٥٦٧٨٩ ثم العودة إلى الإنجليزية بالنقرة التالية.
+        assertEquals("٠١٢٣٤٥٦٧٨٩", NumberKeyFunctions.convertDigits("0123456789"))
+        assertEquals("0123456789", NumberKeyFunctions.convertDigits("٠١٢٣٤٥٦٧٨٩"))
+        val once = NumberKeyFunctions.convertDigits("السعر 123 ريالاً")
+        assertEquals("السعر ١٢٣ ريالاً", once)
+        assertEquals("السعر 123 ريالاً", NumberKeyFunctions.convertDigits(once))
+        // غير الأرقام يبقى كما هو.
+        assertEquals("سلام", NumberKeyFunctions.convertDigits("سلام"))
     }
 
     @Test

@@ -111,7 +111,11 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
         fun onSuggestionsDisplayed(candidates: List<String>) {}
     }
 
-    private val suggestions = LinearLayout(context).apply { orientation = HORIZONTAL; gravity = Gravity.CENTER }
+    // حدود صارمة لشريط الاقتراحات: لا رسم يتجاوزه إلى الأزرار تحته.
+    private val suggestions = LinearLayout(context).apply {
+        orientation = HORIZONTAL; gravity = Gravity.CENTER
+        clipChildren = true; clipToPadding = true
+    }
     private val toolbar = LinearLayout(context).apply { orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_LTR }
     private val translationBar = LinearLayout(context).apply { orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL; visibility = GONE }
     private var suppressTranslationSelectionEvents = false
@@ -263,11 +267,14 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
             override fun onNumberLanguageSelected(languageCode: String) {
                 this@KeyboardRootView.listener.onUiAction("number_translate", languageCode)
             }
+            override fun onTemporaryLanguageSelected(languageId: String) {
+                this@KeyboardRootView.listener.onUiAction("temporary_language_selected", languageId)
+            }
             override fun onNumberFontSelected(fontId: String) {
                 // نفس حفظ إعداد الخطوط الحالي: يطبّق مباشرة ويحفظ.
-                val key = if (KeyboardFonts.isArabicLayout(keyboardLayout.id)) {
-                    KeyboardFonts.ARABIC_PREFERENCE_KEY
-                } else KeyboardFonts.LATIN_PREFERENCE_KEY
+                // بحسب لغة اللوحة الحالية لا التخطيط: قسم الرموز
+                // تخطيطه واحد للغتين، فلا يحفظ خطاً لاتينياً عربياً.
+                val key = KeyboardFonts.preferenceKeyForLanguage(quranActiveLanguage.id)
                 this@KeyboardRootView.listener.onUiAction("setting", "$key|$fontId")
             }
             override fun onKeyLongPressEnded(action: KeyAction, behavior: KeyLongPressAction, cancelled: Boolean) {
@@ -482,6 +489,8 @@ private val accent get() = colors.accent
 private val textColor get() = colors.text
 private val mutedColor get() = if (isLightColor(textColor)) Color.parseColor("#A6AAB8") else Color.parseColor("#5B6070")
 private val panelColor get() = colors.background
+    /** خلفية شبكة الإيموجي الممرّرة فقط، مختلفة عن لون اللوحة للأدوات وصف الأقسام. */
+    private val emojiGridColor get() = EmojiGridBackground.color(colors)
     /** Root surface: the designed diagonal gradient when the theme has one. */
     private fun panelBackground(): Drawable {
         val end = colors.backgroundEnd ?: return ColorDrawable(panelColor)
@@ -512,6 +521,33 @@ private val specialColor get() = colors.special
         showKeyboard()
     }
 
+    /**
+     * قائمة زر اللغة المطوّلة: لغات الإعدادات كلها دون المفعّلة،
+     * أسماؤها بلغة نظام الهاتف فقط، أربعة في كل صف. وزر اللغة
+     * متشبع اللون ما دامت لغة مؤقتة تعمل حتى النقر عليه فيغلقها.
+     */
+    /**
+     * قائمة خطوط الرقم 9 تتبع لغة اللوحة الحالية في كل رسم: كانت
+     * تُضبط عند أول ظهور فقط، فتبقى العربية ظاهرة في الإنجليزية
+     * بعد تبديل اللغة. الآن العربية 11 واللاتينية 12 بحسب اللغة.
+     */
+    private fun applyNumberFontOptions(prefs: KeyboardPreferences, lang: Lang) {
+        keyboard.fontOptions = KeyboardFonts.optionsForLanguage(lang.id)
+        keyboard.currentFontId =
+            if (lang == Lang.AR) prefs.arabicFont else prefs.latinFont
+    }
+
+    private fun applyTemporaryLanguageState(prefs: KeyboardPreferences, active: Boolean) {
+        val systemLanguage = resources.configuration.locales[0]?.language
+            ?: Locale.getDefault().language
+        keyboard.temporaryLanguageOptions = TemporaryLanguagePolicy.options(
+            prefs.availableKeyboardLanguages,
+            prefs.enabledKeyboardLanguages,
+            systemLanguage,
+        ).map { it.id to it.label }
+        keyboard.temporaryLanguageActive = active
+    }
+
     /** Applies only the state needed to draw the keys; suggestions and panels refresh after the first frame. */
     internal fun showKeyboardImmediately(
         prefs: KeyboardPreferences,
@@ -520,6 +556,7 @@ private val specialColor get() = colors.special
         enterLabel: String,
         lang: Lang,
         harakatPopupOpen: Boolean = false,
+        temporaryLanguageActive: Boolean = false,
     ) {
         lastPrefs = prefs
         quranActiveLanguage = lang
@@ -546,11 +583,7 @@ private val specialColor get() = colors.special
         keyboard.currentBackgroundId = prefs.theme
         keyboard.languageOptions = numberTranslationLanguages()
         keyboard.currentLanguageCode = currentTarget
-        // قائمة الرقم 9: خطوط لغة اللوحة الحالية، عربية أو لاتينية.
-        val arabicLayout = KeyboardFonts.isArabicLayout(layout.id)
-        keyboard.fontOptions = (if (arabicLayout) KeyboardFonts.arabicOptions else KeyboardFonts.latinOptions)
-            .map { it.id to label(it.nameAr, it.nameEn) }
-        keyboard.currentFontId = if (arabicLayout) prefs.arabicFont else prefs.latinFont
+        applyNumberFontOptions(prefs, lang)
         keyboard.layout = layout
         keyboard.harakatPopupVisible = harakatPopupOpen
         keyboard.shift = shift
@@ -572,6 +605,7 @@ private val specialColor get() = colors.special
             ?.let(::displayLanguageName).orEmpty()
         keyboard.languageSwitchEnabled = prefs.enabledKeyboardLanguages.size > 1
         keyboard.currentLanguageId = lang.id
+        applyTemporaryLanguageState(prefs, temporaryLanguageActive)
         val baseHeight = dp(prefs.keyHeight * layout.rows.size + prefs.keyGap * (layout.rows.size - 1) + 8)
         body.layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, baseHeight)
         renderToolbar()
@@ -748,6 +782,7 @@ private val specialColor get() = colors.special
         clipboardUndoRemainingMillis: Long = 0L,
         clipboardHasMore: Boolean = false,
         clipboardHistoryLoading: Boolean = false,
+        temporaryLanguageActive: Boolean = false,
     ) {
         lastPrefs = prefs
         quranActiveLanguage = lang
@@ -830,6 +865,8 @@ private val specialColor get() = colors.special
         keyboard.previousSpaceLabel = Lang.values().firstOrNull { it.id == previousKeyboardLanguage }?.let(::displayLanguageName).orEmpty()
         keyboard.languageSwitchEnabled = prefs.enabledKeyboardLanguages.size > 1
         keyboard.currentLanguageId = lang.id
+        applyTemporaryLanguageState(prefs, temporaryLanguageActive)
+        applyNumberFontOptions(prefs, lang)
         updateTranslationBar()
         renderToolbar()
         renderSuggestions()
@@ -1320,7 +1357,7 @@ private val specialColor get() = colors.special
     fun deleteGoogleSearchBackward(): String? = googleSearchPanel?.deleteBackward()
 
     fun setGoogleSearchQuery(query: String) {
-        googleSearchPanel?.setQuery(query)
+        ensureGoogleSearchPanel().setQuery(query)
     }
 
     fun applyGoogleSearchSuggestion(suggestion: String) {
@@ -1328,7 +1365,7 @@ private val specialColor get() = colors.special
     }
 
     fun submitGoogleSearch() {
-        googleSearchPanel?.submitSearch()
+        ensureGoogleSearchPanel().submitSearch()
     }
 
     fun clearCalculatorInput() {
@@ -1538,7 +1575,8 @@ private val specialColor get() = colors.special
         view.isClickable = word.isNotEmpty() && !isProfanityReminder
         view.isFocusable = word.isNotEmpty() && !isProfanityReminder
         view.maxLines = 1
-        view.includeFontPadding = !isProfanityReminder
+        view.includeFontPadding = !isProfanityReminder && !EmojiSuggestionBounds.isEmojiOnly(word)
+        view.clipToPadding = true
         view.ellipsize = if (isProfanityReminder) null else android.text.TextUtils.TruncateAt.END
         view.contentDescription = if (isProfanityReminder) SharedSuggestionPolicy.REMINDER_PHRASE else null
         view.textScaleX = 1f
@@ -1560,12 +1598,15 @@ private val specialColor get() = colors.special
                 }
             }
         }
-        view.setOnClickListener {
+        if (word.isEmpty()) {
+            view.setOnClickListener(null); view.setOnLongClickListener(null)
+            view.isClickable = false; view.isLongClickable = false; view.isFocusable = false
+        } else view.setOnClickListener {
             if (word.isNotEmpty() && !isProfanityReminder && !acceptShortcutEditorSuggestion(word)) {
                 listener.onUiAction(suggestionActionForRow(isTopRow = false), word)
             }
         }
-        view.setOnLongClickListener {
+        if (word.isNotEmpty()) view.setOnLongClickListener {
             if (isProfanityReminder) false else showSuggestionDeletePopup(view, word)
         }
     }
@@ -1601,6 +1642,7 @@ private val specialColor get() = colors.special
             orientation = HORIZONTAL
             gravity = Gravity.CENTER
             layoutDirection = if (keyboardLayout.id == "ar") View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+            clipChildren = true; clipToPadding = true
             setBackgroundColor(suggestionRowSurfaceColor())
         }
         expandedSuggestionMiddle = middle
@@ -1705,6 +1747,8 @@ private val specialColor get() = colors.special
     }
 
     private fun renderSuggestions() {
+        // أي تغيّر في الكلمة أو نقر يغلق قائمة الاقتراح فوراً فلا تعلّق فوق الأزرار.
+        suggestionDeletePopup?.dismiss(); suggestionDeletePopup = null
         val aiMode = !googleSearchMode && selectedPanel == "ai"
         val clipboardSearchMode = selectedPanel == "clip" && clipboardSearchActive
         val translationClipboardOverlay = selectedPanel == "clip" && clipboardReturnPanel == "translate"
@@ -1781,7 +1825,9 @@ private val specialColor get() = colors.special
             v.textSize = suggestionTextSize(suggestionBaseSize(arabicSuggestions), word, suggestionCount)
             v.gravity = Gravity.CENTER
             v.setTextColor(appearanceColors.suggestionText)
-            v.isClickable = word.isNotEmpty()
+            // حد رسم الإيموجي داخل خليته: بلا حشوة خط تفيض على الأزرار.
+            v.includeFontPadding = !EmojiSuggestionBounds.isEmojiOnly(word)
+            v.clipToPadding = true
             v.contentDescription = if (isClipboardSuggestion) label("لصق النص المنسوخ", "Paste copied text") else null
             v.maxLines = 1
             v.ellipsize = android.text.TextUtils.TruncateAt.END
@@ -1797,7 +1843,11 @@ private val specialColor get() = colors.special
                     }
                 }
             }
-            v.setOnClickListener {
+            // خانة فارغة لا تحجز اللمس أبداً: لا مستمع ولا قابلية نقر.
+            if (word.isEmpty()) {
+                v.setOnClickListener(null); v.setOnLongClickListener(null)
+                v.isClickable = false; v.isLongClickable = false; v.isFocusable = false
+            } else v.setOnClickListener {
                 if (word.isNotEmpty()) {
                     if (clipboardSearchMode) listener.onUiAction("clipboard_search_suggestion", word)
                     else if (isClipboardSuggestion) listener.onUiAction("clipboard_suggestion", clipboardSuggestionNow.orEmpty())
@@ -1810,7 +1860,9 @@ private val specialColor get() = colors.special
                     )
                 }
             }
-            v.setOnLongClickListener { if (isClipboardSuggestion) false else showSuggestionDeletePopup(v, word) }
+            if (word.isNotEmpty()) v.setOnLongClickListener {
+                if (isClipboardSuggestion) false else showSuggestionDeletePopup(v, word)
+            }
             val isHighlightedSuggestion = !isClipboardSuggestion && index == if (showClipboardSuggestion) 2 else 1
             when {
                 isClipboardSuggestion -> {
@@ -2417,6 +2469,7 @@ private val specialColor get() = colors.special
         }
         if (selectedPanel == "emo" && emojiPanelRoot?.parent === body) {
             rememberEmojiScrollPosition()
+            emojiContentScrollView?.setBackgroundColor(emojiGridColor)
             updateEmojiCategoryTabStyles()
             if (shouldRebuildEmojiGrid(displayedEmojiCategory, selectedEmojiCategory, emojiRenderedRecentItems, lastRecents)) {
                 updateEmojiContentInPlace()
@@ -6007,7 +6060,7 @@ private val specialColor get() = colors.special
         emojiCategoryScrollView = categoriesScroll
         val categories = LinearLayout(context).apply { orientation = HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_LTR; gravity = Gravity.CENTER_VERTICAL }
         emojiCategoryTabs.clear()
-        // الترتيب المحفوظ إن وجد، وإلا فالوجوه والأيدي أول واحدة بجانب المستخدمة مؤخراً.
+        // الترتيب المحفوظ إن وجد، وإلا فالأخيرة والوجوه والأيدي وإبداع والقلوب ثم الحيوانات.
         orderedEmojiCategories().forEach { category ->
             val tab = TextView(context).apply {
                 text = category.icon
@@ -6050,13 +6103,18 @@ private val specialColor get() = colors.special
             }
         }
         emojiCategoryArrow = moreArrow
-        categoriesFrame.addView(moreArrow, FrameLayout.LayoutParams(dp(28), LayoutParams.MATCH_PARENT, Gravity.END or Gravity.CENTER_VERTICAL))
+        // السهم في اليمين صراحة لا في «نهاية» الصف: صف الأقسام من اليسار إلى اليمين
+        // وأوله المستخدمة مؤخراً في اليسار والمزيد في اليمين، وEND تنقلب يساراً في العربية.
+        categoriesFrame.addView(moreArrow, FrameLayout.LayoutParams(dp(28), LayoutParams.MATCH_PARENT, Gravity.RIGHT or Gravity.CENTER_VERTICAL))
         container.addView(categoriesFrame, LayoutParams(LayoutParams.MATCH_PARENT, dp(42)))
 
         val contentCategory = selectedEmojiCategory
+        // منطقة الإيموجي الممرّرة لأعلى وأسفل وحدها بخلفية مختلفة،
+        // والأدوات وصف الأقسام فوقها يبقيان بلون اللوحة.
         val contentScroll = ScrollView(context).apply {
             isFillViewport = true
             clipToPadding = false
+            setBackgroundColor(emojiGridColor)
         }
         displayedEmojiCategory = contentCategory
         emojiContentScrollView = contentScroll
@@ -6080,29 +6138,26 @@ private val specialColor get() = colors.special
     }
 
     /**
-     * أقسام الإيموجي بترتيبها المحفوظ، والافتراضي: الأخيرة ثم الوجوه ثم قسم الأشخاص
-     * والأيدي (🧑 وفيه إشارات الأصابع) ثانياً بعد الوجوه مباشرة ثم الباقي.
-     * ومرة واحدة ينقل الترتيب المحفوظ القديم قسم الأيدي بعد الوجوه.
+     * أقسام الإيموجي بترتيبها المحفوظ، والافتراضي الظاهر أولاً: المستخدمة مؤخراً،
+     * الوجوه، الأيدي (🧑 وفيه إشارات الأصابع)، إبداع (رسومات من عدة أشياء)،
+     * القلوب، ثم الحيوانات فالقلوب قبل القطط، وبقية الأقسام بعدها.
+     * ومرة واحدة يُعاد ترتيب المحفوظ القديم بهذا الترتيب، ثم يبقى سحب
+     * الأقسام بالنقر المطوّل محفوظاً كما يرتبه المستخدم بعد ذلك.
      */
     private fun orderedEmojiCategories(): List<EmojiCategory> {
         val byId = EmojiCatalog.categories.associateBy { it.id }
-        val defaults = listOfNotNull(byId["recent"], byId["smileys"], byId["people"]) +
-            EmojiCatalog.categories.filter { it.id != "recent" && it.id != "smileys" && it.id != "people" }
+        val defaults = orderedEmojiCategoriesFirst(EmojiCatalog.categories)
         val prefs = context.getSharedPreferences(KeyboardPreferences.FILE, Context.MODE_PRIVATE)
         val saved = prefs.getString("emoji_category_order", null)?.split(',').orEmpty()
         val ordered = saved.mapNotNull { byId[it] }.distinctBy { it.id }.toMutableList()
         defaults.filterNot { category -> ordered.any { it.id == category.id } }.forEach { ordered.add(it) }
-        if (!prefs.getBoolean("emoji_people_after_smileys_v1", false)) {
-            val people = ordered.firstOrNull { it.id == "people" }
-            val smileysIndex = ordered.indexOfFirst { it.id == "smileys" }
-            if (people != null && smileysIndex >= 0) {
-                ordered.remove(people)
-                ordered.add(ordered.indexOfFirst { it.id == "smileys" } + 1, people)
-            }
+        if (!prefs.getBoolean("emoji_first_sections_v2", false)) {
+            val reordered = orderedEmojiCategoriesFirst(ordered)
             prefs.edit()
-                .putString("emoji_category_order", ordered.joinToString(",") { it.id })
-                .putBoolean("emoji_people_after_smileys_v1", true)
+                .putString("emoji_category_order", reordered.joinToString(",") { it.id })
+                .putBoolean("emoji_first_sections_v2", true)
                 .apply()
+            return reordered
         }
         return ordered
     }
@@ -6246,7 +6301,8 @@ private val specialColor get() = colors.special
                             ellipsize = if (multiLineCell) null else android.text.TextUtils.TruncateAt.END
                             setPadding(dp(if (decorationCell) 8 else if (packageCell) 4 else 1), dp(if (section.style == EmojiGridStyle.STANDARD) 5 else if (decorationCell) 8 else 7), dp(if (decorationCell) 8 else if (packageCell) 4 else 1), dp(if (section.style == EmojiGridStyle.STANDARD) 5 else if (decorationCell) 8 else 7))
                             if (decorationCell) minHeight = dp(52)
-                            background = if (section.style == EmojiGridStyle.STANDARD) null else rounded(keyColor, 8)
+                            // خلايا غير العادية بلون اللوحة لتتميز فوق خلفية الشبكة المختلفة.
+                            background = if (section.style == EmojiGridStyle.STANDARD) null else rounded(panelColor, 8)
                             contentDescription = item.label
                             isClickable = true
                             setOnClickListener {

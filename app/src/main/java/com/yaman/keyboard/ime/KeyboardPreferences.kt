@@ -380,3 +380,25 @@ object KeyboardThemes {
         }
     }
 }
+
+/**
+ * خلفية شبكة الإيموجي الممرّرة لأعلى وأسفل: مختلفة بوضوح عن خلفية اللوحة
+ * التي تبقى للأدوات وصف الأقسام، ومشتقة من لون تمييز المظهر نفسه حتى
+ * تنسجم مع كل المظاهر ولا يكسرها لون ثابت. مزج 22% من لون التمييز في
+ * خلفية اللوحة؛ وفي الافتراضي برتقالي غروب: الخلفية #FBD9B8 والشبكة #F5BF92.
+ */
+object EmojiGridBackground {
+    fun color(colors: KeyboardColors): Int {
+        fun channel(from: Int, to: Int, shift: Int): Int {
+            val start = (from shr shift) and 0xFF
+            val end = (to shr shift) and 0xFF
+            return start + ((end - start) * 22 + if (end >= start) 50 else -50) / 100
+        }
+        val bg = colors.background
+        val accent = colors.accent
+        return (0xFF shl 24) or
+            (channel(bg, accent, 16) shl 16) or
+            (channel(bg, accent, 8) shl 8) or
+            channel(bg, accent, 0)
+    }
+}

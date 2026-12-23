@@ -24,4 +24,25 @@ class EmojiTapPolicyTest {
         assertNull(EmojiTapPolicy.previousWord(""))
         assertNull(EmojiTapPolicy.previousWord(" "))
     }
+
+    @Test fun emojiSuggestionBoundsLimitStrip() {
+        // حد صارم: إيموجيان على الأكثر، والكلمات تبقى كلها بترتيبها.
+        assertEquals(
+            listOf("🇾🇪", "يمن", "😂", "ضحك"),
+            EmojiSuggestionBounds.limit(listOf("🇾🇪", "يمن", "😂", "🤣", "ضحك", "❤️")),
+        )
+        assertEquals(true, EmojiSuggestionBounds.isEmojiOnly("😂"))
+        assertEquals(true, EmojiSuggestionBounds.isEmojiOnly("🇾🇪"))
+        assertEquals(false, EmojiSuggestionBounds.isEmojiOnly("ضحك"))
+        assertEquals(false, EmojiSuggestionBounds.isEmojiOnly("؟"))
+    }
+
+    @Test fun searchSuggestionsCarryNoEmoji() {
+        // حد البحث: حروف البحث خارج لوحة الإيموجي تقترح كلمات فقط،
+        // فلا يظل إيموجي معلّقاً بالأزرار أثناء الكتابة في البحث.
+        assertEquals(
+            listOf("يمن", "ضحك", "؟"),
+            EmojiSuggestionBounds.withoutEmoji(listOf("🇾🇪", "يمن", "😂", "ضحك", "؟", "❤️")),
+        )
+    }
 }

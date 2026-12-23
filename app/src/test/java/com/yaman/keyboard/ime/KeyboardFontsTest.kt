@@ -42,6 +42,32 @@ class KeyboardFontsTest {
         assertEquals("noto-sans", KeyboardFonts.normalizeLatin("monospace"))
     }
 
+    @Test fun numberNineFontsFollowCurrentLanguage() {
+        // خلل مبلغ: في الإنجليزية ظهرت العربية لأن القائمة لم تُحدّث.
+        assertEquals(11, KeyboardFonts.optionsForLanguage("ar").size)
+        assertEquals(
+            KeyboardFonts.arabicOptions.map { it.id },
+            KeyboardFonts.optionsForLanguage("ar").map { it.id },
+        )
+        assertEquals(12, KeyboardFonts.optionsForLanguage("en").size)
+        assertEquals(
+            KeyboardFonts.latinOptions.map { it.id },
+            KeyboardFonts.optionsForLanguage("en").map { it.id },
+        )
+        assertEquals(
+            KeyboardFonts.latinOptions.map { it.id },
+            KeyboardFonts.optionsForLanguage("tr").map { it.id },
+        )
+        assertEquals(
+            KeyboardFonts.ARABIC_PREFERENCE_KEY,
+            KeyboardFonts.preferenceKeyForLanguage("ar"),
+        )
+        assertEquals(
+            KeyboardFonts.LATIN_PREFERENCE_KEY,
+            KeyboardFonts.preferenceKeyForLanguage("en"),
+        )
+    }
+
     @Test fun latinFontCoversTurkishAndLatinLayoutsOnly() {
         assertTrue(KeyboardFonts.isLatinLayout("tr"))
         assertTrue(KeyboardFonts.isLatinLayout("en"))

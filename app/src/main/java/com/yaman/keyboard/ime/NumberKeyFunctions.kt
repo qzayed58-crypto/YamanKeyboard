@@ -17,9 +17,10 @@ object NumberKeyFunctions {
         BACKGROUNDS("backgrounds", "🎨"),
         PASTE_LATEST("paste_latest", "📋"),
         UNDO_DELETE("undo_delete", "↩"),
-        REDO_DELETE("redo_delete", "↪"),
+        SEARCH("search", "🔍"),
         FONT("font", "Aa"),
-        CONVERT_DIGITS("convert_digits", "١٢"),
+        // علامة الصفر ٠١ تدل على تحويل الأرقام بين العربية والإنجليزية.
+        CONVERT_DIGITS("convert_digits", "٠١"),
     }
 
     private val byDigit = mapOf(
@@ -30,12 +31,30 @@ object NumberKeyFunctions {
         5 to Function.BACKGROUNDS,
         6 to Function.PASTE_LATEST,
         7 to Function.UNDO_DELETE,
-        8 to Function.REDO_DELETE,
+        8 to Function.SEARCH,
         9 to Function.FONT,
         0 to Function.CONVERT_DIGITS,
     )
 
     fun functionFor(digit: Int): Function? = byDigit[digit]
+
+    /**
+     * تحويل أرقام النص بين العربية ٠١٢٣٤٥٦٧٨٩ والإنجليزية
+     * 0123456789: كل رقم ينتقل إلى الأخرى، فالنقرة المطوّلة
+     * التالية على الصفر تعيدها كما كانت، ذهاباً وإياباً.
+     * غير الأرقام يبقى كما هو.
+     */
+    fun convertDigits(text: String): String = buildString(text.length) {
+        for (c in text) {
+            append(
+                when (c) {
+                    in '0'..'9' -> '٠' + (c - '0')
+                    in '٠'..'٩' -> '0' + (c - '٠')
+                    else -> c
+                },
+            )
+        }
+    }
 
     /** رقم زر: 0-9 أو ٠-٩ أو ۰-۹، وإلا null. */
     fun digitOf(text: String): Int? {
@@ -49,25 +68,6 @@ object NumberKeyFunctions {
         }
     }
 
-    /**
-     * تحويل أرقام النص بين العربية ١٢٣ والإنجليزية 123:
-     * إن وجدت أرقام عربية صارت إنجليزية، وإلا صارت الإنجليزية عربية.
-     */
-    fun convertDigits(text: String): String {
-        val hasArabicDigits = text.any { it in '٠'..'٩' || it in '۰'..'۹' }
-        return buildString(text.length) {
-            for (c in text) {
-                append(
-                    when {
-                        hasArabicDigits && c in '٠'..'٩' -> '0' + (c - '٠')
-                        hasArabicDigits && c in '۰'..'۹' -> '0' + (c - '۰')
-                        !hasArabicDigits && c in '0'..'9' -> '٠' + (c - '0')
-                        else -> c
-                    },
-                )
-            }
-        }
-    }
 
 }
 
@@ -93,16 +93,14 @@ object NumberPopupScroll {
 }
 
 /**
- * تراجع مرة واحدة عن آخر حذف، وإعادة مرة واحدة لما تُراجع عنه.
- * الحذف المتتابع السريع (إمساك زر الحذف) يُجمع حذفاً واحداً أخيراً
- * حتى يرجع كله مرة واحدة، وبعد الإرجاع يفرغ المحفوظ فلا سلسلة.
+ * تراجع مرة واحدة عن آخر حذف بالرقم 7. الحذف المتتابع السريع (إمساك زر الحذف) يُجمع
+ * حذفاً واحداً أخيراً حتى يرجع كله مرة واحدة، وبعد الإرجاع يفرغ
+ * المحفوظ فلا سلسلة.
  */
 class SingleShotDeleteUndo(private val mergeWindowMs: Long = 1_500L) {
     private var deletedText: String? = null
     private var deletedContext: String? = null
     private var lastDeleteAtMs: Long = Long.MIN_VALUE
-    private var redoText: String? = null
-    private var redoContext: String? = null
 
     fun recordDeleted(text: String, context: String, nowMs: Long) {
         if (text.isEmpty()) return
@@ -111,9 +109,6 @@ class SingleShotDeleteUndo(private val mergeWindowMs: Long = 1_500L) {
         deletedText = if (merge) text + deletedText else text
         deletedContext = context
         lastDeleteAtMs = nowMs
-        // حذف جديد يلغي إعادة قديمة.
-        redoText = null
-        redoContext = null
     }
 
     /** النص المحذوف أخيراً في هذا السياق، ويفرغ المحفوظ: مرة واحدة فقط. */
@@ -122,24 +117,12 @@ class SingleShotDeleteUndo(private val mergeWindowMs: Long = 1_500L) {
         if (deletedContext != context) return null
         deletedText = null
         deletedContext = null
-        redoText = text
-        redoContext = context
-        return text
-    }
-
-    /** إعادة الحذف الذي أُلغي بالتراجع، مرة واحدة فقط. */
-    fun redoOnce(context: String): String? {
-        val text = redoText ?: return null
-        if (redoContext != context) return null
-        redoText = null
-        redoContext = null
         return text
     }
 
     fun clear() {
         deletedText = null
         deletedContext = null
-        redoText = null
-        redoContext = null
     }
 }
+

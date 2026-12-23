@@ -85,6 +85,17 @@ object KeyboardFonts {
     fun isArabicLayout(layoutId: String): Boolean =
         layoutId == "ar" || layoutId == "harakat" || layoutId.startsWith("ar-")
 
+    /**
+     * خطوط قائمة الرقم 9 بحسب لغة اللوحة الحالية: العربية 11 في
+     * العربية، واللاتينية 12 في الإنجليزية وكل لغة لاتينية.
+     */
+    fun optionsForLanguage(languageId: String): List<FontOption> =
+        if (isArabicLayout(languageId)) arabicOptions else latinOptions
+
+    /** مفتاح حفظ الخط المختار من الرقم 9 بحسب اللغة الحالية. */
+    fun preferenceKeyForLanguage(languageId: String): String =
+        if (isArabicLayout(languageId)) ARABIC_PREFERENCE_KEY else LATIN_PREFERENCE_KEY
+
     private fun hasArabicLetters(text: String): Boolean = text.any { it in '\u0600'..'\u06FF' }
 
     private fun hasLatinLetters(text: String): Boolean = text.any {

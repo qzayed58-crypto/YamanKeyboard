@@ -20,10 +20,10 @@ class ArabicStartupSuggestionPolicyTest {
         assertTrue(resolution.usedFixedInitialRow)
         assertEquals(listOf("لا", "إله", "إلا", "الله"), resolution.candidates)
         assertEquals(0, dictionarySearchCalls)
-        // العبارة وحدها تُعرض معكوسة عن قائمتها: «لا» في اليمين
-        // و«الله» في اليسار، فتُقرأ كما تُكتب.
+        // الشريط عربي الاتجاه من اليمين، فأول القائمة في اليمين:
+        // «لا» يميناً ثم «إله» ثم «إلا» ثم «الله» يساراً، بلا عكس.
         assertEquals(
-            listOf("الله", "إلا", "إله", "لا"),
+            listOf("لا", "إله", "إلا", "الله"),
             ArabicStartupSuggestionPolicy.visibleOrder(
                 candidates = resolution.candidates,
                 isArabic = true,

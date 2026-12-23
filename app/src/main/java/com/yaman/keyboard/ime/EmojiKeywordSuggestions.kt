@@ -3,84 +3,50 @@ package com.yaman.keyboard.ime
 import android.content.Context
 
 /**
- * اقتراح الإيموجي من سياق الكلمة المكتوبة بالحروف الجذرية: الجذر الأساسي
- * ثلاثة أحرف أو حرفان، وطالما حروفه موجودة في الكلمة بترتيبها يقترح
- * الإيموجي، فبسم في يبتسم وبسامة وابتسامة، وضحك في يضحك وضحكت ومضحك،
- * ويمن في اليمن ويمني يقترح علمها، وسعود في السعودية وسعودي يقترح علمها،
- * وهههه فأكثر 😂.
- * ملف emoji_keywords.tsv: الكلمة، الإيموجي، الاسم الشائع، الجذر.
- * تحميل كسول مرة واحدة وخريطة وقائمة جذور في الذاكرة، وقناع حروف
- * لكل جذر وتخزين آخر النتائج، فلا إبطاء للكتابة.
+ * اقتراح الإيموجي بربط مباشر فقط، بلا بحث في أي قائمة:
+ * معرّف الإيموجي هو الكلمة أو الجذر الذي وُضع له في
+ * emoji_keywords.tsv (الكلمة، الإيموجي، الاسم الشائع، الجذر)،
+ * فإذا كتب الشخص الكلمة أو الجذر بحق جُلب إيموجيها من الخريطة
+ * بمفتاحها مباشرة: يمن 🇾🇪 وسعود 🇸🇦 وبسم 😊 وضحك 😂 وقلب ❤️،
+ * وهههه فأكثر 🤣. لا مرور على جذور ولا فحص حروف متتابعة في
+ * كلمة أطول، فلا تعليق بالأزرار أثناء الكتابة.
+ * التجريد الوحيد المسموح أل وأخواتها (ال، وال، بال، وبال، لل،
+ * ولل) لأنها ليست من الكلمة: القلب وبالقهوة يجلبان بمفتاح
+ * قلب وقهوة مباشرة، وهو جلب واحد آخر لا بحث.
+ * تحميل كسول مرة واحدة وخريطة واحدة في الذاكرة.
  */
 internal class EmojiKeywordSuggestions private constructor(
-    private val byWord: Map<String, List<String>>,
-    private val roots: List<Pair<String, String>>,
+    private val byWordOrRoot: Map<String, List<String>>,
 ) {
-    // قناع حروف كل جذر: حروف الجذور كلها 32 حرفاً فتكفي بتات Long.
-    // الجذر لا يطابق كلمة إلا إذا كانت حروفه كلها فيها، ففحص القناع
-    // يختصر فحص الترتيب من نحو 1395 جذراً عند كل حرف إلى المرشحين
-    // القلائل الذين حروفهم في الكلمة (نحو 1-16 في كلمات شائعة)،
-    // وبنفس ترتيب الملف ونفس النتيجة تماماً.
-    private val rootCharBits: Map<Char, Long> = buildMap {
-        for ((root, _) in roots) for (ch in root) {
-            if (ch !in this && size < 63) put(ch, 1L shl size)
-        }
-    }
-    private val rootMasks: LongArray = LongArray(roots.size) { index ->
-        var mask = 0L
-        for (ch in roots[index].first) mask = mask or (rootCharBits[ch] ?: 0L)
-        mask
-    }
-
-    // آخر كلمات سُئل عنها: التحديث يتكرر لنفس الكلمة مع كل تغير
-    // مؤشر، فلا يعاد حسابها. حد صغير فلا ذاكرة تثقل.
-    private val recentResults = object : LinkedHashMap<String, List<String>>(16, 0.75f, true) {
-        override fun removeEldestEntry(eldest: Map.Entry<String, List<String>>) = size > 64
-    }
-
     fun suggestFor(typed: String): List<String> {
         val word = typed.trim()
         if (word.isEmpty()) return emptyList()
         // الهاء أكثر من ثلاث مرات ضحك، مهما طالت: هههه وهههههه.
         if (word.length >= 4 && word.all { it == 'ه' }) return listOf("🤣")
         val key = suggestionIdentityKey(word, Lang.AR)
-        synchronized(recentResults) { recentResults[key]?.let { return it } }
-        var wordMask = 0L
-        for (ch in key) wordMask = wordMask or (rootCharBits[ch] ?: 0L)
-        // الكلمة نفسها وجذرها معاً: يضحك لها 😂 و🤣، وقلب له ❤️ فقط.
-        val result = byWord[key].orEmpty().toMutableList()
-        // حروف الجذر موجودة في الكلمة بترتيبها، ولو تخللتها حروف أخرى
-        // أو سبقتها ال وو وب ول: يبتسم فيها ب س م، وبالقهوة فيها ق ه و.
-        if (result.size < 4) {
-            for (index in roots.indices) {
-                if (rootMasks[index] and wordMask.inv() != 0L) continue
-                val (root, emoji) = roots[index]
-                if (root.length > key.length || emoji in result) continue
-                if (rootInOrder(root, key)) {
-                    result += emoji
-                    if (result.size >= 4) break
-                }
+        byWordOrRoot[key]?.let { return it }
+        // أل وأخواتها ليست من الكلمة: جلب مباشر بمفتاحها دونها.
+        for (prefix in DEFINITE_PREFIXES) {
+            if (key.length > prefix.length && key.startsWith(prefix)) {
+                byWordOrRoot[key.removePrefix(prefix)]?.let { return it }
             }
         }
-        val frozen = result.toList()
-        synchronized(recentResults) { recentResults[key] = frozen }
-        return frozen
-    }
-
-    private fun rootInOrder(root: String, word: String): Boolean {
-        var i = 0
-        for (ch in word) {
-            if (i < root.length && ch == root[i]) i++
-        }
-        return i == root.length
+        return emptyList()
     }
 
     companion object {
+        private val DEFINITE_PREFIXES = listOf("وبال", "ولل", "وال", "بال", "لل", "ال")
+
         @Volatile internal var current: EmojiKeywordSuggestions? = null
 
         internal fun parse(lines: Sequence<String>): EmojiKeywordSuggestions {
+            // خريطة واحدة: الكلمة مفتاح، والجذر مفتاح آخر لنفس
+            // الإيموجي، فأيهما كتبه الشخص بحق ظهر إيموجيه.
             val map = LinkedHashMap<String, MutableList<String>>()
-            val roots = mutableListOf<Pair<String, String>>()
+            fun add(key: String, emoji: String) {
+                val list = map.getOrPut(key) { mutableListOf() }
+                if (emoji !in list && list.size < 4) list += emoji
+            }
             lines.forEach { line ->
                 if (line.isBlank() || line.startsWith("#")) return@forEach
                 val cols = line.split('\t')
@@ -88,15 +54,15 @@ internal class EmojiKeywordSuggestions private constructor(
                 val word = cols[0].trim()
                 val emoji = cols[1].trim()
                 if (word.isEmpty() || emoji.isEmpty()) return@forEach
-                val list = map.getOrPut(suggestionIdentityKey(word, Lang.AR)) { mutableListOf() }
-                if (emoji !in list) list += emoji
+                // كل رمز ديني غير الإسلام لا يُقترح أبداً، ورموز الإسلام وحدها تبقى.
+                if (isBannedNonIslamicReligiousEmoji(emoji)) return@forEach
+                add(suggestionIdentityKey(word, Lang.AR), emoji)
                 val root = cols.getOrNull(3)?.trim().orEmpty()
                 if (root.isNotEmpty() && root != "-") {
-                    val pair = suggestionIdentityKey(root, Lang.AR) to emoji
-                    if (pair !in roots) roots += pair
+                    add(suggestionIdentityKey(root, Lang.AR), emoji)
                 }
             }
-            return EmojiKeywordSuggestions(map, roots)
+            return EmojiKeywordSuggestions(map)
         }
 
         internal fun install(context: Context): EmojiKeywordSuggestions? {
@@ -139,4 +105,49 @@ internal object EmojiTapPolicy {
         }
         return word.ifEmpty { null }
     }
+}
+
+/**
+ * حدود صارمة لاقتراح الإيموجي حتى لا يعلّق بالأزرار:
+ * - لا أكثر من إيموجيين في الشريط دفعة واحدة.
+ * - الإيموجي وحده يُرسم بلا حشوة خط داخل خليته المقصوصة.
+ * - إيموجي الكلمة السابقة يظهر بعد الفراغ مباشرة فقط ويختفي
+ *   عند أول حرف جديد، فلا يلتصق بالشريط أثناء الكتابة.
+ */
+internal object EmojiSuggestionBounds {
+    const val MAX_EMOJI_SUGGESTIONS = 2
+
+    fun isEmojiOnly(text: String): Boolean {
+        if (text.isBlank()) return false
+        var hasSymbol = false
+        var i = 0
+        while (i < text.length) {
+            val cp = text.codePointAt(i)
+            val type = Character.getType(cp)
+            if (Character.isLetterOrDigit(cp)) return false
+            if (type == Character.OTHER_SYMBOL.toInt() ||
+                type == Character.MODIFIER_SYMBOL.toInt() || cp >= 0x1F000 ||
+                cp in 0x2600..0x27BF
+            ) hasSymbol = true
+            i += Character.charCount(cp)
+        }
+        return hasSymbol
+    }
+
+    /** يبقي أول إيموجيين فقط ويحذف ما زاد، بترتيب الظهور نفسه. */
+    fun limit(candidates: List<String>): List<String> {
+        var emojiSeen = 0
+        return candidates.filter { candidate ->
+            if (!isEmojiOnly(candidate)) true
+            else ++emojiSeen <= MAX_EMOJI_SUGGESTIONS
+        }
+    }
+
+    /**
+     * حد البحث: أثناء كتابة حروف البحث خارج لوحة الإيموجي لا
+     * يدخل اقتراح إيموجي بالجذور شريط الاقتراحات أصلاً، فلا
+     * يظل معلّقاً بالأزرار بينما يُبحث عن الحروف. الكلمات وحدها.
+     */
+    fun withoutEmoji(candidates: List<String>): List<String> =
+        candidates.filterNot(::isEmojiOnly)
 }

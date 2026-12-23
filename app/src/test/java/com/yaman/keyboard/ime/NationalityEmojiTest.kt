@@ -85,21 +85,26 @@ class NationalityEmojiTest {
         assertTrue("❤️" in emojis.suggestFor("حب"))
     }
 
-    @Test fun emojiByRootLettersInOrder() {
-        // الجذر بسم: يبتسم وابتسامة وبسامة تقترح إيموجي الابتسامة.
+    @Test fun emojiByDirectWordOrRootOnly() {
+        // ربط مباشر فقط: الكلمة أو الجذر بحق، بلا بحث في قائمة
+        // وبلا حروف متتابعة داخل كلمة أطول.
         assertTrue("😊" in emojis.suggestFor("يبتسم"))
         assertTrue("😊" in emojis.suggestFor("ابتسامة"))
-        assertTrue("😊" in emojis.suggestFor("بسامة"))
-        // الجذر ضحك: يضحك وضحكت ومضحك تقترح 😂.
-        assertTrue("😂" in emojis.suggestFor("ضحكت"))
-        assertTrue("😂" in emojis.suggestFor("مضحك"))
-        // الدول بجذرها: يمن وسعود.
+        assertTrue("😊" in emojis.suggestFor("بسم"))
+        assertTrue(emojis.suggestFor("بسامة").isEmpty())
+        assertTrue("😂" in emojis.suggestFor("ضحك"))
+        assertTrue(emojis.suggestFor("ضحكت").isEmpty())
+        assertTrue(emojis.suggestFor("مضحك").isEmpty())
+        // الدول بكلمتها أو جذرها بحق: يمن وسعود.
         assertTrue("🇾🇪" in emojis.suggestFor("يمن"))
-        assertTrue("🇾🇪" in emojis.suggestFor("يمنيين"))
+        assertTrue(emojis.suggestFor("يمنيين").isEmpty())
         assertTrue("🇸🇦" in emojis.suggestFor("سعود"))
-        assertTrue("🇸🇦" in emojis.suggestFor("سعوديين"))
+        assertTrue(emojis.suggestFor("سعوديين").isEmpty())
+        // أل وأخواتها ليست من الكلمة: جلب مباشر دونها.
+        assertTrue("❤️" in emojis.suggestFor("القلب"))
+        assertTrue("☕" in emojis.suggestFor("بالقهوة"))
         assertTrue("🪑" in emojis.suggestFor("طاولة"))
-        // كلمة لا جذر فيها لا تقترح شيئاً.
+        // كلمة لا كلمة لها ولا جذر في الخريطة لا تقترح شيئاً.
         assertTrue(emojis.suggestFor("زخرفة").isEmpty())
     }
 
@@ -116,26 +121,27 @@ class NationalityEmojiTest {
         )
     }
 
-    @Test fun emojiRootIndexKeepsSameResultsAndOrder() {
-        // فهرسة قناع الحروف والتخزين لا يغيران نتيجة ولا ترتيباً،
-        // وتكرار السؤال عن الكلمة نفسها يعيد النتيجة نفسها.
+    @Test fun emojiDirectLookupKeepsWordAndRoot() {
+        // الجلب المباشر: ما كُتب كلمة أو جذراً بحق ظهر إيموجيه،
+        // وما كان يظهر بحروف متتابعة داخل كلمة أطول لم يعد يظهر.
         val expected = mapOf(
             "يبتسم" to listOf("😊"),
-            "بسعودي" to listOf("🇸🇦"),
-            "يمنيين" to listOf("🇾🇪"),
-            "قلبي" to listOf("❤️"),
+            "بسم" to listOf("😊"),
+            "يمن" to listOf("🇾🇪"),
             "حب" to listOf("❤️"),
             "وردة" to listOf("🌹"),
             "زهرة" to listOf("🌸"),
             "كيف" to listOf("؟"),
             "غريب" to listOf("🤨", "!"),
             "طاولة" to listOf("🪑"),
-            "مسلمات" to listOf("🕌"),
         )
         for ((word, emojisExpected) in expected) {
             assertTrue("$word -> ${emojis.suggestFor(word)}", emojis.suggestFor(word).containsAll(emojisExpected))
-            assertTrue(emojis.suggestFor(word) == emojis.suggestFor(word))
         }
+        // لم تعد تظهر: كانت ببحث الحروف المتتابعة لا بالكلمة أو الجذر.
+        assertTrue(emojis.suggestFor("بسعودي").isEmpty())
+        assertTrue(emojis.suggestFor("قلبي").isEmpty())
+        assertTrue(emojis.suggestFor("مسلمات").isEmpty())
         assertFalse("🌹" in emojis.suggestFor("قلب"))
         assertFalse("🌹" in emojis.suggestFor("حب"))
         assertTrue("🤣" in emojis.suggestFor("هههه"))
