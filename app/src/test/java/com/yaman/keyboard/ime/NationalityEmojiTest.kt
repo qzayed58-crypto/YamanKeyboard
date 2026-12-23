@@ -75,7 +75,9 @@ class NationalityEmojiTest {
         assertTrue("🇾🇪" in emojis.suggestFor("اليمن"))
         assertTrue("🇾🇪" in emojis.suggestFor("يمني"))
         assertTrue("😂" in emojis.suggestFor("ضحك"))
-        assertTrue("😂" in emojis.suggestFor("يضحك"))
+        // الربط المباشر: يضحك مربوطة بـ🤣 وحدها، لا 😂 ببحث الجذر.
+        assertTrue("🤣" in emojis.suggestFor("يضحك"))
+        assertFalse("😂" in emojis.suggestFor("يضحك"))
         assertTrue("🤣" in emojis.suggestFor("هههه"))
         assertTrue("🤣" in emojis.suggestFor("هههههه"))
         assertTrue("❤️" in emojis.suggestFor("قلب"))
