@@ -1005,6 +1005,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 lang = lang,
                 harakatPopupOpen = harakat,
                 temporaryLanguageActive = temporaryReturnLanguageId != null,
+                zeroCornerGlyph = zeroCornerGlyph(),
             )
         } else {
             refresh()
@@ -2075,10 +2076,13 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 }
             }
             NumberKeyFunctions.Function.SEARCH -> searchHostText(input)
-            NumberKeyFunctions.Function.CONVERT_DIGITS ->
+            NumberKeyFunctions.Function.CONVERT_DIGITS -> {
                 // الصفر: تحويل أرقام المحدد أو النص كله بين ٠١٢٣٤
-                // و01234، ونقرة مطوّلة أخرى تعيدها إلى الأخرى.
+                // و01234، ونقرة مطوّلة أخرى تعيدها إلى الأخرى،
+                // وعلامة زاويته تتحدث فوراً إلى ما ستتحول إليه بعدها.
                 replaceHostText { NumberKeyFunctions.convertDigits(it) }
+                refresh()
+            }
             else -> Unit
         }
     }
@@ -3652,7 +3656,8 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             clipboardUndoRemainingMillis = clipboardDeleteUndoState.remainingMillis(System.currentTimeMillis()),
             clipboardHasMore = clipboardHistoryLoaded && ClipboardHistoryDisplayPolicy.hasMore(clips, visibleClips().size),
             clipboardHistoryLoading = clipboardHistoryLoading,
-            temporaryLanguageActive = temporaryReturnLanguageId != null)
+            temporaryLanguageActive = temporaryReturnLanguageId != null,
+            zeroCornerGlyph = zeroCornerGlyph())
         v.setGoogleSearchMode(googleSearchUiActive)
         v.setPanel(activePanel)
         v.setExpandedSuggestionMode(
@@ -3663,6 +3668,28 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             ) && !googleSearchUiActive && !suggestionToolbarDismissed &&
                 (activePanel == null || activePanel == "translate"),
         )
+    }
+
+    /**
+     * علامة زاوية الصفر من عيّنة محدودة حول المؤشر (256 حرفاً قبل
+     * و256 بعد، أو المحدد إن كان قصيراً): أرقام عربية غالبة فالعلامة
+     * 01، وإنجليزية أو لا أرقام فـ٠١. تُحسب عند الرسم المجدول أصلاً
+     * لا عند كل حرف، فلا ثقل على الكتابة. الحقول الحساسة لا تُقرأ.
+     */
+    private fun zeroCornerGlyph(): String {
+        if (isSensitiveInput()) return "٠١"
+        val ic = currentInputConnection ?: return "٠١"
+        val selectionLength = kotlin.math.abs(hostSelectionEnd - hostSelectionStart)
+        val sample = runCatching {
+            // التحديد الطويل لا يُجلب كله؛ تكفي عيّنة حوله.
+            val selected = if (selectionLength in 1..512) {
+                ic.getSelectedText(0)?.toString().orEmpty()
+            } else ""
+            if (selected.isNotEmpty()) selected
+            else (ic.getTextBeforeCursor(256, 0)?.toString().orEmpty() +
+                ic.getTextAfterCursor(256, 0)?.toString().orEmpty())
+        }.getOrDefault("")
+        return NumberKeyFunctions.digitCornerGlyph(sample)
     }
 
     private fun hasNonEmptyActiveInput(): Boolean {

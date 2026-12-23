@@ -533,6 +533,7 @@ private val specialColor get() = colors.special
      */
     private fun applyNumberFontOptions(prefs: KeyboardPreferences, lang: Lang) {
         keyboard.fontOptions = KeyboardFonts.optionsForLanguage(lang.id)
+            .map { it.id to if (lang == Lang.AR) it.nameAr else it.nameEn }
         keyboard.currentFontId =
             if (lang == Lang.AR) prefs.arabicFont else prefs.latinFont
     }
@@ -557,6 +558,7 @@ private val specialColor get() = colors.special
         lang: Lang,
         harakatPopupOpen: Boolean = false,
         temporaryLanguageActive: Boolean = false,
+        zeroCornerGlyph: String = "٠١",
     ) {
         lastPrefs = prefs
         quranActiveLanguage = lang
@@ -605,6 +607,8 @@ private val specialColor get() = colors.special
             ?.let(::displayLanguageName).orEmpty()
         keyboard.languageSwitchEnabled = prefs.enabledKeyboardLanguages.size > 1
         keyboard.currentLanguageId = lang.id
+        keyboard.zeroCornerGlyph = zeroCornerGlyph
+        keyboard.nineCornerGlyph = NumberKeyFunctions.fontCornerGlyph(lang.id)
         applyTemporaryLanguageState(prefs, temporaryLanguageActive)
         val baseHeight = dp(prefs.keyHeight * layout.rows.size + prefs.keyGap * (layout.rows.size - 1) + 8)
         body.layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, baseHeight)
@@ -783,6 +787,7 @@ private val specialColor get() = colors.special
         clipboardHasMore: Boolean = false,
         clipboardHistoryLoading: Boolean = false,
         temporaryLanguageActive: Boolean = false,
+        zeroCornerGlyph: String = "٠١",
     ) {
         lastPrefs = prefs
         quranActiveLanguage = lang
@@ -865,6 +870,8 @@ private val specialColor get() = colors.special
         keyboard.previousSpaceLabel = Lang.values().firstOrNull { it.id == previousKeyboardLanguage }?.let(::displayLanguageName).orEmpty()
         keyboard.languageSwitchEnabled = prefs.enabledKeyboardLanguages.size > 1
         keyboard.currentLanguageId = lang.id
+        keyboard.zeroCornerGlyph = zeroCornerGlyph
+        keyboard.nineCornerGlyph = NumberKeyFunctions.fontCornerGlyph(lang.id)
         applyTemporaryLanguageState(prefs, temporaryLanguageActive)
         applyNumberFontOptions(prefs, lang)
         updateTranslationBar()
@@ -1576,7 +1583,6 @@ private val specialColor get() = colors.special
         view.isFocusable = word.isNotEmpty() && !isProfanityReminder
         view.maxLines = 1
         view.includeFontPadding = !isProfanityReminder && !EmojiSuggestionBounds.isEmojiOnly(word)
-        view.clipToPadding = true
         view.ellipsize = if (isProfanityReminder) null else android.text.TextUtils.TruncateAt.END
         view.contentDescription = if (isProfanityReminder) SharedSuggestionPolicy.REMINDER_PHRASE else null
         view.textScaleX = 1f
@@ -1827,7 +1833,6 @@ private val specialColor get() = colors.special
             v.setTextColor(appearanceColors.suggestionText)
             // حد رسم الإيموجي داخل خليته: بلا حشوة خط تفيض على الأزرار.
             v.includeFontPadding = !EmojiSuggestionBounds.isEmojiOnly(word)
-            v.clipToPadding = true
             v.contentDescription = if (isClipboardSuggestion) label("لصق النص المنسوخ", "Paste copied text") else null
             v.maxLines = 1
             v.ellipsize = android.text.TextUtils.TruncateAt.END

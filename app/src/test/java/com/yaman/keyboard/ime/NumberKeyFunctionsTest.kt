@@ -78,6 +78,38 @@ class NumberKeyFunctionsTest {
     }
 
     @Test
+    fun zeroCornerGlyphFollowsCurrentDigits() {
+        // أرقام عربية: العلامة 01 تدل على ما ستتحول إليه.
+        assertEquals("01", NumberKeyFunctions.digitCornerGlyph("السعر ١٢٣ ريالاً"))
+        // أرقام إنجليزية: العلامة ٠١.
+        assertEquals("٠١", NumberKeyFunctions.digitCornerGlyph("السعر 123 ريالاً"))
+        // لا أرقام أو نص فارغ: الافتراضية ٠١.
+        assertEquals("٠١", NumberKeyFunctions.digitCornerGlyph("سلام"))
+        assertEquals("٠١", NumberKeyFunctions.digitCornerGlyph(""))
+        // الغلبة تحسم المختلط، والتعادل يرجع إلى الافتراضية.
+        assertEquals("01", NumberKeyFunctions.digitCornerGlyph("١٢3"))
+        assertEquals("٠١", NumberKeyFunctions.digitCornerGlyph("12٣"))
+        assertEquals("٠١", NumberKeyFunctions.digitCornerGlyph("١2"))
+        // بعد التحويل تنقلب العلامة إلى الجهة الأخرى.
+        val converted = NumberKeyFunctions.convertDigits("123")
+        assertEquals("01", NumberKeyFunctions.digitCornerGlyph(converted))
+        assertEquals(
+            "٠١",
+            NumberKeyFunctions.digitCornerGlyph(NumberKeyFunctions.convertDigits(converted)),
+        )
+    }
+
+    @Test
+    fun nineCornerGlyphFollowsKeyboardLanguage() {
+        // العربية ع، والإنجليزية وكل لغة لاتينية Aa كما هي.
+        assertEquals("ع", NumberKeyFunctions.fontCornerGlyph("ar"))
+        assertEquals("Aa", NumberKeyFunctions.fontCornerGlyph("en"))
+        assertEquals("Aa", NumberKeyFunctions.fontCornerGlyph("tr"))
+        assertEquals("Aa", NumberKeyFunctions.fontCornerGlyph("fr"))
+        assertEquals("Aa", NumberKeyFunctions.fontCornerGlyph("es"))
+    }
+
+    @Test
     fun numberPopupScrollStaysInsideKeyboardBounds() {
         // محتوى أطول من المتاح تحت الأرقام: مرئي بقدر المتاح ويُمرَّر الباقي.
         assertEquals(200f, NumberPopupScroll.visibleHeight(600f, 200f), 0.001f)

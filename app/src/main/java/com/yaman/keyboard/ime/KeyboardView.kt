@@ -167,6 +167,13 @@ class KeyboardView(context: android.content.Context) : View(context) {
     // لغة مؤقتة تعمل: زر اللغة يظل متشبع اللون حتى النقر عليه فيغلقها.
     var temporaryLanguageActive: Boolean = false
         set(v) { if (field != v) { field = v; invalidate() } }
+    // علامة زاوية الصفر المتغيرة: 01 إن كانت أرقام النص عربية،
+    // و٠١ إن كانت إنجليزية أو لا أرقام، تدل على ما ستتحول إليه.
+    var zeroCornerGlyph: String = "٠١"
+        set(v) { if (field != v) { field = v; invalidate() } }
+    // علامة زاوية الرقم 9: ع في العربية وAa في اللاتينية.
+    var nineCornerGlyph: String = "Aa"
+        set(v) { if (field != v) { field = v; invalidate() } }
     private var numberPopupKind = 0 // 0 لا قائمة، 1 خلفيات، 2 لغات ترجمة، 3 خطوط، 4 لغات مؤقتة
     private var numberPopupAnchor: RectF? = null
     private var numberPopupTouchActive = false
@@ -514,7 +521,11 @@ class KeyboardView(context: android.content.Context) : View(context) {
                     textPaint.color = appearance.keyGlyph(kr.rowIndex, layout.rows.lastIndex, kr.key)
                     textPaint.alpha = 170
                     canvas.drawText(
-                        function.cornerGlyph,
+                        when (digit) {
+                            0 -> zeroCornerGlyph
+                            9 -> nineCornerGlyph
+                            else -> function.cornerGlyph
+                        },
                         kr.rect.right - dp(9f),
                         kr.rect.top + dp(11f),
                         textPaint,

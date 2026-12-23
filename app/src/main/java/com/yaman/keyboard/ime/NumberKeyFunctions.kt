@@ -18,8 +18,10 @@ object NumberKeyFunctions {
         PASTE_LATEST("paste_latest", "📋"),
         UNDO_DELETE("undo_delete", "↩"),
         SEARCH("search", "🔍"),
+        // علامة 9 الافتراضية Aa، وفي العربية ع، في fontCornerGlyph.
         FONT("font", "Aa"),
-        // علامة الصفر ٠١ تدل على تحويل الأرقام بين العربية والإنجليزية.
+        // علامة الصفر الافتراضية ٠١، وتتغير بحسب أرقام النص
+        // الحالي في digitCornerGlyph: تدل على ما ستتحول إليه.
         CONVERT_DIGITS("convert_digits", "٠١"),
     }
 
@@ -55,6 +57,28 @@ object NumberKeyFunctions {
             )
         }
     }
+
+    /**
+     * علامة زاوية الصفر بحسب أرقام النص الحالي: إن غلبت العربية
+     * ٠١٢ ظهرت 01 تدل على ما ستتحول إليه بالنقر المطوّل، وإن
+     * غلبت الإنجليزية 012 ظهرت ٠١. لا أرقام أو تعادل: الافتراضية
+     * ٠١. عدّ خفيف على عيّنة محدودة من النص، بلا عمل ثقيل.
+     */
+    fun digitCornerGlyph(text: CharSequence): String {
+        var arabic = 0
+        var english = 0
+        for (c in text) {
+            when (c) {
+                in '٠'..'٩' -> arabic++
+                in '0'..'9' -> english++
+            }
+        }
+        return if (arabic > english) "01" else "٠١"
+    }
+
+    /** علامة زاوية الرقم 9 بحسب لغة اللوحة: عربية ع، ولاتينية Aa. */
+    fun fontCornerGlyph(languageId: String): String =
+        if (languageId == "ar") "ع" else "Aa"
 
     /** رقم زر: 0-9 أو ٠-٩ أو ۰-۹، وإلا null. */
     fun digitOf(text: String): Int? {
