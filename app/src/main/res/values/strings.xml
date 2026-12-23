@@ -17,4 +17,5 @@
     <string name="update_available">Version %1$s is ready. Use the update notification or check again to install.</string>
     <string name="update_installing">Opening Android’s installer. Confirm installation there.</string>
     <string name="update_error">Update check or installation failed: %1$s</string>
+    <string name="select_language">Select Language</string>
 </resources>

@@ -11,9 +11,14 @@ import android.graphics.Typeface
  * والخط اللاتيني يطبق على التركية وكل لغة لاتينية بالطريقة نفسها،
  * ومنها الأرقام والرموز في التخطيطات اللاتينية.
  *
- * كلها خطوط معروفة بأسمائها ومضمّنة في التطبيق بوزنها العريض Bold فقط:
- * العربية نسخ وكوفي وأميري ورقعة ونوتو عربي، واللاتينية نوتو سانس
- * ونوتو سيريف ولاتو. لا خطوط نظام عامة ولا أوزان رفيعة.
+ * كلها خطوط معروفة بأسمائها ومضمّنة في التطبيق بوزنها العريض Bold فقط،
+ * مفتوحة الترخيص (OFL، وروبوتو سلاب Apache 2.0): العربية إحدى عشرة
+ * (نسخ، كوفي، أميري، رقعة، نوتو عربي، القاهرة، تجوّال، المراعي،
+ * تشانغا، المسيري، آي بي إم بلكس عربي)، واللاتينية اثنتا عشرة (نوتو
+ * سانس، نوتو سيريف، لاتو، روبوتو، أوبن سانس، إنتر، مونتسيرات،
+ * بوبنز، روبوتو سلاب، ميريوذر، بلايفير، أوزوالد). لا خطوط نظام
+ * عامة ولا أوزان رفيعة. ملفات TTF في assets/fonts وتُرفع من واجهة
+ * الويب لأن دفع الثنائيات عبر الموصّل النصي لا يعمل.
  */
 object KeyboardFonts {
     const val ARABIC_PREFERENCE_KEY = "arabic_font"
@@ -38,12 +43,27 @@ object KeyboardFonts {
         FontOption("amiri", "أميري", "Amiri", assetPath = "fonts/amiri_bold.ttf"),
         FontOption("ruqaa", "رقعة", "Ruqaa", assetPath = "fonts/aref_ruqaa_bold.ttf"),
         FontOption("noto-arabic", "نوتو عربي", "Noto Sans Arabic", assetPath = "fonts/noto_sans_arabic_bold.ttf"),
+        FontOption("cairo", "القاهرة", "Cairo", assetPath = "fonts/cairo_bold.ttf"),
+        FontOption("tajawal", "تجوّال", "Tajawal", assetPath = "fonts/tajawal_bold.ttf"),
+        FontOption("almarai", "المراعي", "Almarai", assetPath = "fonts/almarai_bold.ttf"),
+        FontOption("changa", "تشانغا", "Changa", assetPath = "fonts/changa_bold.ttf"),
+        FontOption("el-messiri", "المسيري", "El Messiri", assetPath = "fonts/el_messiri_bold.ttf"),
+        FontOption("ibm-plex-arabic", "آي بي إم بلكس عربي", "IBM Plex Sans Arabic", assetPath = "fonts/ibm_plex_sans_arabic_bold.ttf"),
     )
 
     val latinOptions: List<FontOption> = listOf(
         FontOption("noto-sans", "نوتو سانس", "Noto Sans", assetPath = "fonts/noto_sans_bold.ttf"),
         FontOption("noto-serif", "نوتو سيريف", "Noto Serif", assetPath = "fonts/noto_serif_bold.ttf"),
         FontOption("lato", "لاتو", "Lato", assetPath = "fonts/lato_bold.ttf"),
+        FontOption("roboto", "روبوتو", "Roboto", assetPath = "fonts/roboto_bold.ttf"),
+        FontOption("open-sans", "أوبن سانس", "Open Sans", assetPath = "fonts/open_sans_bold.ttf"),
+        FontOption("inter", "إنتر", "Inter", assetPath = "fonts/inter_bold.ttf"),
+        FontOption("montserrat", "مونتسيرات", "Montserrat", assetPath = "fonts/montserrat_bold.ttf"),
+        FontOption("poppins", "بوبنز", "Poppins", assetPath = "fonts/poppins_bold.ttf"),
+        FontOption("roboto-slab", "روبوتو سلاب", "Roboto Slab", assetPath = "fonts/roboto_slab_bold.ttf"),
+        FontOption("merriweather", "ميريوذر", "Merriweather", assetPath = "fonts/merriweather_bold.ttf"),
+        FontOption("playfair", "بلايفير", "Playfair Display", assetPath = "fonts/playfair_display_bold.ttf"),
+        FontOption("oswald", "أوزوالد", "Oswald", assetPath = "fonts/oswald_bold.ttf"),
     )
 
     fun normalizeArabic(id: String?): String =

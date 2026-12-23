@@ -36,6 +36,7 @@ internal object PunctuationKeyPolicy {
  * - ءء -> إ
  * - ااا -> آ، فالألف الممدودة تساوي ثلاثة ألف لا اثنين، وتبقى اا كما هي.
  * - ووو -> ؤ، الواو التي عليها همزة بثلاث واوات، وتبقى وو كما هي.
+ * - ىى -> ئ، الألف المقصورة مرتين تساوي ألفاً مقصورة عليها همزة.
  * [textBeforeCursor] آخر حرفين قبل المؤشر.
  */
 internal object ArabicAlefSwapPolicy {
@@ -44,9 +45,10 @@ internal object ArabicAlefSwapPolicy {
         typed == "ء" && textBeforeCursor.endsWith("ء") -> "إ"
         typed == "ا" && textBeforeCursor == "اا" -> "آ"
         typed == "و" && textBeforeCursor == "وو" -> "ؤ"
+        typed == "ى" && textBeforeCursor.endsWith("ى") -> "ئ"
         else -> null
     }
 
-    /** كم حرفاً يحذف قبل المؤشر عند التبديل: حرفان قبل آ وؤ، وهمزة واحدة قبل إ. */
+    /** كم حرفاً يحذف قبل المؤشر عند التبديل: حرفان قبل آ وؤ، وحرف واحد قبل إ وئ. */
     fun deleteCount(replacement: String): Int = if (replacement == "آ" || replacement == "ؤ") 2 else 1
 }

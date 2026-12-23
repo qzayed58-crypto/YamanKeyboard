@@ -184,17 +184,37 @@ internal class ArabicFunctionLexicon private constructor(
         val hits = ArrayList<Hit>()
         val seen = hashSetOf<String>()
         for (row in candidateRows.values) {
-            for ((form, tier) in expand(row)) {
-                val identity = suggestionIdentityKey(form, Lang.AR)
+            for (expanded in expandedForms(row)) {
+                val identity = expanded.identity
                 if (!identity.startsWith(key) || !seen.add(identity)) continue
-                if (applyCoverageRule && !ArabicPrefixCoveragePolicy.covers(typed, form)) continue
-                hits += Hit(form, tier, identity.length, row.order)
+                if (applyCoverageRule && !ArabicPrefixCoveragePolicy.covers(typed, expanded.form)) continue
+                hits += Hit(expanded.form, expanded.tier, identity.length, row.order)
             }
         }
         return hits
             .sortedWith(compareBy<Hit>({ it.tier }, { it.length }, { it.order }))
             .take(max)
             .map(Hit::form)
+    }
+
+    /** صيغة مولّدة بهويتها المحسوبة مرة واحدة، فلا تعاد عند كل حرف. */
+    internal class ExpandedForm(val form: String, val tier: Int, val identity: String)
+
+    // صيغ كل صف تولّد مرة واحدة ثم تحفظ: البحث عند كل حرف كان يعيد
+    // توليد نحو مئة صيغة لكل صف من أربعين صفاً مرشحاً ويعيد حساب
+    // هوية كل صيغة وفحص جنسية خلاياها. الصيغ لا تتغير إلا بتشغيل
+    // ضمير الشين اليمني أو إطفائه، فالمفتاح معه.
+    private val expandedCache =
+        java.util.concurrent.ConcurrentHashMap<Int, Pair<Boolean, List<ExpandedForm>>>()
+
+    internal fun expandedForms(row: Row): List<ExpandedForm> {
+        val yemeniShin = "yemen" in SuggestionEngine.arabicEnabledDialects
+        expandedCache[row.order]?.takeIf { it.first == yemeniShin }?.let { return it.second }
+        val forms = expand(row).map { (form, tier) ->
+            ExpandedForm(form, tier, suggestionIdentityKey(form, Lang.AR))
+        }
+        expandedCache[row.order] = yemeniShin to forms
+        return forms
     }
 
     /** كل صيغ الصف مع مرتبتها: 0 للأصل وما يلتصق به مباشرة، 1 لبقية المشتقات. */

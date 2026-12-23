@@ -10,8 +10,23 @@ class KeyboardFontsTest {
     @Test fun knownBoldFontsAreFirstInBothLists() {
         assertEquals("naskh", KeyboardFonts.arabicOptions.first().id)
         assertEquals("noto-sans", KeyboardFonts.latinOptions.first().id)
-        assertEquals(listOf("naskh", "kufi", "amiri", "ruqaa", "noto-arabic"), KeyboardFonts.arabicOptions.map { it.id })
-        assertEquals(listOf("noto-sans", "noto-serif", "lato"), KeyboardFonts.latinOptions.map { it.id })
+        assertEquals(
+            listOf(
+                "naskh", "kufi", "amiri", "ruqaa", "noto-arabic", "cairo", "tajawal",
+                "almarai", "changa", "el-messiri", "ibm-plex-arabic",
+            ),
+            KeyboardFonts.arabicOptions.map { it.id },
+        )
+        assertEquals(
+            listOf(
+                "noto-sans", "noto-serif", "lato", "roboto", "open-sans", "inter",
+                "montserrat", "poppins", "roboto-slab", "merriweather", "playfair", "oswald",
+            ),
+            KeyboardFonts.latinOptions.map { it.id },
+        )
+        // لا تقل العربية ولا الإنجليزية عن عشرة خطوط معروفة عريضة.
+        assertTrue(KeyboardFonts.arabicOptions.size >= 10)
+        assertTrue(KeyboardFonts.latinOptions.size >= 10)
         assertTrue(KeyboardFonts.arabicOptions.all { it.assetPath != null })
         assertTrue(KeyboardFonts.latinOptions.all { it.assetPath != null })
     }
@@ -22,6 +37,8 @@ class KeyboardFontsTest {
         assertEquals("kufi", KeyboardFonts.normalizeArabic("kufi"))
         assertEquals("naskh", KeyboardFonts.normalizeArabic("light"))
         assertEquals("lato", KeyboardFonts.normalizeLatin("lato"))
+        assertEquals("cairo", KeyboardFonts.normalizeArabic("cairo"))
+        assertEquals("inter", KeyboardFonts.normalizeLatin("inter"))
         assertEquals("noto-sans", KeyboardFonts.normalizeLatin("monospace"))
     }
 

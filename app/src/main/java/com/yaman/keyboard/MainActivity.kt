@@ -68,10 +68,21 @@ class MainActivity : AppCompatActivity() {
         statusHandler.removeCallbacks(statusRefresh)
         statusHandler.post(statusRefresh)
         UpdateWorker.resumeInstallAfterSettings(this)
+        // حالة حقيقية من النظام عند فتح الشاشة والعودة إليها:
+        // المفعّل يُظلَّل زره ويُعطَّل فلا يُنقر لأنه تم، وغير المفعّل
+        // يظهر من جديد قابلاً للنقر للذهاب لتفعيله، وكذلك اختيار الكيبورد.
         val enabled = imm.enabledInputMethodList.any { it.packageName == packageName }
         val default = Settings.Secure.getString(contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)?.startsWith("$packageName/") == true
         findViewById<TextView>(R.id.statusEnabled).setText(if (enabled) R.string.status_enabled else R.string.status_not_enabled)
         findViewById<TextView>(R.id.statusDefault).setText(if (default) R.string.status_default else R.string.status_not_default)
+        findViewById<MaterialButton>(R.id.btnEnable).apply {
+            isEnabled = !enabled
+            alpha = if (enabled) 0.55f else 1f
+        }
+        findViewById<MaterialButton>(R.id.btnSelect).apply {
+            isEnabled = !default
+            alpha = if (default) 0.55f else 1f
+        }
         renderUpdateStatus(UpdateWorker.status(this))
     }
     override fun onPause() {

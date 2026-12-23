@@ -2118,6 +2118,15 @@ internal object VerbSuggestions {
         index
     }
 
+
+    // صيغ كل جذر تولّد مرة واحدة لكل مجموعة لهجات ثم تحفظ: بحث كل
+    // حرف كان يعيد توليد صيغ عشرين جذراً كاملة (ماض ومضارع ومفعول
+    // وأمر وباء) ولو لم تتغير اللهجات، فيثقل أثناء الكتابة.
+    private val generatedWordsCache =
+        java.util.concurrent.ConcurrentHashMap<String, List<String>>()
+    private val objectFormsCache =
+        java.util.concurrent.ConcurrentHashMap<String, Set<String>>()
+
     /** تجهيز فهرس المرشحين في الخلفية حتى لا يدفع أول حرف كلفته. */
     internal fun prepareCandidateIndex() {
         verbCandidateIndex.size
@@ -2289,7 +2298,16 @@ internal object VerbSuggestions {
         // مطابقة في العشرين يُقترح الموجود ولو أقل من سبعة.
         for (rootIndex in candidateRootIndices(typedKey)) {
             val (group, root) = orderedVerbRoots[rootIndex]
-            val words: List<String> = when {
+            val branch = when {
+                typed.first() == root.first() -> "root"
+                typed.first() in "يتنأ" -> "present"
+                typed.first() == 'ا' -> "alif"
+                typed.first() == 'ب' -> "ba"
+                else -> "other"
+            }
+            val words: List<String> = generatedWordsCache.getOrPut(
+                "$rootIndex|$branch|${dialects.sorted().joinToString(",")}",
+            ) { when {
                 // Root-initial forms: past, object pronouns, خلّي، سيب، بوس...
                 typed.first() == root.first() -> when (group) {
                     Group.ALIF_HAMZA -> {
@@ -2350,7 +2368,7 @@ internal object VerbSuggestions {
                 // Any other first letter reaches this root only through a
                 // determined dialect/negation function, handled below.
                 else -> emptyList()
-            }
+            } }
 
             // أكمل المستخدم صيغة (يكتب، عصّبت): الصيغة المكتملة
             // نفسها أولاً، ثم صيغ المفعول به بني وهم قبل بقية
@@ -2360,10 +2378,14 @@ internal object VerbSuggestions {
             // وإلا يبقى الترتيب كما هو.
             val exactWord = words.firstOrNull { stripMarks(it) == typedKey }
             val orderedWords = if (exactWord != null) {
-                val objectForms = (suggestObjectForms(root, dialects) +
-                    suggestImperativeObjectForms(root, dialects) +
-                    suggestPresentObjectForms(root, dialects) +
-                    suggestGeneralBaPresentObjectForms(root, dialects)).toSet()
+                val objectForms = objectFormsCache.getOrPut(
+                    "$rootIndex|${dialects.sorted().joinToString(",")}",
+                ) {
+                    (suggestObjectForms(root, dialects) +
+                        suggestImperativeObjectForms(root, dialects) +
+                        suggestPresentObjectForms(root, dialects) +
+                        suggestGeneralBaPresentObjectForms(root, dialects)).toSet()
+                }
                 val objects = words.filter { it in objectForms && it != exactWord }
                 val prioritizedObjects =
                     objects.filter { stripMarks(it).endsWith("ني") } +

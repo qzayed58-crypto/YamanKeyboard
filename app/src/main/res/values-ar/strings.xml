@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- شاشة الدخول بالعربية ذاتياً إن كانت لغة نظام الشخص العربية،
+     وإن لم تكن عربية بقيت الشاشة كما هي من values الافتراضية. -->
+<resources>
+    <string name="check_updates">التحقق من التحديثات</string>
+    <string name="update_now">تحديث الآن</string>
+    <string name="app_name">لوحة مفاتيح يمان</string>
+    <string name="ime_name">لوحة مفاتيح يمان</string>
+    <string name="select_language">اختر اللغة</string>
+    <string name="step_enable">1. تفعيل الكيبورد</string>
+    <string name="step_select">2. اختر الكيبورد</string>
+    <string name="test_hint">اكتب هنا لاختبار اللوحة</string>
+    <string name="status_enabled">مفعّلة في إعدادات النظام</string>
+    <string name="status_not_enabled">غير مفعّل بعد</string>
+    <string name="status_default">هي اللوحة الافتراضية حالياً</string>
+    <string name="status_not_default">ليست اللوحة الافتراضية</string>
+    <string name="update_status_label">حالة التحديث</string>
+    <string name="update_idle">لا نتيجة بعد للتحقق من التحديثات</string>
+    <string name="update_checking">جاري البحث</string>
+    <string name="update_current">لديك أحدث نسخة</string>
+    <string name="update_available">النسخة %1$s جاهزة. استعمل إشعار التحديث أو تحقق مرة أخرى للتثبيت.</string>
+    <string name="update_installing">يُفتح مثبّت أندرويد. أكّد التثبيت هناك.</string>
+    <string name="update_error">فشل التحقق من التحديث أو تثبيته: %1$s</string>
+</resources>

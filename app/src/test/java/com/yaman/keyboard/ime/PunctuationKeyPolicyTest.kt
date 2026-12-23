@@ -34,6 +34,12 @@ class PunctuationKeyPolicyTest {
         assertNull(ArabicAlefSwapPolicy.replacement("و", "و"))
         assertEquals(2, ArabicAlefSwapPolicy.deleteCount("ؤ"))
         assertEquals(1, ArabicAlefSwapPolicy.deleteCount("إ"))
+        // الألف المقصورة مرتين تساوي ألفاً مقصورة عليها همزة: ىى -> ئ.
+        assertEquals("ئ", ArabicAlefSwapPolicy.replacement("ى", "ى"))
+        assertEquals("ئ", ArabicAlefSwapPolicy.replacement("ى", "يى"))
+        assertEquals(1, ArabicAlefSwapPolicy.deleteCount("ئ"))
+        assertNull(ArabicAlefSwapPolicy.replacement("ى", "ب"))
+        assertNull(ArabicAlefSwapPolicy.replacement("ى", "ي"))
         assertNull(ArabicAlefSwapPolicy.replacement("ا", "ب"))
         assertNull(ArabicAlefSwapPolicy.replacement("ء", "ا"))
         assertNull(ArabicAlefSwapPolicy.replacement("ا", null))

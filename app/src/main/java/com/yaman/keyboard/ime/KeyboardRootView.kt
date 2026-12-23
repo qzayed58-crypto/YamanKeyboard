@@ -250,6 +250,26 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
                     this@KeyboardRootView.listener.onUiAction("key_long_press", it.id)
                 }
             }
+            override fun onShiftLongPress() {
+                this@KeyboardRootView.listener.onUiAction("shift_long_press", "")
+            }
+            override fun onNumberLongPress(digit: Int) {
+                this@KeyboardRootView.listener.onUiAction("number_long_press", digit.toString())
+            }
+            override fun onNumberBackgroundSelected(themeId: String) {
+                // نفس حفظ الإعداد الحالي: اختيار الخلفية يغيّرها مباشرة ويحفظها.
+                this@KeyboardRootView.listener.onUiAction("setting", "theme|$themeId")
+            }
+            override fun onNumberLanguageSelected(languageCode: String) {
+                this@KeyboardRootView.listener.onUiAction("number_translate", languageCode)
+            }
+            override fun onNumberFontSelected(fontId: String) {
+                // نفس حفظ إعداد الخطوط الحالي: يطبّق مباشرة ويحفظ.
+                val key = if (KeyboardFonts.isArabicLayout(keyboardLayout.id)) {
+                    KeyboardFonts.ARABIC_PREFERENCE_KEY
+                } else KeyboardFonts.LATIN_PREFERENCE_KEY
+                this@KeyboardRootView.listener.onUiAction("setting", "$key|$fontId")
+            }
             override fun onKeyLongPressEnded(action: KeyAction, behavior: KeyLongPressAction, cancelled: Boolean) {
                 LongPressKeyTarget.fromKeyAction(action)?.let {
                     this@KeyboardRootView.listener.onUiAction("key_long_press_end", "${it.id}|$cancelled")
@@ -522,6 +542,15 @@ private val specialColor get() = colors.special
         setBackgroundColor(panelColor)
         applyKeyboardBackground(prefs.keyboardBackgroundImagePath)
         keyboard.preferences = prefs
+        keyboard.backgroundOptions = settingOptions("theme")
+        keyboard.currentBackgroundId = prefs.theme
+        keyboard.languageOptions = numberTranslationLanguages()
+        keyboard.currentLanguageCode = currentTarget
+        // قائمة الرقم 9: خطوط لغة اللوحة الحالية، عربية أو لاتينية.
+        val arabicLayout = KeyboardFonts.isArabicLayout(layout.id)
+        keyboard.fontOptions = (if (arabicLayout) KeyboardFonts.arabicOptions else KeyboardFonts.latinOptions)
+            .map { it.id to label(it.nameAr, it.nameEn) }
+        keyboard.currentFontId = if (arabicLayout) prefs.arabicFont else prefs.latinFont
         keyboard.layout = layout
         keyboard.harakatPopupVisible = harakatPopupOpen
         keyboard.shift = shift
@@ -4499,6 +4528,11 @@ private val specialColor get() = colors.special
                 "The waw with hamza ؤ is typed with three waws: و then و then و becomes ؤ, while وو stays as it is. Example: مووومن becomes مؤمن.",
             ),
             DialectNote(
+                "ىى — الألف المقصورة التي عليها همزة ئ", "ىى — alif maqsura with hamza ئ",
+                "الألف المقصورة مرتين تساوي ألفاً مقصورة عليها همزة: إذا كتبت ى ثم ى صارت ئ. مثال: شيىى تصبح شيئ، ورىىيس تصبح رئيس.",
+                "Alif maqsura twice equals alif maqsura with hamza: typing ى then ى becomes ئ. Example: شيىى becomes شيئ.",
+            ),
+            DialectNote(
                 "متى يعمل التبديل", "When the swap applies",
                 "يعمل أثناء الكتابة العربية فقط، ويمكن إيقافه من المفتاح أعلاه فتبقى الحروف كما كتبتها تماماً.",
                 "It applies while typing Arabic only, and can be turned off with the switch above so letters stay exactly as typed.",
@@ -7076,6 +7110,30 @@ private val specialColor get() = colors.special
                 listener.onUiAction("translate_target", language.code)
             }
         }
+    }
+
+    private var numberLanguagesCache: Pair<String, List<Pair<String, String>>>? = null
+
+    /**
+     * لغات قائمة الرقم 1: جميع لغات منتقي الترجمة نفسه لا ست عشرة فقط،
+     * بنفس مصدره وترتيبه (الأخيرة استعمالاً أولاً ثم الباقي مرتباً
+     * بأسمائها المعروضة كما في renderTargetPickerList).
+     */
+    private fun numberTranslationLanguages(): List<Pair<String, String>> {
+        val recentCodes = context.getSharedPreferences(KeyboardPreferences.FILE, Context.MODE_PRIVATE)
+            .getString("recent_translate_targets", currentTarget)?.split(',').orEmpty()
+        val cacheKey = "$isArabic|${recentCodes.joinToString(",")}|$currentTarget"
+        numberLanguagesCache?.takeIf { it.first == cacheKey }?.let { return it.second }
+        val languages = TranslationLanguages.targetPickerLanguages(
+            localLanguageSupported = { LocalTranslationEngine.isSupported(it) },
+            canonicalLanguageCode = { com.google.mlkit.nl.translate.TranslateLanguage.fromLanguageTag(it) },
+        )
+            .sortedBy { languageDisplayName(it.code, it.name) }
+        val (recentLanguages, remainingLanguages) = TranslationLanguages.prioritize(languages, recentCodes)
+        val result = (recentLanguages + remainingLanguages)
+            .map { it.code to languageDisplayName(it.code, it.name) }
+        numberLanguagesCache = cacheKey to result
+        return result
     }
 
     private fun languageDisplayName(code: String, fallback: String): String {

@@ -30,9 +30,19 @@ class KeyboardView(context: android.content.Context) : View(context) {
         fun onPinyinToneSelected(index: Int) {}
         fun onKeyLongPress(action: KeyAction, behavior: KeyLongPressAction)
         fun onKeyLongPressEnded(action: KeyAction, behavior: KeyLongPressAction, cancelled: Boolean) {}
+        /** نقرة مطوّلة على shift: كابيتال ثابت حتى النقر مرة أخرى. */
+        fun onShiftLongPress() {}
         fun onLanguageSelected(languageId: String) {}
         fun onLetterLongPress(letter: String, variants: List<String>, centerXInWindow: Int, topInWindow: Int)
         fun onHarakatDismissed() { onKey(KeyAction.SwitchHarakat) }
+        /** نقرة مطوّلة ثلث ثانية على رقم: وظيفته في NumberKeyFunctions. */
+        fun onNumberLongPress(digit: Int) {}
+        /** اختيار خلفية من قائمة الرقم 5 المنسدلة للأسفل. */
+        fun onNumberBackgroundSelected(themeId: String) {}
+        /** اختيار لغة من قائمة الرقم 1 المنسدلة للأسفل لترجمة نص الإدخال. */
+        fun onNumberLanguageSelected(languageCode: String) {}
+        /** اختيار خط من قائمة الرقم 9 المنسدلة للأسفل. */
+        fun onNumberFontSelected(fontId: String) {}
     }
     private class KeyRect(val key: Key, val rowIndex: Int, val rect: RectF)
     private data class HarakatCell(val mark: String, val row: Int, val bounds: RectF)
@@ -117,6 +127,25 @@ class KeyboardView(context: android.content.Context) : View(context) {
     private var harakatTouchActive = false
     private var dismissingHarakatTouch = false
     private var pressedHarakatIndex: Int? = null
+    // قوائم الأرقام 1 (لغات الترجمة) و5 (الخلفيات) و9 (الخطوط)
+    // المنسدلة للأسفل كقائمة التشكيل حجماً وطريقة، لكن التشكيل يظهر
+    // للأعلى وهذه للأسفل لأن الأرقام في الأعلى. نقرة على خيار تختاره
+    // وتغلق القائمة وتطبّقه، والنقر خارجها يغلقها، والسحب يمرّرها
+    // داخل حدود اللوحة إن كثرت خياراتها (جميع لغات الترجمة).
+    var backgroundOptions: List<Pair<String, String>> = emptyList()
+    var currentBackgroundId: String = ""
+    var languageOptions: List<Pair<String, String>> = emptyList()
+    var currentLanguageCode: String = ""
+    var fontOptions: List<Pair<String, String>> = emptyList()
+    var currentFontId: String = ""
+    private var numberPopupKind = 0 // 0 لا قائمة، 1 خلفيات، 2 لغات، 3 خطوط
+    private var numberPopupAnchor: RectF? = null
+    private var numberPopupTouchActive = false
+    private var pressedNumberPopupIndex: Int? = null
+    private var numberPopupScrollY = 0f
+    private var numberPopupDownY = 0f
+    private var numberPopupDownScrollY = 0f
+    private var numberPopupScrolling = false
     private var spaceStartX: Float? = null
     private var spaceSwitched = false
     private var spaceSwipeTargetLabel: String? = null
@@ -161,6 +190,23 @@ class KeyboardView(context: android.content.Context) : View(context) {
 
     private val longPress = Runnable {
         val p = pressed ?: return@Runnable
+        val digit = digitOfKey(p.key, p.rowIndex)
+        if (digit != null) {
+            // مطوّلة الرقم ثلث ثانية تنفّذ وظيفته، ولا تكتب الرقم عند الرفع.
+            longPressHandled = true
+            performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            when (digit) {
+                5, 1, 9 -> {
+                    numberPopupKind = when (digit) { 5 -> 1; 1 -> 2; else -> 3 }
+                    numberPopupAnchor = RectF(p.rect)
+                    numberPopupScrollY = 0f
+                    numberPopupScrolling = false
+                }
+                else -> listener?.onNumberLongPress(digit)
+            }
+            invalidate()
+            return@Runnable
+        }
         if (isLetterKey(p.key)) {
             longPressHandled = true
             if (layout.id == "ja") {
@@ -186,6 +232,14 @@ class KeyboardView(context: android.content.Context) : View(context) {
                 location[0] + p.rect.centerX().toInt(),
                 location[1] + p.rect.top.toInt(),
             )
+            invalidate()
+            return@Runnable
+        }
+        if (p.key.action == KeyAction.Shift) {
+            // مطوّلة shift كابيتال ثابت، ولا نقرة قصيرة عند الرفع.
+            longPressHandled = true
+            performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            listener?.onShiftLongPress()
             invalidate()
             return@Runnable
         }
@@ -408,6 +462,22 @@ class KeyboardView(context: android.content.Context) : View(context) {
             else if (kr.key.action == KeyAction.ToggleSymbolPage && layout.id == "ja" && label.endsWith("…")) {
                 drawJapanesePageToggleLabel(canvas, kr.rect, label)
             } else canvas.drawText(label, kr.rect.centerX(), kr.rect.centerY() - (fm.ascent + fm.descent) / 2, textPaint)
+            // علامة وظيفة الرقم صغيرة في زاويته العليا، رسم خفيف بلا حساب ثقيل.
+            digitOfKey(kr.key, kr.rowIndex)?.let { digit ->
+                NumberKeyFunctions.functionFor(digit)?.let { function ->
+                    textPaint.textSize = dp(9f)
+                    textPaint.typeface = KeyboardFonts.latinTypeface(context, preferences)
+                    textPaint.color = appearance.keyGlyph(kr.rowIndex, layout.rows.lastIndex, kr.key)
+                    textPaint.alpha = 170
+                    canvas.drawText(
+                        function.cornerGlyph,
+                        kr.rect.right - dp(9f),
+                        kr.rect.top + dp(11f),
+                        textPaint,
+                    )
+                    textPaint.alpha = 255
+                }
+            }
         }
 
         if (popupItems.isNotEmpty()) {
@@ -503,6 +573,102 @@ class KeyboardView(context: android.content.Context) : View(context) {
                 textPaint.color = Color.WHITE
                 textPaint.typeface = KeyboardFonts.arabicTypeface(context, preferences)
                 drawMarkLabel(canvas, cell.mark, cell.bounds.centerX(), cell.bounds.centerY(), (preferences.fontSize * 1.6f).coerceAtLeast(30f), cell.bounds)
+            }
+        }
+        numberPalette()?.let { palette ->
+            keyPaint.style = Paint.Style.FILL
+            keyPaint.shader = null
+            keyPaint.color = Color.argb(105, 0, 0, 0)
+            canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), keyPaint)
+            keyPaint.color = Color.rgb(23, 34, 53)
+            canvas.drawRoundRect(palette.bounds, dp(20f), dp(20f), keyPaint)
+            keyPaint.style = Paint.Style.STROKE
+            keyPaint.strokeWidth = dp(1.5f)
+            keyPaint.color = Color.rgb(65, 84, 114)
+            val outer = RectF(palette.bounds).apply { inset(keyPaint.strokeWidth / 2, keyPaint.strokeWidth / 2) }
+            canvas.drawRoundRect(outer, dp(20f), dp(20f), keyPaint)
+            keyPaint.style = Paint.Style.FILL
+            val currentId = when (numberPopupKind) {
+                1 -> currentBackgroundId
+                3 -> currentFontId
+                else -> currentLanguageCode
+            }
+            // قصّ داخل حدود القائمة: الخلية الممرّرة جزئياً لا ترسم خارجها.
+            val clipSave = canvas.save()
+            canvas.clipRect(palette.bounds)
+            palette.cells.forEachIndexed { index, cell ->
+                val selected = cell.id == currentId
+                val isPressed = index == pressedNumberPopupIndex
+                keyPaint.color = when {
+                    isPressed || selected -> colors.accent
+                    numberPopupKind == 1 -> KeyboardThemes.resolve(context, cell.id).background
+                    else -> Color.rgb(36, 54, 84)
+                }
+                canvas.drawRoundRect(cell.bounds, dp(16f), dp(16f), keyPaint)
+                textPaint.color = if (numberPopupKind == 1 && !selected && !isPressed) {
+                    KeyboardThemes.resolve(context, cell.id).text
+                } else Color.WHITE
+                if (numberPopupKind == 3) {
+                    // كل خط باسمه وعينته في خطه نفسه كما في الإعدادات:
+                    // العربية «ألف با تا» واللاتينية «ABC».
+                    val option = (KeyboardFonts.arabicOptions + KeyboardFonts.latinOptions)
+                        .firstOrNull { it.id == cell.id }
+                    textPaint.typeface = option?.let {
+                        KeyboardFonts.previewTypeface(context, it, preferences.fontWeight)
+                    } ?: KeyboardFonts.arabicTypeface(context, preferences)
+                    val sample = if (option in KeyboardFonts.arabicOptions) "ألف با تا" else "ABC"
+                    val nameSize = dp(12f)
+                    textPaint.textSize = fittedKeyboardLabelTextSize(
+                        nameSize,
+                        textPaint.apply { textSize = nameSize }.measureText(cell.label),
+                        (cell.bounds.width() - dp(10f)).coerceAtLeast(dp(4f)),
+                    )
+                    var fm = textPaint.fontMetrics
+                    canvas.drawText(
+                        cell.label, cell.bounds.centerX(),
+                        cell.bounds.top + dp(19f) - (fm.ascent + fm.descent) / 2, textPaint,
+                    )
+                    val sampleSize = dp(14f)
+                    textPaint.textSize = fittedKeyboardLabelTextSize(
+                        sampleSize,
+                        textPaint.apply { textSize = sampleSize }.measureText(sample),
+                        (cell.bounds.width() - dp(10f)).coerceAtLeast(dp(4f)),
+                    )
+                    fm = textPaint.fontMetrics
+                    canvas.drawText(
+                        sample, cell.bounds.centerX(),
+                        cell.bounds.bottom - dp(15f) - (fm.ascent + fm.descent) / 2, textPaint,
+                    )
+                } else {
+                    textPaint.typeface = KeyboardFonts.arabicTypeface(context, preferences)
+                    val preferredSize = dp(11f)
+                    textPaint.textSize = fittedKeyboardLabelTextSize(
+                        preferredSize,
+                        textPaint.apply { textSize = preferredSize }.measureText(cell.label),
+                        (cell.bounds.width() - dp(8f)).coerceAtLeast(dp(4f)),
+                    )
+                    val fm = textPaint.fontMetrics
+                    canvas.drawText(
+                        cell.label,
+                        cell.bounds.centerX(),
+                        cell.bounds.centerY() - (fm.ascent + fm.descent) / 2,
+                        textPaint,
+                    )
+                }
+            }
+            canvas.restoreToCount(clipSave)
+            if (palette.maxScrollY > 0f) {
+                // مؤشر تمرير صغير يدل أن في القائمة مزيداً للأسفل.
+                val trackH = palette.bounds.height() - dp(16f)
+                val thumbH = (trackH * palette.bounds.height() /
+                    (palette.bounds.height() + palette.maxScrollY)).coerceAtLeast(dp(24f))
+                val thumbTop = palette.bounds.top + dp(8f) +
+                    (trackH - thumbH) * (numberPopupScrollY / palette.maxScrollY)
+                keyPaint.color = Color.argb(150, 255, 255, 255)
+                canvas.drawRoundRect(
+                    palette.bounds.right - dp(6f), thumbTop,
+                    palette.bounds.right - dp(3f), thumbTop + thumbH, dp(2f), dp(2f), keyPaint,
+                )
             }
         }
         afterNextDraw?.let { callback ->
@@ -605,6 +771,73 @@ class KeyboardView(context: android.content.Context) : View(context) {
         }
     }
 
+    /** رقم صف الأرقام الأعلى فقط؛ وظائفه في NumberKeyFunctions. */
+    private fun digitOfKey(key: Key, rowIndex: Int): Int? {
+        if (rowIndex != 0) return null
+        val text = (key.action as? KeyAction.Text)?.text ?: return null
+        return NumberKeyFunctions.digitOf(text)
+    }
+
+    private data class NumberCell(val id: String, val label: String, val bounds: RectF)
+    private data class NumberPalette(
+        val bounds: RectF,
+        val cells: List<NumberCell>,
+        val maxScrollY: Float,
+    ) {
+        fun itemAt(x: Float, y: Float): Int? {
+            if (!bounds.contains(x, y)) return null
+            val index = cells.indexOfFirst { it.bounds.contains(x, y) }
+            return index.takeIf { it >= 0 }
+        }
+    }
+
+    /**
+     * قائمة منسدلة للأسفل تحت صف الأرقام، بأحجام قائمة التشكيل نفسها،
+     * داخل حدود اللوحة دائماً: ما زاد عن الارتفاع المتاح تحت الأرقام
+     * يُمرَّر بالسحب (NumberPopupScroll)، والخلايا المرئية فقط تُرسم.
+     */
+    private fun numberPalette(): NumberPalette? {
+        if (numberPopupKind == 0 || width <= 0) return null
+        val options = when (numberPopupKind) {
+            1 -> backgroundOptions
+            3 -> fontOptions
+            else -> languageOptions
+        }
+        if (options.isEmpty()) return null
+        val columns = if (numberPopupKind == 3) 2 else 4
+        val rows = (options.size + columns - 1) / columns
+        val padding = dp(8f)
+        val gap = dp(6f)
+        val available = (width - 2 * pad - 2 * padding - (columns - 1) * gap).coerceAtLeast(dp(36f) * columns)
+        val cellWidth = minOf(if (numberPopupKind == 3) dp(150f) else dp(76f), available / columns)
+        val cellHeight = if (numberPopupKind == 3) dp(52f) else dp(44f)
+        val innerWidth = columns * cellWidth + (columns - 1) * gap
+        val paletteWidth = padding * 2 + innerWidth
+        val contentHeight = padding * 2 + rows * cellHeight + (rows - 1) * gap
+        val anchor = numberPopupAnchor
+        val centerX = anchor?.centerX() ?: width / 2f
+        val left = (centerX - paletteWidth / 2).coerceIn(0f, (width - paletteWidth).coerceAtLeast(0f))
+        // للأسفل لأن الأرقام في الأعلى، ولا تتجاوز أسفل اللوحة أبداً.
+        val desiredTop = (anchor?.bottom ?: 0f) + dp(6f)
+        val availableHeight = (height - desiredTop - dp(6f)).coerceAtLeast(cellHeight + padding * 2)
+        val visibleHeight = NumberPopupScroll.visibleHeight(contentHeight, availableHeight)
+        val maxScroll = NumberPopupScroll.maxScroll(contentHeight, availableHeight)
+        val scroll = NumberPopupScroll.clampScroll(numberPopupScrollY, contentHeight, availableHeight)
+        val top = desiredTop.coerceIn(0f, (height - visibleHeight).coerceAtLeast(0f))
+        val bounds = RectF(left, top, left + paletteWidth, top + visibleHeight)
+        val cells = options.mapIndexedNotNull { index, (id, label) ->
+            val row = index / columns
+            val col = index % columns
+            val cellLeft = left + padding + col * (cellWidth + gap)
+            val cellTop = top + padding + row * (cellHeight + gap) - scroll
+            val cellBounds = RectF(cellLeft, cellTop, cellLeft + cellWidth, cellTop + cellHeight)
+            // المرئية فقط، ولو جزئياً، حتى لا يثقل الرسم بكثرة اللغات.
+            if (cellBounds.bottom <= bounds.top || cellBounds.top >= bounds.bottom) null
+            else NumberCell(id, label, cellBounds)
+        }
+        return NumberPalette(bounds, cells, maxScroll)
+    }
+
     private fun harakatPalette(): HarakatPalette? {
         if (!harakatPopupVisible || width <= 0 || rects.isEmpty()) return null
         val columns = 5
@@ -691,6 +924,7 @@ class KeyboardView(context: android.content.Context) : View(context) {
         activeLongPressAction = null; activeLongPressBehavior = null
         activeLongPressUndo = false
         harakatTouchActive = false; dismissingHarakatTouch = false; pressedHarakatIndex = null
+        numberPopupTouchActive = false; pressedNumberPopupIndex = null; numberPopupScrolling = false
         spaceStartX = null; spaceSwitched = false; spaceSwipeTargetLabel = null
         invalidate()
     }
@@ -710,6 +944,23 @@ class KeyboardView(context: android.content.Context) : View(context) {
                     }
                     pinyinTonePopupItems = emptyList()
                     pinyinTonePressedIndex = null
+                }
+                if (numberPopupKind != 0) {
+                    val index = numberPalette()?.itemAt(e.x, e.y)
+                    if (index != null) {
+                        numberPopupTouchActive = true
+                        numberPopupDownY = e.y
+                        numberPopupDownScrollY = numberPopupScrollY
+                        numberPopupScrolling = false
+                        pressedNumberPopupIndex = index
+                        performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                        invalidate()
+                        return true
+                    }
+                    numberPopupKind = 0
+                    numberPopupAnchor = null
+                    invalidate()
+                    return true
                 }
                 if (harakatPopupVisible) {
                     val markIndex = harakatPalette()?.itemAt(e.x, e.y)
@@ -742,8 +993,11 @@ class KeyboardView(context: android.content.Context) : View(context) {
                     spaceStartX = e.x
                     spaceSwipeTargetLabel = null
                 }
-                if (longPressTarget != null || kr.key.popup.isNotEmpty() || isLetterKey(kr.key)) {
+                if (longPressTarget != null || kr.key.popup.isNotEmpty() || isLetterKey(kr.key) ||
+                    kr.key.action == KeyAction.Shift || digitOfKey(kr.key, kr.rowIndex) != null
+                ) {
                     val delay = when {
+                        digitOfKey(kr.key, kr.rowIndex) != null -> NumberKeyFunctions.LONG_PRESS_MS
                         layout.id == "ja" && isLetterKey(kr.key) -> JapaneseKanaVariantPolicy.LONG_PRESS_DELAY_MS
                         longPressTarget != null && longPressAction != null -> KeyLongPressSettings.longPressStartDelayMs(
                             longPressTarget,
@@ -757,7 +1011,21 @@ class KeyboardView(context: android.content.Context) : View(context) {
                 invalidate()
             }
             MotionEvent.ACTION_MOVE -> {
-                if (pinyinToneTouchActive) {
+                if (numberPopupTouchActive) {
+                    val palette = numberPalette()
+                    if (palette != null && palette.maxScrollY > 0f &&
+                        NumberPopupScroll.isScrollGesture(numberPopupDownY, e.y, dp(8f))
+                    ) {
+                        // سحب: تمرير داخل حدود اللوحة، لا اختيار عند الرفع.
+                        numberPopupScrolling = true
+                        numberPopupScrollY = (numberPopupDownScrollY - (e.y - numberPopupDownY))
+                            .coerceIn(0f, palette.maxScrollY)
+                        pressedNumberPopupIndex = null
+                    } else if (!numberPopupScrolling) {
+                        pressedNumberPopupIndex = palette?.itemAt(e.x, e.y)
+                    }
+                    invalidate()
+                } else if (pinyinToneTouchActive) {
                     pinyinTonePressedIndex = pinyinTonePopupItemAt(e.x, e.y)
                     invalidate()
                 } else if (dismissingHarakatTouch) {
@@ -787,6 +1055,34 @@ class KeyboardView(context: android.content.Context) : View(context) {
                 }
             }
             MotionEvent.ACTION_UP -> {
+                if (numberPopupTouchActive) {
+                    if (numberPopupScrolling) {
+                        // كان تمريراً: القائمة تبقى مفتوحة ولا اختيار.
+                        numberPopupTouchActive = false
+                        numberPopupScrolling = false
+                        pressedNumberPopupIndex = null
+                        invalidate()
+                        return true
+                    }
+                    // نقرة على خيار: تختفي القائمة ويُطبَّق الاختيار.
+                    val kind = numberPopupKind
+                    val cell = numberPalette()?.itemAt(e.x, e.y)
+                        ?.let { numberPalette()?.cells?.getOrNull(it) }
+                    numberPopupTouchActive = false
+                    pressedNumberPopupIndex = null
+                    numberPopupKind = 0
+                    numberPopupAnchor = null
+                    numberPopupScrollY = 0f
+                    if (cell != null) {
+                        when (kind) {
+                            1 -> listener?.onNumberBackgroundSelected(cell.id)
+                            3 -> listener?.onNumberFontSelected(cell.id)
+                            else -> listener?.onNumberLanguageSelected(cell.id)
+                        }
+                    }
+                    invalidate()
+                    return true
+                }
                 if (pinyinToneTouchActive) {
                     val index = pinyinTonePopupItemAt(e.x, e.y)
                     pinyinToneTouchActive = false
@@ -846,6 +1142,9 @@ class KeyboardView(context: android.content.Context) : View(context) {
             MotionEvent.ACTION_CANCEL -> {
                 pinyinToneTouchActive = false
                 pinyinTonePressedIndex = null
+                numberPopupKind = 0
+                numberPopupAnchor = null
+                numberPopupScrollY = 0f
                 cancelPress()
             }
         }

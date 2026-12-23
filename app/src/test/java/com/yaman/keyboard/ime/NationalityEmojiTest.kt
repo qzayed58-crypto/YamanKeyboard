@@ -115,4 +115,29 @@ class NationalityEmojiTest {
             "❤️" in engine.suggest(prefix = "قلب", beforeWord = "", language = Lang.AR, maxSuggestions = 7),
         )
     }
+
+    @Test fun emojiRootIndexKeepsSameResultsAndOrder() {
+        // فهرسة قناع الحروف والتخزين لا يغيران نتيجة ولا ترتيباً،
+        // وتكرار السؤال عن الكلمة نفسها يعيد النتيجة نفسها.
+        val expected = mapOf(
+            "يبتسم" to listOf("😊"),
+            "بسعودي" to listOf("🇸🇦"),
+            "يمنيين" to listOf("🇾🇪"),
+            "قلبي" to listOf("❤️"),
+            "حب" to listOf("❤️"),
+            "وردة" to listOf("🌹"),
+            "زهرة" to listOf("🌸"),
+            "كيف" to listOf("؟"),
+            "غريب" to listOf("🤨", "!"),
+            "طاولة" to listOf("🪑"),
+            "مسلمات" to listOf("🕌"),
+        )
+        for ((word, emojisExpected) in expected) {
+            assertTrue("$word -> ${emojis.suggestFor(word)}", emojis.suggestFor(word).containsAll(emojisExpected))
+            assertTrue(emojis.suggestFor(word) == emojis.suggestFor(word))
+        }
+        assertFalse("🌹" in emojis.suggestFor("قلب"))
+        assertFalse("🌹" in emojis.suggestFor("حب"))
+        assertTrue("🤣" in emojis.suggestFor("هههه"))
+    }
 }

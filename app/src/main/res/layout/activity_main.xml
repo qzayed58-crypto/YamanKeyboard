@@ -6,19 +6,29 @@
         android:layout_width="match_parent" android:layout_height="wrap_content"
         android:orientation="vertical" android:padding="24dp">
 
+        <!-- العنوان في الأعلى ومحاذاته وسط بالعربية والإنجليزية:
+             «لوحة مفاتيح يمان» / Yaman Keyboard من @string/app_name. -->
         <TextView
-            android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:gravity="center"
             android:text="@string/app_name"
+            android:textAlignment="center"
             android:textAppearance="?attr/textAppearanceHeadlineMedium" />
+        <!-- سطرا الحالة: محاذاتهما يمين بالعربية (start في اتجاه RTL)،
+             ويسار بالإنجليزية كما كانت. -->
         <TextView
             android:id="@+id/statusEnabled"
-            android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
             android:layout_marginTop="24dp"
+            android:gravity="start"
+            android:textAlignment="viewStart"
             android:textAppearance="?attr/textAppearanceBodyLarge" />
         <TextView
             android:id="@+id/statusDefault"
-            android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
+            android:gravity="start"
+            android:textAlignment="viewStart"
             android:textAppearance="?attr/textAppearanceBodyLarge" />
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnEnable"
@@ -32,21 +42,27 @@
             android:id="@+id/btnCheckUpdates"
             android:layout_width="match_parent" android:layout_height="wrap_content"
             android:layout_marginTop="24dp" android:text="@string/check_updates" />
+        <!-- حالة التحديث («لديك أحدث نسخة» وغيرها) محاذاتها وسط في جميع اللغات. -->
         <TextView
             android:id="@+id/updateStatus"
             android:layout_width="match_parent" android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
             android:accessibilityLiveRegion="polite"
+            android:gravity="center"
             android:text="@string/update_idle"
+            android:textAlignment="center"
             android:textAppearance="?attr/textAppearanceBodyMedium" />
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnInstallUpdate"
             android:layout_width="match_parent" android:layout_height="wrap_content"
             android:visibility="gone" android:text="@string/update_now" />
+        <!-- حقل التجربة «اكتب هنا لاختبار اللوحة»: محاذاته يمين بالعربية. -->
         <EditText
             android:id="@+id/testField"
             android:layout_width="match_parent" android:layout_height="wrap_content"
             android:layout_marginTop="24dp" android:hint="@string/test_hint"
-            android:inputType="textMultiLine" android:minLines="3" android:gravity="top" />
+            android:inputType="textMultiLine" android:minLines="3"
+            android:gravity="top|start"
+            android:textAlignment="viewStart" />
     </LinearLayout>
 </ScrollView>

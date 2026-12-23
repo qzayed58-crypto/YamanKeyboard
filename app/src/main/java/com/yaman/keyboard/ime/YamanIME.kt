@@ -64,6 +64,47 @@ import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import java.util.Locale
 
+/**
+ * حالة زر الحروف الكبيرة:
+ * - نقرة قصيرة: حرف كبير واحد ثم يعود صغيراً، ونقرتان سريعتان
+ *   كابيتال ثابت كما كان، والنقرة على الثابت تلغيه.
+ * - نقرة مطوّلة: كابيتال ثابت حتى ينقر الزر مرة أخرى فيلغيه.
+ * - بداية السطر أو الحقل الخالي: كبير تلقائياً، إلا إذا صغّره
+ *   المستخدم بنفسه في بداية السطر فلا يعاد كبيراً في وجهه.
+ */
+internal object ShiftPolicy {
+    fun onShortTap(current: ShiftState, now: Long, lastTap: Long): ShiftState = when {
+        current == ShiftState.CAPS -> ShiftState.OFF
+        now - lastTap < 350 -> ShiftState.CAPS
+        current == ShiftState.OFF -> ShiftState.ON
+        else -> ShiftState.OFF
+    }
+
+    fun onLongPress(current: ShiftState): ShiftState =
+        if (current == ShiftState.CAPS) ShiftState.OFF else ShiftState.CAPS
+
+    /** بداية سطر: لا شيء قبل المؤشر، أو سطر جديد وفراغات فقط بعده. */
+    fun isLineStart(textBeforeCursor: String?): Boolean {
+        if (textBeforeCursor.isNullOrEmpty()) return textBeforeCursor != null
+        val lastNewline = textBeforeCursor.lastIndexOf('\n')
+        val tail = if (lastNewline >= 0) textBeforeCursor.substring(lastNewline + 1)
+        else textBeforeCursor
+        return tail.all { it == ' ' || it == '\t' } && (lastNewline >= 0 || tail.isEmpty())
+    }
+
+    fun shouldAutoCapitalize(
+        language: Lang,
+        textBeforeCursor: String?,
+        editorCapsRequested: Boolean,
+        manualLowercaseAtLineStart: Boolean,
+    ): Boolean {
+        if (manualLowercaseAtLineStart && isLineStart(textBeforeCursor)) return false
+        return AutoCapitalizationPolicy.shouldCapitalize(
+            language, textBeforeCursor, editorCapsRequested,
+        )
+    }
+}
+
 class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootView.Listener {
 
     private var root: KeyboardRootView? = null
@@ -78,6 +119,9 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private var focusedTextEditorActive = false
     private var shift = ShiftState.OFF
     private var lastShiftTap = 0L
+    // صغّر المستخدم بنفسه في بداية السطر: لا تعيدها اللوحة كبيرة.
+    private var manualLowercaseAtLineStart = false
+    private var manualLowercaseSelectionStart = -1
     private var activePanel: String? = null
     private var clipboardReturnPanel: String? = null
     private var googleSearchSuggestions: List<String> = emptyList()
@@ -93,6 +137,11 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private var translationSelectionEnd = 0
     private data class DeletedTextCursorSnapshot(val context: String, val before: String, val after: String)
     private val deletedTextUndoHistory = DeletedTextUndoHistory()
+    // الرقم 7: آخر حذف يرجع مرة واحدة، والرقم 8 يعيد حذفه مرة واحدة.
+    private val singleShotDeleteUndo = SingleShotDeleteUndo()
+    // الرقم 1: ترجمة نص مكان الإدخال واستبداله، بنفس API زر الترجمة.
+    private var numberTranslationReplaceAll = false
+    private var numberTranslationPending = false
     private var deletedTextUndoAnchor: DeletedTextCursorSnapshot? = null
     private var hostSelectionStart = -1
     private var hostSelectionEnd = -1
@@ -1049,6 +1098,20 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         } ?: false
         if (!hostInputIsEmpty) clipboardSuggestionState.onTypedInput()
         clipboardSuggestionState.onHostInputCleared(hostInputIsEmpty)
+        // بعد الإرسال يخلو المكان تماماً فيعود كبيراً، والمؤشر في
+        // بداية السطر كذلك. قفزة المؤشر وحدها تستدعي الفحص، فلا
+        // كلفة مع كل حرف مكتوب (تقدمه واحد). والتصغير اليدوي في
+        // بداية السطر لا يعاد كبيراً ما دام المؤشر في موضعه.
+        if (manualLowercaseAtLineStart && newSelStart != manualLowercaseSelectionStart &&
+            manualLowercaseSelectionStart >= 0
+        ) {
+            manualLowercaseAtLineStart = false
+        }
+        if (newSelStart == newSelEnd && (hostInputIsEmpty || newSelStart == 0 ||
+                newSelStart < oldSelStart - 1 || newSelStart > oldSelStart + 1)
+        ) {
+            autoCap()
+        }
         refresh()
     }
 
@@ -1247,7 +1310,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             when (action) {
                 KeyAction.Shift -> {
                     val now = SystemClock.uptimeMillis()
-                    shift = when { now - lastShiftTap < 350 -> ShiftState.CAPS; shift == ShiftState.OFF -> ShiftState.ON; else -> ShiftState.OFF }
+                    shift = ShiftPolicy.onShortTap(shift, now, lastShiftTap)
                     lastShiftTap = now
                 }
                 KeyAction.SwitchSymbols -> { symbols = true; symbolPage = 0; symbolShifted = false }
@@ -1355,7 +1418,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 if (t.length == 1 && t in listOf(",", ".", "!", "?", ":", ";", "،", "؛", "؟") &&
                     ic.getTextBeforeCursor(1, 0)?.toString() == " ") ic.deleteSurroundingText(1, 0)
                 var committed = t
-                if (lang == Lang.AR && !symbols && prefs.alefSwap && (t == "ء" || t == "ا" || t == "و")) {
+                if (lang == Lang.AR && !symbols && prefs.alefSwap && (t == "ء" || t == "ا" || t == "و" || t == "ى")) {
                     val swapped = ArabicAlefSwapPolicy.replacement(t, ic.getTextBeforeCursor(2, 0)?.toString())
                     if (swapped != null) {
                         ic.deleteSurroundingText(ArabicAlefSwapPolicy.deleteCount(swapped), 0)
@@ -1440,6 +1503,9 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                         pendingChineseContext = null
                     }
                 }
+                // حذف حتى خلو المكان أو بداية السطر: كبير تلقائياً،
+                // إلا تصغيراً يدوياً في بداية السطر نفسه.
+                autoCap()
             }
             KeyAction.Enter -> {
                 finishJapaneseHostComposition(ic)
@@ -1452,15 +1518,14 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 pendingChinesePinyinSelection = null
                 pendingChineseContext = null
                 clipboardSuggestionState.onSent()
+                manualLowercaseAtLineStart = false
                 autoCap()
             }
             KeyAction.Shift -> {
                 val now = SystemClock.uptimeMillis()
-                shift = when {
-                    now - lastShiftTap < 350 -> ShiftState.CAPS
-                    shift == ShiftState.OFF -> ShiftState.ON
-                    else -> ShiftState.OFF
-                }
+                val beforeShiftTap = shift
+                shift = ShiftPolicy.onShortTap(shift, now, lastShiftTap)
+                noteManualShiftTap(beforeShiftTap)
                 lastShiftTap = now
             }
             KeyAction.SwitchSymbols -> { symbols = true; symbolPage = 0; symbolShifted = false }
@@ -1837,6 +1902,150 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         }
     }
 
+    /** نص مكان الإدخال: قبل المؤشر والمحدد وبعده، أو null إن تعذّر. */
+    private fun hostTextParts(input: InputConnection): Triple<String, String, String>? {
+        val before = runCatching { input.getTextBeforeCursor(Int.MAX_VALUE, 0)?.toString() }.getOrNull()
+        val selected = runCatching { input.getSelectedText(0)?.toString().orEmpty() }.getOrNull()
+        val after = runCatching { input.getTextAfterCursor(Int.MAX_VALUE, 0)?.toString() }.getOrNull()
+        return if (before != null && selected != null && after != null) Triple(before, selected, after) else null
+    }
+
+    /** استبدال المحدد إن وجد وإلا النص كله بناتج تحويله. */
+    private fun replaceHostText(transform: (String) -> String): Boolean {
+        val input = currentInputConnection ?: return false
+        val (before, selected, after) = hostTextParts(input) ?: return false
+        val source = if (selected.isNotEmpty()) selected else before + after
+        if (source.isEmpty()) return false
+        val result = transform(source)
+        if (result == source) return false
+        input.beginBatchEdit()
+        try {
+            if (selected.isEmpty()) input.performContextMenuAction(android.R.id.selectAll)
+            return input.commitText(result, 1)
+        } finally {
+            input.endBatchEdit()
+        }
+    }
+
+    /**
+     * الرقم 1: ترجمة ما في مكان الإدخال إلى اللغة المختارة من القائمة
+     * المنسدلة، بنفس API زر الترجمة الموجود أصلاً، ثم استبدال النص بها.
+     */
+    private fun translateHostTextTo(languageCode: String) {
+        val input = currentInputConnection ?: return
+        if (isSensitiveInput()) return
+        val (before, selected, after) = hostTextParts(input) ?: return
+        val source = if (selected.isNotEmpty()) selected else before + after
+        if (source.isBlank()) return
+        // نفس حفظ لغة الهدف في زر الترجمة.
+        targetLanguage = languageCode
+        synchronized(YamanSync.identityLock) {
+            recentTargetLanguages = TranslationLanguages.recordRecent(recentTargetLanguages, languageCode)
+            localPrefs.edit()
+                .putString("translate_target", languageCode)
+                .putString("recent_translate_targets", recentTargetLanguages.joinToString(","))
+                .apply()
+        }
+        notifySyncDataChanged("translate_target")
+        notifySyncDataChanged("recent_translate_targets")
+        translationDraft = source
+        translationSelectionStart = source.length
+        translationSelectionEnd = source.length
+        numberTranslationReplaceAll = selected.isEmpty()
+        numberTranslationPending = true
+        Toast.makeText(
+            this,
+            if (uiLanguage == "ar") "جارٍ الترجمة…" else "Translating…",
+            Toast.LENGTH_SHORT,
+        ).show()
+        submitTranslation(showOfflineToast = true, finishAfterTranslation = false)
+        if (!hasInternetConnection()) numberTranslationPending = false
+    }
+
+    private fun replaceHostTextWithTranslation(translated: String): Boolean {
+        translationDraft = ""
+        translationSelectionStart = 0
+        translationSelectionEnd = 0
+        translationStatus = ""
+        val input = currentInputConnection ?: return false
+        input.beginBatchEdit()
+        try {
+            if (numberTranslationReplaceAll) {
+                input.performContextMenuAction(android.R.id.selectAll)
+            }
+            return input.commitText(translated, 1)
+        } finally {
+            input.endBatchEdit()
+        }
+    }
+
+    /** وظائف الأرقام بالنقر المطوّل ثلث ثانية؛ 5 و1 قائمتان في KeyboardView. */
+    private fun performNumberLongPress(digit: Int) {
+        val input = currentInputConnection ?: return
+        when (NumberKeyFunctions.functionFor(digit)) {
+            NumberKeyFunctions.Function.COPY_ALL -> {
+                val (before, selected, after) = hostTextParts(input) ?: return
+                val text = before + selected + after
+                if (text.isNotEmpty() && !isSensitiveInput()) {
+                    clipboard.setPrimaryClip(ClipData.newPlainText("YamanKeyboard", text))
+                    savePrimaryClip()
+                }
+            }
+            NumberKeyFunctions.Function.CUT -> {
+                val selected = runCatching { input.getSelectedText(0)?.toString().orEmpty() }
+                    .getOrDefault("")
+                if (selected.isNotEmpty() && !isSensitiveInput()) {
+                    clipboard.setPrimaryClip(ClipData.newPlainText("YamanKeyboard", selected))
+                    savePrimaryClip()
+                    val context = currentDeletedTextUndoContext()
+                    if (input.commitText("", 1) && context != null) {
+                        singleShotDeleteUndo.recordDeleted(
+                            selected, context, SystemClock.uptimeMillis(),
+                        )
+                    }
+                }
+            }
+            NumberKeyFunctions.Function.SELECT_ALL ->
+                input.performContextMenuAction(android.R.id.selectAll)
+            NumberKeyFunctions.Function.PASTE_LATEST -> {
+                if (isSensitiveInput()) return
+                savePrimaryClip()
+                val text = clips.lastOrNull()?.text ?: return
+                val before = runCatching {
+                    input.getTextBeforeCursor(120, 0)?.toString().orEmpty()
+                }.getOrDefault("")
+                if (input.commitText(text, 1)) learnPastedText(text, before)
+            }
+            NumberKeyFunctions.Function.UNDO_DELETE -> {
+                val context = currentDeletedTextUndoContext() ?: return
+                val text = singleShotDeleteUndo.undoOnce(context) ?: return
+                if (input.commitText(text, 1)) {
+                    // لا يرجع مرة ثانية من سجل التراجع التدريجي أيضاً.
+                    clearDeletedTextUndoHistory()
+                    refresh()
+                }
+            }
+            NumberKeyFunctions.Function.REDO_DELETE -> {
+                val context = currentDeletedTextUndoContext() ?: return
+                val text = singleShotDeleteUndo.redoOnce(context) ?: return
+                val selected = runCatching { input.getSelectedText(0)?.toString().orEmpty() }
+                    .getOrDefault("")
+                val before = runCatching {
+                    input.getTextBeforeCursor(text.length, 0)?.toString().orEmpty()
+                }.getOrDefault("")
+                when {
+                    selected == text -> input.commitText("", 1)
+                    before == text -> input.deleteSurroundingText(text.length, 0)
+                }
+                refresh()
+            }
+            NumberKeyFunctions.Function.CONVERT_DIGITS -> {
+                if (replaceHostText(NumberKeyFunctions::convertDigits)) refresh()
+            }
+            else -> Unit
+        }
+    }
+
     private fun performConfiguredLongPress(targetId: String) {
         val target = LongPressKeyTarget.fromId(targetId) ?: return
         val preferences = KeyboardPreferences.read(this)
@@ -1939,6 +2148,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         }
         if (deletedTextUndoAnchor != beforeSnapshot) deletedTextUndoHistory.clear()
         deletedTextUndoHistory.recordDeletedText(deletedText, SystemClock.uptimeMillis())
+        singleShotDeleteUndo.recordDeleted(deletedText, context, SystemClock.uptimeMillis())
         deletedTextUndoAnchor = afterSnapshot
     }
 
@@ -2323,11 +2533,9 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             KeyAction.Enter -> root?.submitGoogleSearch()
             KeyAction.Shift -> {
                 val now = SystemClock.uptimeMillis()
-                shift = when {
-                    now - lastShiftTap < 350 -> ShiftState.CAPS
-                    shift == ShiftState.OFF -> ShiftState.ON
-                    else -> ShiftState.OFF
-                }
+                val beforeShiftTap = shift
+                shift = ShiftPolicy.onShortTap(shift, now, lastShiftTap)
+                noteManualShiftTap(beforeShiftTap)
                 lastShiftTap = now
             }
             KeyAction.SwitchSymbols -> { symbols = true; symbolPage = 0; symbolShifted = false }
@@ -2364,11 +2572,9 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             KeyAction.Enter -> root?.submitAiPrompt()
             KeyAction.Shift -> {
                 val now = SystemClock.uptimeMillis()
-                shift = when {
-                    now - lastShiftTap < 350 -> ShiftState.CAPS
-                    shift == ShiftState.OFF -> ShiftState.ON
-                    else -> ShiftState.OFF
-                }
+                val beforeShiftTap = shift
+                shift = ShiftPolicy.onShortTap(shift, now, lastShiftTap)
+                noteManualShiftTap(beforeShiftTap)
                 lastShiftTap = now
             }
             KeyAction.SwitchSymbols -> { symbols = true; symbolPage = 0; symbolShifted = false }
@@ -2781,7 +2987,14 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                     if (uiLanguage == "ar") "تعذّر حذف المفتاح." else "Could not delete that key."
                 }
             }
+            "number_long_press" -> value.toIntOrNull()?.let { performNumberLongPress(it) }
+            "number_translate" -> translateHostTextTo(value)
             "key_long_press" -> performConfiguredLongPress(value)
+            "shift_long_press" -> {
+                // نقرة مطوّلة على shift: كابيتال ثابت حتى النقر مرة أخرى.
+                shift = ShiftPolicy.onLongPress(shift)
+                manualLowercaseAtLineStart = false
+            }
             "key_long_press_end" -> {
                 val parts = value.split('|', limit = 2)
                 if (parts.firstOrNull() == LongPressKeyTarget.SPACE.id) {
@@ -3150,8 +3363,27 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             val info = currentInputEditorInfo
             info != null && input?.getCursorCapsMode(info.inputType)?.let { it != 0 } == true
         }
-        if (AutoCapitalizationPolicy.shouldCapitalize(lang, textBeforeCursor, editorCapsRequested)) {
+        if (ShiftPolicy.shouldAutoCapitalize(
+                lang, textBeforeCursor, editorCapsRequested, manualLowercaseAtLineStart,
+            )) {
             shift = ShiftState.ON
+        }
+    }
+
+    /**
+     * نقرة shift قصيرة صغّرت في بداية السطر بيد المستخدم: تذكر،
+     * فلا يعيدها autoCap كبيرة. وكبّرها بنفسه يلغي التذكر.
+     */
+    private fun noteManualShiftTap(before: ShiftState) {
+        if (shift != ShiftState.OFF) {
+            manualLowercaseAtLineStart = false
+            return
+        }
+        if (before == ShiftState.OFF) return
+        val beforeCursor = currentInputConnection?.getTextBeforeCursor(256, 0)?.toString()
+        if (ShiftPolicy.isLineStart(beforeCursor)) {
+            manualLowercaseAtLineStart = true
+            manualLowercaseSelectionStart = hostSelectionStart
         }
     }
 
@@ -4449,7 +4681,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             }
             KeyAction.Shift -> {
                 val now = SystemClock.uptimeMillis()
-                shift = when { now - lastShiftTap < 350 -> ShiftState.CAPS; shift == ShiftState.OFF -> ShiftState.ON; else -> ShiftState.OFF }
+                shift = ShiftPolicy.onShortTap(shift, now, lastShiftTap)
                 lastShiftTap = now
             }
             KeyAction.SwitchSymbols -> { symbols = true; symbolPage = 0; symbolShifted = false }
@@ -4529,7 +4761,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             translationKeyLookupExecutor.submit {
                 val selectedKey = runCatching { translationKeyStore(selectedApiProvider).selectedKey() }
                 mainHandler.post {
-                    if (generation != translationGeneration || activePanel != "translate") return@post
+                    if (generation != translationGeneration || (activePanel != "translate" && !numberTranslationPending)) return@post
                     if (selectedKey.isFailure) {
                         translationStatus = if (uiLanguage == "ar") {
                             "تعذّر فتح مخزن مفاتيح الترجمة."
@@ -4557,7 +4789,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                     translationStatus = when (provider) {
                         TranslationProvider.GEMINI_API, TranslationProvider.GROQ_API ->
                             if (uiLanguage == "ar") "جارٍ الترجمة…" else "Translating…"
-                        TranslationProvider.ACKNOWLEDGEMENT_REQUIRED -> return@post
+                        TranslationProvider.ACKNOWLEDGEMENT_REQUIRED -> { numberTranslationPending = false; return@post }
                         TranslationProvider.MYMEMORY -> if (uiLanguage == "ar") "جارٍ تحديد اللغة…" else "Detecting language…"
                     }
                     refresh()
@@ -4597,10 +4829,13 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         }
         val complete: (String?, String?) -> Unit = { translated, error ->
             mainHandler.post {
-                if (generation != translationGeneration || activePanel != "translate") return@post
+                if (generation != translationGeneration || (activePanel != "translate" && !numberTranslationPending)) return@post
                 var showOfflineNotice = false
                 if (translated != null) {
-                    val applied = applyTranslationToHost(translated)
+                    val applied = if (numberTranslationPending) {
+                        numberTranslationPending = false
+                        replaceHostTextWithTranslation(translated)
+                    } else applyTranslationToHost(translated)
                     if (applied) {
                         translationStatus = ""
                         if (finishAfterTranslation && TranslationDraftPolicy.shouldFinishAfterDone(activePanel == "translate", translated)) {
@@ -4608,10 +4843,15 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                         }
                     }
                 } else if (error == "network_unavailable") {
+                    numberTranslationPending = false
                     translationStatus = ""
                     showOfflineNotice = showOfflineToast
                 } else {
+                    numberTranslationPending = false
                     translationStatus = translationErrorText(error ?: "translation_failed", apiProvider)
+                    if (activePanel != "translate") {
+                        Toast.makeText(this@YamanIME, translationStatus, Toast.LENGTH_SHORT).show()
+                    }
                 }
                 refresh()
                 if (showOfflineNotice) showOfflineTranslationNotice()
@@ -4624,7 +4864,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                     text = text,
                     targetLanguage = targetName,
                     onStatus = { state -> mainHandler.post {
-                        if (generation == translationGeneration && activePanel == "translate") {
+                        if (generation == translationGeneration && (activePanel == "translate" || numberTranslationPending)) {
                             translationStatus = translationStatusText(state)
                             refresh()
                         }
@@ -4638,7 +4878,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                     text = text,
                     targetLanguage = targetName,
                     onStatus = { state -> mainHandler.post {
-                        if (generation == translationGeneration && activePanel == "translate") {
+                        if (generation == translationGeneration && (activePanel == "translate" || numberTranslationPending)) {
                             translationStatus = translationStatusText(state)
                             refresh()
                         }
@@ -4651,7 +4891,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                     text = text,
                     targetTag = targetTag,
                     onStatus = { state -> mainHandler.post {
-                        if (generation == translationGeneration && activePanel == "translate") {
+                        if (generation == translationGeneration && (activePanel == "translate" || numberTranslationPending)) {
                             translationStatus = translationStatusText(state)
                             refresh()
                         }

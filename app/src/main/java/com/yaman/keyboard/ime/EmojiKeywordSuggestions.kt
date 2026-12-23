@@ -9,30 +9,62 @@ import android.content.Context
  * ويمن في اليمن ويمني يقترح علمها، وسعود في السعودية وسعودي يقترح علمها،
  * وهههه فأكثر 😂.
  * ملف emoji_keywords.tsv: الكلمة، الإيموجي، الاسم الشائع، الجذر.
- * تحميل كسول مرة واحدة وخريطة وقائمة جذور في الذاكرة، فلا إبطاء للكتابة.
+ * تحميل كسول مرة واحدة وخريطة وقائمة جذور في الذاكرة، وقناع حروف
+ * لكل جذر وتخزين آخر النتائج، فلا إبطاء للكتابة.
  */
 internal class EmojiKeywordSuggestions private constructor(
     private val byWord: Map<String, List<String>>,
     private val roots: List<Pair<String, String>>,
 ) {
+    // قناع حروف كل جذر: حروف الجذور كلها 32 حرفاً فتكفي بتات Long.
+    // الجذر لا يطابق كلمة إلا إذا كانت حروفه كلها فيها، ففحص القناع
+    // يختصر فحص الترتيب من نحو 1395 جذراً عند كل حرف إلى المرشحين
+    // القلائل الذين حروفهم في الكلمة (نحو 1-16 في كلمات شائعة)،
+    // وبنفس ترتيب الملف ونفس النتيجة تماماً.
+    private val rootCharBits: Map<Char, Long> = buildMap {
+        for ((root, _) in roots) for (ch in root) {
+            if (ch !in this && size < 63) put(ch, 1L shl size)
+        }
+    }
+    private val rootMasks: LongArray = LongArray(roots.size) { index ->
+        var mask = 0L
+        for (ch in roots[index].first) mask = mask or (rootCharBits[ch] ?: 0L)
+        mask
+    }
+
+    // آخر كلمات سُئل عنها: التحديث يتكرر لنفس الكلمة مع كل تغير
+    // مؤشر، فلا يعاد حسابها. حد صغير فلا ذاكرة تثقل.
+    private val recentResults = object : LinkedHashMap<String, List<String>>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: Map.Entry<String, List<String>>) = size > 64
+    }
+
     fun suggestFor(typed: String): List<String> {
         val word = typed.trim()
         if (word.isEmpty()) return emptyList()
         // الهاء أكثر من ثلاث مرات ضحك، مهما طالت: هههه وهههههه.
         if (word.length >= 4 && word.all { it == 'ه' }) return listOf("🤣")
         val key = suggestionIdentityKey(word, Lang.AR)
-        // الكلمة نفسها وجذرها معاً: يضحك لها 😂 و🤣، وقلب له ❤️ و🌹.
-        val exact = byWord[key].orEmpty()
+        synchronized(recentResults) { recentResults[key]?.let { return it } }
+        var wordMask = 0L
+        for (ch in key) wordMask = wordMask or (rootCharBits[ch] ?: 0L)
+        // الكلمة نفسها وجذرها معاً: يضحك لها 😂 و🤣، وقلب له ❤️ فقط.
+        val result = byWord[key].orEmpty().toMutableList()
         // حروف الجذر موجودة في الكلمة بترتيبها، ولو تخللتها حروف أخرى
         // أو سبقتها ال وو وب ول: يبتسم فيها ب س م، وبالقهوة فيها ق ه و.
-        val result = exact.toMutableList()
-        for ((root, emoji) in roots) {
-            if (emoji !in result && rootInOrder(root, key)) {
-                result += emoji
-                if (result.size >= 4) break
+        if (result.size < 4) {
+            for (index in roots.indices) {
+                if (rootMasks[index] and wordMask.inv() != 0L) continue
+                val (root, emoji) = roots[index]
+                if (root.length > key.length || emoji in result) continue
+                if (rootInOrder(root, key)) {
+                    result += emoji
+                    if (result.size >= 4) break
+                }
             }
         }
-        return result
+        val frozen = result.toList()
+        synchronized(recentResults) { recentResults[key] = frozen }
+        return frozen
     }
 
     private fun rootInOrder(root: String, word: String): Boolean {
