@@ -9,16 +9,28 @@ class KeyboardPreferencesTest {
     @Test fun cleanInstallDefaultsUseTheRequestedKeyboardSettings() {
         val defaults = KeyboardPreferences()
         assertEquals(54, defaults.keyHeight)
-        assertEquals(6, defaults.keyGap)
-        assertEquals(17, defaults.fontSize)
+        assertEquals(4, defaults.keyGap) // تباعد متوسط
+        assertEquals(22, defaults.fontSize) // حجم كبير
         assertEquals(700, defaults.fontWeight) // الخطوط كلها عريضة
         assertTrue(defaults.alefSwap) // تبديل الألف مفعّل افتراضياً
-        assertEquals(QuranDisplayStyles.CREAM, defaults.quranDisplayStyle)
-        assertEquals(QuranTextStyles.UTHMANI, defaults.quranTextStyle)
+        assertEquals(QuranDisplayStyles.PURPLE, defaults.quranDisplayStyle) // بنفسجي ملكي
+        assertEquals(QuranTextStyles.SIMPLE, defaults.quranTextStyle) // الرسم الإملائي الحديث
         assertEquals(ClipboardHistoryCapacity.DEFAULT_LIMIT, defaults.clipboardHistoryLimit)
         assertTrue(defaults.sevenSuggestions)
         assertEquals(listOf(Lang.EN.id, Lang.AR.id), defaults.enabledKeyboardLanguages)
         assertEquals("system", defaults.appLanguage)
+        assertEquals("sunset", defaults.theme) // برتقالي غروب
+        assertEquals("noto-arabic", defaults.arabicFont) // نوتو عربي
+        assertEquals(KeyLongPressAction.OPEN_LANGUAGE_POPUP, defaults.spaceLongPressAction)
+        assertEquals(KeyLongPressAction.NONE, defaults.enterLongPressAction)
+        assertEquals(KeyLongPressAction.PROGRESSIVE_DELETE, defaults.backspaceLongPressAction)
+        assertEquals(100, defaults.backspaceLongPressSpeed)
+        assertEquals(100, defaults.clipboardHistoryLimit)
+        assertFalse(defaults.clipboardAutoReturn)
+        assertTrue(defaults.learnWords)
+        assertTrue(defaults.arabicPrefixRule)
+        assertTrue(defaults.arabicDialects.isEmpty())
+        assertEquals(SystemVoiceButtonMode.CONTINUOUS, defaults.systemVoiceButtonMode)
         assertEquals(Lang.builtInLanguageIds, defaults.availableKeyboardLanguages)
         assertEquals(9, defaults.availableKeyboardLanguages.size)
         assertEquals("", defaults.keyboardBackgroundImagePath)

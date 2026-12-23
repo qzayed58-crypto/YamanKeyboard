@@ -23,8 +23,8 @@ import android.graphics.Typeface
 object KeyboardFonts {
     const val ARABIC_PREFERENCE_KEY = "arabic_font"
     const val LATIN_PREFERENCE_KEY = "latin_font"
-    const val DEFAULT_ID = "naskh"
-    const val ARABIC_DEFAULT_ID = "naskh"
+    const val DEFAULT_ID = "noto-arabic" // الخط الافتراضي نوتو عربي
+    const val ARABIC_DEFAULT_ID = "noto-arabic"
     const val LATIN_DEFAULT_ID = "noto-sans"
 
     data class FontOption(

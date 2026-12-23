@@ -8,16 +8,16 @@ import com.yaman.keyboard.sync.YamanSync
 /** Preferences and personal suggestion learning stay on-device. */
 data class KeyboardPreferences(
     val keyHeight: Int = 54,
-    val keyGap: Int = 6,
-    val fontSize: Int = 17,
+    val keyGap: Int = 4, // تباعد المفاتيح متوسط افتراضياً
+    val fontSize: Int = 22, // حجم الأحرف كبير افتراضياً
     val fontWeight: Int = 700,
     /** خط العربية المختار من قسم الخط (KeyboardFonts.arabicOptions). */
     val arabicFont: String = KeyboardFonts.ARABIC_DEFAULT_ID,
     /** خط اللاتينية المختار من قسم الخط، للتركية وكل لغة لاتينية. */
     val latinFont: String = KeyboardFonts.LATIN_DEFAULT_ID,
-    val theme: String = "",
-    val quranDisplayStyle: String = QuranDisplayStyles.DEFAULT_STYLE,
-    val quranTextStyle: String = QuranTextStyles.DEFAULT_STYLE,
+    val theme: String = "sunset", // المظهر برتقالي غروب افتراضياً
+    val quranDisplayStyle: String = QuranDisplayStyles.PURPLE, // بنفسجي ملكي افتراضياً للقرآن
+    val quranTextStyle: String = QuranTextStyles.SIMPLE, // الرسم الإملائي الحديث افتراضياً
     val defaultLanguage: String = "en",
     val enabledKeyboardLanguages: List<String> = listOf(Lang.EN.id, Lang.AR.id),
     val availableKeyboardLanguages: List<String> = Lang.builtInLanguageIds,
@@ -31,14 +31,14 @@ data class KeyboardPreferences(
     val arabicDialects: Set<String> = emptySet(), // مغلقة افتراضياً؛ العربية العامة تلقائية دائماً خارج هذا الزر
     val alefSwap: Boolean = true,
     val toolbarOrder: List<String> = DEFAULT_TOOLBAR,
-    val spaceLongPressAction: KeyLongPressAction = KeyLongPressSettings.defaultAction(LongPressKeyTarget.SPACE),
+    val spaceLongPressAction: KeyLongPressAction = KeyLongPressAction.OPEN_LANGUAGE_POPUP, // اختيار لغة اللوحة افتراضياً
     val enterLongPressAction: KeyLongPressAction = KeyLongPressSettings.defaultAction(LongPressKeyTarget.ENTER),
     val backspaceLongPressAction: KeyLongPressAction = KeyLongPressSettings.defaultAction(LongPressKeyTarget.BACKSPACE),
     val spaceUndoDeletedTextOnLongPress: Boolean = false,
     val enterUndoDeletedTextOnLongPress: Boolean = false,
     val spaceLongPressSpeed: Int = 10,
     val enterLongPressSpeed: Int = 10,
-    val backspaceLongPressSpeed: Int = 10,
+    val backspaceLongPressSpeed: Int = 100, // حذف تدريجي 100 حرف في الثانية افتراضياً
     val enterBlankLineCount: Int = KeyLongPressSettings.DEFAULT_BLANK_LINE_COUNT,
     val clipboardHistoryLimit: Int = ClipboardHistoryCapacity.DEFAULT_LIMIT,
     val systemVoiceButtonMode: SystemVoiceButtonMode = SystemVoiceButtonMode.CONTINUOUS,
@@ -69,7 +69,9 @@ data class KeyboardPreferences(
             }
             if (p.contains("google_search_url")) p.edit().remove("google_search_url").apply()
             val order = p.getString("toolbar_order", null)?.split(',')
-            val storedDefaultLanguage = p.getString("default_language", "en") ?: "en"
+            // اللغة الافتراضية عربية إن كانت لغة النظام عربية، وإنجليزية لغيرها.
+            val systemDefaultLanguage = if (java.util.Locale.getDefault().language == "ar") "ar" else "en"
+            val storedDefaultLanguage = p.getString("default_language", systemDefaultLanguage) ?: systemDefaultLanguage
             val availableKeyboardLanguages = KeyboardLanguageAvailability.availableLanguageIds()
             val enabledKeyboardLanguages = KeyboardLanguagePolicy.normalizeEnabled(
                 p.getString("enabled_keyboard_languages", null)?.split(','), storedDefaultLanguage,
@@ -78,14 +80,18 @@ data class KeyboardPreferences(
             fun color(key: String) = KeyboardAppearancePreferences.parseColor(p.getString(key, null))
             return KeyboardPreferences(
                 keyHeight = p.getInt("key_height", 54).coerceIn(34, 66),
-                keyGap = p.getInt("key_gap", 6).coerceIn(2, 8),
-                fontSize = p.getInt("font_size", 17).coerceIn(16, 25),
+                keyGap = p.getInt("key_gap", 4).coerceIn(2, 8),
+                fontSize = p.getInt("font_size", 22).coerceIn(16, 25),
                 fontWeight = p.getInt("font_weight", 300).coerceIn(300, 700),
                 arabicFont = KeyboardFonts.normalizeArabic(p.getString(KeyboardFonts.ARABIC_PREFERENCE_KEY, null)),
                 latinFont = KeyboardFonts.normalizeLatin(p.getString(KeyboardFonts.LATIN_PREFERENCE_KEY, null)),
-                theme = p.getString("theme", "") ?: "",
-                quranDisplayStyle = QuranDisplayStyles.normalize(p.getString(QuranDisplayStyles.PREFERENCE_KEY, null)),
-                quranTextStyle = QuranTextStyles.normalize(p.getString(QuranTextStyles.PREFERENCE_KEY, null)),
+                theme = p.getString("theme", "sunset") ?: "sunset",
+                quranDisplayStyle = QuranDisplayStyles.normalize(
+                    p.getString(QuranDisplayStyles.PREFERENCE_KEY, QuranDisplayStyles.PURPLE),
+                ),
+                quranTextStyle = QuranTextStyles.normalize(
+                    p.getString(QuranTextStyles.PREFERENCE_KEY, QuranTextStyles.SIMPLE),
+                ),
                 defaultLanguage = KeyboardLanguagePolicy.normalizeDefault(
                     storedDefaultLanguage, enabledKeyboardLanguages, availableKeyboardLanguages,
                 ),
@@ -101,7 +107,11 @@ data class KeyboardPreferences(
                 alefSwap = p.getBoolean("alef_swap", true),
                 toolbarOrder = normalizeToolbarOrder(order),
                 spaceLongPressAction = KeyLongPressSettings.normalizeAction(
-                    LongPressKeyTarget.SPACE, p.getString(LongPressKeyTarget.SPACE.actionPreferenceKey, null),
+                    LongPressKeyTarget.SPACE,
+                    p.getString(
+                        LongPressKeyTarget.SPACE.actionPreferenceKey,
+                        KeyLongPressAction.OPEN_LANGUAGE_POPUP.storedValue,
+                    ),
                 ),
                 enterLongPressAction = KeyLongPressSettings.normalizeAction(
                     LongPressKeyTarget.ENTER, p.getString(LongPressKeyTarget.ENTER.actionPreferenceKey, null),
@@ -117,7 +127,7 @@ data class KeyboardPreferences(
                 ),
                 spaceLongPressSpeed = KeyLongPressSettings.normalizeSpeed(p.getInt(LongPressKeyTarget.SPACE.speedPreferenceKey, 10)),
                 enterLongPressSpeed = KeyLongPressSettings.normalizeSpeed(p.getInt(LongPressKeyTarget.ENTER.speedPreferenceKey, 10)),
-                backspaceLongPressSpeed = KeyLongPressSettings.normalizeSpeed(p.getInt(LongPressKeyTarget.BACKSPACE.speedPreferenceKey, 10)),
+                backspaceLongPressSpeed = KeyLongPressSettings.normalizeSpeed(p.getInt(LongPressKeyTarget.BACKSPACE.speedPreferenceKey, 100)),
                 enterBlankLineCount = KeyLongPressSettings.normalizeBlankLineCount(
                     p.getInt(KeyLongPressSettings.BLANK_LINE_INCREMENT_PREFERENCE_KEY, KeyLongPressSettings.DEFAULT_BLANK_LINE_COUNT),
                 ),
@@ -189,8 +199,8 @@ data class KeyboardPreferences(
             val e = preferences.edit()
             when (key) {
                 "key_height" -> e.putInt(key, value.toIntOrNull()?.coerceIn(34, 66) ?: 54)
-                "key_gap" -> e.putInt(key, value.toIntOrNull()?.coerceIn(2, 8) ?: 6)
-                "font_size" -> e.putInt(key, value.toIntOrNull()?.coerceIn(16, 25) ?: 17)
+                "key_gap" -> e.putInt(key, value.toIntOrNull()?.coerceIn(2, 8) ?: 4)
+                "font_size" -> e.putInt(key, value.toIntOrNull()?.coerceIn(16, 25) ?: 22)
                 "font_weight" -> e.putInt(key, value.toIntOrNull()?.coerceIn(300, 700) ?: 300)
                 KeyboardFonts.ARABIC_PREFERENCE_KEY -> e.putString(key, KeyboardFonts.normalizeArabic(value))
                 KeyboardFonts.LATIN_PREFERENCE_KEY -> e.putString(key, KeyboardFonts.normalizeLatin(value))

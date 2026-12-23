@@ -32,10 +32,10 @@ class KeyboardFontsTest {
     }
 
     @Test fun unknownFontFallsBackToDefault() {
-        assertEquals("naskh", KeyboardFonts.normalizeArabic("missing"))
+        assertEquals("noto-arabic", KeyboardFonts.normalizeArabic("missing"))
         assertEquals("noto-sans", KeyboardFonts.normalizeLatin(null))
         assertEquals("kufi", KeyboardFonts.normalizeArabic("kufi"))
-        assertEquals("naskh", KeyboardFonts.normalizeArabic("light"))
+        assertEquals("noto-arabic", KeyboardFonts.normalizeArabic("light"))
         assertEquals("lato", KeyboardFonts.normalizeLatin("lato"))
         assertEquals("cairo", KeyboardFonts.normalizeArabic("cairo"))
         assertEquals("inter", KeyboardFonts.normalizeLatin("inter"))

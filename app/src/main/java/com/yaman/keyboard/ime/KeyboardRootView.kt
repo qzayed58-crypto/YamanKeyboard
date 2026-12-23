@@ -3434,7 +3434,7 @@ private val specialColor get() = colors.special
             renderBody()
         }
         panel.addView(title(label(
-            "الرسم العثماني هو الافتراضي، كما في الإصدار المنشور 0.1.171. يمكنك اختيار الرسم الإملائي الحديث بدلًا منه.",
+            "الرسم الإملائي الحديث هو الافتراضي. يمكنك اختيار الرسم العثماني بدلًا منه.",
             "Uthmani is the default, matching published version 0.1.171. You can switch to modern spelling instead.",
         )).apply {
             textSize = 12f
@@ -5110,13 +5110,13 @@ private val specialColor get() = colors.special
         "font_weight" -> listOf("300" to label("رفيع", "Thin"), "400" to label("عادي", "Regular"), "700" to label("عريض", "Bold"))
         "key_gap" -> listOf("2" to label("ضيق", "Tight"), "4" to label("متوسط", "Medium"), "8" to label("واسع", "Wide"))
         "theme" -> listOf(
-            "yaman" to label("يمنية مزخرفة (الافتراضية)", "Decorated Yemeni (default)"),
+            "yaman" to label("يمنية مزخرفة", "Decorated Yemeni"),
             "" to label("تلقائي", "Auto"), "light" to label("فاتح", "Light"), "dark" to label("داكن", "Dark"),
             "ocean" to label("أزرق محيطي", "Ocean blue"), "ruby" to label("أحمر ياقوتي", "Ruby red"),
             "midnight" to label("أزرق ليلي", "Midnight blue"), "rose" to label("وردي", "Rose"),
             "emerald" to label("أخضر زمردي", "Emerald"), "mint" to label("أخضر نعناعي", "Mint"),
             "violet" to label("بنفسجي", "Violet"), "gold" to label("ذهبي", "Gold"),
-            "sunset" to label("برتقالي غروب", "Sunset orange"), "graphite" to label("فحمي فيروزي", "Graphite teal"),
+            "sunset" to label("برتقالي غروب (الافتراضي)", "Sunset orange (default)"), "graphite" to label("فحمي فيروزي", "Graphite teal"),
         )
         else -> emptyList()
     }
