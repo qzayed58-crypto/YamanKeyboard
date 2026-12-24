@@ -276,6 +276,7 @@ class SuggestionEngine private constructor(
         learnedRecentSentenceStartNextWords: Map<String, List<String>> = emptyMap(),
         learnedRecentWords: List<String> = emptyList(),
         personalChinesePinyinWords: List<String> = emptyList(),
+        learnedPrefixWords: List<String>? = null,
     ): List<String> = suggestLanguage(
         prefix = prefix,
         beforeWord = beforeWord,
@@ -289,6 +290,7 @@ class SuggestionEngine private constructor(
         limit = maxSuggestions.coerceIn(1, 7),
         suppressedCandidates = suppressedCandidates,
         personalChinesePinyinWords = personalChinesePinyinWords,
+        learnedPrefixWords = learnedPrefixWords,
     )
 
     internal fun selectedChinesePinyinSyllable(word: String, input: String): ChinesePinyinSyllable? =
@@ -464,6 +466,7 @@ class SuggestionEngine private constructor(
         limit: Int,
         suppressedCandidates: Set<String>,
         personalChinesePinyinWords: List<String>,
+        learnedPrefixWords: List<String>? = null,
     ): List<String> {
         if (language == Lang.ZH) {
             if (prefix.isBlank()) return emptyList()
@@ -486,6 +489,7 @@ class SuggestionEngine private constructor(
                 learnedRecentWords = learnedRecentWords,
                 limit = limit,
                 suppressedCandidates = suppressedCandidates,
+                learnedPrefixWords = learnedPrefixWords,
             )
         }
         val prefixKey = normalizeSuggestionText(prefix, language)
@@ -1455,6 +1459,7 @@ class SuggestionEngine private constructor(
         learnedRecentWords: List<String>,
         limit: Int,
         suppressedCandidates: Set<String>,
+        learnedPrefixWords: List<String>? = null,
     ): List<String> {
         val language = Lang.AR
         // Seven suggestions are enough: never display or search for more.
@@ -1508,8 +1513,9 @@ class SuggestionEngine private constructor(
             }
             if (prefixKey.isNotEmpty() && ordered.size < limit) {
                 // المتعلم خارج حد العشرين وله الأولوية: الأحدث أولاً،
-                // ويُفحص كله حتى تمتلئ السبعة قبل بحث الإضافة.
-                for (word in learned.keys.toList().asReversed()) {
+                // ويُفحص كله حتى تمتلئ السبعة قبل بحث الإضافة. القائمة
+                // المفهرسة بالبادئة هي نفس التسلسل دون مسح ألف كلمة.
+                for (word in learnedPrefixWords ?: learned.keys.toList().asReversed()) {
                     if (ordered.size >= limit) break
                     add(word, personal = true)
                 }

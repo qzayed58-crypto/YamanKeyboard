@@ -50,6 +50,10 @@ class MainActivity : AppCompatActivity() {
         handleInstallIntent(intent)
         findViewById<MaterialButton>(R.id.btnEnable).setOnClickListener { startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)) }
         findViewById<MaterialButton>(R.id.btnSelect).setOnClickListener { imm.showInputMethodPicker() }
+        // الإعدادات شاشة كاملة داخل التطبيق أيضاً، بنفس إعدادات اللوحة.
+        findViewById<MaterialButton>(R.id.btnSettings).setOnClickListener {
+            startActivity(Intent(this, SettingsActivity::class.java))
+        }
     }
 
     override fun onNewIntent(intent: Intent) {

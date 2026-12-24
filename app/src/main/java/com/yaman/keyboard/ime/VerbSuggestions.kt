@@ -2133,8 +2133,10 @@ internal object VerbSuggestions {
     // صيغ كل جذر تولّد مرة واحدة لكل مجموعة لهجات ثم تحفظ: بحث كل
     // حرف كان يعيد توليد صيغ عشرين جذراً كاملة (ماض ومضارع ومفعول
     // وأمر وباء) ولو لم تتغير اللهجات، فيثقل أثناء الكتابة.
+    // الصيغة ومفتاحها منزوع العلامات معاً: لا بحث في ذاكرة النزع ولا
+    // قفلها لكل صيغة عند كل تحديث.
     private val generatedWordsCache =
-        java.util.concurrent.ConcurrentHashMap<String, List<String>>()
+        java.util.concurrent.ConcurrentHashMap<String, List<Pair<String, String>>>()
     private val objectFormsCache =
         java.util.concurrent.ConcurrentHashMap<String, Set<String>>()
 
@@ -2210,8 +2212,8 @@ internal object VerbSuggestions {
         fun stripMarks(text: String): String = stripVerbMarks(text)
         val typedKey = stripMarks(typed)
 
-        fun offer(word: String): Boolean {
-            val key = stripMarks(word)
+        fun offer(word: String, knownKey: String? = null): Boolean {
+            val key = knownKey ?: stripMarks(word)
             // الصيغة المكتملة نفسها تظهر أيضاً، مثل مايكتب عند كتابتها
             // كاملة بمفتاح اليمني ويكتب عند إكمالها، كما يظهر الاسم
             // المكتمل في المعجم، ولا تخرجها ضمائر المفعول به من السبعة.
@@ -2307,6 +2309,7 @@ internal object VerbSuggestions {
         // الأحرف الأولى، بترتيب الجذور الأصلي، فلا تُولَّد صيغ
         // كل الجذور مع كل حرف فيتزاحم البحث ويعلق. إن لم توجد
         // مطابقة في العشرين يُقترح الموجود ولو أقل من سبعة.
+        val dialectKey = dialects.sorted().joinToString(",")
         for (rootIndex in candidateRootIndices(typedKey)) {
             val (group, root) = orderedVerbRoots[rootIndex]
             val branch = when {
@@ -2316,9 +2319,9 @@ internal object VerbSuggestions {
                 typed.first() == 'ب' -> "ba"
                 else -> "other"
             }
-            val words: List<String> = generatedWordsCache.getOrPut(
-                "$rootIndex|$branch|${dialects.sorted().joinToString(",")}",
-            ) { when {
+            val words: List<Pair<String, String>> = generatedWordsCache.getOrPut(
+                "$rootIndex|$branch|$dialectKey",
+            ) { (when {
                 // Root-initial forms: past, object pronouns, خلّي، سيب، بوس...
                 typed.first() == root.first() -> when (group) {
                     Group.ALIF_HAMZA -> {
@@ -2379,7 +2382,7 @@ internal object VerbSuggestions {
                 // Any other first letter reaches this root only through a
                 // determined dialect/negation function, handled below.
                 else -> emptyList()
-            } }
+            }).map { word -> word to stripVerbMarks(word) } }
 
             // أكمل المستخدم صيغة (يكتب، عصّبت): الصيغة المكتملة
             // نفسها أولاً، ثم صيغ المفعول به بني وهم قبل بقية
@@ -2387,29 +2390,29 @@ internal object VerbSuggestions {
             // عصّبتوا)، فتظهر يكتب وعصّبتني وعصّبتهم كلها ضمن
             // السبعة ولا تملأ الضمائر السبعة وحدها فتخرج المكتملة.
             // وإلا يبقى الترتيب كما هو.
-            val exactWord = words.firstOrNull { stripMarks(it) == typedKey }
+            val exactWord = words.firstOrNull { it.second == typedKey }
             val orderedWords = if (exactWord != null) {
                 val objectForms = objectFormsCache.getOrPut(
-                    "$rootIndex|${dialects.sorted().joinToString(",")}",
+                    "$rootIndex|$dialectKey",
                 ) {
                     (suggestObjectForms(root, dialects) +
                         suggestImperativeObjectForms(root, dialects) +
                         suggestPresentObjectForms(root, dialects) +
                         suggestGeneralBaPresentObjectForms(root, dialects)).toSet()
                 }
-                val objects = words.filter { it in objectForms && it != exactWord }
+                val objects = words.filter { it.first in objectForms && it != exactWord }
                 val prioritizedObjects =
-                    objects.filter { stripMarks(it).endsWith("ني") } +
-                        objects.filter { stripMarks(it).endsWith("هم") } +
+                    objects.filter { it.second.endsWith("ني") } +
+                        objects.filter { it.second.endsWith("هم") } +
                         objects.filter {
-                            !stripMarks(it).endsWith("ني") &&
-                                !stripMarks(it).endsWith("هم")
+                            !it.second.endsWith("ني") &&
+                                !it.second.endsWith("هم")
                         }
                 listOf(exactWord) + prioritizedObjects +
-                    words.filter { it !in objectForms && it != exactWord }
+                    words.filter { it.first !in objectForms && it != exactWord }
             } else words
-            for (word in orderedWords) {
-                if (offer(word)) return result.values.toList()
+            for ((word, key) in orderedWords) {
+                if (offer(word, key)) return result.values.toList()
             }
             offerPrefixForms(root)
             if (result.size >= limit) return result.values.toList()

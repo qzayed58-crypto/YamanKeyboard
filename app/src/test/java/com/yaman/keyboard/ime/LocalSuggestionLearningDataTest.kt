@@ -152,4 +152,56 @@ class LocalSuggestionLearningDataTest {
         assertFalse(learning.recentNextWords.values.flatten().contains("日本語"))
         assertTrue(learning.recentNextWords[LocalSuggestionLearningData.GLOBAL_RECENT_WORDS_CONTEXT].orEmpty().contains("学校"))
     }
+
+    @Test fun prefixIndexReturnsNewestFirstAndTracksSpellingForgetAndClear() {
+        val learning = LocalSuggestionLearningData(Lang.AR)
+        learning.remember("مسلم", "أنا")
+        learning.remember("مسلمة", "أنا")
+        learning.remember("كتاب", "أنا")
+        learning.remember("مسلمات", "أنا")
+        learning.remember("إيمان", "أنا")
+        learning.remember("ايمان", "أنا")
+
+        assertEquals(listOf("مسلمات", "مسلمة", "مسلم"), learning.wordsForPrefix("مس"))
+        assertEquals(listOf("ايمان"), learning.wordsForPrefix("إي"))
+        assertEquals(emptyList<String>(), learning.wordsForPrefix("زز"))
+        assertEquals(emptyList<String>(), learning.wordsForPrefix(""))
+
+        learning.forget("مسلمة")
+        assertEquals(listOf("مسلمات", "مسلم"), learning.wordsForPrefix("مس"))
+
+        learning.clear()
+        assertEquals(emptyList<String>(), learning.wordsForPrefix("مس"))
+    }
+
+    @Test fun prefixIndexRebuildsAfterDirectMapLoad() {
+        val learning = LocalSuggestionLearningData(Lang.AR)
+        learning.words["قديم"] = 1
+        learning.words["قلم"] = 2
+        learning.rebuildIndexes()
+
+        assertEquals(listOf("قلم", "قديم"), learning.wordsForPrefix("ق"))
+        assertTrue(learning.remember("قلم", "هذا"))
+        assertEquals(3, learning.words["قلم"])
+        assertEquals(listOf("قلم", "قديم"), learning.wordsForPrefix("ق"))
+    }
+
+    @Test fun transitionCapKeepsWeakestChoiceAndCountsAfterTrim() {
+        val learning = LocalSuggestionLearningData(
+            language = Lang.EN,
+            maxTransitions = 4,
+        )
+        learning.remember("one", "")
+        learning.remember("two", "one")
+        learning.remember("three", "one two")
+        learning.remember("four", "one two three")
+        learning.remember("five", "one two three four")
+
+        val total = learning.nextWords.values.sumOf { it.size }
+        assertTrue(total <= 4)
+        // A later word still records and trims without the count drifting.
+        learning.remember("six", "five")
+        assertTrue(learning.nextWords.values.sumOf { it.size } <= 4)
+        assertEquals(listOf("six"), learning.recentNextWords["five"])
+    }
 }

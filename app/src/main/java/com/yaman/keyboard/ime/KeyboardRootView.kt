@@ -101,6 +101,17 @@ internal fun suggestionTextSize(baseSize: Float, word: String, slots: Int): Floa
     return (baseSize * capacityLetters / letters).coerceAtLeast(7.5f)
 }
 
+/** قرار زر الرجوع في إعدادات التطبيق كاملة الشاشة: اللوحة أولاً ثم الإعدادات. */
+internal object FullScreenSettingsPolicy {
+    enum class Back { HIDE_TRIAL_KEYBOARD, SETTINGS_PAGE, SETTINGS_ROOT, EXIT }
+    fun back(trialKeyboardVisible: Boolean, panel: String?, subpanel: String?, heightMode: Boolean): Back = when {
+        trialKeyboardVisible -> Back.HIDE_TRIAL_KEYBOARD
+        heightMode || subpanel != null -> Back.SETTINGS_PAGE
+        panel != "set" -> Back.SETTINGS_ROOT
+        else -> Back.EXIT
+    }
+}
+
 /** Native toolbar and panels shown above the real Android keyboard input grid. */
 class KeyboardRootView(context: Context, private val listener: Listener) : LinearLayout(context) {
     interface Listener {
@@ -292,6 +303,9 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
     }
 
     private var selectedPanel: String? = null
+    /** إعدادات شاشة كاملة داخل التطبيق: نفس لوحة الإعدادات دون شريط أدوات أو اقتراحات. */
+    var fullScreenSettingsMode: Boolean = false
+        private set
     private var settingsSubpanel: String? = null
     private var settingsParentSubpanel: String? = null
     internal val isBaseKeyboardPanel: Boolean get() = selectedPanel == null && !googleSearchMode
@@ -1009,6 +1023,51 @@ private val specialColor get() = colors.special
             else -> panelColor
         }
 
+    /** يفتح نفس إعدادات اللوحة شاشة كاملة داخل التطبيق، دون نسخ منطقها. */
+    fun openFullScreenSettings() {
+        fullScreenSettingsMode = true
+        selectedPanel = "set"
+        settingsSubpanel = null
+        settingsParentSubpanel = null
+        heightMode = false
+        toolbar.visibility = GONE
+        suggestions.visibility = GONE
+        translationBar.visibility = GONE
+        translationStatusView.visibility = GONE
+    }
+
+    /** الرجوع في الشاشة الكاملة: صفحة فرعية ثم جذر الإعدادات، وfalse تعني الخروج. */
+    fun handleFullScreenSettingsBack(): Boolean {
+        if (!fullScreenSettingsMode) return false
+        return when (FullScreenSettingsPolicy.back(false, selectedPanel, settingsSubpanel, heightMode)) {
+            FullScreenSettingsPolicy.Back.SETTINGS_PAGE -> {
+                if (heightMode) {
+                    heightMode = false
+                    selectedPanel = "set"
+                } else if (settingsSubpanel in setOf("appearance_color_palette", "appearance_background_palette")) {
+                    settingsSubpanel = appearancePaletteReturnSubpanel ?: "appearance"
+                    settingsParentSubpanel = null
+                    appearancePaletteControl = null
+                    appearancePaletteSelectedColor = null
+                    appearancePaletteReturnSubpanel = null
+                } else {
+                    settingsSubpanel = settingsParentSubpanel
+                    settingsParentSubpanel = null
+                }
+                renderBody()
+                true
+            }
+            FullScreenSettingsPolicy.Back.SETTINGS_ROOT -> {
+                selectedPanel = "set"
+                settingsSubpanel = null
+                settingsParentSubpanel = null
+                renderBody()
+                true
+            }
+            else -> false
+        }
+    }
+
     fun setPanel(panel: String?) {
         if (panel == selectedPanel) return
         if (panel != "clip") dismissClipboardDeleteConfirmation()
@@ -1592,16 +1651,15 @@ private val specialColor get() = colors.special
         view.ellipsize = if (isProfanityReminder) null else android.text.TextUtils.TruncateAt.END
         view.contentDescription = if (isProfanityReminder) SharedSuggestionPolicy.REMINDER_PHRASE else null
         view.textScaleX = 1f
-        if (isProfanityReminder) {
-            view.post {
+        // القياس مباشرة متى عُرف عرض الخلية، فلا يُجدول عمل إضافي بعد
+        // كل تحديث اقتراحات؛ التأجيل لأول إنشاء فقط قبل معرفة العرض.
+        fun fitExpandedSuggestion() {
+            if (isProfanityReminder) {
                 val available = view.width - view.paddingLeft - view.paddingRight
                 val measured = view.paint.measureText(SharedSuggestionPolicy.REMINDER_PHRASE)
                 if (available > 0 && measured > available) view.textScaleX = available / measured
-            }
-        } else if (word.isNotEmpty()) {
-            // ضمان أخير بالقياس الفعلي: إن بقيت الكلمة أوسع من خليتها صغّرت حتى تظهر كاملة.
-            view.post {
-                if (view.text?.toString() != word) return@post
+            } else if (word.isNotEmpty() && view.text?.toString() == word) {
+                // ضمان أخير بالقياس الفعلي: إن بقيت الكلمة أوسع من خليتها صغّرت حتى تظهر كاملة.
                 val available = view.width - view.paddingLeft - view.paddingRight - dp(2)
                 val measured = view.paint.measureText(word)
                 if (available > 0 && measured > available) {
@@ -1610,6 +1668,7 @@ private val specialColor get() = colors.special
                 }
             }
         }
+        if (view.width > 0) fitExpandedSuggestion() else view.post { fitExpandedSuggestion() }
         if (word.isEmpty()) {
             view.setOnClickListener(null); view.setOnLongClickListener(null)
             view.isClickable = false; view.isLongClickable = false; view.isFocusable = false
@@ -2374,8 +2433,13 @@ private val specialColor get() = colors.special
         val showTranslationBar = !googleSearchMode && (
             selectedPanel == "translate" || (selectedPanel == "clip" && clipboardReturnPanel == "translate")
         )
-        translationBar.visibility = if (showTranslationBar) View.VISIBLE else View.GONE
-        translationStatusView.visibility = if (showTranslationBar && translationStatus.isNotBlank()) View.VISIBLE else View.GONE
+        translationBar.visibility = if (!fullScreenSettingsMode && showTranslationBar) View.VISIBLE else View.GONE
+        translationStatusView.visibility = if (!fullScreenSettingsMode && showTranslationBar && translationStatus.isNotBlank()) View.VISIBLE else View.GONE
+        if (fullScreenSettingsMode) {
+            // شاشة كاملة: لا شريط أدوات ولا اقتراحات، وجسم الإعدادات يملأ الشاشة.
+            toolbar.visibility = GONE
+            suggestions.visibility = GONE
+        }
         val baseHeight = dp(lastPrefs.keyHeight * keyboardLayout.rows.size + lastPrefs.keyGap * (keyboardLayout.rows.size - 1) + 8)
         if (googleSearchMode) {
             val searchPanelHeight = googleSearchPanelHeight()
@@ -2452,7 +2516,12 @@ private val specialColor get() = colors.special
             requestedBodyHeight
         }
         // لا إعادة تخطيط للشجرة كلها عند كل حرف إن لم يتغير الارتفاع.
-        if (body.layoutParams?.height != bodyHeight) {
+        if (fullScreenSettingsMode) {
+            val params = body.layoutParams as? LayoutParams
+            if (params == null || params.height != 0 || params.weight != 1f) {
+                body.layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f)
+            }
+        } else if (body.layoutParams?.height != bodyHeight) {
             body.layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, bodyHeight)
         }
         if (!heightMode && selectedPanel == "clip") {
@@ -3094,7 +3163,8 @@ private val specialColor get() = colors.special
                 orientation = VERTICAL
                 layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
                 setBackgroundColor(panelColor)
-                setPadding(dp(6), dp(4), dp(6), dp(8))
+                // حشوة سفلية في الشاشة الكاملة حتى لا يحجب الزر العائم آخر بطاقة.
+                setPadding(dp(6), dp(4), dp(6), if (isSettings && fullScreenSettingsMode) dp(76) else dp(8))
             }
             scroll = ScrollView(context).apply {
                 isFillViewport = true
@@ -5692,7 +5762,7 @@ private val specialColor get() = colors.special
                             heightPreview = next
                             text = "━   ⇅  $heightPreview"
                             keyboard.preferences = lastPrefs.copy(keyHeight = heightPreview)
-                            body.layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, dp(heightPreview * keyboardLayout.rows.size + lastPrefs.keyGap * (keyboardLayout.rows.size - 1) + 8 + 96))
+                            if (!fullScreenSettingsMode) body.layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, dp(heightPreview * keyboardLayout.rows.size + lastPrefs.keyGap * (keyboardLayout.rows.size - 1) + 8 + 96))
                             requestLayout()
                         }
                         true
@@ -7468,6 +7538,8 @@ private val specialColor get() = colors.special
     }
 
     private fun addFloatingKeyboardButton(): TextView {
+        // في شاشة التطبيق الكاملة الزر العائم من النشاط فوق جميع الشاشات، فلا زر ثانٍ هنا.
+        if (fullScreenSettingsMode) return TextView(context)
         val bubble = TextView(context).apply {
             text = "⌨"
             textSize = 22f

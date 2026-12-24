@@ -21,4 +21,6 @@
     <string name="update_available">النسخة %1$s جاهزة. استعمل إشعار التحديث أو تحقق مرة أخرى للتثبيت.</string>
     <string name="update_installing">يُفتح مثبّت أندرويد. أكّد التثبيت هناك.</string>
     <string name="update_error">فشل التحقق من التحديث أو تثبيته: %1$s</string>
+    <string name="settings">الإعدادات</string>
+    <string name="settings_trial_keyboard">إظهار لوحة المفاتيح لتجربة التغييرات</string>
 </resources>

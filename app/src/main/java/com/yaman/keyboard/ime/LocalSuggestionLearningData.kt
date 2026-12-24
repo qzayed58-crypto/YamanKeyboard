@@ -15,6 +15,84 @@ internal class LocalSuggestionLearningData(
 ) {
     val recentWords: List<String> get() = recentNextWords[GLOBAL_RECENT_WORDS_CONTEXT].orEmpty()
 
+    // Indexes over the same maps above. They exist only so a keystroke never
+    // scans up to 1,000 learned words (or re-normalizes every follower) to
+    // answer one prefix or one identity lookup; the maps, their order, the
+    // counts and every eviction choice stay exactly as before. Anything
+    // that mutates the maps outside this class (loading stored data) must
+    // call rebuildIndexes() afterwards.
+    private val wordByIdentity = HashMap<String, String>()
+    private val identityByWord = HashMap<String, String>()
+    private val wordsByPrefix = HashMap<String, LinkedHashSet<String>>()
+    private val wordSequence = HashMap<String, Long>()
+    private var nextWordSequence = 0L
+    private val followerByIdentity = HashMap<String, HashMap<String, String>>()
+    private var transitionCount = 0
+
+    init {
+        rebuildIndexes()
+    }
+
+    /** Rebuild every index from the current maps, preserving map order. */
+    fun rebuildIndexes() {
+        wordByIdentity.clear()
+        identityByWord.clear()
+        wordsByPrefix.clear()
+        wordSequence.clear()
+        nextWordSequence = 0L
+        words.keys.forEach { indexWord(it) }
+        followerByIdentity.clear()
+        transitionCount = 0
+        nextWords.forEach { (context, followers) ->
+            val byIdentity = HashMap<String, String>()
+            followers.keys.forEach { word ->
+                byIdentity[suggestionIdentityKey(word, language)] = word
+                transitionCount++
+            }
+            if (byIdentity.isNotEmpty()) followerByIdentity[context] = byIdentity
+        }
+    }
+
+    private fun indexWord(word: String) {
+        val identity = suggestionIdentityKey(word, language)
+        wordByIdentity[identity] = word
+        identityByWord[word] = identity
+        wordsByPrefix.getOrPut(identity.take(2)) { linkedSetOf() }.add(word)
+        wordSequence[word] = nextWordSequence++
+    }
+
+    private fun unindexWord(word: String) {
+        val identity = suggestionIdentityKey(word, language)
+        if (wordByIdentity[identity] == word) wordByIdentity.remove(identity)
+        identityByWord.remove(word)
+        wordsByPrefix[identity.take(2)]?.let { bucket ->
+            bucket.remove(word)
+            if (bucket.isEmpty()) wordsByPrefix.remove(identity.take(2))
+        }
+        wordSequence.remove(word)
+    }
+
+    /**
+     * Learned words whose identity starts with [prefix], newest first: the
+     * exact sequence the old full scan of [words] produced, reached through
+     * the two-letter bucket instead of visiting every learned word.
+     */
+    fun wordsForPrefix(prefix: String): List<String> {
+        val identityPrefix = suggestionIdentityKey(prefix, language)
+        if (identityPrefix.isEmpty()) return emptyList()
+        val bucketWords = if (identityPrefix.length >= 2) {
+            wordsByPrefix[identityPrefix.take(2)].orEmpty()
+        } else {
+            wordsByPrefix.entries
+                .filter { it.key.startsWith(identityPrefix) }
+                .flatMap { it.value }
+        }
+        if (bucketWords.isEmpty()) return emptyList()
+        return bucketWords
+            .filter { identityByWord[it]?.startsWith(identityPrefix) == true }
+            .sortedByDescending { wordSequence[it] ?: Long.MIN_VALUE }
+    }
+
     /** Record one committed word immediately, using the same maps the app already synchronizes. */
     fun remember(word: String, contextBefore: String): Boolean {
         val safeWord = LearningPrivacyPolicy.sanitizeForLearning(word).trim()
@@ -24,16 +102,22 @@ internal class LocalSuggestionLearningData(
         ) return false
         val savedWord = safeWord.lowercase(language.locale)
         val identity = suggestionIdentityKey(savedWord, language)
-        val existingKey = words.keys.firstOrNull { suggestionIdentityKey(it, language) == identity }
-        val oldCount = existingKey?.let(words::remove) ?: 0
+        val existingKey = wordByIdentity[identity]
+        val oldCount = existingKey?.let { key ->
+            unindexWord(key)
+            words.remove(key)
+        } ?: 0
         if (existingKey == null && words.size >= maxWords) {
             val evicted = words.minByOrNull { it.value }?.key
             if (evicted != null) {
                 words.remove(evicted)
-                recentWordsMutable().removeAll { suggestionIdentityKey(it, language) == suggestionIdentityKey(evicted, language) }
+                unindexWord(evicted)
+                val evictedIdentity = suggestionIdentityKey(evicted, language)
+                recentWordsMutable().removeAll { suggestionIdentityKey(it, language) == evictedIdentity }
             }
         }
         words[savedWord] = (oldCount + 1).coerceAtMost(1000)
+        indexWord(savedWord)
 
         val rawContext = LearningPrivacyPolicy.sanitizeForLearning(contextBefore)
         // A blocked, mixed-script, symbol or digit token is a barrier: no
@@ -52,20 +136,24 @@ internal class LocalSuggestionLearningData(
         val sentenceWords = suggestionContextWords(cleanContext, language, maxContextWords)
         val atSentenceStart = lastBarrier < 0
         // Reserved contexts use the existing transition fields, keeping the sync schema intact.
-        recordTransition(GLOBAL_RECENT_WORDS_CONTEXT, savedWord)
+        val touchedContexts = LinkedHashSet<String>()
+        fun record(context: String) {
+            touchedContexts.add(context)
+            recordTransition(context, savedWord)
+        }
+        record(GLOBAL_RECENT_WORDS_CONTEXT)
         if (sentenceWords.isEmpty() && atSentenceStart) {
-            recordTransition(SENTENCE_START_CONTEXT_PREFIX, savedWord)
+            record(SENTENCE_START_CONTEXT_PREFIX)
         }
         for (size in 1..sentenceWords.size) {
-            recordTransition(contextKey(sentenceWords.takeLast(size), language), savedWord)
+            record(contextKey(sentenceWords.takeLast(size), language))
             if (atSentenceStart) {
-                recordTransition(
+                record(
                     SENTENCE_START_CONTEXT_PREFIX + contextKey(sentenceWords.take(size), language),
-                    savedWord,
                 )
             }
         }
-        trimTransitions()
+        trimTransitions(touchedContexts)
         return true
     }
 
@@ -116,6 +204,7 @@ internal class LocalSuggestionLearningData(
                 true
             } else false
         }
+        if (changed) rebuildIndexes()
         return changed
     }
 
@@ -147,12 +236,14 @@ internal class LocalSuggestionLearningData(
             followers.removeAll { suggestionIdentityKey(it, language) == identity }
         }
         recentNextWords.entries.removeAll { it.value.isEmpty() }
+        rebuildIndexes()
     }
 
     fun clear() {
         words.clear()
         nextWords.clear()
         recentNextWords.clear()
+        rebuildIndexes()
     }
 
     /**
@@ -174,35 +265,62 @@ internal class LocalSuggestionLearningData(
     private fun recordTransition(context: String, word: String) {
         val followers = nextWords.getOrPut(context) { linkedMapOf() }
         val identity = suggestionIdentityKey(word, language)
-        val existingKey = followers.keys.firstOrNull { suggestionIdentityKey(it, language) == identity }
+        val byIdentity = followerByIdentity.getOrPut(context) { HashMap() }
+        val existingKey = byIdentity[identity]
         val oldCount = existingKey?.let(followers::remove) ?: 0
+        if (existingKey == null) transitionCount++
         followers[word] = (oldCount + 1).coerceAtMost(1000)
+        byIdentity[identity] = word
         promote(recentNextWords.getOrPut(context) { mutableListOf() }, word, language, recentLimit)
     }
 
-    private fun trimTransitions() {
+    private fun removeTransition(context: String, word: String) {
+        val followers = nextWords[context] ?: return
+        if (followers.remove(word) != null) transitionCount--
+        val byIdentity = followerByIdentity[context]
+        val identity = suggestionIdentityKey(word, language)
+        if (byIdentity?.get(identity) == word) byIdentity.remove(identity)
+        if (byIdentity.isNullOrEmpty()) followerByIdentity.remove(context)
+    }
+
+    private fun trimTransitions(touchedContexts: Set<String>) {
         // Per-context cap: the recent list (what is actually shown) keeps the
         // latest seven; counts beyond a generous cap only bloat storage.
-        nextWords.values.forEach { followers ->
+        // Only contexts this word touched can have grown past the cap, so
+        // only they are checked; every other context was already trimmed.
+        touchedContexts.forEach { context ->
+            val followers = nextWords[context] ?: return@forEach
             while (followers.size > MAX_FOLLOWERS_PER_CONTEXT) {
                 val weakest = followers.minByOrNull { it.value }?.key ?: break
-                followers.remove(weakest)
+                removeTransition(context, weakest)
             }
+            if (followers.isEmpty()) nextWords.remove(context)
         }
-        fun total(): Int = nextWords.values.sumOf { it.size }
-        while (total() > maxTransitions) {
-            data class Weakest(val context: String, val word: String, val count: Int)
-            val weakest = buildList {
-                nextWords.forEach { (context, followers) ->
-                    followers.forEach { (word, count) -> add(Weakest(context, word, count)) }
+        // Global cap: the maintained count replaces re-summing every context
+        // and building a list of all 10,000 transitions on every word; the
+        // weakest search is one pass and keeps the same first-weakest choice.
+        while (transitionCount > maxTransitions) {
+            var weakestContext: String? = null
+            var weakestWord: String? = null
+            var weakestCount = Int.MAX_VALUE
+            nextWords.forEach { (context, followers) ->
+                followers.forEach { (word, count) ->
+                    if (count < weakestCount) {
+                        weakestCount = count
+                        weakestContext = context
+                        weakestWord = word
+                    }
                 }
-            }.minByOrNull { it.count } ?: return
-            nextWords[weakest.context]?.remove(weakest.word)
-            recentNextWords[weakest.context]?.removeAll {
-                suggestionIdentityKey(it, language) == suggestionIdentityKey(weakest.word, language)
             }
-            if (nextWords[weakest.context].isNullOrEmpty()) nextWords.remove(weakest.context)
-            if (recentNextWords[weakest.context].isNullOrEmpty()) recentNextWords.remove(weakest.context)
+            val context = weakestContext ?: return
+            val word = weakestWord ?: return
+            removeTransition(context, word)
+            val wordIdentity = suggestionIdentityKey(word, language)
+            recentNextWords[context]?.removeAll {
+                suggestionIdentityKey(it, language) == wordIdentity
+            }
+            if (nextWords[context].isNullOrEmpty()) nextWords.remove(context)
+            if (recentNextWords[context].isNullOrEmpty()) recentNextWords.remove(context)
         }
     }
 

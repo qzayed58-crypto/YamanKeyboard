@@ -376,6 +376,18 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         val candidates: List<String>,
         val hasMore: Boolean,
     )
+    // لقطة صغيرة تؤخذ تحت القفل ثم يُحسب الاقتراح العربي خارج القفل،
+    // فلا ينتظر حرف أو مسافة حفظاً أو تعلماً في الخلفية يمسك القفل.
+    private data class ArabicSuggestionSnapshot(
+        val learnedPrefixWords: List<String>,
+        val learnedNextWords: Map<String, Map<String, Int>>,
+        val learnedRecentNextWords: Map<String, List<String>>,
+        val learnedRecentWords: List<String>,
+        val suppressed: Set<String>,
+        val activePrefixes: Set<List<String>>,
+        val favoritePhrases: Map<String, Int>,
+        val dialectProfile: Map<String, Int>,
+    )
     private data class ArabicSuggestionReuseKey(
         val learnWordsEnabled: Boolean,
         val learnedWords: Map<String, Int>,
@@ -2424,9 +2436,12 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         if (changed) persistSuggestionSuppression()
     }
 
-    private fun persistSuggestionSuppression() = synchronized(YamanSync.identityLock) {
+    private fun persistSuggestionSuppression() {
+        val hidden = synchronized(YamanSync.identityLock) {
+            suggestionSuppression.hiddenCandidates()
+        }
         localPrefs.edit()
-            .putStringSet("suppressed_suggestions", suggestionSuppression.hiddenCandidates())
+            .putStringSet("suppressed_suggestions", hidden)
             .apply()
         notifySyncDataChanged("suppressed_suggestions")
     }
@@ -3868,9 +3883,10 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         )
     }
 
-    // قراءة خرائط التعلم هنا وحفظ السياق في الخلفية على القفل نفسه،
-    // حتى لا تتعدل الخرائط أثناء نسخها أو البحث فيها. الحرف والمسافة
-    // يُكتبان قبل الاقتراحات أصلاً، فلا تحجب الكتابة.
+    // العربية بالمعجم الوظيفي: لقطة صغيرة تحت القفل (مرشحو البادئة
+    // المفهرسون وسياق الكلمة السابقة والمحذوفات) ثم الحساب كله خارج
+    // القفل، فحفظ الخلفية أو تعلمها لا يوقف تحديث الاقتراحات. بقية
+    // اللغات تبقى على المسار القديم نفسه.
     private fun suggestionsForText(
         before: String,
         prefs: KeyboardPreferences,
@@ -3878,8 +3894,58 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         hasInputText: Boolean? = null,
         japaneseRomajiPrefix: String? = null,
         japaneseSuggestionQuery: JapaneseSuggestionQuery? = null,
-    ): List<String> = synchronized(YamanSync.identityLock) {
-        suggestionsForTextLocked(before, prefs, maxSuggestions, hasInputText, japaneseRomajiPrefix, japaneseSuggestionQuery)
+    ): List<String> {
+        if (lang != Lang.AR || ArabicFunctionLexicon.current == null) {
+            return synchronized(YamanSync.identityLock) {
+                suggestionsForTextLocked(before, prefs, maxSuggestions, hasInputText, japaneseRomajiPrefix, japaneseSuggestionQuery)
+            }
+        }
+        val exclusionPolicy = ArabicWordExclusionPolicyProvider.current()
+        val safeBefore = exclusionPolicy.removeBlockedWords(before)
+        val prefix = suggestionPrefix(safeBefore, lang)
+        val context = if (prefix.isEmpty()) safeBefore else safeBefore.dropLast(prefix.length)
+        val contextWords = suggestionContextWords(context, lang)
+        val previousContextKey = contextWords.lastOrNull()?.let { contextKey(listOf(it), lang) }
+        val snapshot = synchronized(YamanSync.identityLock) {
+            val activePrefixes = activeDialectPrefixes(
+                contextWords, acceptedArabicSuggestionTrail, acceptedArabicPhrasePrefixes,
+            )
+            if (acceptedArabicPhrasePrefixes.isNotEmpty() && activePrefixes.isEmpty()) {
+                clearAcceptedDialectSuggestions()
+            }
+            val globalRecent = learnedRecentNextWords[
+                LocalSuggestionLearningData.GLOBAL_RECENT_WORDS_CONTEXT
+            ].orEmpty().toList()
+            ArabicSuggestionSnapshot(
+                learnedPrefixWords = if (prefs.learnWords && prefix.isNotEmpty()) {
+                    suggestionLearningByLanguage.getValue(Lang.AR).wordsForPrefix(prefix)
+                } else emptyList(),
+                learnedNextWords = if (prefs.learnWords && previousContextKey != null) {
+                    learnedNextWords[previousContextKey]?.let { mapOf(previousContextKey to it.toMap()) }
+                        .orEmpty()
+                } else emptyMap(),
+                learnedRecentNextWords = if (prefs.learnWords) {
+                    buildMap {
+                        put(LocalSuggestionLearningData.GLOBAL_RECENT_WORDS_CONTEXT, globalRecent)
+                        if (previousContextKey != null) {
+                            learnedRecentNextWords[previousContextKey]?.let {
+                                put(previousContextKey, it.toList())
+                            }
+                        }
+                    }
+                } else emptyMap(),
+                learnedRecentWords = if (prefs.learnWords) globalRecent else emptyList(),
+                suppressed = suggestionSuppression.hiddenCandidates() +
+                    suggestionAttemptSuppression.suppressedCandidates(lang, prefix, null),
+                activePrefixes = activePrefixes,
+                favoritePhrases = if (prefs.learnWords) favoriteArabicPhrases.toMap() else emptyMap(),
+                dialectProfile = if (prefs.learnWords) arabicDialectProfile.toMap() else emptyMap(),
+            )
+        }
+        return suggestionsForTextLocked(
+            before, prefs, maxSuggestions, hasInputText,
+            japaneseRomajiPrefix, japaneseSuggestionQuery, snapshot,
+        )
     }
 
     private fun suggestionsForTextLocked(
@@ -3889,7 +3955,16 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         hasInputText: Boolean? = null,
         japaneseRomajiPrefix: String? = null,
         japaneseSuggestionQuery: JapaneseSuggestionQuery? = null,
+        arabicSnapshot: ArabicSuggestionSnapshot? = null,
     ): List<String> {
+        if (arabicSnapshot != null && ArabicFunctionLexicon.current == null) {
+            return synchronized(YamanSync.identityLock) {
+                suggestionsForTextLocked(
+                    before, prefs, maxSuggestions, hasInputText,
+                    japaneseRomajiPrefix, japaneseSuggestionQuery,
+                )
+            }
+        }
         if (!KeyboardLanguagePolicy.isEnabled(lang.id, prefs.enabledKeyboardLanguages)) return emptyList()
         val exclusionPolicy = ArabicWordExclusionPolicyProvider.current()
         val safeBefore = exclusionPolicy.removeBlockedWords(before)
@@ -3898,8 +3973,12 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         val context = japaneseSuggestionQuery?.contextBefore
             ?: if (prefix.isEmpty()) safeBefore else safeBefore.dropLast(prefix.length)
         val contextWords = suggestionContextWords(context, lang)
-        val activePrefixes = activeDialectPrefixes(contextWords, acceptedArabicSuggestionTrail, acceptedArabicPhrasePrefixes)
-        if (acceptedArabicPhrasePrefixes.isNotEmpty() && activePrefixes.isEmpty()) clearAcceptedDialectSuggestions()
+        val activePrefixes = arabicSnapshot?.activePrefixes ?: activeDialectPrefixes(
+            contextWords, acceptedArabicSuggestionTrail, acceptedArabicPhrasePrefixes,
+        )
+        if (arabicSnapshot == null && acceptedArabicPhrasePrefixes.isNotEmpty() &&
+            activePrefixes.isEmpty()
+        ) clearAcceptedDialectSuggestions()
         val chineseContext = if (lang == Lang.ZH && activePanel == null && prefix.isEmpty()) {
             pendingChineseContext?.takeIf { safeBefore.endsWith(it) }
         } else null
@@ -3932,9 +4011,11 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             return emptyList()
         }
         if (!engine.hasLanguageSuggestions(lang)) ensureSuggestionEngineLoading()
-        val suppressed = suggestionSuppression.hiddenCandidates() + suggestionAttemptSuppression.suppressedCandidates(
-            lang, lookupPrefix, japaneseReadingMatcher,
-        )
+        val suppressed = arabicSnapshot?.suppressed
+            ?: (suggestionSuppression.hiddenCandidates() +
+                suggestionAttemptSuppression.suppressedCandidates(
+                    lang, lookupPrefix, japaneseReadingMatcher,
+                ))
         val suppressedIdentities = suppressed.mapTo(hashSetOf()) { suggestionIdentityKey(it, lang) }
         SuggestionEngine.arabicPrefixRuleEnabled = prefs.arabicPrefixRule
         SuggestionEngine.arabicEnabledDialects = prefs.arabicDialects
@@ -4035,18 +4116,25 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             exclusionPolicy.filterSuggestions(engine.suggest(
                 prefix = lookupPrefix,
                 beforeWord = context,
-                learned = learnedWords,
+                learned = if (arabicSnapshot != null) emptyMap() else learnedWords,
                 enabled = prefs.learnWords,
-                learnedNextWords = learnedNextWords,
+                learnedNextWords = arabicSnapshot?.learnedNextWords ?: learnedNextWords,
                 language = lang,
-                learnedRecentNextWords = learnedRecentNextWords,
-                learnedRecentWords = learnedRecentNextWords[LocalSuggestionLearningData.GLOBAL_RECENT_WORDS_CONTEXT].orEmpty(),
-                personalArabicPhrases = if (prefs.learnWords && lang == Lang.AR) favoriteArabicPhrases else emptyMap(),
+                learnedRecentNextWords = arabicSnapshot?.learnedRecentNextWords
+                    ?: learnedRecentNextWords,
+                learnedRecentWords = arabicSnapshot?.learnedRecentWords
+                    ?: learnedRecentNextWords[
+                        LocalSuggestionLearningData.GLOBAL_RECENT_WORDS_CONTEXT
+                    ].orEmpty(),
+                personalArabicPhrases = arabicSnapshot?.favoritePhrases
+                    ?: if (prefs.learnWords && lang == Lang.AR) favoriteArabicPhrases else emptyMap(),
                 acceptedDialectPrefixes = if (lang == Lang.AR) activePrefixes else emptySet(),
-                dialectProfile = if (prefs.learnWords && lang == Lang.AR) arabicDialectProfile else emptyMap(),
+                dialectProfile = arabicSnapshot?.dialectProfile
+                    ?: if (prefs.learnWords && lang == Lang.AR) arabicDialectProfile else emptyMap(),
                 maxSuggestions = remainingArabicSuggestions,
                 suppressedCandidates = searchSuppressedCandidates,
                 personalChinesePinyinWords = personalChineseWords,
+                learnedPrefixWords = arabicSnapshot?.learnedPrefixWords,
             ))
         }
         val progressive = progressiveOptionalSuggestionCandidates.apply(
@@ -4192,7 +4280,14 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         } finally {
             ic.endBatchEdit()
         }
-        remember(word, plan.contextBefore)
+        val acceptedLanguage = lang
+        runCatching {
+            learningExecutor.execute {
+                remember(word, plan.contextBefore, language = acceptedLanguage, checkSensitive = false)
+            }
+        }.onFailure {
+            remember(word, plan.contextBefore, language = acceptedLanguage, checkSensitive = false)
+        }
         if (lang == Lang.JA) japaneseSuggestionInputState.recordAccepted(plan.contextBefore, word)
         if (lang == Lang.ZH) {
             rememberChinesePinyinSelection(
@@ -4307,7 +4402,16 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         }
         if (isSensitiveInput()) return
         val before = currentInputConnection?.getTextBeforeCursor(120, 0)?.toString().orEmpty()
-        rememberLastWordBeforeCursor(before)
+        val language = lang
+        // مثل المسافة: التعلم في خلفية التعلم نفسها وبترتيبها، فلا يقف
+        // حرف الترقيم أو الإدخال على تحديث الخرائط وحفظ اللهجة.
+        runCatching {
+            learningExecutor.execute {
+                rememberLastWordBeforeCursor(before, language, checkSensitive = false)
+            }
+        }.onFailure {
+            rememberLastWordBeforeCursor(before, language, checkSensitive = false)
+        }
     }
 
     private fun maskCompletedWordAfterSpace(capturedBefore: String? = null): Boolean {
@@ -4332,7 +4436,15 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private fun learnCompletedTranslationWord() {
         if (translationSelectionStart != translationSelectionEnd || isSensitiveInput()) return
         val cursor = translationSelectionStart.coerceIn(0, translationDraft.length)
-        rememberLastWordBeforeCursor(translationDraft.substring(0, cursor))
+        val before = translationDraft.substring(0, cursor)
+        val language = lang
+        runCatching {
+            learningExecutor.execute {
+                rememberLastWordBeforeCursor(before, language, checkSensitive = false)
+            }
+        }.onFailure {
+            rememberLastWordBeforeCursor(before, language, checkSensitive = false)
+        }
     }
 
     private fun rememberLastWordBeforeCursor(
@@ -4408,23 +4520,27 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         manuallyTyped: Boolean = false,
         language: Lang = lang,
         checkSensitive: Boolean = true,
-    ) = synchronized(YamanSync.identityLock) {
-        if (!prefs.learnWords || (checkSensitive && isSensitiveInput())) return
+    ) {
+        var persistSuppression = false
+        var dialectFavoritesChanged = false
+        var dialectProfileChanged = false
+        synchronized(YamanSync.identityLock) {
+        if (!prefs.learnWords || (checkSensitive && isSensitiveInput())) return@synchronized
         val safeWord = LearningPrivacyPolicy.sanitizeForLearning(word).trim()
-        if (safeWord.isEmpty()) return
+        if (safeWord.isEmpty()) return@synchronized
         if (suggestionSuppression.isSuppressed(safeWord)) {
             // A deleted word is relearned only when the user writes it
             // himself, and then as a new word (its history was erased on
             // deletion). Paste, dictation and taps never revive it.
-            if (!manuallyTyped) return
-            if (suggestionSuppression.clear(safeWord)) persistSuggestionSuppression()
+            if (!manuallyTyped) return@synchronized
+            if (suggestionSuppression.clear(safeWord)) persistSuppression = true
         }
         val exclusionPolicy = ArabicWordExclusionPolicyProvider.current()
-        if (exclusionPolicy.isBlockedWord(safeWord)) return
+        if (exclusionPolicy.isBlockedWord(safeWord)) return@synchronized
         val safeContextBefore = exclusionPolicy.removeBlockedWords(LearningPrivacyPolicy.sanitizeForLearning(contextBefore))
         val key = safeWord.lowercase(language.locale)
         val previousRawToken = safeContextBefore.trimEnd().split(Regex("\\s+")).lastOrNull().orEmpty()
-        if (!isPlainLearningText(key, language) || previousRawToken.contains('@') || previousRawToken.any { it.isDigit() }) return
+        if (!isPlainLearningText(key, language) || previousRawToken.contains('@') || previousRawToken.any { it.isDigit() }) return@synchronized
         if (language == Lang.AR) {
             val favorites = completedDialectFavorites(arabicDialectSuggestions, safeContextBefore, key)
             favorites.forEach { phrase ->
@@ -4433,19 +4549,26 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             while (favoriteArabicPhrases.size > MAX_DIALECT_FAVORITES) {
                 favoriteArabicPhrases.minByOrNull { it.value }?.key?.let(favoriteArabicPhrases::remove)
             }
-            if (favorites.isNotEmpty()) persistArabicDialectLearning(favoritesChanged = true)
+            if (favorites.isNotEmpty()) dialectFavoritesChanged = true
         }
-        if (!isLearnableSuggestionWord(key, language)) return
+        if (!isLearnableSuggestionWord(key, language)) return@synchronized
         val contextWords = suggestionContextWords(safeContextBefore, language)
         if (language == Lang.AR) {
             arabicDialectSuggestions.evidenceFor(contextWords, listOf(key)).forEach { (dialect, weight) ->
                 arabicDialectProfile[dialect] = ((arabicDialectProfile[dialect] ?: 0) + weight).coerceAtMost(MAX_DIALECT_PROFILE_SCORE)
             }
-            persistArabicDialectLearning(favoritesChanged = false)
+            dialectProfileChanged = true
         }
-        if (!suggestionLearningByLanguage.getValue(language).remember(key, safeContextBefore)) return
-        trimLearnedTransitions(language)
+        if (!suggestionLearningByLanguage.getValue(language).remember(key, safeContextBefore)) return@synchronized
+        // LocalSuggestionLearningData trims transitions to the same cap
+        // itself; re-summing every context here on each word was pure cost.
         persistLearnedWords(language)
+        }
+        // الحفظ بعد خروج القفل: التسلسل والكتابة لا يحجبان اقتراحاً.
+        if (persistSuppression) persistSuggestionSuppression()
+        if (dialectFavoritesChanged || dialectProfileChanged) {
+            persistArabicDialectLearning(favoritesChanged = dialectFavoritesChanged)
+        }
     }
 
     private fun noteAcceptedDialectSuggestion(candidate: String, contextBefore: String) {
@@ -4477,13 +4600,19 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         acceptedArabicPhrasePrefixes.clear()
     }
 
-    private fun persistArabicDialectLearning(favoritesChanged: Boolean) = synchronized(YamanSync.identityLock) {
+    private fun persistArabicDialectLearning(favoritesChanged: Boolean) {
+        val profileSnapshot: Map<String, Int>
+        val favoritesSnapshot: Map<String, Int>?
+        synchronized(YamanSync.identityLock) {
+            profileSnapshot = arabicDialectProfile.toMap()
+            favoritesSnapshot = if (favoritesChanged) favoriteArabicPhrases.toMap() else null
+        }
         val profile = JSONObject()
-        arabicDialectProfile.forEach { (dialect, count) -> profile.put(dialect, count) }
+        profileSnapshot.forEach { (dialect, count) -> profile.put(dialect, count) }
         val editor = localPrefs.edit().putString("arabic_dialect_profile", profile.toString())
-        if (favoritesChanged) {
+        if (favoritesSnapshot != null) {
             val favorites = JSONObject()
-            favoriteArabicPhrases.forEach { (phrase, count) -> favorites.put(phrase, count) }
+            favoritesSnapshot.forEach { (phrase, count) -> favorites.put(phrase, count) }
             editor.putString("favorite_arabic_dialect_phrases", favorites.toString())
         }
         editor.apply()
@@ -4572,18 +4701,55 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     }
 
     private fun writeDirtyLearnedWords(commit: Boolean) {
+        // لقطة الخرائط تحت القفل، والتسلسل إلى JSON والكتابة خارجه:
+        // كان الحفظ المؤجل يمسك القفل أثناء تسلسل حتى 10000 انتقال
+        // فينتظره تحديث الاقتراحات إن صادف الكتابة.
+        val snapshots: List<Triple<Lang, Map<String, Int>, Pair<Map<String, Map<String, Int>>, Map<String, List<String>>>>>
         synchronized(YamanSync.identityLock) {
             mainHandler.removeCallbacks(persistLearnedWordsRunnable)
             if (learnedWordsDirtyLanguages.isEmpty()) return
             val languages = learnedWordsDirtyLanguages.toList()
             learnedWordsDirtyLanguages.clear()
-            runCatching {
-                val editor = localPrefs.edit()
-                languages.forEach { writeLearnedData(it, editor) }
-                if (commit) editor.commit() else editor.apply()
+            snapshots = languages.map { language ->
+                Triple(
+                    language,
+                    learnedWordsByLanguage.getValue(language).toMap(),
+                    learnedNextWordsByLanguage.getValue(language)
+                        .mapValues { it.value.toMap() } to
+                        learnedRecentNextWordsByLanguage.getValue(language)
+                            .mapValues { it.value.toList() },
+                )
             }
-            languages.forEach { notifySyncDataChanged("learned_words_${it.id}") }
         }
+        runCatching {
+            val editor = localPrefs.edit()
+            snapshots.forEach { (language, words, transitions) ->
+                writeLearnedDataSnapshot(language, words, transitions.first, transitions.second, editor)
+            }
+            if (commit) editor.commit() else editor.apply()
+        }
+        snapshots.forEach { notifySyncDataChanged("learned_words_${it.first.id}") }
+    }
+
+    private fun writeLearnedDataSnapshot(
+        language: Lang,
+        words: Map<String, Int>,
+        nextWords: Map<String, Map<String, Int>>,
+        recentNextWords: Map<String, List<String>>,
+        editor: android.content.SharedPreferences.Editor,
+    ) {
+        val transitions = JSONObject()
+        nextWords.forEach { (context, followers) ->
+            transitions.put(context, JSONObject(followers as Map<*, *>))
+        }
+        val recentTransitions = JSONObject()
+        recentNextWords.forEach { (context, recent) ->
+            val distinct = recent.distinct().take(RECENT_CONTEXT_SUGGESTIONS)
+            if (distinct.isNotEmpty()) recentTransitions.put(context, JSONArray(distinct))
+        }
+        editor.putString("learned_words_${language.id}", JSONObject(words as Map<*, *>).toString())
+            .putString("learned_next_words_${language.id}", transitions.toString())
+            .putString("learned_recent_next_words_${language.id}", recentTransitions.toString())
     }
 
     /**
@@ -6470,6 +6636,8 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         }
         val expanded = Lang.values().map { restoreRecentNextWordsFromCounts(it) }.any { it }
         val pruned = Lang.values().map { suggestionLearningByLanguage.getValue(it).pruneBlockedEntries() }.any { it }
+        // التحميل عدّل الخرائط مباشرة، فتُبنى فهارس البادئة والهوية عليها.
+        Lang.values().forEach { suggestionLearningByLanguage.getValue(it).rebuildIndexes() }
         if (hasLegacy || expanded || pruned || excludedStoredEntry) {
             val editor = localPrefs.edit()
             Lang.values().forEach { language -> writeLearnedData(language, editor) }
