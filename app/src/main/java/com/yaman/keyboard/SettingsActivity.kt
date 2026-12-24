@@ -6,7 +6,12 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import android.view.Gravity
+import android.view.inputmethod.InputMethodManager
+import android.widget.Toast
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import android.view.View
 import android.widget.EditText
 import android.widget.FrameLayout
@@ -51,14 +56,15 @@ import java.util.Locale
  * المفاتيح المحمية وتفضيلات المزوّد والتحقق ورسائل الحالة التي
  * تستعملها خدمة اللوحة، فما يُحفظ هنا هو ما تقرأه اللوحة.
  * وزر لوحة مفاتيح عائم في الزاوية السفلى فوق جميع شاشات الإعدادات:
- * نقره يظهر اللوحة الحقيقية نفسها فوق الشاشة مع حقل تجربة ليرى
- * الشخص ما غيّره ويجرّبه، والرجوع يخفي اللوحة أولاً ثم يرجع في
- * الإعدادات ثم يخرج.
+ * نقره يظهر لوحة يمان الفعلية نفسها عبر خدمة الإدخال على حقل
+ * التجربة، لا لوحة معاينة داخل الشاشة، فلا لوحتين أبداً، والصوت
+ * والترجمة وكل وظائفها تعمل كما في أي تطبيق لأنها هي نفسها.
+ * والرجوع يخفي اللوحة الفعلية أولاً ثم يرجع في الإعدادات ثم يخرج.
+ * إن لم تكن يمان مفعّلة أو ليست الافتراضية، يفتح الزر تفعيلها أو
+ * منتقي اللوحات لاختيارها، ولا تظهر لوحة أخرى مكانها.
  */
 class SettingsActivity : AppCompatActivity(), KeyboardRootView.Listener {
     private lateinit var settingsRoot: KeyboardRootView
-    private lateinit var trialRoot: KeyboardRootView
-    private lateinit var trialContainer: LinearLayout
     private lateinit var trialField: EditText
     private lateinit var floatingButton: TextView
 
@@ -67,7 +73,11 @@ class SettingsActivity : AppCompatActivity(), KeyboardRootView.Listener {
     private var shift: ShiftState = ShiftState.OFF
     private var symbols = false
     private var trialVisible = false
+    private var imeVisible = false
+    private var imeWasVisible = false
+    private var pendingTrialShow = false
     private var lastShiftTap = 0L
+    private val imm get() = getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager
 
     // نفس مخازن المفاتيح المحمية وتفضيلات المزوّد التي تستعملها اللوحة.
     private val localPrefs by lazy { getSharedPreferences(KeyboardPreferences.FILE, MODE_PRIVATE) }
@@ -105,29 +115,22 @@ class SettingsActivity : AppCompatActivity(), KeyboardRootView.Listener {
         lang = Lang.fromId(KeyboardPreferences.read(this).defaultLanguage)
 
         settingsRoot = KeyboardRootView(this, this).apply { openFullScreenSettings() }
-        trialRoot = KeyboardRootView(this, this)
+        // حقل التجربة وحده، بلا لوحة معاينة تحته: النقر عليه أو على
+        // الزر العائم يظهر لوحة يمان الفعلية عبر خدمة الإدخال،
+        // فتكتب وتصوّت وتترجم فيها كما في أي تطبيق، ولا لوحتين.
         trialField = EditText(this).apply {
             hint = getString(R.string.test_hint)
-            // اللوحة الحقيقية تحت الحقل هي التي تكتب، لا لوحة النظام.
-            showSoftInputOnFocus = false
+            showSoftInputOnFocus = true
             isFocusable = true
             isFocusableInTouchMode = true
             setSingleLine(false)
             minLines = 1
             maxLines = 3
-            setPadding(dp(14), dp(10), dp(14), dp(10))
-            setBackgroundColor(Color.WHITE)
-        }
-        trialContainer = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
             visibility = View.GONE
             elevation = dp(12).toFloat()
-            addView(trialField, LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT,
-            ))
-            addView(trialRoot, LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT,
-            ))
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+            setBackgroundColor(Color.WHITE)
+            setOnClickListener { showRealKeyboard() }
         }
         floatingButton = TextView(this).apply {
             text = "⌨"
@@ -142,29 +145,45 @@ class SettingsActivity : AppCompatActivity(), KeyboardRootView.Listener {
             isClickable = true
             isFocusable = true
             contentDescription = getString(R.string.settings_trial_keyboard)
-            setOnClickListener { setTrialVisible(!trialVisible) }
+            setOnClickListener {
+                if (imeVisible) hideRealKeyboard() else showRealKeyboard()
+            }
         }
 
         val container = FrameLayout(this).apply {
             addView(settingsRoot, FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT,
             ))
-            addView(trialContainer, FrameLayout.LayoutParams(
+            addView(trialField, FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT,
                 Gravity.BOTTOM,
-            ))
-            // فوق جميع شاشات الإعدادات وفوق لوحة التجربة نفسها.
+            ).apply { bottomMargin = dp(84) })
+            // فوق جميع شاشات الإعدادات، واللوحة الفعلية تحتها من النظام.
             addView(floatingButton, FrameLayout.LayoutParams(dp(56), dp(56), Gravity.BOTTOM or Gravity.LEFT).apply {
                 leftMargin = dp(14)
                 bottomMargin = dp(14)
             })
         }
         setContentView(container)
+        // حالة اللوحة الفعلية من النظام نفسه: إن أخفاها المستخدم
+        // بإيماءة أو رجوع النظام اختفى حقل التجربة معها، فلا تبقى
+        // معاينة ولا حقل بلا لوحة.
+        ViewCompat.setOnApplyWindowInsetsListener(container) { _, insets ->
+            val visible = insets.isVisible(WindowInsetsCompat.Type.ime())
+            if (visible) imeWasVisible = true
+            if (!visible && imeWasVisible && trialVisible) {
+                trialVisible = false
+                imeWasVisible = false
+                trialField.visibility = View.GONE
+            }
+            imeVisible = visible
+            insets
+        }
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                when (FullScreenSettingsPolicy.back(trialVisible, panel, null, false)) {
-                    FullScreenSettingsPolicy.Back.HIDE_TRIAL_KEYBOARD -> setTrialVisible(false)
+                when (FullScreenSettingsPolicy.back(imeVisible || trialVisible, panel, null, false)) {
+                    FullScreenSettingsPolicy.Back.HIDE_TRIAL_KEYBOARD -> hideRealKeyboard()
                     else -> if (!settingsRoot.handleFullScreenSettingsBack()) finish()
                         else panel = "set"
                 }
@@ -180,6 +199,11 @@ class SettingsActivity : AppCompatActivity(), KeyboardRootView.Listener {
         if (::settingsRoot.isInitialized) {
             reloadAllApiKeySummaries()
             renderAll()
+            // عاد من تفعيل يمان أو اختيارها: أظهرها الفعلية الآن.
+            if (pendingTrialShow && isYamanDefaultKeyboard()) {
+                pendingTrialShow = false
+                showRealKeyboard()
+            }
         }
     }
 
@@ -197,28 +221,65 @@ class SettingsActivity : AppCompatActivity(), KeyboardRootView.Listener {
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density + 0.5f).toInt()
 
-    private fun setTrialVisible(visible: Boolean) {
-        trialVisible = visible
-        trialContainer.visibility = if (visible) View.VISIBLE else View.GONE
-        // الزر العائم يصعد فوق لوحة التجربة فلا يحجب مفاتيحها السفلى.
-        floatingButton.post {
-            val params = floatingButton.layoutParams as FrameLayout.LayoutParams
-            params.bottomMargin = if (visible) trialContainer.height + dp(14) else dp(14)
-            floatingButton.layoutParams = params
+    private fun isYamanEnabled(): Boolean =
+        imm.enabledInputMethodList.any { it.packageName == packageName }
+
+    private fun isYamanDefaultKeyboard(): Boolean =
+        Settings.Secure.getString(contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
+            ?.startsWith("$packageName/") == true
+
+    /**
+     * إظهار لوحة يمان الفعلية نفسها على حقل التجربة عبر خدمة
+     * الإدخال، لا معاينة داخل الشاشة. إن لم تكن مفعّلة فُتح
+     * تفعيلها في إعدادات النظام، وإن لم تكن الافتراضية فُتح
+     * منتقي اللوحات لاختيارها، فلا تظهر لوحة أخرى مكانها ولا
+     * لوحتان معاً، وبعد الاختيار تظهر هي عند العودة.
+     */
+    private fun showRealKeyboard() {
+        if (!isYamanEnabled()) {
+            pendingTrialShow = true
+            Toast.makeText(
+                this,
+                if (uiLanguage == "ar") "فعّل لوحة مفاتيح يمان أولاً لتظهر هنا حقيقية"
+                else "Enable Yaman Keyboard first so it appears here for real",
+                Toast.LENGTH_LONG,
+            ).show()
+            runCatching { startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)) }
+            return
         }
-        if (visible) {
-            renderAll()
-            trialField.requestFocus()
-            trialField.setSelection(trialField.text.length)
+        if (!isYamanDefaultKeyboard()) {
+            pendingTrialShow = true
+            Toast.makeText(
+                this,
+                if (uiLanguage == "ar") "اختر لوحة مفاتيح يمان لتظهر هنا حقيقية بصوتها وترجمتها"
+                else "Choose Yaman Keyboard so it appears here with its voice and translation",
+                Toast.LENGTH_LONG,
+            ).show()
+            imm.showInputMethodPicker()
+            return
         }
+        trialVisible = true
+        trialField.visibility = View.VISIBLE
+        floatingButton.bringToFront()
+        trialField.requestFocus()
+        trialField.setSelection(trialField.text.length)
+        imm.showSoftInput(trialField, InputMethodManager.SHOW_IMPLICIT)
     }
 
-    /** رسم الإعدادات ولوحة التجربة معاً من الإعدادات المحفوظة نفسها. */
+    /** الرجوع يخفي اللوحة الفعلية أولاً، ثم يرجع في الإعدادات. */
+    private fun hideRealKeyboard() {
+        trialVisible = false
+        imeWasVisible = false
+        trialField.visibility = View.GONE
+        imm.hideSoftInputFromWindow(trialField.windowToken, 0)
+    }
+
+    /** رسم الإعدادات من الإعدادات المحفوظة نفسها؛ اللوحة الفعلية تقرأها من النظام. */
     private fun renderAll() {
         val prefs = KeyboardPreferences.read(this)
         if (lang.id !in prefs.availableKeyboardLanguages) lang = Lang.fromId(prefs.defaultLanguage)
         val layout = if (symbols) KeyboardLayouts.symbolsFor(lang, 0, false) else lang.layout
-        for (root in listOf(settingsRoot, trialRoot)) {
+        settingsRoot.let { root ->
             root.render(
                 prefs, layout, shift, "⏎", lang,
                 emptyList(), emptyList(), emptyList(), emptyList(),
@@ -240,8 +301,6 @@ class SettingsActivity : AppCompatActivity(), KeyboardRootView.Listener {
             )
         }
         settingsRoot.setPanel(panel)
-        trialRoot.setPanel(null)
-        // زر التجربة يبقى فوق لوحة التجربة حين تظهر.
         floatingButton.bringToFront()
     }
 
@@ -327,7 +386,7 @@ class SettingsActivity : AppCompatActivity(), KeyboardRootView.Listener {
                 startActivity(Intent(this, AccountActivity::class.java))
             }
             "height_mode" -> renderAll()
-            "close_panel" -> setTrialVisible(true)
+            "close_panel" -> showRealKeyboard()
             "tool" -> {
                 panel = when (value) {
                     "calculator" -> "calculator"

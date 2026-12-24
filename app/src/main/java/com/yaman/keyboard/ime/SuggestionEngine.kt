@@ -1274,7 +1274,20 @@ class SuggestionEngine private constructor(
             } else {
                 SuggestionSearchPolicy.MAX_CANDIDATES_PER_KEYSTROKE
             }
-            val rawIndexedDictionary = if (language == Lang.AR) {
+            // الجاهز بالمقاطع للإنجليزية أيضاً: قائمتا مقطع ما كُتب
+            // (قاموس ومورفولوجيا) محسوبة سلفاً في الخلفية، فلا مسح
+            // دلو ولا توليد مورفولوجيا عند ضغط الحرف. البحث الحالي
+            // احتياط حتى يكتمل البناء الأول أو إعادة البناء فقط.
+            val englishReadyPool = if (language == Lang.EN && prefixKey.isNotEmpty()) {
+                SegmentReadySuggestions.englishPool(
+                    englishWords, prefixKey, arabicPrefixRuleEnabled,
+                ) { buildEnglishSegmentIndex(arabicPrefixRuleEnabled) }
+            } else {
+                null
+            }
+            val rawIndexedDictionary = if (englishReadyPool != null) {
+                englishReadyPool.first
+            } else if (language == Lang.AR) {
                 candidateWordsForPrefix(prefixKey)
             } else when (language) {
                 Lang.TR -> turkishMappedIndex?.candidatesForPrefix(prefixKey)?.take(dictionaryLimit)?.asIterable()
@@ -1325,7 +1338,9 @@ class SuggestionEngine private constructor(
             // add() stops at the seven displayed. The 25% rule is applied
             // inside englishMorphologyCandidates and in add(), and add()
             // deduplicates identical forms.
-            val englishGenerated = if (language == Lang.EN && prefixKey.isNotEmpty()) {
+            val englishGenerated = if (englishReadyPool != null) {
+                englishReadyPool.second
+            } else if (language == Lang.EN && prefixKey.isNotEmpty()) {
                 EnglishMorphology.englishMorphologyCandidates(prefixKey, limit, arabicPrefixRuleEnabled)
             } else {
                 emptyList()
@@ -1446,6 +1461,36 @@ class SuggestionEngine private constructor(
     }
 
     /**
+     * بناء مقاطع الإنجليزية الجاهزة في الخلفية مرة واحدة: مقاطع كل
+     * كلمة حتى أربعة أحرف، ولكل مقطع قائمتاه المفضلتان (قاموس
+     * مرتب بطول الإكمال كما في الدلو الحالي، ومورفولوجيا بنفس
+     * دالتها) بعمق فوق السبعة، فعند ضغط الحرف جلب مباشر فقط.
+     */
+    internal fun buildEnglishSegmentIndex(
+        coverageRule: Boolean,
+    ): SegmentReadySuggestions.SegmentIndex {
+        val segments = HashSet<String>()
+        for (word in englishWords) {
+            val identity = suggestionIdentityKey(word, Lang.EN)
+            segments += SegmentReadySuggestions.segmentsOf(identity)
+        }
+        val built = HashMap<String, SegmentReadySuggestions.ReadyPool>(segments.size * 2)
+        for (segment in segments) {
+            if (segment.isEmpty()) continue
+            val dictionary = wordsForPrefix(
+                englishWords, englishWordsByPrefix, segment, Lang.EN,
+            ).take(SegmentReadySuggestions.POOL_DEPTH).toList()
+            val morphology = EnglishMorphology.englishMorphologyCandidates(
+                segment, SegmentReadySuggestions.POOL_DEPTH, coverageRule,
+            )
+            if (dictionary.isNotEmpty() || morphology.isNotEmpty()) {
+                built[segment] = SegmentReadySuggestions.ReadyPool(dictionary, morphology)
+            }
+        }
+        return SegmentReadySuggestions.SegmentIndex("", built)
+    }
+
+    /**
      * الاقتراحات العربية بالدوال: السياق الشخصي أولاً، ثم ما تعلّمه المستخدم، ثم معجم الدوال
      * (أسماء وصفات بسوابقها وضمائرها وجموعها) بالتناوب مع محرك الأفعال ولهجاته المفعّلة.
      */
@@ -1536,8 +1581,18 @@ class SuggestionEngine private constructor(
             // come from the lexicon's own-word search.
             val alFunction = listOf("وبال", "ولل", "وال", "بال", "لل", "ال")
                 .any { literalPrefix.startsWith(it) }
-            val nouns = lexicon.suggest(prefix, remaining, arabicPrefixRuleEnabled)
-            val verbs = if (alFunction) {
+            // الجاهز بالمقاطع: قائمتا مقطع ما كُتب محسوبة سلفاً في
+            // الخلفية، فلا بحث في المعجم ولا توليد أفعال عند ضغط
+            // الحرف. البحث الحالي احتياط حتى يكتمل البناء الأول أو
+            // إعادة البناء عند تغير اللهجات أو قاعدة الربع فقط.
+            val readyPool = SegmentReadySuggestions.arabicPool(
+                lexicon, literalPrefix, arabicEnabledDialects, arabicPrefixRuleEnabled,
+            )
+            val nouns = readyPool?.first
+                ?: lexicon.suggest(prefix, remaining, arabicPrefixRuleEnabled)
+            val verbs = if (readyPool != null) {
+                readyPool.second
+            } else if (alFunction) {
                 emptyList()
             } else {
                 val variants = linkedSetOf(literalPrefix)

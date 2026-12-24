@@ -23,6 +23,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewConfiguration
+import android.view.inputmethod.InputMethodManager
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.FrameLayout
 import android.widget.GridLayout
@@ -1036,6 +1037,22 @@ private val specialColor get() = colors.special
         translationStatusView.visibility = GONE
     }
 
+    /**
+     * في شاشة الإعدادات الكاملة داخل التطبيق، حقل إدخال المفتاح
+     * تكتب فيه لوحة يمان الفعلية عبر خدمة الإدخال، لا معاينة
+     * داخل الشاشة، فلا لوحتين أبداً. داخل خدمة اللوحة نفسها لا
+     * حاجة لهذا لأن اللوحة الظاهرة هي الفعلية أصلاً.
+     */
+    private fun showRealKeyboardFor(input: EditText?) {
+        if (!fullScreenSettingsMode || input == null) return
+        input.showSoftInputOnFocus = true
+        input.post {
+            input.requestFocus()
+            val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+            imm?.showSoftInput(input, InputMethodManager.SHOW_IMPLICIT)
+        }
+    }
+
     /** الرجوع في الشاشة الكاملة: صفحة فرعية ثم جذر الإعدادات، وfalse تعني الخروج. */
     fun handleFullScreenSettingsBack(): Boolean {
         if (!fullScreenSettingsMode) return false
@@ -1205,6 +1222,7 @@ private val specialColor get() = colors.special
             onEntryOpened = {
                 aiKeyEntryMode = true
                 if (selectedPanel == "ai_api_keys") renderBody()
+                showRealKeyboardFor(aiApiKeySettingsPopup?.keyInputForTesting)
             },
             onEntryClosed = {
                 if (aiKeyEntryMode) {
@@ -1269,6 +1287,7 @@ private val specialColor get() = colors.special
         onEntryOpened = {
             voiceKeyEntryMode = true
             if (selectedPanel == "voice_transcription") renderBody()
+            showRealKeyboardFor(voiceSettingsPopup?.keyInputForTesting)
         },
         onEntryClosed = {
             if (voiceKeyEntryMode) {
@@ -2538,7 +2557,10 @@ private val specialColor get() = colors.special
             aiApiKeySettingsPopup?.settingsPageForTesting?.parent === body
         ) return
         if (!heightMode && selectedPanel == "translation_keys" && !translationKeyEntryMode && translationKeysPage?.parent === body) return
-        val keepKeyboard = !heightMode && (selectedPanel == null || selectedPanel == "translate" ||
+        // شاشة الإعدادات الكاملة: لا لوحة معاينة داخلها أبداً،
+        // فالكتابة في حقول المفاتيح باللوحة الفعلية عبر النظام.
+        val keepKeyboard = !fullScreenSettingsMode && !heightMode &&
+            (selectedPanel == null || selectedPanel == "translate" ||
             (selectedPanel == "translation_keys" && translationKeyEntryMode) ||
             (selectedPanel == "ai_api_keys" && aiKeyEntryMode) ||
             (selectedPanel == "voice_transcription" && voiceKeyEntryMode))
@@ -5641,7 +5663,9 @@ private val specialColor get() = colors.special
             imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_DONE
             setSingleLine(true)
             filters = filters + ApiKeyInputFilter()
-            showSoftInputOnFocus = false
+            // في الإعدادات الكاملة تكتب اللوحة الفعلية، وفي خدمة
+            // اللوحة تكتب اللوحة الظاهرة نفسها بلا لوحة ثانية.
+            showSoftInputOnFocus = fullScreenSettingsMode
             isFocusable = true
             isFocusableInTouchMode = true
             isCursorVisible = true
@@ -5686,8 +5710,13 @@ private val specialColor get() = colors.special
         actions.addView(cancel, LayoutParams(0, dp(40), 1f).apply { marginStart = dp(3) })
         content.addView(actions, LayoutParams(LayoutParams.MATCH_PARENT, dp(40)))
         val popupWidth = minOf(dp(330), resources.displayMetrics.widthPixels - dp(28)).coerceAtLeast(dp(220))
-        val popup = PopupWindow(content, popupWidth, LayoutParams.WRAP_CONTENT, false).apply {
+        val popup = PopupWindow(
+            content, popupWidth, LayoutParams.WRAP_CONTENT, fullScreenSettingsMode,
+        ).apply {
             isOutsideTouchable = false
+            if (fullScreenSettingsMode) {
+                inputMethodMode = PopupWindow.INPUT_METHOD_NEEDED
+            }
             setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
             elevation = dp(12).toFloat()
         }
@@ -5713,6 +5742,7 @@ private val specialColor get() = colors.special
         input.requestFocus()
         translationApiKeyInputFocused = true
         input.setSelection(input.text.length)
+        showRealKeyboardFor(input)
     }
 
     /** Routes custom-keyboard input into the password field while the add-key popup is open. */

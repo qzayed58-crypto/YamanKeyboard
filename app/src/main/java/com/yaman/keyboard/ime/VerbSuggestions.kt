@@ -2146,6 +2146,41 @@ internal object VerbSuggestions {
     }
 
     /**
+     * صيغ الأفعال الأساسية نصوصاً لبناء مقاطع الاقتراحات الجاهزة
+     * في الخلفية مرة واحدة: الماضي والأمر وانـ والمضارع وباء
+     * المضارع وسوابق اللهجات المفعّلة ونفي ما...ش والتفضيل.
+     * صيغ ضمائر المفعول به تشترك مع أساسها في المقطع نفسه، فلا
+     * حاجة لتوليدها هنا؛ مقطع الأساس يحملها في قائمته الجاهزة.
+     */
+    internal fun segmentFormTexts(dialects: Set<String>): Sequence<String> = sequence {
+        for ((_, root) in orderedVerbRoots) {
+            yield(root)
+            yieldAll(suggestVerbForms(root))
+            yieldAll(suggestInForms(root))
+            yieldAll(suggestImperativeForms(root))
+            yieldAll(suggestPresentForms(root))
+            yieldAll(suggestGeneralBaPresentForms(root))
+            for (prefix in listOf("شا", "با", "ع", "ك", "غ", "ه", "ح", "دا", "س")) {
+                if (dialectOfPrefix(prefix) in dialects) {
+                    yieldAll(suggestDialectPrefixPresentForms(prefix, root))
+                }
+            }
+            if ("egypt" in dialects || "yemen" in dialects) {
+                yieldAll(
+                    suggestMaShinNegationForms(
+                        root,
+                        yemeni = "yemen" in dialects,
+                        egyptian = "egypt" in dialects,
+                    ),
+                )
+            }
+            if ("yemen" in dialects) yieldAll(suggestYemeniMaNegationForms(root))
+            if ("levant" in dialects) yieldAll(suggestPalestinianShinNegationForms(root))
+        }
+        yieldAll(comparativeForms)
+    }
+
+    /**
      * الجذور المرشحة لما كُتب، بترتيبها الأصلي وبحد عشرين جذراً
      * يُفحص عند كل حرف. السوابق اللهجية والنفي تُحذف أولاً فيُبحث
      * عن باقيها في الفهرس بأربعة أحرف منه (شايكتب باقيها يكتب،

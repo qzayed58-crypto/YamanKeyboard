@@ -659,6 +659,31 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     }
 
     /**
+     * بناء الاقتراحات الجاهزة بالمقاطع للعربية والإنجليزية في
+     * خيط تحميل المحرك نفسه (خلفية)، فإذا بدأ المستخدم الكتابة
+     * كانت سبعة كل مقطع جاهزة بلا بحث على مسار الكتابة. اللهجات
+     * وقاعدة الربع من إعداداته الحالية، وتغيرهما يعيد البناء في
+     * الخلفية من مسار الاقتراح نفسه.
+     */
+    private fun buildSegmentReadySuggestions(engine: SuggestionEngine) {
+        val currentPrefs = prefs
+        if (Lang.AR.id in currentPrefs.enabledKeyboardLanguages) {
+            ArabicFunctionLexicon.current?.let { lexicon ->
+                SegmentReadySuggestions.buildArabicNow(
+                    lexicon, currentPrefs.arabicDialects, currentPrefs.arabicPrefixRule,
+                )
+            }
+        }
+        if (Lang.EN.id in currentPrefs.enabledKeyboardLanguages &&
+            engine.hasLanguageSuggestions(Lang.EN)
+        ) {
+            SegmentReadySuggestions.buildEnglishNow(
+                engine.bundledEnglishWords(), currentPrefs.arabicPrefixRule,
+            ) { engine.buildEnglishSegmentIndex(currentPrefs.arabicPrefixRule) }
+        }
+    }
+
+    /**
      * Typing/showing the keyboard while no engine is installed registers
      * interest in a load, so a lost or failed load is retried (throttled)
      * instead of leaving suggestions empty until the service restarts.
@@ -720,6 +745,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 // instance was destroyed meanwhile: the next instance in
                 // this process must find it already loaded.
                 suggestionResidency.install(warmup)
+                buildSegmentReadySuggestions(warmup)
                 mainHandler.post {
                     if (imeDestroyed) return@post
                     resetOptionalSuggestionState()
@@ -747,6 +773,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             // and this happens even if this service instance was destroyed.
             suggestionResidency.installDialect(corpus)
             suggestionResidency.install(engine, completeLanguageIds = enabledLanguageIds)
+            buildSegmentReadySuggestions(engine)
             suggestionEngineLoadFailures = 0
             mainHandler.post {
                 if (imeDestroyed) return@post
@@ -810,6 +837,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                         // destroyed mid-load, it stays resident for instant
                         // re-enable; it is simply not served while disabled.
                         suggestionResidency.install(single, completeLanguageIds = setOf(languageId))
+                        buildSegmentReadySuggestions(single)
                         mainHandler.post {
                             if (!imeDestroyed) {
                                 resetOptionalSuggestionState()

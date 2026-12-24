@@ -3,7 +3,7 @@ package com.yaman.keyboard.ime
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/** إعدادات التطبيق كاملة الشاشة: الرجوع يخفي لوحة التجربة أولاً ثم يرجع في الإعدادات. */
+/** إعدادات التطبيق كاملة الشاشة: الرجوع يخفي لوحة يمان الفعلية أولاً، لا معاينة داخل الشاشة، ثم يرجع في الإعدادات. */
 class FullScreenSettingsPolicyTest {
     @Test
     fun backHidesTrialKeyboardFirstThenSettingsPagesThenExits() {

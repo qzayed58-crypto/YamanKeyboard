@@ -77,6 +77,16 @@ internal class ArabicFunctionLexicon private constructor(
     /** الكلمات الأساسية (مفردة، بلا تكرار) لتغذية مجموعة الكلمات العامة. */
     val baseWords: List<String> = rows.map(Row::word).distinct()
 
+    /**
+     * كل صيغ الأسماء الموسّعة نصوصاً، لبناء مقاطع الاقتراحات
+     * الجاهزة في الخلفية مرة واحدة: مقطع كل صيغة حتى أربعة أحرف
+     * له قائمتاه المفضلتان، فلا بحث عند ضغط الحرف.
+     */
+    internal fun expandedFormTexts(yemeniShin: Boolean): Sequence<String> =
+        rows.asSequence().flatMap { row ->
+            expandedForms(row, yemeniShin).asSequence().map { it.form }
+        }
+
     private fun rowsWithPrefix(prefix: String, max: Int): List<Row> {
         if (prefix.isEmpty()) return emptyList()
         var lo = 0
@@ -112,16 +122,20 @@ internal class ArabicFunctionLexicon private constructor(
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<String>>?) = size > 256
     }
 
-    fun suggest(typed: String, max: Int = 7, applyCoverageRule: Boolean = false): List<String> {
-        val cacheKey = typed + "|" + max + "|" + applyCoverageRule + "|" +
-            ("yemen" in SuggestionEngine.arabicEnabledDialects)
+    fun suggest(
+        typed: String,
+        max: Int = 7,
+        applyCoverageRule: Boolean = false,
+        yemeniShin: Boolean = "yemen" in SuggestionEngine.arabicEnabledDialects,
+    ): List<String> {
+        val cacheKey = typed + "|" + max + "|" + applyCoverageRule + "|" + yemeniShin
         synchronized(suggestCache) { suggestCache[cacheKey]?.let { return it } }
-        val result = suggestUncached(typed, max, applyCoverageRule)
+        val result = suggestUncached(typed, max, applyCoverageRule, yemeniShin)
         synchronized(suggestCache) { suggestCache[cacheKey] = result }
         return result
     }
 
-    private fun suggestUncached(typed: String, max: Int, applyCoverageRule: Boolean): List<String> {
+    private fun suggestUncached(typed: String, max: Int, applyCoverageRule: Boolean, yemeniShin: Boolean): List<String> {
         val key = suggestionIdentityKey(typed, Lang.AR)
         if (key.isEmpty() || max <= 0) return emptyList()
         // حد البحث عند كل حرف: عشرون صفاً من دالة السابقة وعشرون من
@@ -200,7 +214,7 @@ internal class ArabicFunctionLexicon private constructor(
         val hits = ArrayList<Hit>()
         val seen = hashSetOf<String>()
         for (row in candidateRows.values) {
-            for (expanded in expandedForms(row)) {
+            for (expanded in expandedForms(row, yemeniShin)) {
                 val identity = expanded.identity
                 if (!identity.startsWith(key) || !seen.add(identity)) continue
                 if (applyCoverageRule && !ArabicPrefixCoveragePolicy.covers(typed, expanded.form)) continue
@@ -223,10 +237,12 @@ internal class ArabicFunctionLexicon private constructor(
     private val expandedCache =
         java.util.concurrent.ConcurrentHashMap<Int, Pair<Boolean, List<ExpandedForm>>>()
 
-    internal fun expandedForms(row: Row): List<ExpandedForm> {
-        val yemeniShin = "yemen" in SuggestionEngine.arabicEnabledDialects
+    internal fun expandedForms(
+        row: Row,
+        yemeniShin: Boolean = "yemen" in SuggestionEngine.arabicEnabledDialects,
+    ): List<ExpandedForm> {
         expandedCache[row.order]?.takeIf { it.first == yemeniShin }?.let { return it.second }
-        val forms = expand(row).map { (form, tier) ->
+        val forms = expand(row, yemeniShin).map { (form, tier) ->
             ExpandedForm(form, tier, suggestionIdentityKey(form, Lang.AR))
         }
         expandedCache[row.order] = yemeniShin to forms
@@ -234,7 +250,10 @@ internal class ArabicFunctionLexicon private constructor(
     }
 
     /** كل صيغ الصف مع مرتبتها: 0 للأصل وما يلتصق به مباشرة، 1 لبقية المشتقات. */
-    internal fun expand(row: Row): List<Pair<String, Int>> {
+    internal fun expand(
+        row: Row,
+        yemeniShin: Boolean = "yemen" in SuggestionEngine.arabicEnabledDialects,
+    ): List<Pair<String, Int>> {
         val out = ArrayList<Pair<String, Int>>()
         val c = row.cells
         fun cell(index: Int): String? = c.getOrNull(index)?.takeIf { it != "-" && it.isNotEmpty() }
@@ -258,7 +277,7 @@ internal class ArabicFunctionLexicon private constructor(
             out += "و$lamForm" to 0
         }
         cell(1)?.let { out += it to 0 }            // و + الكلمة
-        if (!noPronouns) cell(2)?.let { cell2 -> pronouns(cell2).forEach { out += it to 1 } } // و + ضمير
+        if (!noPronouns) cell(2)?.let { cell2 -> pronouns(cell2, yemeniShin).forEach { out += it to 1 } } // و + ضمير
         fun withWaw(form: String, tier: Int) {
             out += form to tier
             out += "و$form" to tier
@@ -266,21 +285,21 @@ internal class ArabicFunctionLexicon private constructor(
         // ب + الكلمة، وإن غابت الخلية للجنسية والمعروفة تولّد من الأصل:
         // بسعودي وبيمني تقال، وإنما الممنوع الضمير وحده.
         (cell(3) ?: if (noPronouns) "ب${row.word}" else null)?.let { withWaw(it, 0) }
-        if (!noPronouns) cell(4)?.let { x -> pronouns(x).forEach { withWaw(it, 1) } }   // ب + ضمير
-        if (!noPronouns) cell(5)?.let { x -> pronouns(x).forEach { withWaw(it, 1) } }   // ضمير
+        if (!noPronouns) cell(4)?.let { x -> pronouns(x, yemeniShin).forEach { withWaw(it, 1) } }   // ب + ضمير
+        if (!noPronouns) cell(5)?.let { x -> pronouns(x, yemeniShin).forEach { withWaw(it, 1) } }   // ضمير
         cell(6)?.let { withWaw(it, 1) }           // ـون
         cell(7)?.let { withWaw(it, 1) }           // ب + ين
         cell(8)?.let { withWaw(it, 1) }           // بال + ين
         cell(9)?.let { withWaw(it, 1) }           // جمع مؤنث
-        if (!noPronouns) cell(10)?.let { x -> pronouns(x).forEach { withWaw(it, 1) } }  // جمع مؤنث + ضمير
-        if (!noPronouns) cell(11)?.let { x -> pronouns(x).forEach { withWaw(it, 1) } }  // مقصور ألف
-        if (!noPronouns) cell(12)?.let { x -> pronouns(x).forEach { withWaw(it, 1) } }  // مقصور ياء
+        if (!noPronouns) cell(10)?.let { x -> pronouns(x, yemeniShin).forEach { withWaw(it, 1) } }  // جمع مؤنث + ضمير
+        if (!noPronouns) cell(11)?.let { x -> pronouns(x, yemeniShin).forEach { withWaw(it, 1) } }  // مقصور ألف
+        if (!noPronouns) cell(12)?.let { x -> pronouns(x, yemeniShin).forEach { withWaw(it, 1) } }  // مقصور ياء
         cell(13)?.let { withWaw(it, 1) }          // تأنيث بالتاء
         cell(14)?.let { withWaw(it, 0) }          // ل + الكلمة
-        if (!noPronouns) cell(15)?.let { x -> pronouns(x).forEach { withWaw(it, 1) } }  // ل + ضمير
+        if (!noPronouns) cell(15)?.let { x -> pronouns(x, yemeniShin).forEach { withWaw(it, 1) } }  // ل + ضمير
         cell(16)?.let { withWaw(it, 1) }          // ل + ين
         cell(17)?.let { withWaw(it, 1) }          // ل + جمع مؤنث
-        if (!noPronouns) cell(18)?.let { x -> pronouns(x).forEach { withWaw(it, 1) } }  // ل + جمع مؤنث + ضمير
+        if (!noPronouns) cell(18)?.let { x -> pronouns(x, yemeniShin).forEach { withWaw(it, 1) } }  // ل + جمع مؤنث + ضمير
         cell(19)?.let { withWaw(it, 1) }          // تنوين
         // صيغ بنيوية مستعملة تولّد من الخلايا نفسها:
         // ال+جمع وب+جمع وبال+جمع ولل+جمع (السيارات، بسيارات،
@@ -323,7 +342,7 @@ internal class ArabicFunctionLexicon private constructor(
                 // الاستعمال (YEN_PRONOUN_PLURALS)؛ فغياب الشيوع يحذف
                 // الضمير: لا مسلمينك ولا مهندسينك ولا يمنيينك.
                 if (!noPronouns && row.identity in YEN_PRONOUN_PLURALS)
-                    PRONOUNS.forEach { withWaw(yen + it, 1) }
+                    pronounsFor(yemeniShin).forEach { withWaw(yen + it, 1) }
             }
         }
         cell(13)?.let { feminine ->
@@ -335,17 +354,17 @@ internal class ArabicFunctionLexicon private constructor(
             // والمؤنث الذي يقبل الضمير وحده (مهمة/مهمته) له صفه المستقل.
             if (!noPronouns && feminine.endsWith("ة") && cell(5) != null) {
                 val stem = feminine.dropLast(1) + "ت"
-                PRONOUNS.forEach { withWaw(stem + it, 1) }
+                pronounsFor(yemeniShin).forEach { withWaw(stem + it, 1) }
             }
         }
         return out
     }
 
     /** الخلية تحمل مثال الهاء (ملفه)؛ تُستبدل الهاء بكل الضمائر المتصلة. */
-    private fun pronouns(example: String): List<String> {
+    private fun pronouns(example: String, yemeniShin: Boolean): List<String> {
         if (!example.endsWith("ه")) return listOf(example)
         val stem = example.dropLast(1)
-        return PRONOUNS.mapNotNull { suffix ->
+        return pronounsFor(yemeniShin).mapNotNull { suffix ->
             if (suffix == "ي" && stem.endsWith("ي")) null else stem + suffix
         }
     }
@@ -359,8 +378,8 @@ internal class ArabicFunctionLexicon private constructor(
         // الشين ضمير متصل للمخاطب المؤنث المفرد في اليمنية، ليس ضمير ملكية:
         // يكتب مع الاسم مضافاً إليه: قلبش وروحش وكرمش.
         // لا يظهر إلا بتفعيل اللهجة اليمنية.
-        private val PRONOUNS: List<String>
-            get() = if ("yemen" in SuggestionEngine.arabicEnabledDialects)
+        private fun pronounsFor(yemeniShin: Boolean): List<String> =
+            if (yemeniShin)
                 listOf("ه", "ها", "هم", "هما", "هن", "ك", "ش", "كم", "كن", "كما", "نا", "ي")
             else listOf("ه", "ها", "هم", "هما", "هن", "ك", "كم", "كن", "كما", "نا", "ي")
 
