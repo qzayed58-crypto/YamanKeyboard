@@ -36,6 +36,58 @@ internal object TemporaryLanguagePolicy {
 
     fun rows(optionCount: Int): Int =
         if (optionCount <= 0) 0 else (optionCount + COLUMNS - 1) / COLUMNS
+
+    /**
+     * اللغة المؤقتة بكامل صلاحيات المفعّلة ما دامت تعمل: اقتراحاتها
+     * وتعلمها وخطها واتجاهها وكل وظائفها، كأنها مفعّلة تماماً.
+     * لا فرق إلا أنها لا تُحفظ مفعّلة في الإعدادات، وزر اللغة
+     * المتشبع يغلقها ويعيد العادية.
+     */
+    fun isFullyActive(
+        languageId: String,
+        enabledLanguageIds: List<String>,
+        temporaryReturnLanguageId: String?,
+    ): Boolean = languageId in enabledLanguageIds || temporaryReturnLanguageId != null
+}
+
+/**
+ * حساسية اللمس وسرعته: النقرة العرضية تكتب ولا تضيع.
+ * اللمس في فجوة بين مفتاحين يذهب لأقرب مفتاح، والانزلاق عن
+ * المفتاح يعيد التوجيه للمفتاح الذي تحته الإصبع بدل إلغاء
+ * الضغطة، والإصبع الثاني أثناء الكتابة السريعة يكتب فوراً.
+ * مطوّلة الحرف لا تفتح الاختصارات إلا بعد 450 مللي ثانية،
+ * فالإمساك العرضي الأقصر من ذلك يكتب الحرف عند الرفع كالنقرة.
+ * مطوّلة الأرقام وزر اللغة تبقى 333 كما قرر المستخدم.
+ */
+internal object KeyTouchSensitivityPolicy {
+    const val LETTER_LONG_PRESS_MS = 450L
+
+    /** أقرب مستطيل لنقطة داخل توسعة [expandPx] حوله، أو -1. */
+    fun nearestRectIndex(
+        rects: List<FloatArray>, x: Float, y: Float, expandPx: Float,
+    ): Int {
+        var best = -1
+        var bestDistance = Float.MAX_VALUE
+        rects.forEachIndexed { index, r ->
+            val dx = when {
+                x < r[0] -> r[0] - x
+                x > r[2] -> x - r[2]
+                else -> 0f
+            }
+            val dy = when {
+                y < r[1] -> r[1] - y
+                y > r[3] -> y - r[3]
+                else -> 0f
+            }
+            if (dx <= expandPx && dy <= expandPx && dx + dy < bestDistance) {
+                bestDistance = dx + dy
+                best = index
+            }
+        }
+        return best
+    }
+
+    fun isAccidentalHold(heldMs: Long): Boolean = heldMs < LETTER_LONG_PRESS_MS
 }
 
 internal fun fittedKeyboardLabelTextSize(baseSize: Float, measuredWidth: Float, availableWidth: Float): Float =
@@ -133,6 +185,7 @@ class KeyboardView(context: android.content.Context) : View(context) {
 
     private var rects: List<KeyRect> = emptyList()
     private var pressed: KeyRect? = null
+    private var activePointerId: Int = -1
     private var repeating = false
     private var popupItems: List<String> = emptyList()
     private var languagePopupIds: List<String> = emptyList()
@@ -378,10 +431,18 @@ class KeyboardView(context: android.content.Context) : View(context) {
         rects = out
     }
 
+    // أرقام صفحة الرموز دائماً عكس صف الأرقام: الصف عربي
+    // ٠١٢٣٤ فالرموز إنجليزية 01234، والعكس، فلا صفان بصيغة واحدة.
+    private val effectiveArabicDigitRow: Boolean
+        get() = NumberKeyFunctions.effectiveArabicDigitRow(
+            arabicDigitRow = preferences.arabicDigitRow,
+            symbolsLayout = layout.id.startsWith("symbols"),
+        )
+
     private fun labelFor(k: Key, rowIndex: Int = -1): String {
         // صف الأرقام بصيغته الحالية: عربية ٠١٢٣٤ أو إنجليزية 01234.
         digitOfKey(k, rowIndex)?.let {
-            return NumberKeyFunctions.digitLabel(it, preferences.arabicDigitRow)
+            return NumberKeyFunctions.digitLabel(it, effectiveArabicDigitRow)
         }
         return when (k.action) {
         is KeyAction.Text -> when {
@@ -399,6 +460,9 @@ class KeyboardView(context: android.content.Context) : View(context) {
     }
 
     override fun onDraw(canvas: Canvas) {
+        // منطقة الإبطال: عند ضغط مفتاح أو رفعه تُبطل حدوده وحده،
+        // فلا تُرسم الزخرفة والمفاتيح خارجها في ذلك الإطار.
+        val clip = canvas.clipBounds
         val colors = KeyboardThemes.resolve(context, preferences.theme)
         val appearance = KeyboardAppearanceColors.resolve(colors, preferences)
         val wallpaper = backgroundWallpaper
@@ -433,6 +497,9 @@ class KeyboardView(context: android.content.Context) : View(context) {
             while (cy < height + half) {
                 var cx = if (row % 2 == 0) -half else 0f
                 while (cx < width + half) {
+                    if (cx + half < clip.left || cx - half > clip.right ||
+                        cy + half < clip.top || cy - half > clip.bottom
+                    ) { cx += step; continue }
                     // Outer diamond of the lattice.
                     ornamentPath.reset()
                     ornamentPath.moveTo(cx, cy - half)
@@ -466,6 +533,9 @@ class KeyboardView(context: android.content.Context) : View(context) {
         }
 
         for (kr in rects) {
+            if (kr.rect.right < clip.left || kr.rect.left > clip.right ||
+                kr.rect.bottom < clip.top || kr.rect.top > clip.bottom
+            ) continue
             val fillColor = when {
                 kr === pressed -> colors.accent
                 kr.key.action == KeyAction.Shift && shift != ShiftState.OFF -> colors.accent
@@ -534,7 +604,7 @@ class KeyboardView(context: android.content.Context) : View(context) {
                     textPaint.alpha = 170
                     canvas.drawText(
                         when (digit) {
-                            0 -> NumberKeyFunctions.digitRowCornerGlyph(preferences.arabicDigitRow)
+                            0 -> NumberKeyFunctions.digitRowCornerGlyph(effectiveArabicDigitRow)
                             9 -> nineCornerGlyph
                             else -> function.cornerGlyph
                         },
@@ -968,7 +1038,16 @@ class KeyboardView(context: android.content.Context) : View(context) {
         return true
     }
 
-    private fun hit(x: Float, y: Float) = rects.firstOrNull { it.rect.contains(x, y) }
+    private fun hit(x: Float, y: Float): KeyRect? {
+        rects.firstOrNull { it.rect.contains(x, y) }?.let { return it }
+        // لمس عرضي في فجوة بين المفاتيح أو على الحافة: أقرب مفتاح
+        // يكتب بدل أن تضيع النقرة بلا شيء.
+        val index = KeyTouchSensitivityPolicy.nearestRectIndex(
+            rects.map { floatArrayOf(it.rect.left, it.rect.top, it.rect.right, it.rect.bottom) },
+            x, y, pad + gap / 2f,
+        )
+        return rects.getOrNull(index)
+    }
 
     private fun isLetterKey(key: Key): Boolean {
         val text = (key.action as? KeyAction.Text)?.text ?: return false
@@ -991,16 +1070,99 @@ class KeyboardView(context: android.content.Context) : View(context) {
         listener?.onKeyLongPressEnded(action, behavior, cancelled)
     }
 
+    // إبطال المفتاح المضغوط وحده لا اللوحة كلها: لون الضغط يظهر
+    // ويزول في إطار خفيف يرسم مفتاحاً واحداً وزخرفة حدوده، فلا
+    // يبقى اللون بعد رفع الإصبع بانتظار رسم اللوحة كاملة.
+    private fun invalidateKey(kr: KeyRect?) {
+        if (kr == null) { invalidate(); return }
+        val padPx = dp(2f).toInt() + 1
+        invalidate(
+            (kr.rect.left.toInt() - padPx).coerceAtLeast(0),
+            (kr.rect.top.toInt() - padPx).coerceAtLeast(0),
+            (kr.rect.right.toInt() + padPx).coerceAtMost(width),
+            (kr.rect.bottom.toInt() + padPx).coerceAtMost(height),
+        )
+    }
+
     private fun cancelPress(notifyLongPressEnd: Boolean = true) {
         if (notifyLongPressEnd) finishActiveLongPress(cancelled = true)
         h.removeCallbacks(longPress); h.removeCallbacks(repeat)
+        val wasPressed = pressed
+        val hadPopup = popupItems.isNotEmpty() || harakatPopupVisible || numberPopupKind != 0 ||
+            pinyinTonePopupItems.isNotEmpty()
         pressed = null; repeating = false; popupItems = emptyList(); languagePopupIds = emptyList(); longPressHandled = false
         activeLongPressAction = null; activeLongPressBehavior = null
         activeLongPressUndo = false
         harakatTouchActive = false; dismissingHarakatTouch = false; pressedHarakatIndex = null
         numberPopupTouchActive = false; pressedNumberPopupIndex = null; numberPopupScrolling = false
         spaceStartX = null; spaceSwitched = false; spaceSwipeTargetLabel = null
-        invalidate()
+        activePointerId = -1
+        if (hadPopup) invalidate() else invalidateKey(wasPressed)
+    }
+
+
+    private fun scheduleLongPress(kr: KeyRect) {
+        val longPressTarget = LongPressKeyTarget.fromKeyAction(kr.key.action)
+        val longPressAction = longPressTarget?.let { KeyboardPreferences.longPressAction(it, preferences) }
+        val undoDeletedTextEnabled = longPressTarget?.let {
+            KeyboardPreferences.undoDeletedTextOnLongPress(it, preferences)
+        } == true
+        if (longPressTarget == null && kr.key.popup.isEmpty() && !isLetterKey(kr.key) &&
+            kr.key.action != KeyAction.Shift && kr.key.action != KeyAction.SwitchLanguage &&
+            digitOfKey(kr.key, kr.rowIndex) == null
+        ) return
+        val delay = when {
+            digitOfKey(kr.key, kr.rowIndex) != null ||
+                kr.key.action == KeyAction.SwitchLanguage -> NumberKeyFunctions.LONG_PRESS_MS
+            layout.id == "ja" && isLetterKey(kr.key) -> JapaneseKanaVariantPolicy.LONG_PRESS_DELAY_MS
+            isLetterKey(kr.key) -> KeyTouchSensitivityPolicy.LETTER_LONG_PRESS_MS
+            longPressTarget != null && longPressAction != null -> KeyLongPressSettings.longPressStartDelayMs(
+                longPressTarget,
+                longPressAction,
+                undoDeletedTextEnabled,
+            )
+            else -> KeyLongPressSettings.STANDARD_LONG_PRESS_DELAY_MS
+        }
+        h.postDelayed(longPress, delay)
+    }
+
+    /** مفتاح بلا مطوّلة ولا بدائل: يكتب عند اللمس فوراً لا عند الرفع. */
+    private fun writesOnTouchDown(kr: KeyRect): Boolean =
+        kr.key.action is KeyAction.Text && kr.key.popup.isEmpty() &&
+            !isLetterKey(kr.key) && digitOfKey(kr.key, kr.rowIndex) == null &&
+            !isChinesePinyinTonePickerKey(layout.id, kr.key.action)
+
+    private fun commitSimpleKey(kr: KeyRect) {
+        val digit = digitOfKey(kr.key, kr.rowIndex)
+        if (digit != null) {
+            listener?.onKey(KeyAction.Text(
+                NumberKeyFunctions.digitLabel(digit, effectiveArabicDigitRow),
+            ))
+        } else listener?.onKey(kr.key.action)
+    }
+
+    private fun beginPress(kr: KeyRect, x: Float, pointerId: Int) {
+        pressed = kr
+        activePointerId = pointerId
+        longPressHandled = false
+        performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+        val longPressTarget = LongPressKeyTarget.fromKeyAction(kr.key.action)
+        val longPressAction = longPressTarget?.let { KeyboardPreferences.longPressAction(it, preferences) }
+        if (kr.key.action == KeyAction.Backspace) {
+            if (longPressAction != KeyLongPressAction.DELETE_BEFORE_CURSOR) {
+                listener?.onKey(KeyAction.Backspace)
+            }
+        } else if (kr.key.action == KeyAction.Space) {
+            spaceStartX = x
+            spaceSwipeTargetLabel = null
+        }
+        if (writesOnTouchDown(kr)) {
+            commitSimpleKey(kr)
+            longPressHandled = true
+        } else {
+            scheduleLongPress(kr)
+        }
+        invalidateKey(kr)
     }
 
     override fun onTouchEvent(e: MotionEvent): Boolean {
@@ -1031,10 +1193,11 @@ class KeyboardView(context: android.content.Context) : View(context) {
                         invalidate()
                         return true
                     }
+                    // نقرة خارج القائمة تغلقها وتكتب المفتاح تحتها
+                    // في النقرة نفسها، فلا تضيع نقرة في الإغلاق وحده.
                     numberPopupKind = 0
                     numberPopupAnchor = null
                     invalidate()
-                    return true
                 }
                 if (harakatPopupVisible) {
                     val markIndex = harakatPalette()?.itemAt(e.x, e.y)
@@ -1051,40 +1214,33 @@ class KeyboardView(context: android.content.Context) : View(context) {
                     return true
                 }
                 val kr = hit(e.x, e.y) ?: return true
-                pressed = kr
-                longPressHandled = false
-                performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                val longPressTarget = LongPressKeyTarget.fromKeyAction(kr.key.action)
-                val longPressAction = longPressTarget?.let { KeyboardPreferences.longPressAction(it, preferences) }
-                val undoDeletedTextEnabled = longPressTarget?.let {
-                    KeyboardPreferences.undoDeletedTextOnLongPress(it, preferences)
-                } == true
-                if (kr.key.action == KeyAction.Backspace) {
-                    if (longPressAction != KeyLongPressAction.DELETE_BEFORE_CURSOR) {
-                        listener?.onKey(KeyAction.Backspace)
-                    }
-                } else if (kr.key.action == KeyAction.Space) {
-                    spaceStartX = e.x
-                    spaceSwipeTargetLabel = null
-                }
-                if (longPressTarget != null || kr.key.popup.isNotEmpty() || isLetterKey(kr.key) ||
-                    kr.key.action == KeyAction.Shift || kr.key.action == KeyAction.SwitchLanguage ||
-                    digitOfKey(kr.key, kr.rowIndex) != null
+                beginPress(kr, e.x, e.getPointerId(0))
+            }
+
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                // إصبع ثانٍ أثناء الكتابة السريعة: المفتاح الحالي
+                // يكتب فوراً ويبدأ الجديد، فلا تضيع نقرة متداخلة.
+                val index = e.actionIndex
+                val x = e.getX(index)
+                val y = e.getY(index)
+                val current = pressed
+                if (current != null && popupItems.isEmpty() && numberPopupKind == 0 &&
+                    !harakatTouchActive && !pinyinToneTouchActive && !spaceSwitched &&
+                    current.key.action != KeyAction.Backspace &&
+                    (!longPressHandled || writesOnTouchDown(current))
                 ) {
-                    val delay = when {
-                        digitOfKey(kr.key, kr.rowIndex) != null ||
-                            kr.key.action == KeyAction.SwitchLanguage -> NumberKeyFunctions.LONG_PRESS_MS
-                        layout.id == "ja" && isLetterKey(kr.key) -> JapaneseKanaVariantPolicy.LONG_PRESS_DELAY_MS
-                        longPressTarget != null && longPressAction != null -> KeyLongPressSettings.longPressStartDelayMs(
-                            longPressTarget,
-                            longPressAction,
-                            undoDeletedTextEnabled,
-                        )
-                        else -> KeyLongPressSettings.STANDARD_LONG_PRESS_DELAY_MS
+                    h.removeCallbacks(longPress)
+                    if (!writesOnTouchDown(current)) {
+                        if (current.key.action == KeyAction.Space) {
+                            listener?.onKey(KeyAction.Space)
+                        } else commitSimpleKey(current)
                     }
-                    h.postDelayed(longPress, delay)
+                    pressed = null
+                    spaceStartX = null
+                    spaceSwipeTargetLabel = null
+                    invalidateKey(current)
+                    hit(x, y)?.let { beginPress(it, x, e.getPointerId(index)) }
                 }
-                invalidate()
             }
             MotionEvent.ACTION_MOVE -> {
                 if (numberPopupTouchActive) {
@@ -1126,11 +1282,41 @@ class KeyboardView(context: android.content.Context) : View(context) {
                         if (distance > 0f) nextSpaceLabel else previousSpaceLabel
                     } else null
                     invalidate()
-                } else if (pressed?.key?.action != KeyAction.Backspace && pressed != null && hit(e.x, e.y) !== pressed) {
-                    cancelPress()
+                } else if (pressed != null && pressed?.key?.action != KeyAction.Backspace &&
+                    !longPressHandled
+                ) {
+                    // انزلاق عرضي عن المفتاح: التوجيه للمفتاح الذي
+                    // تحته الإصبع الآن بدل إلغاء الضغطة وضياعها،
+                    // وإن خرج الإصبع عن اللوحة بقي الأصلي فيكتب
+                    // عند الرفع. لا توجيه إلى حذف أو مسافة أو إدخال
+                    // حتى لا يحدث فعل ثقيل بانزلاق عرضي.
+                    val moveIndex = if (activePointerId >= 0) {
+                        e.findPointerIndex(activePointerId)
+                    } else -1
+                    val moveX = if (moveIndex >= 0) e.getX(moveIndex) else e.x
+                    val moveY = if (moveIndex >= 0) e.getY(moveIndex) else e.y
+                    val target = hit(moveX, moveY)
+                    if (target != null && target !== pressed &&
+                        target.key.action is KeyAction.Text
+                    ) {
+                        val old = pressed
+                        h.removeCallbacks(longPress)
+                        pressed = target
+                        invalidateKey(old)
+                        if (writesOnTouchDown(target)) {
+                            commitSimpleKey(target)
+                            longPressHandled = true
+                        } else scheduleLongPress(target)
+                        invalidateKey(target)
+                    }
                 }
             }
-            MotionEvent.ACTION_UP -> {
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
+                if (activePointerId >= 0 &&
+                    e.getPointerId(e.actionIndex) != activePointerId
+                ) return true
+                val upX = e.getX(e.actionIndex)
+                val upY = e.getY(e.actionIndex)
                 if (numberPopupTouchActive) {
                     if (numberPopupScrolling) {
                         // كان تمريراً: القائمة تبقى مفتوحة ولا اختيار.
@@ -1141,7 +1327,7 @@ class KeyboardView(context: android.content.Context) : View(context) {
                         return true
                     }
                     val kind = numberPopupKind
-                    val cell = numberPalette()?.itemAt(e.x, e.y)
+                    val cell = numberPalette()?.itemAt(upX, upY)
                         ?.let { numberPalette()?.cells?.getOrNull(it) }
                     numberPopupTouchActive = false
                     pressedNumberPopupIndex = null
@@ -1161,7 +1347,7 @@ class KeyboardView(context: android.content.Context) : View(context) {
                     return true
                 }
                 if (pinyinToneTouchActive) {
-                    val index = pinyinTonePopupItemAt(e.x, e.y)
+                    val index = pinyinTonePopupItemAt(upX, upY)
                     pinyinToneTouchActive = false
                     pinyinTonePressedIndex = null
                     pinyinTonePopupItems = emptyList()
@@ -1174,7 +1360,7 @@ class KeyboardView(context: android.content.Context) : View(context) {
                     return true
                 }
                 if (harakatTouchActive) {
-                    val index = harakatPalette()?.itemAt(e.x, e.y)
+                    val index = harakatPalette()?.itemAt(upX, upY)
                     val mark = index?.let { harakatPalette()?.cells?.getOrNull(it)?.mark }
                     if (mark != null) {
                         harakatPopupVisible = false
@@ -1186,7 +1372,14 @@ class KeyboardView(context: android.content.Context) : View(context) {
                     return true
                 }
                 val p = pressed
-                val swipeDistance = spaceStartX?.let { e.x - it }
+                // لون الضغط يزول فوراً عند الرفع قبل تنفيذ الحرف،
+                // فلا يبقى على المفتاح أثناء إرسال الحرف وتحديث
+                // الاقتراحات، ويُبطل المفتاح وحده لا اللوحة كلها.
+                if (popupItems.isEmpty()) {
+                    pressed = null
+                    invalidateKey(p)
+                }
+                val swipeDistance = spaceStartX?.let { upX - it }
                 val swipedLanguageId = swipeDistance?.let { distance ->
                     KeyboardLanguagePolicy.languageForSpaceSwipe(
                         distance, dp(40f), currentLanguageId,
@@ -1215,7 +1408,7 @@ class KeyboardView(context: android.content.Context) : View(context) {
                         val digit = digitOfKey(p.key, p.rowIndex)
                         if (digit != null) {
                             listener?.onKey(KeyAction.Text(
-                                NumberKeyFunctions.digitLabel(digit, preferences.arabicDigitRow),
+                                NumberKeyFunctions.digitLabel(digit, effectiveArabicDigitRow),
                             ))
                         } else listener?.onKey(p.key.action)
                     }

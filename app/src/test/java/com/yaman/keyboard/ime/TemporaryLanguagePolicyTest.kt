@@ -23,6 +23,14 @@ class TemporaryLanguagePolicyTest {
         assertTrue(options.all { it.label.all { ch -> ch.code < 128 } })
     }
 
+    @Test fun temporaryLanguageIsFullyActiveLikeEnabled() {
+        // مؤقتة تعمل: بكامل صلاحيات المفعّلة اقتراحات وتعلماً وكل شيء.
+        assertTrue(TemporaryLanguagePolicy.isFullyActive("tr", listOf("ar", "en"), "ar"))
+        assertTrue(TemporaryLanguagePolicy.isFullyActive("ar", listOf("ar", "en"), null))
+        // غير مفعّلة ولا مؤقتة تعمل: لا صلاحيات.
+        assertTrue(!TemporaryLanguagePolicy.isFullyActive("tr", listOf("ar", "en"), null))
+    }
+
     @Test fun allEnabledLeavesNoTemporaryOptions() {
         assertTrue(TemporaryLanguagePolicy.options(available, available, "ar").isEmpty())
         assertEquals(0, TemporaryLanguagePolicy.rows(0))

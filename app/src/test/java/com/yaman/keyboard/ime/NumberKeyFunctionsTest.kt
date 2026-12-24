@@ -80,6 +80,15 @@ class NumberKeyFunctionsTest {
         // علامة الزاوية تدل على الصيغة الأخرى التي سيبدّل إليها الصف.
         assertEquals("01", NumberKeyFunctions.digitRowCornerGlyph(arabicRow = true))
         assertEquals("٠١", NumberKeyFunctions.digitRowCornerGlyph(arabicRow = false))
+        // أرقام الرموز دائماً عكس صف الأرقام فلا صفان بصيغة واحدة.
+        assertEquals(false, NumberKeyFunctions.effectiveArabicDigitRow(arabicDigitRow = true, symbolsLayout = true))
+        assertEquals(true, NumberKeyFunctions.effectiveArabicDigitRow(arabicDigitRow = false, symbolsLayout = true))
+        assertEquals(true, NumberKeyFunctions.effectiveArabicDigitRow(arabicDigitRow = true, symbolsLayout = false))
+        assertEquals(false, NumberKeyFunctions.effectiveArabicDigitRow(arabicDigitRow = false, symbolsLayout = false))
+        assertEquals("0", NumberKeyFunctions.digitLabel(0,
+            NumberKeyFunctions.effectiveArabicDigitRow(arabicDigitRow = true, symbolsLayout = true)))
+        assertEquals("٠", NumberKeyFunctions.digitLabel(0,
+            NumberKeyFunctions.effectiveArabicDigitRow(arabicDigitRow = false, symbolsLayout = true)))
     }
 
     @Test

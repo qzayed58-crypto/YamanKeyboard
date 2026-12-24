@@ -49,6 +49,14 @@ object NumberKeyFunctions {
     fun digitLabel(digit: Int, arabicRow: Boolean): String =
         if (arabicRow) ('٠' + digit).toString() else digit.toString()
 
+    /**
+     * صيغة أرقام التخطيط الحالي: صف الأرقام بصيغة زر الصفر،
+     * وأرقام صفحة الرموز دائماً عكسها، فالصف عربي ٠١٢٣٤
+     * والرموز إنجليزية 01234 أو العكس، ولا صفان بصيغة واحدة.
+     */
+    fun effectiveArabicDigitRow(arabicDigitRow: Boolean, symbolsLayout: Boolean): Boolean =
+        if (symbolsLayout) !arabicDigitRow else arabicDigitRow
+
     /** علامة زاوية الصفر: صيغة الصف الأخرى التي سيبدّل إليها. */
     fun digitRowCornerGlyph(arabicRow: Boolean): String =
         if (arabicRow) "01" else "٠١"

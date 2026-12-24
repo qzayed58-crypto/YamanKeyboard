@@ -19,6 +19,7 @@ import android.text.Html
 import android.text.InputType
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.view.Choreographer
 import android.view.KeyEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
@@ -73,6 +74,31 @@ import java.util.Locale
  * - بداية السطر أو الحقل الخالي: كبير تلقائياً، إلا إذا صغّره
  *   المستخدم بنفسه في بداية السطر فلا يعاد كبيراً في وجهه.
  */
+
+/**
+ * الأولوية لكتابة الحرف وليس للاقتراح: الحرف يُكتب ويظهر أولاً،
+ * والاقتراحات بعده في إطار لاحق. كل ضغطة ترفع الجيل، فلا تُحسب
+ * الاقتراحات إلا لآخر حالة، والضغطات السريعة المتراكمة تُلغي
+ * حسابات الحالات التي قبلها قبل أن تبدأ.
+ */
+internal class LetterFirstSuggestionPolicy {
+    private var generation = 0L
+    private var consumedGeneration = 0L
+
+    /** ضغطة جديدة: ترجع جيلها، وكل جيل قبلها صار قديماً. */
+    fun onKey(): Long = ++generation
+
+    /** هل هذا الجيل هو آخر حالة ولم تُحسب اقتراحاته بعد؟ */
+    fun shouldRun(gen: Long): Boolean = gen == generation && gen != consumedGeneration
+
+    fun markRun(gen: Long) { consumedGeneration = gen }
+
+    fun latestGeneration(): Long = generation
+
+    /** تحديث فوري لسبب آخر يلغي المؤجل حتى لا يعيد الحساب بعده. */
+    fun cancelPending() { consumedGeneration = generation }
+}
+
 internal object ShiftPolicy {
     fun onShortTap(current: ShiftState, now: Long, lastTap: Long): ShiftState = when {
         current == ShiftState.CAPS -> ShiftState.OFF
@@ -667,14 +693,14 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
      */
     private fun buildSegmentReadySuggestions(engine: SuggestionEngine) {
         val currentPrefs = prefs
-        if (Lang.AR.id in currentPrefs.enabledKeyboardLanguages) {
+        if (Lang.AR.id in currentPrefs.enabledKeyboardLanguages || lang == Lang.AR) {
             ArabicFunctionLexicon.current?.let { lexicon ->
                 SegmentReadySuggestions.buildArabicNow(
                     lexicon, currentPrefs.arabicDialects, currentPrefs.arabicPrefixRule,
                 )
             }
         }
-        if (Lang.EN.id in currentPrefs.enabledKeyboardLanguages &&
+        if ((Lang.EN.id in currentPrefs.enabledKeyboardLanguages || lang == Lang.EN) &&
             engine.hasLanguageSuggestions(Lang.EN)
         ) {
             SegmentReadySuggestions.buildEnglishNow(
@@ -850,7 +876,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                     }
                 }
                 if (Lang.AR.id in priorityLanguageIds && !dialectCorpusReady &&
-                    Lang.AR.id in prefs.enabledKeyboardLanguages
+                    (Lang.AR.id in prefs.enabledKeyboardLanguages || lang == Lang.AR)
                 ) {
                     runCatching {
                         val corpus = ArabicDialectSuggestions.load(applicationContext)
@@ -1238,8 +1264,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         pendingSecondaryStartupWork = null
         root?.cancelPendingKeyboardDrawCallback()
         cancelClipboardSearchSuggestionUpdate()
-        pendingKeyRefresh?.let(mainHandler::removeCallbacks)
-        pendingKeyRefresh = null
+        cancelPendingKeyRefresh()
         runCatching { localPrefs.unregisterOnSharedPreferenceChangeListener(backgroundImagePreferenceListener) }
         clearClipboardSuggestionExpiry()
         clearClipboardDeleteUndoExpiry()
@@ -1418,7 +1443,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             } else {
                 recordManualSuggestionKey(action)
             }
-            refresh()
+            scheduleKeyRefresh()
             return
         }
         val ic = currentInputConnection ?: return
@@ -1434,7 +1459,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                     suggestionAttemptSuppression.noteManualInput(action.text, lang)
                     if (shift == ShiftState.ON) shift = ShiftState.OFF
                     autoCap()
-                    refresh()
+                    scheduleKeyRefresh()
                     return
                 }
                 val japaneseText = appendJapaneseHostRomaji(action.text, ic)
@@ -1442,7 +1467,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                     suggestionAttemptSuppression.noteManualInput(action.text, lang)
                     if (shift == ShiftState.ON) shift = ShiftState.OFF
                     autoCap()
-                    refresh()
+                    scheduleKeyRefresh()
                     return
                 }
                 if (lang == Lang.JA) finishJapaneseHostComposition(ic)
@@ -1452,7 +1477,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                         recordManualSuggestionKey(action, replacement)
                         if (shift == ShiftState.ON) shift = ShiftState.OFF
                         autoCap()
-                        refresh()
+                        scheduleKeyRefresh()
                     }
                     return
                 }
@@ -1462,7 +1487,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                     recordManualSuggestionKey(action, action.text)
                     if (shift == ShiftState.ON) shift = ShiftState.OFF
                     autoCap()
-                    if (replaced) refresh()
+                    if (replaced) scheduleKeyRefresh()
                     return
                 }
                 val t = if (shift != ShiftState.OFF && lang.latin) uppercaseForLanguage(action.text, lang) else action.text
@@ -1526,7 +1551,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                     recordManualSuggestionKey(action)
                     if (backspaceKoreanHostJamo(ic)) {
                         clearDeletedTextUndoHistory()
-                        refresh()
+                        scheduleKeyRefresh()
                         return
                     }
                 }
@@ -1534,7 +1559,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                     recordManualSuggestionKey(action)
                     if (backspaceJapaneseHostRomaji(ic)) {
                         clearDeletedTextUndoHistory()
-                        refresh()
+                        scheduleKeyRefresh()
                         return
                     }
                 }
@@ -3144,7 +3169,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                     }
                     if (ImeSyncPolicy.isSyncablePreference(key)) notifySyncDataChanged(key)
                     if (key == "seven_suggestions" && v == "true") suggestionToolbarDismissed = false
-                    if (key == "default_language") {
+                    if (key == "default_language" && temporaryReturnLanguageId == null) {
                         suggestionAttemptSuppression.resetAttempt()
                         finishJapaneseHostComposition(currentInputConnection)
                         finishJapaneseTranslationComposition()
@@ -3153,7 +3178,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                         if (lang == Lang.ZH) chinesePinyinLearning.discardPendingSentence()
                         lang = Lang.fromId(prefs.defaultLanguage)
                     }
-                    if (key == "enabled_keyboard_languages" && lang.id !in prefs.enabledKeyboardLanguages) {
+                    if (key == "enabled_keyboard_languages" && temporaryReturnLanguageId == null && lang.id !in prefs.enabledKeyboardLanguages) {
                         finishJapaneseHostComposition(currentInputConnection)
                         finishJapaneseTranslationComposition()
                         resetJapaneseComposition()
@@ -3609,23 +3634,38 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         localPrefs.edit().putString("punct_last_${lang.id}", text).apply()
     }
 
-    private var pendingKeyRefresh: Runnable? = null
+    private var pendingKeyRefresh: Choreographer.FrameCallback? = null
+    private val letterFirstSuggestions = LetterFirstSuggestionPolicy()
 
     private fun scheduleKeyRefresh() {
-        pendingKeyRefresh?.let(mainHandler::removeCallbacks)
-        val task = Runnable {
+        // الأولوية لكتابة الحرف وليس للاقتراح: الحرف كُتب قبل هذا
+        // النداء، والاقتراحات مؤجلة إلى إطار جديد (حتى 16.7 مللي
+        // ثانية عند 60 إطاراً) ثم إلى آخر طابور الخيط، فأي ضغطة
+        // منتظرة في الطابور تُنفَّذ قبل حساب الاقتراحات وترفع
+        // الجيل فتُلغى حسابات الحالة القديمة. الضغطات السريعة
+        // المتراكمة: حساب واحد لآخر حالة فقط.
+        letterFirstSuggestions.onKey()
+        if (pendingKeyRefresh != null) return
+        val callback = Choreographer.FrameCallback {
             pendingKeyRefresh = null
-            if (!imeDestroyed) refresh()
+            // آخر طابور الخيط: ضغطة منتظرة تسبق الاقتراحات،
+            // وعند التنفيذ يُقرأ أحدث جيل فتُحسب آخر حالة فقط.
+            mainHandler.post {
+                val gen = letterFirstSuggestions.latestGeneration()
+                if (!imeDestroyed && letterFirstSuggestions.shouldRun(gen)) {
+                    letterFirstSuggestions.markRun(gen)
+                    refresh()
+                }
+            }
         }
-        pendingKeyRefresh = task
-        // دمج قصير: النقر المتكرر على المسافة أو الحروف يلغي التحديث
-        // المعلق ويؤجله، فلا يُحسب الاقتراح كاملاً مع كل نقرة ولا
-        // تتسارع الدوال وتتداخل فيعلق الإدخال؛ يظهر بعد توقف قصير،
-        // وبسقف انتظار أثناء الكتابة المتواصلة فلا يتجمد حتى التوقف.
-        mainHandler.postDelayed(
-            task,
-            suggestionRefreshPolicy.onKey(SystemClock.uptimeMillis()),
-        )
+        pendingKeyRefresh = callback
+        Choreographer.getInstance().postFrameCallback(callback)
+    }
+
+    private fun cancelPendingKeyRefresh() {
+        pendingKeyRefresh?.let { Choreographer.getInstance().removeFrameCallback(it) }
+        pendingKeyRefresh = null
+        letterFirstSuggestions.cancelPending()
     }
 
     private fun scheduleBackspaceSuggestionResume() {
@@ -3643,8 +3683,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         // لا تُحمّل الاقتراحات، في كل اللغات، حتى نصف ثانية بعد آخر
         // حذف ثم تعود بالجدولة في scheduleBackspaceSuggestionResume.
         if (backspaceSuggestionPolicy.isSuppressed(SystemClock.uptimeMillis())) return
-        pendingKeyRefresh?.let(mainHandler::removeCallbacks)
-        pendingKeyRefresh = null
+        cancelPendingKeyRefresh()
         suggestionRefreshPolicy.onRefreshed()
         if (clipboardDeleteUndoState.expireIfNeeded(System.currentTimeMillis())) clearClipboardDeleteUndoPersistence()
         val v = root ?: return
@@ -3993,7 +4032,11 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 )
             }
         }
-        if (!KeyboardLanguagePolicy.isEnabled(lang.id, prefs.enabledKeyboardLanguages)) return emptyList()
+        // المؤقتة بكامل صلاحيات المفعّلة: اقتراحاتها تعمل كأنها مفعّلة.
+        if (!TemporaryLanguagePolicy.isFullyActive(
+                lang.id, prefs.enabledKeyboardLanguages, temporaryReturnLanguageId,
+            )
+        ) return emptyList()
         val exclusionPolicy = ArabicWordExclusionPolicyProvider.current()
         val safeBefore = exclusionPolicy.removeBlockedWords(before)
         val prefix = japaneseSuggestionQuery?.prefix ?: suggestionPrefix(safeBefore, lang)
