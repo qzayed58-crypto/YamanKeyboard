@@ -166,6 +166,26 @@ internal class ChinesePinyinIndex private constructor(
         val safeOffset = offset.coerceAtLeast(0)
         val pool = candidatePool(query.letters) ?: return ChinesePinyinSuggestionPage(emptyList(), false)
         val suppressed = suppressedCandidates.mapTo(hashSetOf()) { suggestionIdentityKey(it, Lang.ZH) }
+        // الصفحة سبعة فقط: بلا تعلّم ولا تخصيص الترتيب هو ترتيب
+        // المصدر، والدلو في الذاكرة مرتب به، فنتوقف عند أول
+        // offset+limit+1 مرشحة فريدة بدل مسح الدلو كله وفرزه
+        // عند كل بحث، وهو ما جعل اختبار الأداء يتجاوز حدّه في CI.
+        if (learned.isEmpty() && personalWords.isEmpty() && mappedBackend == null) {
+            val needed = safeOffset + limit + 1
+            val seen = hashSetOf<String>()
+            val first = ArrayList<String>(needed)
+            for (entry in pool) {
+                if (Thread.currentThread().isInterrupted) return ChinesePinyinSuggestionPage(emptyList(), false)
+                if (!hasMatchingOccurrence(query, entry.reading)) continue
+                if (entry.identityKey in suppressed || entry.isBlocked) continue
+                if (seen.add(entry.identityKey)) {
+                    first += entry.word
+                    if (first.size >= needed) break
+                }
+            }
+            val page = first.drop(safeOffset).take(limit)
+            return ChinesePinyinSuggestionPage(page, first.size > safeOffset + page.size)
+        }
         val bestByCharacter = linkedMapOf<String, Entry>()
         for (entry in pool) {
             if (Thread.currentThread().isInterrupted) return ChinesePinyinSuggestionPage(emptyList(), false)
@@ -182,9 +202,26 @@ internal class ChinesePinyinIndex private constructor(
                 }
             }
         }
-        val ordered = bestByCharacter.values.sortedWith(
-            compareByDescending<Entry> { learned[it.identityKey] ?: 0 }.thenBy { it.sourceOrder },
-        ).map(Entry::word)
+        // بلا تخصيص لا حاجة لفرز الدلو كله: نختار أول
+        // offset+limit+1 فقط بكومة محدودة، بنفس الترتيب تماماً.
+        val needed = safeOffset + limit + 1
+        val orderedEntries = if (personalWords.isEmpty() && bestByCharacter.size > needed) {
+            val worstFirst = compareBy<Entry> { learned[it.identityKey] ?: 0 }
+                .thenByDescending { it.sourceOrder }
+            val top = java.util.PriorityQueue<Entry>(needed, worstFirst)
+            for (entry in bestByCharacter.values) {
+                top.offer(entry)
+                if (top.size > needed) top.poll()
+            }
+            top.sortedWith(
+                compareByDescending<Entry> { learned[it.identityKey] ?: 0 }.thenBy { it.sourceOrder },
+            )
+        } else {
+            bestByCharacter.values.sortedWith(
+                compareByDescending<Entry> { learned[it.identityKey] ?: 0 }.thenBy { it.sourceOrder },
+            )
+        }
+        val ordered = orderedEntries.map(Entry::word)
         if (ordered.isEmpty()) return ChinesePinyinSuggestionPage(emptyList(), false)
         val personal = personalWords.firstOrNull { word ->
             isLearnableSuggestionWord(word, Lang.ZH) && ordered.any {

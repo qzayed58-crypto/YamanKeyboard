@@ -543,7 +543,7 @@ private val specialColor get() = colors.special
      * متشبع اللون ما دامت لغة مؤقتة تعمل حتى النقر عليه فيغلقها.
      */
     /**
-     * قائمة خطوط الرقم 9 تتبع لغة اللوحة الحالية في كل رسم: كانت
+     * قائمة خطوط الرقم 1 تتبع لغة اللوحة الحالية في كل رسم: كانت
      * تُضبط عند أول ظهور فقط، فتبقى العربية ظاهرة في الإنجليزية
      * بعد تبديل اللغة. الآن العربية 11 واللاتينية 12 بحسب اللغة.
      */
@@ -622,7 +622,7 @@ private val specialColor get() = colors.special
             ?.let(::displayLanguageName).orEmpty()
         keyboard.languageSwitchEnabled = prefs.enabledKeyboardLanguages.size > 1
         keyboard.currentLanguageId = lang.id
-        keyboard.nineCornerGlyph = NumberKeyFunctions.fontCornerGlyph(lang.id)
+        keyboard.oneCornerGlyph = NumberKeyFunctions.fontCornerGlyph(lang.id)
         applyTemporaryLanguageState(prefs, temporaryLanguageActive)
         val baseHeight = dp(prefs.keyHeight * layout.rows.size + prefs.keyGap * (layout.rows.size - 1) + 8)
         body.layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, baseHeight)
@@ -888,7 +888,7 @@ private val specialColor get() = colors.special
         keyboard.previousSpaceLabel = Lang.values().firstOrNull { it.id == previousKeyboardLanguage }?.let(::displayLanguageName).orEmpty()
         keyboard.languageSwitchEnabled = prefs.enabledKeyboardLanguages.size > 1
         keyboard.currentLanguageId = lang.id
-        keyboard.nineCornerGlyph = NumberKeyFunctions.fontCornerGlyph(lang.id)
+        keyboard.oneCornerGlyph = NumberKeyFunctions.fontCornerGlyph(lang.id)
         applyTemporaryLanguageState(prefs, temporaryLanguageActive)
         applyNumberFontOptions(prefs, lang)
         updateTranslationBar()
@@ -7284,7 +7284,7 @@ private val specialColor get() = colors.special
     private var numberLanguagesCache: Pair<String, List<Pair<String, String>>>? = null
 
     /**
-     * لغات قائمة الرقم 1: جميع لغات منتقي الترجمة نفسه لا ست عشرة فقط،
+     * لغات قائمة الرقم 9: جميع لغات منتقي الترجمة نفسه لا ست عشرة فقط،
      * بنفس مصدره وترتيبه (الأخيرة استعمالاً أولاً ثم الباقي مرتباً
      * بأسمائها المعروضة كما في renderTargetPickerList).
      */

@@ -113,9 +113,9 @@ class KeyboardView(context: android.content.Context) : View(context) {
         fun onNumberLongPress(digit: Int) {}
         /** اختيار خلفية من قائمة الرقم 5 المنسدلة للأسفل. */
         fun onNumberBackgroundSelected(themeId: String) {}
-        /** اختيار لغة من قائمة الرقم 1 المنسدلة للأسفل لترجمة نص الإدخال. */
+        /** اختيار لغة من قائمة الرقم 9 المنسدلة للأسفل لترجمة نص الإدخال. */
         fun onNumberLanguageSelected(languageCode: String) {}
-        /** اختيار خط من قائمة الرقم 9 المنسدلة للأسفل. */
+        /** اختيار خط من قائمة الرقم 1 المنسدلة للأسفل. */
         fun onNumberFontSelected(fontId: String) {}
         /** اختيار لغة مؤقتة من قائمة زر اللغة المطوّلة. */
         fun onTemporaryLanguageSelected(languageId: String) {}
@@ -203,7 +203,7 @@ class KeyboardView(context: android.content.Context) : View(context) {
     private var harakatTouchActive = false
     private var dismissingHarakatTouch = false
     private var pressedHarakatIndex: Int? = null
-    // قوائم الأرقام 1 (لغات الترجمة) و5 (الخلفيات) و9 (الخطوط)
+    // قوائم الأرقام 1 (الخطوط) و5 (الخلفيات) و9 (لغات الترجمة)
     // المنسدلة للأسفل كقائمة التشكيل حجماً وطريقة، لكن التشكيل يظهر
     // للأعلى وهذه للأسفل لأن الأرقام في الأعلى. نقرة على خيار تختاره
     // وتغلق القائمة وتطبّقه، والنقر خارجها يغلقها، والسحب يمرّرها
@@ -219,8 +219,8 @@ class KeyboardView(context: android.content.Context) : View(context) {
     // لغة مؤقتة تعمل: زر اللغة يظل متشبع اللون حتى النقر عليه فيغلقها.
     var temporaryLanguageActive: Boolean = false
         set(v) { if (field != v) { field = v; invalidate() } }
-    // علامة زاوية الرقم 9: ع في العربية وAa في اللاتينية.
-    var nineCornerGlyph: String = "Aa"
+    // علامة زاوية الرقم 1: ع في العربية وAa في اللاتينية.
+    var oneCornerGlyph: String = "Aa"
         set(v) { if (field != v) { field = v; invalidate() } }
     private var numberPopupKind = 0 // 0 لا قائمة، 1 خلفيات، 2 لغات ترجمة، 3 خطوط، 4 لغات مؤقتة
     private var numberPopupAnchor: RectF? = null
@@ -288,7 +288,7 @@ class KeyboardView(context: android.content.Context) : View(context) {
             performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
             when (digit) {
                 5, 1, 9 -> {
-                    numberPopupKind = when (digit) { 5 -> 1; 1 -> 2; else -> 3 }
+                    numberPopupKind = when (digit) { 5 -> 1; 9 -> 2; else -> 3 }
                     numberPopupAnchor = RectF(p.rect)
                     numberPopupScrollY = 0f
                     numberPopupScrolling = false
@@ -605,7 +605,7 @@ class KeyboardView(context: android.content.Context) : View(context) {
                     canvas.drawText(
                         when (digit) {
                             0 -> NumberKeyFunctions.digitRowCornerGlyph(effectiveArabicDigitRow)
-                            9 -> nineCornerGlyph
+                            1 -> oneCornerGlyph
                             else -> function.cornerGlyph
                         },
                         kr.rect.right - dp(9f),

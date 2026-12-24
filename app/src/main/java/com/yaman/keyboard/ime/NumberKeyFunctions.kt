@@ -18,7 +18,7 @@ object NumberKeyFunctions {
         PASTE_LATEST("paste_latest", "📋"),
         UNDO_DELETE("undo_delete", "↩"),
         SEARCH("search", "🔍"),
-        // علامة 9 الافتراضية Aa، وفي العربية ع، في fontCornerGlyph.
+        // علامة 1 الافتراضية Aa، وفي العربية ع، في fontCornerGlyph.
         FONT("font", "Aa"),
         // علامة الصفر تدل على صيغة صف الأرقام الأخرى التي سيبدّل
         // إليها النقر المطوّل: ٠١ إن كان الصف إنجليزياً و01 إن عربياً.
@@ -26,7 +26,7 @@ object NumberKeyFunctions {
     }
 
     private val byDigit = mapOf(
-        1 to Function.TRANSLATE,
+        1 to Function.FONT,
         2 to Function.COPY_ALL,
         3 to Function.CUT,
         4 to Function.SELECT_ALL,
@@ -34,7 +34,7 @@ object NumberKeyFunctions {
         6 to Function.PASTE_LATEST,
         7 to Function.UNDO_DELETE,
         8 to Function.SEARCH,
-        9 to Function.FONT,
+        9 to Function.TRANSLATE,
         0 to Function.TOGGLE_DIGIT_ROW,
     )
 
@@ -61,7 +61,7 @@ object NumberKeyFunctions {
     fun digitRowCornerGlyph(arabicRow: Boolean): String =
         if (arabicRow) "01" else "٠١"
 
-    /** علامة زاوية الرقم 9 بحسب لغة اللوحة: عربية ع، ولاتينية Aa. */
+    /** علامة زاوية الرقم 1 بحسب لغة اللوحة: عربية ع، ولاتينية Aa. */
     fun fontCornerGlyph(languageId: String): String =
         if (languageId == "ar") "ع" else "Aa"
 
@@ -81,8 +81,8 @@ object NumberKeyFunctions {
 }
 
 /**
- * هندسة تمرير قوائم الأرقام المنسدلة للأسفل (لغات 1 وخلفيات 5
- * وخطوط 9): القائمة داخل حدود اللوحة دائماً، وما زاد عن ارتفاعها
+ * هندسة تمرير قوائم الأرقام المنسدلة للأسفل (خطوط 1 وخلفيات 5
+ * ولغات 9): القائمة داخل حدود اللوحة دائماً، وما زاد عن ارتفاعها
  * المرئي يُمرَّر بالسحب، فلا خلايا خارج الأسفل لا تُنقر. منطق نقي.
  */
 object NumberPopupScroll {

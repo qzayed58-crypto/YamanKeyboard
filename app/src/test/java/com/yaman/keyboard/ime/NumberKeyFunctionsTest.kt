@@ -9,7 +9,7 @@ class NumberKeyFunctionsTest {
     @Test
     fun everyDigitHasItsFunctionAndCornerGlyph() {
         val expected = mapOf(
-            1 to NumberKeyFunctions.Function.TRANSLATE,
+            1 to NumberKeyFunctions.Function.FONT,
             2 to NumberKeyFunctions.Function.COPY_ALL,
             3 to NumberKeyFunctions.Function.CUT,
             4 to NumberKeyFunctions.Function.SELECT_ALL,
@@ -17,7 +17,7 @@ class NumberKeyFunctionsTest {
             6 to NumberKeyFunctions.Function.PASTE_LATEST,
             7 to NumberKeyFunctions.Function.UNDO_DELETE,
             8 to NumberKeyFunctions.Function.SEARCH,
-            9 to NumberKeyFunctions.Function.FONT,
+            9 to NumberKeyFunctions.Function.TRANSLATE,
             0 to NumberKeyFunctions.Function.TOGGLE_DIGIT_ROW,
         )
         expected.forEach { (digit, function) ->
@@ -25,9 +25,12 @@ class NumberKeyFunctionsTest {
             assertTrue(function.cornerGlyph.isNotEmpty())
         }
         // علامة زاوية الصفر ٠١ تدل على تبديل صف الأرقام،
-        // وعلامة 8 البحث 🔍.
+        // وعلامة 8 البحث 🔍، والترجمة 🌐 على 9 قرب اليد اليمنى،
+        // والخط Aa على 1.
         assertEquals("٠١", NumberKeyFunctions.functionFor(0)?.cornerGlyph)
         assertEquals("🔍", NumberKeyFunctions.functionFor(8)?.cornerGlyph)
+        assertEquals("🌐", NumberKeyFunctions.functionFor(9)?.cornerGlyph)
+        assertEquals("Aa", NumberKeyFunctions.functionFor(1)?.cornerGlyph)
         assertEquals(333L, NumberKeyFunctions.LONG_PRESS_MS)
         assertEquals(6, NumberKeyFunctions.digitOf("6"))
         assertEquals(6, NumberKeyFunctions.digitOf("٦"))
@@ -92,7 +95,7 @@ class NumberKeyFunctionsTest {
     }
 
     @Test
-    fun nineCornerGlyphFollowsKeyboardLanguage() {
+    fun oneCornerGlyphFollowsKeyboardLanguage() {
         // العربية ع، والإنجليزية وكل لغة لاتينية Aa كما هي.
         assertEquals("ع", NumberKeyFunctions.fontCornerGlyph("ar"))
         assertEquals("Aa", NumberKeyFunctions.fontCornerGlyph("en"))
