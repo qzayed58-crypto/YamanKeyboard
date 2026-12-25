@@ -42,6 +42,7 @@ internal class VoiceTranscriptionSettingsPopup(
             return KeyboardThemes.resolve(context, theme)
         }
     private var provider = "android"
+    private var viewedProvider: String? = null
     private var groqKeys: List<VoiceTranscriptionApiKeySummary> = emptyList()
     private var geminiKeys: List<VoiceTranscriptionApiKeySummary> = emptyList()
     private var cloudflareKeys: List<VoiceTranscriptionApiKeySummary> = emptyList()
@@ -81,6 +82,7 @@ internal class VoiceTranscriptionSettingsPopup(
         deepgramKeys: List<VoiceTranscriptionApiKeySummary> = emptyList(),
     ) {
         this.provider = provider
+        if (viewedProvider == null) viewedProvider = provider
         this.groqKeys = groqKeys
         this.geminiKeys = geminiKeys
         this.cloudflareKeys = cloudflareKeys
@@ -178,6 +180,7 @@ internal class VoiceTranscriptionSettingsPopup(
         doneButton = null
         pasteButton = null
         keyInputFocused = false
+        viewedProvider = null
     }
 
     private fun render() {
@@ -185,6 +188,7 @@ internal class VoiceTranscriptionSettingsPopup(
         val scroll = settingsScroll ?: return
         val previousScroll = scroll.scrollY
         target.removeAllViews()
+        val displayedProvider = viewedProvider ?: provider
         val providerRows = listOf(
             listOf("android" to "Android", "groq" to "Groq", "gemini" to "Gemini"),
             listOf("cloudflare" to "Cloudflare", "deepgram" to "Deepgram"),
@@ -197,12 +201,25 @@ internal class VoiceTranscriptionSettingsPopup(
             }
             rowItems.forEach { (id, title) ->
                 val selected = provider == id
+                val viewing = displayedProvider == id
+                val bgColor = when {
+                    selected -> ApiKeyUiPalette.SELECTED_PROVIDER_GREEN
+                    viewing -> withAlpha(colors.accent, 36)
+                    else -> colors.background
+                }
+                val fgColor = when {
+                    selected -> Color.WHITE
+                    viewing -> colors.accent
+                    else -> colors.text
+                }
                 providerChoices.addView(actionButton(
                     title,
-                    if (selected) ApiKeyUiPalette.SELECTED_PROVIDER_GREEN else colors.background,
-                    if (selected) Color.WHITE else colors.text,
+                    bgColor,
+                    fgColor,
                 ) {
+                    viewedProvider = id
                     if (!selected) onSelectProvider(id)
+                    render()
                 }.apply {
                     contentDescription = "$title ${if (selected) label("محدد", "selected") else label("غير محدد", "not selected")}"
                 }, LinearLayout.LayoutParams(0, dp(38), 1f).apply { setMargins(dp(2), 0, dp(2), 0) })
@@ -213,21 +230,22 @@ internal class VoiceTranscriptionSettingsPopup(
         }
         target.addView(text(
             label(
-                "يُفعّل مزوّد واحد فقط. مع المزوّدات السحابية (Groq أو Gemini أو Cloudflare أو Deepgram) يُرسل التسجيل الكامل إلى API بعد الضغط على تم أو زر الميكروفون. خيار Android يبقي التعرّف الحالي عبر النظام. لا يبدأ AI أو الترجمة تلقائيًا.",
-                "Exactly one provider is active. With cloud providers (Groq, Gemini, Cloudflare, or Deepgram), the complete recording is sent to its API after Done or the microphone button. Android keeps the existing system recognizer. AI and translation are never started automatically.",
+                "يُفعّل مزوّد واحد فقط. اضغط على أي مزوّد لإضافة مفتاح API الخاص به، ثم اختره يدويًا لتفعيله. خيار Android يبقي التعرّف الحالي عبر النظام. لا يبدأ AI أو الترجمة تلقائيًا.",
+                "Exactly one provider is active. Tap any provider to add its API key, then select it manually to activate it. Android keeps the existing system recognizer. AI and translation are never started automatically.",
             ), 11,
         ).apply { gravity = Gravity.CENTER; setPadding(dp(4), dp(2), dp(4), dp(7)) },
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
 
-        when (provider) {
-            "android" -> providerSection(target, true) { card ->
+        val isDisplayedActive = provider == displayedProvider
+        when (displayedProvider) {
+            "android" -> providerSection(target, isDisplayedActive) { card ->
                 card.addView(text(
                     label("التعرّف الحالي عبر نظام Android هو الخيار الافتراضي.", "The existing Android system recognizer is the default voice provider."),
                     12, true,
                 ).apply { gravity = Gravity.CENTER; setPadding(dp(4), dp(5), dp(4), dp(5)) },
                     LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
             }
-            "groq" -> providerSection(target, true) { card ->
+            "groq" -> providerSection(target, isDisplayedActive) { card ->
                 card.addView(text("Groq API", 13, true).apply { gravity = Gravity.CENTER },
                     LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(30)))
                 keySection(card, "groq", groqKeys)
@@ -239,7 +257,7 @@ internal class VoiceTranscriptionSettingsPopup(
                 ).apply { setTextColor(mutedColor()); gravity = if (arabic) Gravity.RIGHT else Gravity.LEFT; setPadding(dp(6), dp(5), dp(6), dp(3)) },
                     LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
             }
-            "gemini" -> providerSection(target, true) { card ->
+            "gemini" -> providerSection(target, isDisplayedActive) { card ->
                 card.addView(text("Gemini API", 13, true).apply { gravity = Gravity.CENTER },
                     LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(30)))
                 keySection(card, "gemini", geminiKeys)
@@ -251,7 +269,7 @@ internal class VoiceTranscriptionSettingsPopup(
                 ).apply { setTextColor(mutedColor()); gravity = if (arabic) Gravity.RIGHT else Gravity.LEFT; setPadding(dp(6), dp(5), dp(6), dp(3)) },
                     LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
             }
-            "cloudflare" -> providerSection(target, true) { card ->
+            "cloudflare" -> providerSection(target, isDisplayedActive) { card ->
                 card.addView(text("Cloudflare Workers AI", 13, true).apply { gravity = Gravity.CENTER },
                     LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(30)))
                 keySection(card, "cloudflare", cloudflareKeys)
@@ -263,7 +281,7 @@ internal class VoiceTranscriptionSettingsPopup(
                 ).apply { setTextColor(mutedColor()); gravity = if (arabic) Gravity.RIGHT else Gravity.LEFT; setPadding(dp(6), dp(5), dp(6), dp(3)) },
                     LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
             }
-            "deepgram" -> providerSection(target, true) { card ->
+            "deepgram" -> providerSection(target, isDisplayedActive) { card ->
                 card.addView(text("Deepgram API", 13, true).apply { gravity = Gravity.CENTER },
                     LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(30)))
                 keySection(card, "deepgram", deepgramKeys)
