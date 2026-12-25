@@ -68,6 +68,16 @@ class SegmentReadySuggestionsTest {
         assertTrue(yemen?.first?.none { it == "يمنيينك" } == true)
     }
 
+    @Test fun buildRunsAtLowPriorityAndRestoresThreadPriority() {
+        // بناء الجاهزة لا ينافس الكتابة: أولوية منخفضة أثناءه
+        // وتعود أولوية الخيط كما كانت بعده.
+        val thread = Thread.currentThread()
+        val before = thread.priority
+        val inside = SegmentReadySuggestions.withBuildPriority { thread.priority }
+        assertTrue(inside < Thread.NORM_PRIORITY)
+        assertEquals(before, thread.priority)
+    }
+
     @Test fun englishSegmentsHaveReadyFavoritesAndLearnedFirst() {
         val engine = SuggestionEngine.defaultForTests(
             englishWords = listOf("city", "write", "big", "happy", "book"),

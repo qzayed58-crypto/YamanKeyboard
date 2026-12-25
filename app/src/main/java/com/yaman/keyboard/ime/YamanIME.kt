@@ -84,19 +84,91 @@ import java.util.Locale
 internal class LetterFirstSuggestionPolicy {
     private var generation = 0L
     private var consumedGeneration = 0L
+    private var scheduled = false
 
     /** ضغطة جديدة: ترجع جيلها، وكل جيل قبلها صار قديماً. */
     fun onKey(): Long = ++generation
 
+    /**
+     * تحديث مؤشر المضيف (onUpdateSelection يصل بعد كل حرف مكتوب):
+     * إن كان تحديث مؤجل مجدولاً أصلاً فسيقرأ أحدث مؤشر ونص، فلا
+     * تحديث ثانٍ ولا حساب فوري يسبق الضغطة التالية. وإن لم يكن،
+     * يُجدول مؤجلاً كالضغطة تماماً، فيبقى الحرف أولاً دائماً.
+     */
+    fun onSelection(): Boolean {
+        if (scheduled) return false
+        generation++
+        scheduled = true
+        return true
+    }
+
+    /** حجز الجدولة المؤجلة مرة واحدة حتى تنفَّذ أو تُلغى. */
+    fun tryMarkScheduled(): Boolean {
+        if (scheduled) return false
+        scheduled = true
+        return true
+    }
+
     /** هل هذا الجيل هو آخر حالة ولم تُحسب اقتراحاته بعد؟ */
     fun shouldRun(gen: Long): Boolean = gen == generation && gen != consumedGeneration
 
-    fun markRun(gen: Long) { consumedGeneration = gen }
+    fun markRun(gen: Long) { consumedGeneration = gen; scheduled = false }
 
     fun latestGeneration(): Long = generation
 
     /** تحديث فوري لسبب آخر يلغي المؤجل حتى لا يعيد الحساب بعده. */
-    fun cancelPending() { consumedGeneration = generation }
+    fun cancelPending() { consumedGeneration = generation; scheduled = false }
+}
+
+/**
+ * حارسات مسار الكتابة: قرارات صغيرة تمنع قراءة IPC أو إعادة قراءة
+ * إعدادات عند كل حرف متى كانت النتيجة محسومة بلا قراءة، دون تغيير
+ * أي نتيجة أو قاعدة.
+ */
+internal object TypingPathPolicy {
+
+    /** موضع مؤشر موجب أو تحديد غير فارغ يثبت أن الحقل غير خالٍ بلا قراءة نص. */
+    fun selectionProvesNonEmpty(selStart: Int, selEnd: Int): Boolean =
+        selStart > 0 || selEnd > selStart
+
+    /** الفواصل وحدها تأخذ مسافة بعدها، فلا قراءة ما بعد المؤشر لغيرها. */
+    fun isCommaText(text: String): Boolean =
+        text == "," || text == "،" || text == "，" || text == "、"
+
+    /**
+     * بعد حرف أو رقم مكتوب لا تكبير تلقائياً لما بعده إلا إن طلب
+     * المحرر كبائر كل الحروف، فلا قراءتا autoCap عند كل حرف لاتيني.
+     * علامات الترقيم والمسافة والسطر الجديد تمر بالفحص الكامل كما كانت.
+     */
+    fun shouldSkipAutoCapAfterTypedText(text: String, capCharactersRequested: Boolean): Boolean =
+        !capCharactersRequested && text.lastOrNull()?.isLetterOrDigit() == true
+
+    /**
+     * مفاتيح حفظ لا تدخل في KeyboardPreferences.read أصلاً (تعلم،
+     * حافظة، آخر علامة ترقيم...): كتابتها لا تبطل كاش الإعدادات،
+     * فلا إعادة قراءة كل الإعدادات عند الحرف التالي. ما عداها يبطل
+     * الكاش كما كان، ومنها خلفية اللوحة وكل مفاتيح الإعدادات.
+     */
+    fun preferenceKeyAffectsCachedPreferences(key: String?): Boolean {
+        if (key == null) return true
+        if (key.startsWith("punct_last_") || key.startsWith("learned_") ||
+            key.startsWith("emoji_")
+        ) return false
+        return key !in NON_PREFERENCE_KEYS
+    }
+
+    private val NON_PREFERENCE_KEYS = setOf(
+        "arabic_dialect_profile", "favorite_arabic_dialect_phrases",
+        "clipboard_history", "quran_history", "recent_emojis",
+        "suppressed_suggestions", "translate_target", "recent_translate_targets",
+    )
+
+    /** المحذوف بحذف واحد من لقطة ما قبل المؤشر نفسها، بلا قراءة ثانية. */
+    fun deletedTextFromBeforeSnapshot(before: String): String? {
+        if (before.isEmpty()) return null
+        val codePoint = Character.codePointBefore(before, before.length)
+        return String(Character.toChars(codePoint))
+    }
 }
 
 internal object ShiftPolicy {
@@ -170,7 +242,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private val deletedTextUndoHistory = DeletedTextUndoHistory()
     // الرقم 7: آخر حذف يرجع مرة واحدة. الرقم 8: إعادة حذفه مرة واحدة.
     private val singleShotDeleteUndo = SingleShotDeleteUndo()
-    // الرقم 1: ترجمة نص مكان الإدخال واستبداله، بنفس API زر الترجمة.
+    // الرقم 9: ترجمة نص مكان الإدخال واستبداله، بنفس API زر الترجمة.
     private var numberTranslationReplaceAll = false
     private var numberTranslationPending = false
     private var deletedTextUndoAnchor: DeletedTextCursorSnapshot? = null
@@ -342,7 +414,15 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         }
     })
     private val backgroundImagePreferenceListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-        cachedPrefs = null
+        // حفظ التعلم والحافظة وآخر علامة لا يغير الإعدادات المقروءة،
+        // فلا يبطل كاشها ولا يعيد قراءتها كلها عند الحرف التالي.
+        if (TypingPathPolicy.preferenceKeyAffectsCachedPreferences(key)) cachedPrefs = null
+        when (key) {
+            AiAnswerProvider.PREFERENCE_KEY -> cachedAiProvider = null
+            TranslationApiProvider.PREFERENCE_KEY -> cachedTranslationApiProvider = null
+            VoiceTranscriptionProviderPolicy.PREFERENCE_KEY -> cachedVoiceProvider = null
+            "translation_api_free_tier_ack_v1" -> cachedApiFreeTierAcknowledged = null
+        }
         if (key == KeyboardPreferences.KEYBOARD_BACKGROUND_IMAGE_PATH && !imeDestroyed) {
             mainHandler.post { if (!imeDestroyed) refresh() }
         }
@@ -451,6 +531,29 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private var translationJapaneseRenderedText = ""
     private val arabicDialectProfile = linkedMapOf<String, Int>()
     private val favoriteArabicPhrases = linkedMapOf<String, Int>()
+    // لقطتا تعلم اللهجة مخزنتان بنسختهما: نسخ خريطة حتى ١٢٠ عبارة
+    // عند كل حرف عربي كان تخصيصاً متكرراً بلا تغير. النسخة ترتفع
+    // عند كل تعلم أو تحميل أو مسح، واللقطة تُبنى مرة بعدها فقط.
+    // كل الوصول تحت identityLock كما كان.
+    private var dialectLearningVersion = 0L
+    private var cachedFavoritePhrasesSnapshot: Pair<Long, Map<String, Int>>? = null
+    private var cachedDialectProfileSnapshot: Pair<Long, Map<String, Int>>? = null
+
+    private fun favoritePhrasesSnapshot(): Map<String, Int> {
+        val cached = cachedFavoritePhrasesSnapshot
+        if (cached != null && cached.first == dialectLearningVersion) return cached.second
+        return favoriteArabicPhrases.toMap().also {
+            cachedFavoritePhrasesSnapshot = dialectLearningVersion to it
+        }
+    }
+
+    private fun dialectProfileSnapshot(): Map<String, Int> {
+        val cached = cachedDialectProfileSnapshot
+        if (cached != null && cached.first == dialectLearningVersion) return cached.second
+        return arabicDialectProfile.toMap().also {
+            cachedDialectProfileSnapshot = dialectLearningVersion to it
+        }
+    }
     private val acceptedArabicPhrasePrefixes = linkedSetOf<List<String>>()
     private val acceptedArabicSuggestionTrail = mutableListOf<String>()
     private var profanityReminderVisible = false
@@ -504,8 +607,18 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private val localPrefs by lazy { getSharedPreferences(KeyboardPreferences.FILE, Context.MODE_PRIVATE) }
     private val groqVoiceApiKeyStore by lazy { VoiceTranscriptionApiKeyStore(this, VoiceTranscriptionApiKeyProvider.GROQ) }
 
+    // مزودو الترجمة والذكاء والصوت وعلم الإقرار مخزنون: قراءتها
+    // من التفضيلات عند كل تحديث حرف عمل بلا تغير، ويبطلها مستمع
+    // التفضيلات متى تغير مفتاحها نفسه.
+    private var cachedAiProvider: AiAnswerProvider? = null
+    private var cachedTranslationApiProvider: TranslationApiProvider? = null
+    private var cachedVoiceProvider: VoiceTranscriptionProvider? = null
+    private var cachedApiFreeTierAcknowledged: Boolean? = null
+
     private fun selectedAiProvider(): AiAnswerProvider =
-        AiAnswerProvider.fromStored(localPrefs.getString(AiAnswerProvider.PREFERENCE_KEY, null))
+        cachedAiProvider ?: AiAnswerProvider.fromStored(
+            localPrefs.getString(AiAnswerProvider.PREFERENCE_KEY, null),
+        ).also { cachedAiProvider = it }
 
     private fun aiKeyStore(provider: AiAnswerProvider = selectedAiProvider()): AiApiKeyStore = AiApiKeyStore(this, provider)
 
@@ -806,6 +919,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 synchronized(YamanSync.identityLock) {
                     arabicDialectProfile.clear()
                     favoriteArabicPhrases.clear()
+                    dialectLearningVersion++
                     loadArabicDialectLearning()
                 }
                 resetOptionalSuggestionState()
@@ -887,6 +1001,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                             synchronized(YamanSync.identityLock) {
                                 arabicDialectProfile.clear()
                                 favoriteArabicPhrases.clear()
+                                dialectLearningVersion++
                                 loadArabicDialectLearning()
                             }
                             refresh()
@@ -1165,11 +1280,22 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             root?.setTranslationInputFocused(false)
         }
         clearTranslationDraftAfterHostSent(newSelStart == newSelEnd)
-        val hostInputIsEmpty = currentInputConnection?.let { input ->
-            runCatching {
-                input.getTextBeforeCursor(1, 0).isNullOrEmpty() && input.getTextAfterCursor(1, 0).isNullOrEmpty()
-            }.getOrDefault(false)
-        } ?: false
+        // موضع المؤشر نفسه يثبت وجود نص قبله، فلا قراءتا IPC عند
+        // كل حرف؛ القراءة لما بعد المؤشر فقط إن كان في أول الحقل،
+        // والقراءتان كما كانتا إن لم يعرف المضيف موضعاً.
+        val hostInputIsEmpty = when {
+            TypingPathPolicy.selectionProvesNonEmpty(newSelStart, newSelEnd) -> false
+            newSelStart == 0 && newSelEnd == 0 -> currentInputConnection?.let { input ->
+                runCatching { input.getTextAfterCursor(1, 0).isNullOrEmpty() }
+                    .getOrDefault(false)
+            } ?: false
+            else -> currentInputConnection?.let { input ->
+                runCatching {
+                    input.getTextBeforeCursor(1, 0).isNullOrEmpty() &&
+                        input.getTextAfterCursor(1, 0).isNullOrEmpty()
+                }.getOrDefault(false)
+            } ?: false
+        }
         if (!hostInputIsEmpty) clipboardSuggestionState.onTypedInput()
         clipboardSuggestionState.onHostInputCleared(hostInputIsEmpty)
         // بعد الإرسال يخلو المكان تماماً فيعود كبيراً، والمؤشر في
@@ -1186,7 +1312,12 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         ) {
             autoCap()
         }
-        refresh()
+        // لا تحديث فوري هنا: هذا النداء يصل بعد كل حرف مكتوب، وكان
+        // refresh الكامل فيه يسبق الضغطة التالية ويلغي أولوية
+        // الحرف، ثم يعاد الحساب نفسه في التحديث المؤجل. الآن
+        // يندمج في المؤجل إن كان مجدولاً، وإلا جُدول مؤجلاً مثله،
+        // فحساب واحد لآخر حالة والضغطة المنتظرة تسبقه دائماً.
+        scheduleSelectionRefresh()
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
@@ -1505,7 +1636,11 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 }
                 if (!symbols && lang != Lang.JA && lang != Lang.ZH && lang != Lang.KO) rememberPunctuationMark(t)
                 ic.commitText(committed, 1)
-                if (CommaSpacingPolicy.shouldInsertTrailingSpace(t, ic.getTextAfterCursor(1, 0), lang)) {
+                // الفاصلة وحدها تأخذ مسافة بعدها: لا قراءة IPC لما
+                // بعد المؤشر عند كل حرف آخر.
+                if (TypingPathPolicy.isCommaText(t) &&
+                    CommaSpacingPolicy.shouldInsertTrailingSpace(t, ic.getTextAfterCursor(1, 0), lang)
+                ) {
                     ic.commitText(" ", 1)
                 }
                 if (lang == Lang.ZH && isChineseSentenceEnding(t)) finishChineseLearningSentence()
@@ -1517,7 +1652,13 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 if (lang == Lang.KO && boundary) resetKoreanComposition()
                 recordManualSuggestionKey(action, t)
                 if (shift == ShiftState.ON) shift = ShiftState.OFF
-                autoCap()
+                // حرف أو رقم لاتيني: لا تكبير لما بعده إلا بطلب كبائر
+                // كل الحروف من المحرر، فلا قراءتا autoCap عند كل حرف.
+                val capCharacters = (currentInputEditorInfo?.inputType ?: 0) and
+                    InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS != 0
+                if (!TypingPathPolicy.shouldSkipAutoCapAfterTypedText(t, capCharacters)) {
+                    autoCap()
+                }
             }
             KeyAction.Space -> {
                 finishJapaneseHostComposition(ic)
@@ -1565,11 +1706,24 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 }
                 val undoContext = currentDeletedTextUndoContext()
                 val undoBefore = undoContext?.let { captureDeletedTextCursorSnapshot(it) }
-                val deletedText = deletedTextBeforeHostBackspace(ic)
+                // المحذوف من لقطة ما قبل المؤشر نفسها متى وجدت، فلا
+                // قراءتان زائدتان عند كل حذف؛ والقراءة القديمة تبقى
+                // لحالة التحديد وغير سياق المضيف كما كانت.
+                val deletedText = when {
+                    undoContext == null -> null
+                    undoBefore != null && undoContext.startsWith("host:") ->
+                        TypingPathPolicy.deletedTextFromBeforeSnapshot(undoBefore.before)
+                    else -> deletedTextBeforeHostBackspace(ic)
+                }
                 recordManualSuggestionKey(action)
                 sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
                 val undoAfter = undoContext?.let { captureDeletedTextCursorSnapshot(it) }
-                if (undoAfter != undoBefore) recordDeletedTextForUndo(deletedText, undoContext, undoBefore)
+                if (undoAfter != undoBefore) {
+                    recordDeletedTextForUndo(
+                        deletedText, undoContext, undoBefore, undoAfter,
+                        hasCapturedAfterSnapshot = true,
+                    )
+                }
                 if (lang == Lang.ZH) {
                     val remaining = suggestionTextBeforeCursor(ic)
                     val pendingContext = pendingChineseContext
@@ -2006,7 +2160,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     }
 
     /**
-     * الرقم 1: ترجمة ما في مكان الإدخال إلى اللغة المختارة من القائمة
+     * الرقم 9: ترجمة ما في مكان الإدخال إلى اللغة المختارة من القائمة
      * المنسدلة، بنفس API زر الترجمة الموجود أصلاً، ثم استبدال النص بها.
      */
     private fun translateHostTextTo(languageCode: String) {
@@ -2093,7 +2247,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         openGoogleSearch(query)
     }
 
-    /** وظائف الأرقام بالنقر المطوّل ثلث ثانية؛ 5 و1 قائمتان في KeyboardView. */
+    /** وظائف الأرقام بالنقر المطوّل ثلث ثانية؛ 1 و5 و9 قوائم في KeyboardView. */
     private fun performNumberLongPress(digit: Int) {
         val input = currentInputConnection ?: return
         when (NumberKeyFunctions.functionFor(digit)) {
@@ -2279,9 +2433,14 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         deletedText: String?,
         context: String?,
         beforeSnapshot: DeletedTextCursorSnapshot?,
+        capturedAfterSnapshot: DeletedTextCursorSnapshot? = null,
+        hasCapturedAfterSnapshot: Boolean = false,
     ) {
         if (deletedText.isNullOrEmpty() || context == null) return
-        val afterSnapshot = captureDeletedTextCursorSnapshot(context)
+        // لقطة ما بعد الحذف إن التقطها النداء نفسه لا تُقرأ ثانية:
+        // كانت ثلاث قراءات IPC زائدة عند كل حذف.
+        val afterSnapshot = if (hasCapturedAfterSnapshot) capturedAfterSnapshot
+            else captureDeletedTextCursorSnapshot(context)
         if (afterSnapshot == null || (beforeSnapshot != null && beforeSnapshot.context != context)) {
             clearDeletedTextUndoHistory()
             return
@@ -3501,7 +3660,13 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         }
         val editorCapsRequested = if (translationInputFocused) false else {
             val info = currentInputEditorInfo
-            info != null && input?.getCursorCapsMode(info.inputType)?.let { it != 0 } == true
+            // بلا أي علم كبائر في نوع الإدخال لا كبائر يطلبها المحرر،
+            // فلا قراءة IPC لوضع الكبائر عند كل مسافة أو حذف.
+            val capFlags = InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS or
+                InputType.TYPE_TEXT_FLAG_CAP_WORDS or
+                InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            info != null && info.inputType and capFlags != 0 &&
+                input?.getCursorCapsMode(info.inputType)?.let { it != 0 } == true
         }
         if (ShiftPolicy.shouldAutoCapitalize(
                 lang, textBeforeCursor, editorCapsRequested, manualLowercaseAtLineStart,
@@ -3628,7 +3793,11 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
 
     /** Remembers the last mark typed from the punctuation key so the key shows it next time. */
     private fun rememberPunctuationMark(text: String) {
-        if (text.isEmpty() || text == lastPunctuation(lang)) return
+        // علامات زر الترقيم ليست حروفاً ولا أرقاماً: الحرف العادي
+        // يخرج هنا بلا بناء قائمة العلامات عند كل حرف.
+        if (text.isEmpty() || text.last().isLetterOrDigit() ||
+            text == lastPunctuation(lang)
+        ) return
         if (text !in PunctuationKeyPolicy.marks(lang.layout)) return
         lastPunctuationByLanguage[lang.id] = text
         localPrefs.edit().putString("punct_last_${lang.id}", text).apply()
@@ -3645,7 +3814,19 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         // الجيل فتُلغى حسابات الحالة القديمة. الضغطات السريعة
         // المتراكمة: حساب واحد لآخر حالة فقط.
         letterFirstSuggestions.onKey()
-        if (pendingKeyRefresh != null) return
+        if (letterFirstSuggestions.tryMarkScheduled()) postDeferredKeyRefresh()
+    }
+
+    /**
+     * تحديث مؤشر المضيف بعد حرف أو نقرة مؤشر: يندمج في المؤجل
+     * المجدول إن وجد فلا حساب ثانٍ، وإلا يُجدول مؤجلاً بنفس
+     * أولوية الحرف، فلا refresh فوري يسبق الضغطة التالية أبداً.
+     */
+    private fun scheduleSelectionRefresh() {
+        if (letterFirstSuggestions.onSelection()) postDeferredKeyRefresh()
+    }
+
+    private fun postDeferredKeyRefresh() {
         val callback = Choreographer.FrameCallback {
             pendingKeyRefresh = null
             // آخر طابور الخيط: ضغطة منتظرة تسبق الاقتراحات،
@@ -3655,6 +3836,9 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 if (!imeDestroyed && letterFirstSuggestions.shouldRun(gen)) {
                     letterFirstSuggestions.markRun(gen)
                     refresh()
+                } else if (!imeDestroyed) {
+                    // تحديث فوري سبقه وحسب آخر حالة: حرّر الحجز.
+                    letterFirstSuggestions.cancelPending()
                 }
             }
         }
@@ -3698,11 +3882,25 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         }
         val layout = currentKeyboardLayout()
         val exclusionPolicy = ArabicWordExclusionPolicyProvider.current()
-        val hasInputText = hasNonEmptyActiveInput()
+        // قراءة ما قبل المؤشر مرة واحدة لفحص الخلو والاقتراحات
+        // معاً، بدل قراءتين IPC بالنص نفسه عند كل تحديث.
+        val hostBeforeCursor = if (!clipboardSearchActive && !googleSearchUiActive &&
+            activePanel != "ai" &&
+            !(activePanel == "translate" && root?.translationInputFocused == true)
+        ) {
+            currentInputConnection?.getTextBeforeCursor(120, 0)?.toString()
+        } else null
+        val hasInputText = if (hostBeforeCursor != null) {
+            hostBeforeCursor.isNotBlank() ||
+                currentInputConnection?.getTextAfterCursor(120, 0)
+                    ?.toString().orEmpty().isNotBlank()
+        } else {
+            hasNonEmptyActiveInput()
+        }
         val rawCandidates = when {
             clipboardSearchActive -> clipboardSearchSuggestions
             googleSearchUiActive -> googleSearchSuggestions
-            else -> currentSuggestions(current, hasInputText)
+            else -> currentSuggestions(current, hasInputText, hostBeforeCursor)
         }
         val fixedArabicInitialRow = lang == Lang.AR && !hasInputText && activePanel == null &&
             !clipboardSearchActive && !googleSearchUiActive &&
@@ -3714,7 +3912,9 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             chineseSuggestionsHasMore = chineseSuggestionHasMore,
             apiKeys = cachedTranslationApiKeySummaries,
             apiKeyStatus = translationApiKeyStatus,
-            apiFreeTierAcknowledged = localPrefs.getBoolean("translation_api_free_tier_ack_v1", false),
+            apiFreeTierAcknowledged = cachedApiFreeTierAcknowledged
+                ?: localPrefs.getBoolean("translation_api_free_tier_ack_v1", false)
+                    .also { cachedApiFreeTierAcknowledged = it },
             translationGeminiApiKeys = cachedGeminiTranslationApiKeySummaries,
             translationGroqApiKeys = cachedGroqTranslationApiKeySummaries,
             translationApiProvider = selectedTranslationApiProvider(),
@@ -3821,6 +4021,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private fun currentSuggestions(
         prefs: KeyboardPreferences,
         hasInputText: Boolean = hasNonEmptyActiveInput(),
+        prefetchedHostBeforeCursor: String? = null,
     ): List<String> {
         if (symbols || prefs.fontSize < 1 || activePanel == "quran") return emptyList()
         val aiPromptActive = activePanel == "ai"
@@ -3840,7 +4041,11 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 val type = currentInputEditorInfo?.inputType ?: 0
                 val cls = type and InputType.TYPE_MASK_CLASS
                 if (cls != InputType.TYPE_CLASS_TEXT || isSensitiveInput() || ic.getSelectedText(0)?.isNotEmpty() == true) return emptyList()
-                suggestionTextBeforeCursor(ic)
+                // القراءة المشتركة من refresh تكفي إلا إن امتلأت
+                // وكلمة طويلة قد تستمر قبلها، فتوسّع كما كانت.
+                val prefetched = prefetchedHostBeforeCursor
+                if (prefetched != null && prefetched.length < 120) prefetched
+                else suggestionTextBeforeCursor(ic)
             }
         }
         val before = ArabicWordExclusionPolicyProvider.current().removeBlockedWords(rawBefore)
@@ -4005,8 +4210,8 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 suppressed = suggestionSuppression.hiddenCandidates() +
                     suggestionAttemptSuppression.suppressedCandidates(lang, prefix, null),
                 activePrefixes = activePrefixes,
-                favoritePhrases = if (prefs.learnWords) favoriteArabicPhrases.toMap() else emptyMap(),
-                dialectProfile = if (prefs.learnWords) arabicDialectProfile.toMap() else emptyMap(),
+                favoritePhrases = if (prefs.learnWords) favoritePhrasesSnapshot() else emptyMap(),
+                dialectProfile = if (prefs.learnWords) dialectProfileSnapshot() else emptyMap(),
             )
         }
         return suggestionsForTextLocked(
@@ -4620,7 +4825,10 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             while (favoriteArabicPhrases.size > MAX_DIALECT_FAVORITES) {
                 favoriteArabicPhrases.minByOrNull { it.value }?.key?.let(favoriteArabicPhrases::remove)
             }
-            if (favorites.isNotEmpty()) dialectFavoritesChanged = true
+            if (favorites.isNotEmpty()) {
+                dialectFavoritesChanged = true
+                dialectLearningVersion++
+            }
         }
         if (!isLearnableSuggestionWord(key, language)) return@synchronized
         val contextWords = suggestionContextWords(safeContextBefore, language)
@@ -4629,6 +4837,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 arabicDialectProfile[dialect] = ((arabicDialectProfile[dialect] ?: 0) + weight).coerceAtMost(MAX_DIALECT_PROFILE_SCORE)
             }
             dialectProfileChanged = true
+            dialectLearningVersion++
         }
         if (!suggestionLearningByLanguage.getValue(language).remember(key, safeContextBefore)) return@synchronized
         // LocalSuggestionLearningData trims transitions to the same cap
@@ -4725,6 +4934,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 notifySyncDataChanged("favorite_arabic_dialect_phrases")
             }
         }
+        dialectLearningVersion++
     }
 
     private fun trimLearnedTransitions(language: Lang = lang) {
@@ -5236,7 +5446,9 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         groqTranslationClient ?: GroqTranslationClient().also { groqTranslationClient = it }
 
     private fun selectedTranslationApiProvider(): TranslationApiProvider =
-        TranslationApiProvider.fromStored(localPrefs.getString(TranslationApiProvider.PREFERENCE_KEY, null))
+        cachedTranslationApiProvider ?: TranslationApiProvider.fromStored(
+            localPrefs.getString(TranslationApiProvider.PREFERENCE_KEY, null),
+        ).also { cachedTranslationApiProvider = it }
 
     private fun translationKeyStore(provider: TranslationApiProvider): TranslationApiKeyStore = when (provider) {
         TranslationApiProvider.GEMINI -> translationApiKeyStore
@@ -5383,7 +5595,9 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     }
 
     private fun selectedVoiceProvider(): VoiceTranscriptionProvider =
-        VoiceTranscriptionProviderPolicy.fromStored(localPrefs.getString(VoiceTranscriptionProviderPolicy.PREFERENCE_KEY, null))
+        cachedVoiceProvider ?: VoiceTranscriptionProviderPolicy.fromStored(
+            localPrefs.getString(VoiceTranscriptionProviderPolicy.PREFERENCE_KEY, null),
+        ).also { cachedVoiceProvider = it }
 
     private fun voiceKeyStore(provider: String): VoiceTranscriptionApiKeyStore? =
         if (provider == VoiceTranscriptionProvider.GROQ.storedValue) groqVoiceApiKeyStore else null
@@ -6583,6 +6797,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         pendingChineseContext = null
         arabicDialectProfile.clear()
         favoriteArabicPhrases.clear()
+        dialectLearningVersion++
         clearAcceptedDialectSuggestions()
         skipNextCompletedWordAfterShortcut = false
         loadLearnedData()

@@ -1475,7 +1475,9 @@ class SuggestionEngine private constructor(
             segments += SegmentReadySuggestions.segmentsOf(identity)
         }
         val built = HashMap<String, SegmentReadySuggestions.ReadyPool>(segments.size * 2)
+        var segmentIndex = 0
         for (segment in segments) {
+            SegmentReadySuggestions.yieldDuringBuild(segmentIndex++)
             if (segment.isEmpty()) continue
             val dictionary = wordsForPrefix(
                 englishWords, englishWordsByPrefix, segment, Lang.EN,
@@ -1579,8 +1581,7 @@ class SuggestionEngine private constructor(
             // لل/ولل) accepts only the word itself (noun/masdar), so no verb
             // forms are searched there; original ال-words such as ألماس still
             // come from the lexicon's own-word search.
-            val alFunction = listOf("وبال", "ولل", "وال", "بال", "لل", "ال")
-                .any { literalPrefix.startsWith(it) }
+            val alFunction = AL_OPERATOR_PREFIXES.any { literalPrefix.startsWith(it) }
             // الجاهز بالمقاطع: قائمتا مقطع ما كُتب محسوبة سلفاً في
             // الخلفية، فلا بحث في المعجم ولا توليد أفعال عند ضغط
             // الحرف. البحث الحالي احتياط حتى يكتمل البناء الأول أو
@@ -1665,6 +1666,7 @@ class SuggestionEngine private constructor(
     }
 
     companion object {
+        private val AL_OPERATOR_PREFIXES = listOf("وبال", "ولل", "وال", "بال", "لل", "ال")
         private val WORD_REGEX = Regex("[\\p{L}][\\p{L}\\p{M}'’]*")
         // Three-character buckets keep longer-prefix searches selective without copying buckets.
         private const val MAX_PREFIX_INDEX_LENGTH = 3

@@ -36,6 +36,8 @@ internal object SegmentReadySuggestions {
     /** عمق قائمة كل مصدر في المقطع، فوق السبعة المعروضة. */
     internal const val POOL_DEPTH = 32
 
+    private val AL_OPERATOR_PREFIXES = listOf("وبال", "ولل", "وال", "بال", "لل", "ال")
+
     /** قائمتا مقطع واحد: الأولى أسماء/قاموس، والثانية أفعال/مورفولوجيا. */
     internal class ReadyPool(
         val first: List<String>,
@@ -58,7 +60,12 @@ internal object SegmentReadySuggestions {
     @Volatile private var englishIndex: SegmentIndex? = null
 
     private val buildExecutor = Executors.newSingleThreadExecutor { runnable ->
-        Thread(runnable, "segment-ready-suggestions").apply { isDaemon = true }
+        // بناء خلفية بأولوية منخفضة: لا ينافس خيط الكتابة على
+        // المعالج أثناء أول كتابة أو إعادة بناء عند تغير اللهجات.
+        Thread(runnable, "segment-ready-suggestions").apply {
+            isDaemon = true
+            priority = (Thread.NORM_PRIORITY - 3).coerceAtLeast(Thread.MIN_PRIORITY)
+        }
     }
     private val buildingKeys = HashSet<String>()
 
@@ -92,16 +99,59 @@ internal object SegmentReadySuggestions {
     internal fun segmentsOf(segmentKey: String): List<String> =
         (1..minOf(MAX_SEGMENT_LENGTH, segmentKey.length)).map { segmentKey.take(it) }
 
+    // مفتاحا المقطع مخزنان بهوية مدخلاتهما: بناؤهما (فرز اللهجات
+    // ودمجها نصاً) عند كل حرف تخصيص بلا تغير ما دامت الإعدادات
+    // والمعجم نفسيهما. سباق benign: إعادة حساب المفتاح نفسه فقط.
+    @Volatile private var cachedArabicKey:
+        Pair<Triple<ArabicFunctionLexicon, Set<String>, Boolean>, String>? = null
+    @Volatile private var cachedEnglishKey:
+        Pair<Pair<List<String>, Boolean>, String>? = null
+
     private fun arabicKey(
         lexicon: ArabicFunctionLexicon,
         dialects: Set<String>,
         coverageRule: Boolean,
-    ): String =
-        "ar|" + System.identityHashCode(lexicon) + "|" +
+    ): String {
+        val cached = cachedArabicKey
+        if (cached != null && cached.first.first === lexicon &&
+            cached.first.second === dialects && cached.first.third == coverageRule
+        ) return cached.second
+        val key = "ar|" + System.identityHashCode(lexicon) + "|" +
             dialects.sorted().joinToString(",") + "|" + coverageRule
+        cachedArabicKey = Triple(lexicon, dialects, coverageRule) to key
+        return key
+    }
 
-    private fun englishKey(words: List<String>, coverageRule: Boolean): String =
-        "en|" + System.identityHashCode(words) + "|" + words.size + "|" + coverageRule
+    private fun englishKey(words: List<String>, coverageRule: Boolean): String {
+        val cached = cachedEnglishKey
+        if (cached != null && cached.first.first === words &&
+            cached.first.second == coverageRule
+        ) return cached.second
+        val key = "en|" + System.identityHashCode(words) + "|" + words.size + "|" + coverageRule
+        cachedEnglishKey = (words to coverageRule) to key
+        return key
+    }
+
+    /**
+     * خفض أولوية خيط البناء الحالي أثناء بناء المقاطع ثم إعادتها،
+     * مع تنازل دوري للخيط الرئيسي: البناء أكثر من عشرة آلاف مقطع
+     * عربي، ولا يحق له مزاحمة أول حروف يكتبها المستخدم.
+     */
+    internal fun <T> withBuildPriority(block: () -> T): T {
+        val thread = Thread.currentThread()
+        val previous = thread.priority
+        thread.priority = (Thread.NORM_PRIORITY - 3).coerceAtLeast(Thread.MIN_PRIORITY)
+        return try {
+            block()
+        } finally {
+            thread.priority = previous
+        }
+    }
+
+    /** تنازل قصير كل بضع مئات مقطع أثناء البناء لصالح الكتابة. */
+    internal fun yieldDuringBuild(index: Int) {
+        if (index % 256 == 255) Thread.yield()
+    }
 
     /**
      * جاهز العربية إن كان مبنياً للهجات وقاعدة الربع الحاليتين،
@@ -150,7 +200,7 @@ internal object SegmentReadySuggestions {
     ) {
         val key = arabicKey(lexicon, dialects, coverageRule)
         if (arabicIndex?.key == key) return
-        buildArabic(lexicon, dialects, coverageRule)
+        withBuildPriority { buildArabic(lexicon, dialects, coverageRule) }
     }
 
     internal fun buildEnglishNow(
@@ -160,7 +210,7 @@ internal object SegmentReadySuggestions {
     ) {
         val key = englishKey(words, coverageRule)
         if (englishIndex?.key == key) return
-        val built = build()
+        val built = withBuildPriority { build() }
         englishIndex = SegmentIndex(key, built.segments)
     }
 
@@ -170,6 +220,8 @@ internal object SegmentReadySuggestions {
     internal fun resetForTests() {
         arabicIndex = null
         englishIndex = null
+        cachedArabicKey = null
+        cachedEnglishKey = null
         synchronized(buildingKeys) { buildingKeys.clear() }
     }
 
@@ -210,11 +262,12 @@ internal object SegmentReadySuggestions {
         // السوابق وحدها مقاطع أيضاً: ال، وال، بال، وبال، لل، ولل، و، ب، ل.
         segments += listOf("ال", "وال", "بال", "وبال", "لل", "ولل", "و", "ب", "ل")
         val built = HashMap<String, ReadyPool>(segments.size * 2)
+        var segmentIndex = 0
         for (segment in segments) {
+            yieldDuringBuild(segmentIndex++)
             if (segment.isEmpty()) continue
             val nouns = lexicon.suggest(segment, POOL_DEPTH, coverageRule, yemeniShin)
-            val alFunction = listOf("وبال", "ولل", "وال", "بال", "لل", "ال")
-                .any { segment.startsWith(it) }
+            val alFunction = AL_OPERATOR_PREFIXES.any { segment.startsWith(it) }
             val verbs = if (alFunction) {
                 emptyList()
             } else {

@@ -28,6 +28,26 @@ class LetterFirstSuggestionPolicyTest {
         assertTrue(policy.shouldRun(second))
     }
 
+    @Test fun selectionUpdateCoalescesIntoScheduledKeyRefresh() {
+        // onUpdateSelection يصل بعد كل حرف: إن كان تحديث الحرف
+        // المؤجل مجدولاً اندمج فيه فلا حساب فوري ولا ثانٍ، وإن لم
+        // يكن جُدول مؤجلاً مثله لا فورياً يسبق الضغطة التالية.
+        val policy = LetterFirstSuggestionPolicy()
+        policy.onKey()
+        assertTrue(policy.tryMarkScheduled())
+        assertFalse(policy.onSelection())
+        assertFalse(policy.tryMarkScheduled())
+        val gen = policy.latestGeneration()
+        assertTrue(policy.shouldRun(gen))
+        policy.markRun(gen)
+        assertTrue(policy.onSelection())
+        assertFalse(policy.onSelection())
+        val selectionGen = policy.latestGeneration()
+        assertTrue(policy.shouldRun(selectionGen))
+        policy.markRun(selectionGen)
+        assertFalse(policy.shouldRun(selectionGen))
+    }
+
     @Test fun immediateRefreshCancelsDeferred() {
         // تحديث فوري لسبب آخر يلغي المؤجل حتى لا يعيد الحساب بعده.
         val policy = LetterFirstSuggestionPolicy()

@@ -140,6 +140,7 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
     val clipboardSearchInputFocused: Boolean
         get() = clipboardSearchFocused
     internal val clipboardSearchInputForTesting: EditText? get() = clipboardSearchInput
+    internal val clipboardHeaderForTesting: View? get() = clipboardHeaderView
     internal val clipboardRowsContainerForTesting: LinearLayout? get() = clipboardRowsContainer
     internal val clipboardMoreButtonForTesting: TextView? get() = clipboardMoreButton
     internal val translationApiKeyInputForTesting: EditText? get() = translationApiKeyInput
@@ -377,6 +378,10 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
     private var clipboardDeleteConfirmationOverlay: FrameLayout? = null
     private var clipboardPanelColumn: LinearLayout? = null
     private var clipboardFloatingKeyboardButton: View? = null
+    // ترويسة بحث الحافظة ثابتة خارج منطقة التمرير وإعادة بناء الصفوف،
+    // فلا يختفي حقل البحث عند أول حرف ولا يفقد نصه أو تركيزه.
+    private var clipboardHeaderView: LinearLayout? = null
+    private var clipboardDeleteAllButton: View? = null
     private var googleClipboardBody: LinearLayout? = null
     private var currentTarget = "en"
     private var translateTargetLoaded = false
@@ -499,8 +504,51 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
         showLetterShortcutPopup("h", emptyList(), origin[0] + width / 2, origin[1] + height / 2)
     }
 
-    private val colors get() = KeyboardThemes.resolve(context, lastPrefs.theme)
-    private val appearanceColors get() = KeyboardAppearanceColors.resolve(colors, lastPrefs)
+    // ألوان المظهر مخزنة بإعداداتها ووضع الليل: كانت تُحل من جديد
+    // عند كل وصول، ومنه مرة لكل خانة اقتراح عند كل حرف.
+    private var cachedColorsPrefs: KeyboardPreferences? = null
+    private var cachedColorsUiMode: Int = -1
+    private var cachedColors: KeyboardColors? = null
+    private val colors: KeyboardColors
+        get() {
+            val uiMode = resources.configuration.uiMode
+            val cached = cachedColors
+            if (cached != null && cachedColorsPrefs === lastPrefs &&
+                cachedColorsUiMode == uiMode
+            ) return cached
+            return KeyboardThemes.resolve(context, lastPrefs.theme).also {
+                cachedColors = it
+                cachedColorsPrefs = lastPrefs
+                cachedColorsUiMode = uiMode
+            }
+        }
+
+    private class PrefsValueCache<T>(initial: T) {
+        var prefs: KeyboardPreferences? = null
+        var uiMode: Int = -1
+        var value: T = initial
+    }
+
+    private val appearanceCache by lazy {
+        PrefsValueCache(KeyboardAppearanceColors.resolve(colors, lastPrefs))
+    }
+    private fun <T> cachedAppearanceValue(
+        cache: PrefsValueCache<T>,
+        compute: () -> T,
+    ): T {
+        val uiMode = resources.configuration.uiMode
+        if (cache.prefs === lastPrefs && cache.uiMode == uiMode) return cache.value
+        val resolved = compute()
+        cache.prefs = lastPrefs
+        cache.uiMode = uiMode
+        cache.value = resolved
+        return resolved
+    }
+
+    private val appearanceColors
+        get() = cachedAppearanceValue(appearanceCache) {
+            KeyboardAppearanceColors.resolve(colors, lastPrefs)
+        }
 private val accent get() = colors.accent
 private val textColor get() = colors.text
 private val mutedColor get() = if (isLightColor(textColor)) Color.parseColor("#A6AAB8") else Color.parseColor("#5B6070")
@@ -547,9 +595,22 @@ private val specialColor get() = colors.special
      * تُضبط عند أول ظهور فقط، فتبقى العربية ظاهرة في الإنجليزية
      * بعد تبديل اللغة. الآن العربية 11 واللاتينية 12 بحسب اللغة.
      */
+    // قوائم الخيارات مخزنة بمفتاحها: بناؤها من جديد عند كل رسم
+    // حرف تخصيصات بلا تغير، والمظهر والقوائم نفسها تماماً.
+    private var cachedFontOptionsKey: String? = null
+    private var cachedFontOptions: List<Pair<String, String>> = emptyList()
+    private var cachedTemporaryOptionsKey: String? = null
+    private var cachedTemporaryOptions: List<Pair<String, String>> = emptyList()
+    private var cachedSpaceLabelsKey: String? = null
+    private var cachedSpaceLabels: Pair<String, String> = "" to ""
+
     private fun applyNumberFontOptions(prefs: KeyboardPreferences, lang: Lang) {
-        keyboard.fontOptions = KeyboardFonts.optionsForLanguage(lang.id)
-            .map { it.id to if (lang == Lang.AR) it.nameAr else it.nameEn }
+        if (cachedFontOptionsKey != lang.id) {
+            cachedFontOptionsKey = lang.id
+            cachedFontOptions = KeyboardFonts.optionsForLanguage(lang.id)
+                .map { it.id to if (lang == Lang.AR) it.nameAr else it.nameEn }
+        }
+        keyboard.fontOptions = cachedFontOptions
         keyboard.currentFontId =
             if (lang == Lang.AR) prefs.arabicFont else prefs.latinFont
     }
@@ -557,12 +618,44 @@ private val specialColor get() = colors.special
     private fun applyTemporaryLanguageState(prefs: KeyboardPreferences, active: Boolean) {
         val systemLanguage = resources.configuration.locales[0]?.language
             ?: Locale.getDefault().language
-        keyboard.temporaryLanguageOptions = TemporaryLanguagePolicy.options(
-            prefs.availableKeyboardLanguages,
-            prefs.enabledKeyboardLanguages,
-            systemLanguage,
-        ).map { it.id to it.label }
+        val key = systemLanguage + "|" + prefs.availableKeyboardLanguages +
+            "|" + prefs.enabledKeyboardLanguages
+        if (cachedTemporaryOptionsKey != key) {
+            cachedTemporaryOptionsKey = key
+            cachedTemporaryOptions = TemporaryLanguagePolicy.options(
+                prefs.availableKeyboardLanguages,
+                prefs.enabledKeyboardLanguages,
+                systemLanguage,
+            ).map { it.id to it.label }
+        }
+        keyboard.temporaryLanguageOptions = cachedTemporaryOptions
         keyboard.temporaryLanguageActive = active
+    }
+
+    /** اسما اللغتين التالية والسابقة على المسافة، مخزنين بمفتاحهما. */
+    private fun applySpaceNeighborLabels(prefs: KeyboardPreferences, lang: Lang) {
+        val key = lang.id + "|" + isArabic + "|" +
+            prefs.enabledKeyboardLanguages + "|" + prefs.availableKeyboardLanguages
+        if (cachedSpaceLabelsKey != key) {
+            cachedSpaceLabelsKey = key
+            val nextLanguage = KeyboardLanguagePolicy.nextLanguage(
+                lang.id,
+                prefs.enabledKeyboardLanguages,
+                prefs.availableKeyboardLanguages,
+            )
+            val previousLanguage = KeyboardLanguagePolicy.previousLanguage(
+                lang.id,
+                prefs.enabledKeyboardLanguages,
+                prefs.availableKeyboardLanguages,
+            )
+            cachedSpaceLabels =
+                (Lang.values().firstOrNull { it.id == nextLanguage }
+                    ?.let(::displayLanguageName).orEmpty()) to
+                    (Lang.values().firstOrNull { it.id == previousLanguage }
+                        ?.let(::displayLanguageName).orEmpty())
+        }
+        keyboard.nextSpaceLabel = cachedSpaceLabels.first
+        keyboard.previousSpaceLabel = cachedSpaceLabels.second
     }
 
     /** Applies only the state needed to draw the keys; suggestions and panels refresh after the first frame. */
@@ -606,20 +699,7 @@ private val specialColor get() = colors.special
         keyboard.shift = shift
         keyboard.enterLabel = enterLabel
         keyboard.spaceLabel = displayLanguageName(lang)
-        val nextLanguage = KeyboardLanguagePolicy.nextLanguage(
-            lang.id,
-            prefs.enabledKeyboardLanguages,
-            prefs.availableKeyboardLanguages,
-        )
-        val previousLanguage = KeyboardLanguagePolicy.previousLanguage(
-            lang.id,
-            prefs.enabledKeyboardLanguages,
-            prefs.availableKeyboardLanguages,
-        )
-        keyboard.nextSpaceLabel = Lang.values().firstOrNull { it.id == nextLanguage }
-            ?.let(::displayLanguageName).orEmpty()
-        keyboard.previousSpaceLabel = Lang.values().firstOrNull { it.id == previousLanguage }
-            ?.let(::displayLanguageName).orEmpty()
+        applySpaceNeighborLabels(prefs, lang)
         keyboard.languageSwitchEnabled = prefs.enabledKeyboardLanguages.size > 1
         keyboard.currentLanguageId = lang.id
         keyboard.oneCornerGlyph = NumberKeyFunctions.fontCornerGlyph(lang.id)
@@ -876,16 +956,13 @@ private val specialColor get() = colors.special
         }
         body.layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
         applyKeyboardBackground(prefs.keyboardBackgroundImagePath)
-        keyboard.preferences = prefs.copy(keyHeight = if (heightMode) heightPreview else prefs.keyHeight)
+        keyboard.preferences = if (heightMode) prefs.copy(keyHeight = heightPreview) else prefs
         keyboard.layout = layout
         keyboard.harakatPopupVisible = harakatPopupOpen
         keyboard.shift = shift
         keyboard.enterLabel = enterLabel
         keyboard.spaceLabel = displayLanguageName(lang)
-        val nextKeyboardLanguage = KeyboardLanguagePolicy.nextLanguage(lang.id, prefs.enabledKeyboardLanguages, prefs.availableKeyboardLanguages)
-        val previousKeyboardLanguage = KeyboardLanguagePolicy.previousLanguage(lang.id, prefs.enabledKeyboardLanguages, prefs.availableKeyboardLanguages)
-        keyboard.nextSpaceLabel = Lang.values().firstOrNull { it.id == nextKeyboardLanguage }?.let(::displayLanguageName).orEmpty()
-        keyboard.previousSpaceLabel = Lang.values().firstOrNull { it.id == previousKeyboardLanguage }?.let(::displayLanguageName).orEmpty()
+        applySpaceNeighborLabels(prefs, lang)
         keyboard.languageSwitchEnabled = prefs.enabledKeyboardLanguages.size > 1
         keyboard.currentLanguageId = lang.id
         keyboard.oneCornerGlyph = NumberKeyFunctions.fontCornerGlyph(lang.id)
@@ -1133,6 +1210,8 @@ private val specialColor get() = colors.special
                 rebuildingClipboardPanel = previousClipboardRebuildState
             }
             clipboardSearchInput = null
+            clipboardHeaderView = null
+            clipboardDeleteAllButton = null
             clipboardPanelColumn = null
             clipboardFloatingKeyboardButton = null
         } else if (selectedPanel != "clip") {
@@ -1520,7 +1599,7 @@ private val specialColor get() = colors.special
         val signature = KeyboardToolbarRenderSignature(
             selectedPanel = selectedPanel,
             googleSearchMode = googleSearchMode,
-            toolbarOrder = lastPrefs.toolbarOrder.toList(),
+            toolbarOrder = lastPrefs.toolbarOrder,
             appLanguage = AppLanguageResolver.resolve(
                 lastPrefs.appLanguage,
                 resources.configuration.locales[0]?.language ?: Locale.getDefault().language,
@@ -1655,6 +1734,15 @@ private val specialColor get() = colors.special
     }
 
     private fun bindExpandedSuggestionView(view: TextView, word: String) {
+        val bindState = ExpandedBindState(
+            word = word,
+            layoutId = keyboardLayout.id,
+            prefs = lastPrefs,
+            uiMode = resources.configuration.uiMode,
+            width = view.width,
+        )
+        if ((view.tag as? ExpandedBindState)?.matches(bindState) == true) return
+        view.tag = bindState
         val isProfanityReminder = word == SharedSuggestionPolicy.REMINDER_PHRASE
         view.text = word
         view.typeface = KeyboardFonts.typefaceForText(context, word, keyboardLayout.id, lastPrefs)
@@ -1836,6 +1924,50 @@ private val specialColor get() = colors.special
         }
     }
 
+    // حالة ربط خانة اقتراح: إن لم تتغير الكلمة ولا وضعها ولا
+    // الإعدادات ولا عرض الخلية، لا إعادة ضبط نص وخط ولون ومستمعات
+    // وخلفية عند كل حرف، فالمظهر والنقر نفسهما تماماً.
+    private class SuggestionBindState(
+        val word: String,
+        val count: Int,
+        val arabic: Boolean,
+        val clipboard: Boolean,
+        val highlighted: Boolean,
+        val clipboardSearch: Boolean,
+        val google: Boolean,
+        val ai: Boolean,
+        val translationActive: Boolean,
+        val layoutId: String,
+        val prefs: KeyboardPreferences,
+        val uiMode: Int,
+        val width: Int,
+        val arabicUi: Boolean,
+        val clipboardText: String?,
+    ) {
+        fun matches(other: SuggestionBindState): Boolean =
+            word == other.word && count == other.count && arabic == other.arabic &&
+                clipboard == other.clipboard && highlighted == other.highlighted &&
+                clipboardSearch == other.clipboardSearch && google == other.google &&
+                ai == other.ai && translationActive == other.translationActive &&
+                layoutId == other.layoutId && prefs === other.prefs &&
+                uiMode == other.uiMode && width == other.width &&
+                arabicUi == other.arabicUi && clipboardText == other.clipboardText
+    }
+
+    private class ExpandedBindState(
+        val word: String,
+        val layoutId: String,
+        val prefs: KeyboardPreferences,
+        val uiMode: Int,
+        val width: Int,
+    ) {
+        fun matches(other: ExpandedBindState): Boolean =
+            word == other.word && layoutId == other.layoutId &&
+                prefs === other.prefs && uiMode == other.uiMode && width == other.width
+    }
+
+    private var lastSuggestionRowColor: Int? = null
+
     private fun renderSuggestions() {
         // أي تغيّر في الكلمة أو نقر يغلق قائمة الاقتراح فوراً فلا تعلّق فوق الأزرار.
         suggestionDeletePopup?.dismiss(); suggestionDeletePopup = null
@@ -1869,7 +2001,11 @@ private val specialColor get() = colors.special
             else -> defaultSuggestionCount(Lang.fromId(keyboardLayout.id))
         }
         suggestions.layoutDirection = if (arabicSuggestions || lastPrefs.sevenSuggestions) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_INHERIT
-        suggestions.setBackgroundColor(suggestionRowSurfaceColor())
+        val rowColor = suggestionRowSurfaceColor()
+        if (lastSuggestionRowColor != rowColor) {
+            lastSuggestionRowColor = rowColor
+            suggestions.setBackgroundColor(rowColor)
+        }
         val compactSuggestions = when {
             clipboardSearchMode -> topSuggestionCandidates(
                 ClipboardSearchPolicy.suggestions(suggestionsNow),
@@ -1910,6 +2046,28 @@ private val specialColor get() = colors.special
             val word = displaySuggestions.getOrNull(index).orEmpty()
             val isClipboardSuggestion = showClipboardSuggestion && index == 0
             val v = suggestions.getChildAt(index) as TextView
+            val bindState = SuggestionBindState(
+                word = word,
+                count = suggestionCount,
+                arabic = arabicSuggestions,
+                clipboard = isClipboardSuggestion,
+                highlighted = !isClipboardSuggestion &&
+                    index == if (showClipboardSuggestion) 2 else 1,
+                clipboardSearch = clipboardSearchMode,
+                google = googleSearchMode,
+                ai = aiMode,
+                translationActive = translationSuggestionsActive,
+                layoutId = keyboardLayout.id,
+                prefs = lastPrefs,
+                uiMode = resources.configuration.uiMode,
+                width = v.width,
+                arabicUi = isArabic,
+                clipboardText = clipboardSuggestionNow,
+            )
+            if ((v.tag as? SuggestionBindState)?.matches(bindState) == true) {
+                return@repeat
+            }
+            v.tag = bindState
             v.text = word
             v.typeface = KeyboardFonts.typefaceForText(context, word, keyboardLayout.id, lastPrefs)
             v.textSize = suggestionTextSize(suggestionBaseSize(arabicSuggestions), word, suggestionCount)
@@ -2242,16 +2400,20 @@ private val specialColor get() = colors.special
         panel.setKeyboardVisible(googleSearchKeyboardVisible)
         panel.refreshLanguage()
         val existingBody = googleClipboardBody
-        if (existingBody?.parent === body && existingBody.childCount == 4 &&
+        if (existingBody?.parent === body && existingBody.childCount == 5 &&
             existingBody.getChildAt(0) === panel && existingBody.getChildAt(1) === suggestions &&
-            existingBody.getChildAt(2) === toolbar && existingBody.getChildAt(3) === clipboardPanelScroll
+            existingBody.getChildAt(2) === toolbar && existingBody.getChildAt(3) === clipboardHeaderView &&
+            existingBody.getChildAt(4) === clipboardPanelScroll
         ) {
             panel.layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, panelHeight)
             suggestions.visibility = if (suggestionHeight > 0) View.VISIBLE else View.GONE
             suggestions.layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, suggestionHeight)
             toolbar.visibility = if (toolbarHeight > 0) View.VISIBLE else View.GONE
             toolbar.layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, toolbarHeight)
-            clipboardPanelScroll?.layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, clipboardHeight)
+            clipboardPanelScroll?.layoutParams = LinearLayout.LayoutParams(
+                LayoutParams.MATCH_PARENT,
+                (clipboardHeight - dp(50)).coerceAtLeast(0),
+            )
             updateClipboardPanelContent()
             return
         }
@@ -2278,7 +2440,11 @@ private val specialColor get() = colors.special
             clipToPadding = false
             addView(clipContents, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
-        column.addView(clipScroll, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, clipboardHeight))
+        column.addView(ensureClipboardHeader(), LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(50)))
+        column.addView(
+            clipScroll,
+            LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, (clipboardHeight - dp(50)).coerceAtLeast(0)),
+        )
         body.addView(column, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         googleClipboardBody = column
         googleSearchBody = null
@@ -2311,6 +2477,7 @@ private val specialColor get() = colors.special
             clipToPadding = false
             addView(content, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         }
+        column.addView(ensureClipboardHeader(), LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(50)))
         column.addView(scroll, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
         val baseHeight = dp(lastPrefs.keyHeight * keyboardLayout.rows.size + lastPrefs.keyGap * (keyboardLayout.rows.size - 1) + 8)
         keyboard.visibility = if (clipboardSearchFocused) View.VISIBLE else View.GONE
@@ -2335,6 +2502,10 @@ private val specialColor get() = colors.special
     private fun updateClipboardPanelContent(force: Boolean = false) {
         val content = clipboardPanelContent ?: return
         val scroll = clipboardPanelScroll ?: return
+        clipboardDeleteAllButton?.apply {
+            isEnabled = !clipboardHistoryLoading
+            alpha = if (clipboardHistoryLoading) 0.55f else 1f
+        }
         val undoSecondsRemaining = (clipboardUndoRemainingMillis + 999L) / 1000L
         if (!force && renderedClipboardRows === lastClipRows &&
             renderedClipboardHasMore == clipboardHasMore &&
@@ -2370,8 +2541,14 @@ private val specialColor get() = colors.special
         renderedClipboardUndoSecondsRemaining = undoSecondsRemaining
         renderedClipboardSearchQuery = clipboardSearchQuery
         scroll.post {
-            val maxScrollY = (content.height - scroll.height).coerceAtLeast(0)
-            scroll.scrollTo(0, previousScrollY.coerceAtMost(maxScrollY))
+            // أثناء البحث تبدأ النتائج من أعلاها تحت حقل البحث الثابت،
+            // فلا يبقى التمرير عند موضع قديم يخفي أول النتائج.
+            if (clipboardSearchQuery.isNotBlank()) {
+                scroll.scrollTo(0, 0)
+            } else {
+                val maxScrollY = (content.height - scroll.height).coerceAtLeast(0)
+                scroll.scrollTo(0, previousScrollY.coerceAtMost(maxScrollY))
+            }
         }
     }
 
@@ -5861,7 +6038,16 @@ private val specialColor get() = colors.special
         return true
     }
 
-    private fun clipboardPanel(panel: LinearLayout) {
+    /**
+     * ترويسة الحافظة: حذف الكل وحقل البحث. تُبنى مرة وتثبت فوق
+     * منطقة التمرير، فإعادة بناء صفوف النتائج عند أول حرف بحث لا
+     * تمسها، ويبقى الحقل ظاهراً بنصه وتركيزه والنتائج تحته.
+     */
+    private fun ensureClipboardHeader(): LinearLayout {
+        clipboardHeaderView?.let { existing ->
+            (existing.parent as? ViewGroup)?.removeView(existing)
+            return existing
+        }
         var clipboardSearchWasFocusedOnTouchDown = false
         val headerActions = LinearLayout(context).apply {
             orientation = HORIZONTAL
@@ -5873,6 +6059,7 @@ private val specialColor get() = colors.special
             isEnabled = !clipboardHistoryLoading
             alpha = if (clipboardHistoryLoading) 0.55f else 1f
         }
+        clipboardDeleteAllButton = deleteAllButton
         headerActions.addView(deleteAllButton, LayoutParams(0, dp(42), 1f).apply { setMargins(dp(2), dp(2), dp(4), dp(6)) })
         val searchInput = EditText(context).apply {
             textSize = 15f
@@ -5937,8 +6124,13 @@ private val specialColor get() = colors.special
         headerActions.addView(searchInput, LayoutParams(0, dp(42), 2f).apply {
             setMargins(dp(4), dp(2), dp(2), dp(6))
         })
-        panel.addView(headerActions, LayoutParams(LayoutParams.MATCH_PARENT, dp(50)))
+        headerActions.setPadding(dp(6), dp(4), dp(6), 0)
+        headerActions.minimumHeight = dp(50)
+        clipboardHeaderView = headerActions
+        return headerActions
+    }
 
+    private fun clipboardPanel(panel: LinearLayout) {
         val rows = LinearLayout(context).apply { orientation = VERTICAL }
         clipboardRowsContainer = rows
         panel.addView(rows, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))

@@ -591,7 +591,7 @@ class KeyboardView(context: android.content.Context) : View(context) {
                 )
             }
             val fm = reusableFontMetrics.also { textPaint.getFontMetrics(it) }
-            if (diacriticLabel) drawMarkLabel(canvas, label, kr.rect.centerX(), kr.rect.centerY(), fontSize)
+            if (diacriticLabel) drawMarkLabel(canvas, label, kr.rect.centerX(), kr.rect.centerY(), fontSize, kr.rect)
             else if (kr.key.action == KeyAction.ToggleSymbolPage && layout.id == "ja" && label.endsWith("…")) {
                 drawJapanesePageToggleLabel(canvas, kr.rect, label)
             } else canvas.drawText(label, kr.rect.centerX(), kr.rect.centerY() - (fm.ascent + fm.descent) / 2, textPaint)
@@ -820,6 +820,12 @@ class KeyboardView(context: android.content.Context) : View(context) {
     }
 
     private fun drawMarkLabel(canvas: Canvas, mark: String, centerX: Float, centerY: Float, size: Float, bounds: RectF? = null) {
+        // مواضع التشكيل ثابتة من حدود الخلية لا من الخط: كل حركة في
+        // وسط مفتاحها، والضمة/الفتحة فوق الشدة مباشرة والمجموعة في
+        // الوسط، والكسرة أسفل الوسط قليلاً وتحت الشدة معها. التمركز
+        // والتكبير بحبر العلامة الفعلي في drawCenteredMark، فمهما
+        // تغير الخط بقيت المواضع كما هي.
+        val cellHeight = bounds?.height() ?: dp(size)
         val upperMark = when (mark) {
             "\u0651\u064E" -> "\u064E"
             "\u0651\u064F" -> "\u064F"
@@ -827,17 +833,25 @@ class KeyboardView(context: android.content.Context) : View(context) {
             "\u0651\u064C" -> "\u064C"
             else -> null
         }
-        textPaint.textSize = dp(if (upperMark == null) size else size * 0.70f)
-        if (upperMark != null) {
-            // Move the upper marks down one prior step (0.24×size), and keep the shadda
-            // only one step below its previous 0.24×size position.
-            val upperMarkOffset = dp(size * 0.08f)
-            val shaddaOffset = dp(size * 0.48f)
-            drawCenteredMark(canvas, upperMark, centerX, centerY - upperMarkOffset)
-            drawCenteredMark(canvas, "\u0651", centerX, centerY + shaddaOffset, bounds)
-            return
+        val lowerMark = when (mark) {
+            "\u0651\u0650" -> "\u0650"
+            "\u0651\u064D" -> "\u064D"
+            else -> null
         }
-        drawCenteredMark(canvas, mark, centerX, centerY)
+        textPaint.textSize = dp(if (upperMark == null && lowerMark == null) size else size * 0.70f)
+        when {
+            upperMark != null -> {
+                drawCenteredMark(canvas, upperMark, centerX, centerY - cellHeight * 0.20f, bounds, targetFraction = 0.34f)
+                drawCenteredMark(canvas, "\u0651", centerX, centerY + cellHeight * 0.20f, bounds, targetFraction = 0.34f)
+            }
+            lowerMark != null -> {
+                drawCenteredMark(canvas, "\u0651", centerX, centerY - cellHeight * 0.20f, bounds, targetFraction = 0.34f)
+                drawCenteredMark(canvas, lowerMark, centerX, centerY + cellHeight * 0.20f, bounds, targetFraction = 0.34f)
+            }
+            mark == "\u0650" || mark == "\u064D" ->
+                drawCenteredMark(canvas, mark, centerX, centerY + cellHeight * 0.14f, bounds)
+            else -> drawCenteredMark(canvas, mark, centerX, centerY, bounds)
+        }
     }
 
     private fun drawJapanesePageToggleLabel(canvas: Canvas, bounds: RectF, label: String) {
@@ -860,23 +874,45 @@ class KeyboardView(context: android.content.Context) : View(context) {
         textPaint.textAlign = originalAlign
     }
 
-    private fun drawCenteredMark(canvas: Canvas, mark: String, centerX: Float, centerY: Float, bounds: RectF? = null) {
-        val fm = textPaint.fontMetrics
-        val baselineOffset = -(fm.ascent + fm.descent) / 2
-        var visibleCenterY = centerY
-        if (bounds != null) {
-            val inkBounds = Rect()
-            textPaint.getTextBounds(mark, 0, mark.length, inkBounds)
-            val topOffset = baselineOffset + inkBounds.top
-            val bottomOffset = baselineOffset + inkBounds.bottom
-            val inset = dp(2f)
-            val minimumCenterY = bounds.top + inset - topOffset
-            val maximumCenterY = bounds.bottom - inset - bottomOffset
-            if (minimumCenterY <= maximumCenterY) {
-                visibleCenterY = visibleCenterY.coerceIn(minimumCenterY, maximumCenterY)
+    private fun drawCenteredMark(
+        canvas: Canvas,
+        mark: String,
+        centerX: Float,
+        centerY: Float,
+        bounds: RectF? = null,
+        targetFraction: Float = 0.58f,
+    ) {
+        // علامة التشكيل المجرّدة عرض تقدّمها صفر وحبرها مزاح عن نقطة
+        // الرسم بحسب الخط، فتمركزها بمقاييس الخط يجعلها صغيرة في
+        // طرف المفتاح. التمركز والتكبير هنا بحبرها الفعلي: تُقاس
+        // حدود الحبر، وتُكبَّر حتى تملأ نسبتها من الخلية، ثم يُرسم
+        // وسط حبرها في وسط الخلية تماماً.
+        val inkBounds = Rect()
+        textPaint.getTextBounds(mark, 0, mark.length, inkBounds)
+        if (bounds != null && isHarakatLabel(mark) && inkBounds.width() > 0 && inkBounds.height() > 0) {
+            val targetHeight = bounds.height() * targetFraction
+            val targetWidth = bounds.width() * 0.62f
+            val scale = minOf(targetHeight / inkBounds.height(), targetWidth / inkBounds.width())
+                .coerceIn(0.5f, 4f)
+            if (scale != 1f) {
+                textPaint.textSize *= scale
+                textPaint.getTextBounds(mark, 0, mark.length, inkBounds)
             }
         }
-        canvas.drawText(mark, centerX, visibleCenterY + baselineOffset, textPaint)
+        val originalAlign = textPaint.textAlign
+        textPaint.textAlign = Paint.Align.LEFT
+        val x = centerX - inkBounds.left - inkBounds.width() / 2f
+        var baseline = centerY - inkBounds.top - inkBounds.height() / 2f
+        if (bounds != null) {
+            val inset = dp(2f)
+            val minimumBaseline = bounds.top + inset - inkBounds.top
+            val maximumBaseline = bounds.bottom - inset - inkBounds.bottom
+            if (minimumBaseline <= maximumBaseline) {
+                baseline = baseline.coerceIn(minimumBaseline, maximumBaseline)
+            }
+        }
+        canvas.drawText(mark, x, baseline, textPaint)
+        textPaint.textAlign = originalAlign
     }
 
     private fun drawShiftGlyph(canvas: Canvas, rect: RectF, color: Int, caps: Boolean) {
@@ -1041,12 +1077,31 @@ class KeyboardView(context: android.content.Context) : View(context) {
     private fun hit(x: Float, y: Float): KeyRect? {
         rects.firstOrNull { it.rect.contains(x, y) }?.let { return it }
         // لمس عرضي في فجوة بين المفاتيح أو على الحافة: أقرب مفتاح
-        // يكتب بدل أن تضيع النقرة بلا شيء.
-        val index = KeyTouchSensitivityPolicy.nearestRectIndex(
-            rects.map { floatArrayOf(it.rect.left, it.rect.top, it.rect.right, it.rect.bottom) },
-            x, y, pad + gap / 2f,
-        )
-        return rects.getOrNull(index)
+        // يكتب بدل أن تضيع النقرة بلا شيء. الحساب نفسه في
+        // KeyTouchSensitivityPolicy.nearestRectIndex لكن على
+        // المستطيلات مباشرة، بلا بناء قائمة ومصفوفات عند كل لمس
+        // في فجوة أو كل حركة انزلاق.
+        val expandPx = pad + gap / 2f
+        var best: KeyRect? = null
+        var bestDistance = Float.MAX_VALUE
+        for (kr in rects) {
+            val r = kr.rect
+            val dx = when {
+                x < r.left -> r.left - x
+                x > r.right -> x - r.right
+                else -> 0f
+            }
+            val dy = when {
+                y < r.top -> r.top - y
+                y > r.bottom -> y - r.bottom
+                else -> 0f
+            }
+            if (dx <= expandPx && dy <= expandPx && dx + dy < bestDistance) {
+                bestDistance = dx + dy
+                best = kr
+            }
+        }
+        return best
     }
 
     private fun isLetterKey(key: Key): Boolean {
@@ -1097,7 +1152,12 @@ class KeyboardView(context: android.content.Context) : View(context) {
         numberPopupTouchActive = false; pressedNumberPopupIndex = null; numberPopupScrolling = false
         spaceStartX = null; spaceSwitched = false; spaceSwipeTargetLabel = null
         activePointerId = -1
-        if (hadPopup) invalidate() else invalidateKey(wasPressed)
+        // عند رفع الإصبع أُبطل المفتاح وحده قبل تنفيذ الحرف وصار
+        // pressed فارغاً، فلا إبطال للوحة كلها بعده: كان رسم
+        // المفاتيح كلها والزخرفة عند كل حرف. لا إبطال إلا لقائمة
+        // كانت ظاهرة أو مفتاح كان مضغوطاً فعلاً.
+        if (hadPopup) invalidate()
+        else if (wasPressed != null) invalidateKey(wasPressed)
     }
 
 
@@ -1145,7 +1205,6 @@ class KeyboardView(context: android.content.Context) : View(context) {
         pressed = kr
         activePointerId = pointerId
         longPressHandled = false
-        performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
         val longPressTarget = LongPressKeyTarget.fromKeyAction(kr.key.action)
         val longPressAction = longPressTarget?.let { KeyboardPreferences.longPressAction(it, preferences) }
         if (kr.key.action == KeyAction.Backspace) {
@@ -1162,6 +1221,9 @@ class KeyboardView(context: android.content.Context) : View(context) {
         } else {
             scheduleLongPress(kr)
         }
+        // الاهتزاز نفسه بعد كتابة ما يكتب عند اللمس (حذف وبلا
+        // بدائل)، فلا يسبق الحرف؛ وبقية المفاتيح عند لمسها كما كان.
+        performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
         invalidateKey(kr)
     }
 
@@ -1254,20 +1316,32 @@ class KeyboardView(context: android.content.Context) : View(context) {
                             .coerceIn(0f, palette.maxScrollY)
                         pressedNumberPopupIndex = null
                     } else if (!numberPopupScrolling) {
-                        pressedNumberPopupIndex = palette?.itemAt(e.x, e.y)
+                        val index = palette?.itemAt(e.x, e.y)
+                        if (index == pressedNumberPopupIndex) return true
+                        pressedNumberPopupIndex = index
                     }
                     invalidate()
                 } else if (pinyinToneTouchActive) {
-                    pinyinTonePressedIndex = pinyinTonePopupItemAt(e.x, e.y)
-                    invalidate()
+                    val index = pinyinTonePopupItemAt(e.x, e.y)
+                    if (index != pinyinTonePressedIndex) {
+                        pinyinTonePressedIndex = index
+                        invalidate()
+                    }
                 } else if (dismissingHarakatTouch) {
                     return true
                 } else if (harakatTouchActive) {
-                    pressedHarakatIndex = harakatPalette()?.itemAt(e.x, e.y)
-                    invalidate()
+                    val index = harakatPalette()?.itemAt(e.x, e.y)
+                    if (index != pressedHarakatIndex) {
+                        pressedHarakatIndex = index
+                        invalidate()
+                    }
                 } else if (popupItems.isNotEmpty()) {
-                    popupIndex = ((e.x - popupLeft) / popupItemW).toInt().coerceIn(0, popupItems.size - 1)
-                    invalidate()
+                    val index = ((e.x - popupLeft) / popupItemW).toInt()
+                        .coerceIn(0, popupItems.size - 1)
+                    if (index != popupIndex) {
+                        popupIndex = index
+                        invalidate()
+                    }
                 } else if (spaceStartX != null) {
                     val distance = e.x - spaceStartX!!
                     val changed = KeyboardLanguagePolicy.shouldSwitchOnSpaceSwipe(distance, dp(40f), languageSwitchEnabled)
@@ -1278,10 +1352,15 @@ class KeyboardView(context: android.content.Context) : View(context) {
                             finishActiveLongPress(cancelled = true)
                         }
                     }
-                    spaceSwipeTargetLabel = if (changed) {
+                    val label = if (changed) {
                         if (distance > 0f) nextSpaceLabel else previousSpaceLabel
                     } else null
-                    invalidate()
+                    // حركة الإصبع على المسافة بلا تغير اسم اللغة:
+                    // لا رسم، وعند التغير يُرسم مفتاح المسافة وحده.
+                    if (label != spaceSwipeTargetLabel) {
+                        spaceSwipeTargetLabel = label
+                        pressed?.let { invalidateKey(it) }
+                    }
                 } else if (pressed != null && pressed?.key?.action != KeyAction.Backspace &&
                     !longPressHandled
                 ) {
