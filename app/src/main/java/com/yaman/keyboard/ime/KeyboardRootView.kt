@@ -976,6 +976,26 @@ private val specialColor get() = colors.special
         repositionShortcutEditorPopup()
     }
 
+    /**
+     * تحديث شريط الاقتراحات وحده دون إعادة رسم شريط الأدوات أو
+     * جسم اللوحة أو الخلفية: يُستعمل عندما تصل نتائج الاقتراحات
+     * العربية من الخلفية بعد كتابة الحرف.
+     */
+    fun updateSuggestionsOnly(
+        candidates: List<String>,
+        hasActiveInputText: Boolean,
+        expanded: Boolean,
+    ) {
+        if (suggestionsNow == candidates && this.hasActiveInputText == hasActiveInputText) {
+            setExpandedSuggestionMode(active = expanded)
+            return
+        }
+        suggestionsNow = candidates
+        this.hasActiveInputText = hasActiveInputText
+        renderSuggestions()
+        setExpandedSuggestionMode(active = expanded)
+    }
+
     private fun applyKeyboardBackground(path: String) {
         val normalizedPath = path.trim()
         if (normalizedPath == keyboardBackgroundImagePath) {

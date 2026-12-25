@@ -520,6 +520,17 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private var chineseSuggestionRequestKey: ChineseSuggestionRequestKey? = null
     private var chineseSuggestionFuture: Future<*>? = null
     private var chineseSuggestionResult: ChineseSuggestionResult? = null
+    private val arabicSuggestionExecutor = ThreadPoolExecutor(
+        1,
+        1,
+        0L,
+        TimeUnit.MILLISECONDS,
+        LinkedBlockingQueue(),
+        { runnable -> Thread(runnable, "yaman-arabic-suggestions").apply { isDaemon = true; priority = Thread.NORM_PRIORITY - 1 } },
+    )
+    private var arabicSuggestionGeneration = 0L
+    private var arabicSuggestionFuture: Future<*>? = null
+    private var lastAsyncArabicCandidates: List<String> = emptyList()
     private val koreanHangulComposer = KoreanHangulComposer()
     private var koreanRenderedText = ""
     private val translationKoreanHangulComposer = KoreanHangulComposer()
@@ -1424,6 +1435,8 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         // survive service recreation without ever reloading.
         cancelChineseSuggestionRequest(clearResult = true)
         chineseSuggestionExecutor.shutdownNow()
+        cancelPendingArabicSuggestion(clearLast = true)
+        arabicSuggestionExecutor.shutdownNow()
         clearOfflineTranslationNotice()
         translationEngine?.close()
         translationEngine = null
@@ -3899,10 +3912,47 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         } else {
             hasNonEmptyActiveInput()
         }
+        val useAsyncArabic = lang == Lang.AR &&
+            activePanel == null &&
+            !clipboardSearchActive &&
+            !googleSearchUiActive &&
+            !symbols &&
+            current.fontSize >= 1 &&
+            hasInputText &&
+            hostBeforeCursor != null &&
+            !isSensitiveInput() &&
+            ((currentInputEditorInfo?.inputType ?: 0) and InputType.TYPE_MASK_CLASS) == InputType.TYPE_CLASS_TEXT &&
+            ArabicFunctionLexicon.current != null
         val rawCandidates = when {
-            clipboardSearchActive -> clipboardSearchSuggestions
-            googleSearchUiActive -> googleSearchSuggestions
-            else -> currentSuggestions(current, hasInputText, hostBeforeCursor)
+            clipboardSearchActive -> {
+                cancelPendingArabicSuggestion(clearLast = true)
+                clipboardSearchSuggestions
+            }
+            googleSearchUiActive -> {
+                cancelPendingArabicSuggestion(clearLast = true)
+                googleSearchSuggestions
+            }
+            useAsyncArabic -> {
+                val ic = currentInputConnection
+                if (ic == null || ic.getSelectedText(0)?.isNotEmpty() == true) {
+                    cancelPendingArabicSuggestion(clearLast = true)
+                    emptyList()
+                } else {
+                    val fullBefore = if (hostBeforeCursor!!.length < 120) hostBeforeCursor else suggestionTextBeforeCursor(ic)
+                    requestArabicSuggestionsAsync(
+                        rawBefore = fullBefore,
+                        preferences = current,
+                        hasInputText = hasInputText,
+                        dictationActive = dictationActive,
+                        exclusionPolicy = exclusionPolicy,
+                    )
+                    lastAsyncArabicCandidates
+                }
+            }
+            else -> {
+                cancelPendingArabicSuggestion(clearLast = lang != Lang.AR || activePanel != null || symbols || !hasInputText)
+                currentSuggestions(current, hasInputText, hostBeforeCursor)
+            }
         }
         val fixedArabicInitialRow = lang == Lang.AR && !hasInputText && activePanel == null &&
             !clipboardSearchActive && !googleSearchUiActive &&
@@ -3993,6 +4043,159 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         chineseSuggestionFuture = null
         chineseSuggestionRequestKey = null
         if (clearResult) chineseSuggestionResult = null
+    }
+
+    private fun cancelPendingArabicSuggestion(clearLast: Boolean) {
+        arabicSuggestionGeneration++
+        arabicSuggestionFuture?.let { future ->
+            future.cancel(true)
+            (future as? Runnable)?.let(arabicSuggestionExecutor::remove)
+        }
+        arabicSuggestionFuture = null
+        if (clearLast) lastAsyncArabicCandidates = emptyList()
+    }
+
+    private fun requestArabicSuggestionsAsync(
+        rawBefore: String,
+        preferences: KeyboardPreferences,
+        hasInputText: Boolean,
+        dictationActive: Boolean,
+        exclusionPolicy: ArabicWordExclusionPolicy,
+    ) {
+        cancelPendingArabicSuggestion(clearLast = false)
+        val generation = arabicSuggestionGeneration
+        val engine = suggestionEngineFor(Lang.AR, preferences)
+        val enabledLanguages = preferences.enabledKeyboardLanguages
+        val tempReturnId = temporaryReturnLanguageId
+        val task = Runnable {
+            if (Thread.currentThread().isInterrupted) return@Runnable
+            if (engine == null) {
+                mainHandler.post {
+                    if (!imeDestroyed && generation == arabicSuggestionGeneration) {
+                        ensureSuggestionEngineLoading()
+                    }
+                }
+                return@Runnable
+            }
+            val result = runCatching {
+                val before = exclusionPolicy.removeBlockedWords(rawBefore)
+                val activePrefix = suggestionPrefix(before, Lang.AR)
+                val context = if (activePrefix.isEmpty()) before else before.dropLast(activePrefix.length)
+                val contextWords = suggestionContextWords(context, Lang.AR)
+                val previousContextKey = contextWords.lastOrNull()?.let { contextKey(listOf(it), Lang.AR) }
+                val snapshot: ArabicSuggestionSnapshot
+                synchronized(YamanSync.identityLock) {
+                    val activePrefixes = activeDialectPrefixes(
+                        contextWords, acceptedArabicSuggestionTrail, acceptedArabicPhrasePrefixes,
+                    )
+                    if (acceptedArabicPhrasePrefixes.isNotEmpty() && activePrefixes.isEmpty()) {
+                        clearAcceptedDialectSuggestions()
+                    }
+                    val globalRecent = learnedRecentNextWords[
+                        LocalSuggestionLearningData.GLOBAL_RECENT_WORDS_CONTEXT
+                    ].orEmpty().toList()
+                    snapshot = ArabicSuggestionSnapshot(
+                        learnedPrefixWords = if (preferences.learnWords && activePrefix.isNotEmpty()) {
+                            suggestionLearningByLanguage.getValue(Lang.AR).wordsForPrefix(activePrefix)
+                        } else emptyList(),
+                        learnedNextWords = if (preferences.learnWords && previousContextKey != null) {
+                            learnedNextWords[previousContextKey]?.let { mapOf(previousContextKey to it.toMap()) }
+                                .orEmpty()
+                        } else emptyMap(),
+                        learnedRecentNextWords = if (preferences.learnWords) {
+                            buildMap {
+                                put(LocalSuggestionLearningData.GLOBAL_RECENT_WORDS_CONTEXT, globalRecent)
+                                if (previousContextKey != null) {
+                                    learnedRecentNextWords[previousContextKey]?.let {
+                                        put(previousContextKey, it.toList())
+                                    }
+                                }
+                            }
+                        } else emptyMap(),
+                        learnedRecentWords = if (preferences.learnWords) globalRecent else emptyList(),
+                        suppressed = suggestionSuppression.hiddenCandidates() +
+                            suggestionAttemptSuppression.suppressedCandidates(Lang.AR, activePrefix, null),
+                        activePrefixes = activePrefixes,
+                        favoritePhrases = if (preferences.learnWords) favoritePhrasesSnapshot() else emptyMap(),
+                        dialectProfile = if (preferences.learnWords) dialectProfileSnapshot() else emptyMap(),
+                    )
+                }
+                val limit = if (!hasInputText) 4 else if (preferences.sevenSuggestions) 7 else defaultSuggestionCount(Lang.AR)
+                val wordSuggestions = if (TemporaryLanguagePolicy.isFullyActive(
+                        Lang.AR.id, enabledLanguages, tempReturnId,
+                    )
+                ) {
+                    SuggestionEngine.arabicPrefixRuleEnabled = preferences.arabicPrefixRule
+                    SuggestionEngine.arabicEnabledDialects = preferences.arabicDialects
+                    exclusionPolicy.filterSuggestions(
+                        engine.suggest(
+                            prefix = activePrefix,
+                            beforeWord = context,
+                            learned = emptyMap(),
+                            enabled = preferences.learnWords,
+                            learnedNextWords = snapshot.learnedNextWords,
+                            language = Lang.AR,
+                            learnedRecentNextWords = snapshot.learnedRecentNextWords,
+                            learnedRecentWords = snapshot.learnedRecentWords,
+                            personalArabicPhrases = snapshot.favoritePhrases,
+                            acceptedDialectPrefixes = snapshot.activePrefixes,
+                            dialectProfile = snapshot.dialectProfile,
+                            maxSuggestions = limit,
+                            suppressedCandidates = snapshot.suppressed,
+                            learnedPrefixWords = snapshot.learnedPrefixWords,
+                        ),
+                    )
+                } else emptyList()
+                val emojiContext = EmojiContextSuggestions.context(before, Lang.AR)
+                val emojiSuggestions = EmojiContextSuggestions.suggest(
+                    context = emojiContext,
+                    language = Lang.AR,
+                    learned = if (preferences.learnWords) learnedEmojiContextsByLanguage.getValue(Lang.AR) else emptyMap(),
+                )
+                val quranMuqattaatSuggestion = if (!dictationActive) {
+                    QuranMuqattaatSuggestionPolicy.suggestionFor(activePrefix, preferences.quranTextStyle)
+                } else null
+                val previousWordEmojis = if (activePrefix.isEmpty()) {
+                    EmojiTapPolicy.previousWord(before)?.let {
+                        EmojiKeywordSuggestions.current?.suggestFor(it)
+                    }.orEmpty()
+                } else emptyList()
+                val limited = EmojiSuggestionBounds.limit(
+                    (listOfNotNull(quranMuqattaatSuggestion) + previousWordEmojis +
+                        wordSuggestions + emojiSuggestions).distinct(),
+                )
+                val combined = synchronized(YamanSync.identityLock) {
+                    limited
+                        .filterNot(suggestionSuppression::isSuppressed)
+                        .filterNot {
+                            suggestionAttemptSuppression.isSuppressed(it, Lang.AR, activePrefix, null)
+                        }
+                }.take(limit)
+                exclusionPolicy.filterSuggestions(SharedSuggestionPolicy.filterSuggestions(combined))
+            }.getOrElse { failure ->
+                android.util.Log.w("YamanIME", "Arabic suggestions could not be prepared", failure)
+                return@Runnable
+            }
+            if (Thread.currentThread().isInterrupted) return@Runnable
+            mainHandler.post {
+                if (imeDestroyed || generation != arabicSuggestionGeneration) return@post
+                arabicSuggestionFuture = null
+                if (lang != Lang.AR || activePanel != null || clipboardSearchActive ||
+                    googleSearchUiActive || symbols
+                ) return@post
+                lastAsyncArabicCandidates = result
+                root?.updateSuggestionsOnly(
+                    candidates = result,
+                    hasActiveInputText = hasInputText,
+                    expanded = shouldShowExpandedSuggestionToolbar(
+                        sevenSuggestions = preferences.sevenSuggestions,
+                        hasInputText = hasInputText,
+                        candidateCount = result.size,
+                    ) && !googleSearchUiActive && !suggestionToolbarDismissed,
+                )
+            }
+        }
+        arabicSuggestionFuture = arabicSuggestionExecutor.submit(task)
     }
 
     private fun resetOptionalSuggestionState() {
