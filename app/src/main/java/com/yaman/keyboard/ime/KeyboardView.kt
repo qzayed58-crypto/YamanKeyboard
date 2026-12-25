@@ -120,7 +120,7 @@ class KeyboardView(context: android.content.Context) : View(context) {
         /** اختيار لغة مؤقتة من قائمة زر اللغة المطوّلة. */
         fun onTemporaryLanguageSelected(languageId: String) {}
     }
-    private class KeyRect(val key: Key, val rowIndex: Int, val rect: RectF)
+    private class KeyRect(val key: Key, val rowIndex: Int, val colIndex: Int, val rect: RectF)
     private data class HarakatCell(val mark: String, val row: Int, val bounds: RectF)
     private data class HarakatPalette(val bounds: RectF, val cells: List<HarakatCell>) {
         fun itemAt(x: Float, y: Float): Int? {
