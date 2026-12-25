@@ -421,10 +421,10 @@ class KeyboardView(context: android.content.Context) : View(context) {
             val total = row.sumOf { it.weight.toDouble() }.toFloat()
             val avail = width - 2 * pad - gap * (row.size - 1)
             var x = pad
-            row.forEach { k ->
+            row.forEachIndexed { c, k ->
                 val w = avail * k.weight / total
                 val top = pad + r * (keyH + gap)
-                out += KeyRect(k, r, RectF(x, top, x + w, top + keyH))
+                out += KeyRect(k, r, c, RectF(x, top, x + w, top + keyH))
                 x += w + gap
             }
         }
@@ -464,16 +464,13 @@ class KeyboardView(context: android.content.Context) : View(context) {
         // فلا تُرسم الزخرفة والمفاتيح خارجها في ذلك الإطار.
         val clip = canvas.clipBounds
         val colors = KeyboardThemes.resolve(context, preferences.theme)
+        val designTheme = KeyboardDesignThemes.byId(preferences.theme)
         val appearance = KeyboardAppearanceColors.resolve(colors, preferences)
         val wallpaper = backgroundWallpaper
         if (wallpaper != null) {
             wallpaper.setBounds(0, 0, width, height)
             wallpaper.draw(canvas)
         } else if (backgroundColor == null && colors.backgroundEnd != null) {
-            // Decorated Yemeni background (the default): calm diagonal
-            // gradient with a faint Yemeni geometric ornament — a diamond
-            // lattice with a small diamond at each crossing — drawn behind
-            // the keys at very low alpha so letters stay perfectly clear.
             val gradientKey = (width.toLong() shl 42) or (height.toLong() shl 21) or
                 (colors.background.toLong() and 0x1FFFFF)
             if (cachedGradient == null || cachedGradientKey != gradientKey) {
@@ -487,42 +484,60 @@ class KeyboardView(context: android.content.Context) : View(context) {
             backgroundPaint.style = Paint.Style.FILL
             canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), backgroundPaint)
             backgroundPaint.shader = null
-            backgroundPaint.style = Paint.Style.STROKE
-            backgroundPaint.strokeWidth = dp(1f)
-            backgroundPaint.color = Color.argb(30, Color.red(colors.accent), Color.green(colors.accent), Color.blue(colors.accent))
-            val step = dp(38f)
-            val half = step / 2f
-            var row = 0
-            var cy = -half
-            while (cy < height + half) {
-                var cx = if (row % 2 == 0) -half else 0f
-                while (cx < width + half) {
-                    if (cx + half < clip.left || cx - half > clip.right ||
-                        cy + half < clip.top || cy - half > clip.bottom
-                    ) { cx += step; continue }
-                    // Outer diamond of the lattice.
-                    ornamentPath.reset()
-                    ornamentPath.moveTo(cx, cy - half)
-                    ornamentPath.lineTo(cx + half, cy)
-                    ornamentPath.lineTo(cx, cy + half)
-                    ornamentPath.lineTo(cx - half, cy)
-                    ornamentPath.close()
-                    canvas.drawPath(ornamentPath, backgroundPaint)
-                    // Small inner diamond at the crossing.
-                    val inner = half * 0.34f
-                    ornamentPath.reset()
-                    ornamentPath.moveTo(cx, cy - inner)
-                    ornamentPath.lineTo(cx + inner, cy)
-                    ornamentPath.lineTo(cx, cy + inner)
-                    ornamentPath.lineTo(cx - inner, cy)
-                    ornamentPath.close()
-                    canvas.drawPath(ornamentPath, backgroundPaint)
-                    cx += step
+            if (designTheme != null) {
+                KeyboardDesignThemes.drawMotif(
+                    canvas = canvas,
+                    width = width,
+                    height = height,
+                    clip = clip,
+                    motif = designTheme.motif,
+                    baseColor = designTheme.motifColor,
+                    path = ornamentPath,
+                    paint = backgroundPaint,
+                    dp = ::dp,
+                )
+            } else {
+                // Decorated Yemeni background (the default): calm diagonal
+                // gradient with a faint Yemeni geometric ornament — a diamond
+                // lattice with a small diamond at each crossing — drawn behind
+                // the keys at very low alpha so letters stay perfectly clear.
+                backgroundPaint.style = Paint.Style.STROKE
+                backgroundPaint.strokeWidth = dp(1f)
+                backgroundPaint.color = Color.argb(30, Color.red(colors.accent), Color.green(colors.accent), Color.blue(colors.accent))
+                val step = dp(38f)
+                val half = step / 2f
+                var row = 0
+                var cy = -half
+                while (cy < height + half) {
+                    var cx = if (row % 2 == 0) -half else 0f
+                    while (cx < width + half) {
+                        if (cx + half < clip.left || cx - half > clip.right ||
+                            cy + half < clip.top || cy - half > clip.bottom
+                        ) { cx += step; continue }
+                        // Outer diamond of the lattice.
+                        ornamentPath.reset()
+                        ornamentPath.moveTo(cx, cy - half)
+                        ornamentPath.lineTo(cx + half, cy)
+                        ornamentPath.lineTo(cx, cy + half)
+                        ornamentPath.lineTo(cx - half, cy)
+                        ornamentPath.close()
+                        canvas.drawPath(ornamentPath, backgroundPaint)
+                        // Small inner diamond at the crossing.
+                        val inner = half * 0.34f
+                        ornamentPath.reset()
+                        ornamentPath.moveTo(cx, cy - inner)
+                        ornamentPath.lineTo(cx + inner, cy)
+                        ornamentPath.lineTo(cx, cy + inner)
+                        ornamentPath.lineTo(cx - inner, cy)
+                        ornamentPath.close()
+                        canvas.drawPath(ornamentPath, backgroundPaint)
+                        cx += step
+                    }
+                    cy += half
+                    row++
                 }
-                cy += half
-                row++
+                backgroundPaint.style = Paint.Style.FILL
             }
-            backgroundPaint.style = Paint.Style.FILL
         } else {
             canvas.drawColor(backgroundColor ?: colors.background)
         }
@@ -532,16 +547,31 @@ class KeyboardView(context: android.content.Context) : View(context) {
             preferences.keyboardBackgroundImageAllSurfaces && preferences.keyboardBackgroundImagePath.isBlank()
         }
 
+        val strokeWidthPx = dp(1.2f)
         for (kr in rects) {
             if (kr.rect.right < clip.left || kr.rect.left > clip.right ||
                 kr.rect.bottom < clip.top || kr.rect.top > clip.bottom
             ) continue
+            val isBottomStyled = appearance.keyUsesBottomColors(kr.key.action) || kr.rowIndex == layout.rows.lastIndex
+            val isNumberStyled = kr.rowIndex == 0
+            val isActiveState = kr === pressed ||
+                (kr.key.action == KeyAction.Shift && shift != ShiftState.OFF) ||
+                (kr.key.action == KeyAction.SwitchLanguage && temporaryLanguageActive)
+            val isDesignLetterKey = designTheme != null &&
+                !isActiveState &&
+                allSurfaceColor == null &&
+                !isBottomStyled &&
+                !isNumberStyled &&
+                !kr.key.special &&
+                kr.key.action != KeyAction.ToggleSymbolShift
             val fillColor = when {
                 kr === pressed -> colors.accent
                 kr.key.action == KeyAction.Shift && shift != ShiftState.OFF -> colors.accent
                 // اللغة المؤقتة تعمل: زر اللغة ممتلئ متشبع اللون حتى النقر عليه.
                 kr.key.action == KeyAction.SwitchLanguage && temporaryLanguageActive -> colors.accent
                 allSurfaceColor != null -> allSurfaceColor
+                isDesignLetterKey -> designTheme!!.letterKeyColor(kr.rowIndex, kr.colIndex)
+                designTheme != null && (isNumberStyled || isBottomStyled) -> designTheme.numberKeyColor
                 kr.key.action == KeyAction.ToggleSymbolShift && layout.id.endsWith("-shifted") ->
                     appearance.keyBackground(kr.rowIndex, layout.rows.lastIndex, kr.key)
                 appearance.keyUsesBottomColors(kr.key.action) ->
@@ -551,6 +581,7 @@ class KeyboardView(context: android.content.Context) : View(context) {
                 kr.key.special -> colors.special
                 else -> appearance.keyBackground(kr.rowIndex, layout.rows.lastIndex, kr.key)
             }
+            keyPaint.style = Paint.Style.FILL
             keyPaint.color = if (photoBackgroundVisible) {
                 val alpha = when {
                     kr === pressed -> 238
@@ -560,18 +591,41 @@ class KeyboardView(context: android.content.Context) : View(context) {
                 }
                 KeyboardAppearancePreferences.overImage(fillColor, alpha)
             } else fillColor
-            canvas.drawRoundRect(kr.rect, radius, radius, keyPaint)
+            if (designTheme != null && !photoBackgroundVisible) {
+                val shape = if (isBottomStyled || kr.key.action == KeyAction.Space) {
+                    KeyboardKeyShape.ROUNDED
+                } else {
+                    designTheme.keyShape
+                }
+                KeyboardDesignThemes.buildKeyPath(kr.rect, shape, radius, ornamentPath)
+                canvas.drawPath(ornamentPath, keyPaint)
+                designTheme.keyStrokeColor?.let { stroke ->
+                    keyPaint.style = Paint.Style.STROKE
+                    keyPaint.strokeWidth = strokeWidthPx
+                    keyPaint.color = stroke
+                    canvas.drawPath(ornamentPath, keyPaint)
+                    keyPaint.style = Paint.Style.FILL
+                }
+            } else {
+                canvas.drawRoundRect(kr.rect, radius, radius, keyPaint)
+            }
+            val glyphColor = when {
+                isActiveState && designTheme != null -> Color.WHITE
+                isDesignLetterKey -> designTheme!!.letterTextColor
+                designTheme != null && (isNumberStyled || isBottomStyled || kr.key.special) -> designTheme.numberTextColor
+                else -> appearance.keyGlyph(kr.rowIndex, layout.rows.lastIndex, kr.key)
+            }
             if (kr.key.action == KeyAction.Shift || kr.key.action == KeyAction.ToggleSymbolShift) {
                 drawShiftGlyph(
                     canvas,
                     kr.rect,
-                    appearance.keyGlyph(kr.rowIndex, layout.rows.lastIndex, kr.key),
+                    glyphColor,
                     kr.key.action == KeyAction.Shift && shift == ShiftState.CAPS,
                 )
                 continue
             }
             val label = labelFor(kr.key, kr.rowIndex)
-            textPaint.color = appearance.keyGlyph(kr.rowIndex, layout.rows.lastIndex, kr.key)
+            textPaint.color = glyphColor
             val diacriticLabel = isHarakatLabel(label)
             val fontSize = when {
                 diacriticLabel -> (preferences.fontSize * 1.45f).coerceAtLeast(27f)
@@ -600,7 +654,7 @@ class KeyboardView(context: android.content.Context) : View(context) {
                 NumberKeyFunctions.functionFor(digit)?.let { function ->
                     textPaint.textSize = dp(9f)
                     textPaint.typeface = KeyboardFonts.latinTypeface(context, preferences)
-                    textPaint.color = appearance.keyGlyph(kr.rowIndex, layout.rows.lastIndex, kr.key)
+                    textPaint.color = glyphColor
                     textPaint.alpha = 170
                     canvas.drawText(
                         when (digit) {

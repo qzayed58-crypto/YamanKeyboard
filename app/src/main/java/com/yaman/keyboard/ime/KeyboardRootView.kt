@@ -5472,7 +5472,7 @@ private val specialColor get() = colors.special
             "emerald" to label("أخضر زمردي", "Emerald"), "mint" to label("أخضر نعناعي", "Mint"),
             "violet" to label("بنفسجي", "Violet"), "gold" to label("ذهبي", "Gold"),
             "sunset" to label("برتقالي غروب (الافتراضي)", "Sunset orange (default)"), "graphite" to label("فحمي فيروزي", "Graphite teal"),
-        )
+        ) + KeyboardDesignThemes.options(::label)
         else -> emptyList()
     }
 

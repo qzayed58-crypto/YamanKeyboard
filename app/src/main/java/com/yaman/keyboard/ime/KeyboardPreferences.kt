@@ -373,6 +373,7 @@ object KeyboardThemes {
     )
 
     fun resolve(context: Context, theme: String): KeyboardColors {
+        KeyboardDesignThemes.byId(theme)?.let { return it.colors }
         palettes[theme]?.let { return it }
         val night = (context.resources.configuration.uiMode and 0x30) == 0x20
         return when (theme) {
