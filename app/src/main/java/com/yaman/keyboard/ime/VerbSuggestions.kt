@@ -19,6 +19,25 @@ internal object VerbSuggestions {
         "yemen", "maghreb", "egypt", "gulf", "iraq", "levant", "fusha"
     )
 
+    private val DIALECT_PREFIXES = listOf(
+        "شا", "با", "ع",
+        "ك", "غ",
+        "ه",
+        "ح",
+        "دا",
+        "س",
+    )
+
+    @Volatile private var cachedDialectKey: Pair<Set<String>, String>? = null
+
+    private fun dialectKeyFor(dialects: Set<String>): String {
+        val cached = cachedDialectKey
+        if (cached != null && cached.first === dialects) return cached.second
+        val key = dialects.sorted().joinToString(",")
+        cachedDialectKey = dialects to key
+        return key
+    }
+
     private fun dialectOfPrefix(prefix: String): String? = when (prefix) {
         "شا", "با", "ع" -> "yemen"
         "ك", "غ" -> "maghreb"
@@ -2260,14 +2279,7 @@ internal object VerbSuggestions {
         fun offerPrefixForms(root: String) {
             // الاستدعاء مرتب بأقسام الدول: اليمنية، الجزائر والمغرب،
             // مصر والسودان، الخليج، العراقية، ثم الفصحى.
-            for (prefix in listOf(
-                "شا", "با", "ع",
-                "ك", "غ",
-                "ه",
-                "ح",
-                "دا",
-                "س"
-            )) {
+            for (prefix in DIALECT_PREFIXES) {
                 if (!typed.startsWith(prefix)) continue
                 val afterPrefix = typed.getOrNull(prefix.length)
                 val patternMatches = afterPrefix == null || afterPrefix in "يتنأ" ||
@@ -2344,7 +2356,7 @@ internal object VerbSuggestions {
         // الأحرف الأولى، بترتيب الجذور الأصلي، فلا تُولَّد صيغ
         // كل الجذور مع كل حرف فيتزاحم البحث ويعلق. إن لم توجد
         // مطابقة في العشرين يُقترح الموجود ولو أقل من سبعة.
-        val dialectKey = dialects.sorted().joinToString(",")
+        val dialectKey = dialectKeyFor(dialects)
         for (rootIndex in candidateRootIndices(typedKey)) {
             val (group, root) = orderedVerbRoots[rootIndex]
             val branch = when {

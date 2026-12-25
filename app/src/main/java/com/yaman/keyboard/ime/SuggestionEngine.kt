@@ -1516,15 +1516,24 @@ class SuggestionEngine private constructor(
         val literalPrefix = prefix.trim()
         val contextWords = suggestionContextWords(beforeWord, language)
         val previousContextKey = contextWords.lastOrNull()?.let { contextKey(listOf(it), language) }
-        val suppressed = suppressedCandidates.mapTo(hashSetOf()) { suggestionIdentityKey(it, language) }
-        val typedContext = contextWords.mapTo(hashSetOf()) { suggestionIdentityKey(it, language) }
+        val suppressed = if (suppressedCandidates.isEmpty()) {
+            emptySet()
+        } else {
+            suppressedCandidates.mapTo(hashSetOf()) { suggestionIdentityKey(it, language) }
+        }
+        val typedContext = if (contextWords.isEmpty()) {
+            emptySet()
+        } else {
+            contextWords.mapTo(hashSetOf()) { suggestionIdentityKey(it, language) }
+        }
         val ordered = linkedMapOf<String, String>()
+        val exclusionPolicy = ArabicWordExclusionPolicyProvider.current()
 
         fun add(candidateText: String, personal: Boolean, directContinuation: Boolean = false): Boolean {
             if (ordered.size >= limit) return false
             val candidate = candidateText.trim()
             if (!isLearnableSuggestionWord(candidate, language)) return false
-            if (ArabicWordExclusionPolicyProvider.current().containsBlockedWord(candidate)) return false
+            if (exclusionPolicy.containsBlockedWord(candidate)) return false
             val identity = suggestionIdentityKey(candidate, language)
             if (identity in suppressed || identity in ordered) return false
             if (prefixKey.isNotEmpty() && (!identity.startsWith(prefixKey) || identity == prefixKey)) return false
@@ -1546,23 +1555,35 @@ class SuggestionEngine private constructor(
                 add(word, personal = true, directContinuation = true)
             }
             if (ordered.size < limit) {
-                learnedNextWords[previousContextKey].orEmpty().entries
-                    .sortedByDescending { it.value }
-                    .forEach { if (ordered.size < limit) add(it.key, personal = true, directContinuation = true) }
+                val contextCounts = learnedNextWords[previousContextKey]
+                if (!contextCounts.isNullOrEmpty()) {
+                    if (contextCounts.size == 1) {
+                        add(contextCounts.keys.first(), personal = true, directContinuation = true)
+                    } else {
+                        contextCounts.entries
+                            .sortedByDescending { it.value }
+                            .forEach { if (ordered.size < limit) add(it.key, personal = true, directContinuation = true) }
+                    }
+                }
             }
         }
         if (enabled && ordered.size < limit) {
-            val recent = learnedRecentWords +
-                learnedRecentNextWords[LocalSuggestionLearningData.GLOBAL_RECENT_WORDS_CONTEXT].orEmpty()
-            for (word in recent) {
+            for (word in learnedRecentWords) {
                 if (ordered.size >= limit) break
                 add(word, personal = true)
+            }
+            if (ordered.size < limit) {
+                for (word in learnedRecentNextWords[LocalSuggestionLearningData.GLOBAL_RECENT_WORDS_CONTEXT].orEmpty()) {
+                    if (ordered.size >= limit) break
+                    add(word, personal = true)
+                }
             }
             if (prefixKey.isNotEmpty() && ordered.size < limit) {
                 // المتعلم خارج حد العشرين وله الأولوية: الأحدث أولاً،
                 // ويُفحص كله حتى تمتلئ السبعة قبل بحث الإضافة. القائمة
                 // المفهرسة بالبادئة هي نفس التسلسل دون مسح ألف كلمة.
-                for (word in learnedPrefixWords ?: learned.keys.toList().asReversed()) {
+                val candidates = learnedPrefixWords ?: learned.keys.toList().asReversed()
+                for (word in candidates) {
                     if (ordered.size >= limit) break
                     add(word, personal = true)
                 }

@@ -1671,7 +1671,9 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 val spaceLanguage = lang
                 val skipLearning = skipNextCompletedWordAfterShortcut
                 skipNextCompletedWordAfterShortcut = false
-                if (beforeSpace.isNotEmpty()) maskCompletedWordAfterSpace(beforeSpace)
+                if (beforeSpace.isNotEmpty() && !beforeSpace.last().isWhitespace()) {
+                    maskCompletedWordAfterSpace(beforeSpace)
+                }
                 ic.commitText(" ", 1)
                 if (!skipLearning && beforeSpace.isNotEmpty() &&
                     !beforeSpace.last().isWhitespace()
@@ -4073,6 +4075,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 hasInputText = hasInputText,
                 japaneseRomajiPrefix = japaneseRomajiPrefix,
                 japaneseSuggestionQuery = japaneseSuggestionQuery,
+                alreadySanitized = true,
             )
         }
         val wordSuggestions = suggestionResolution.candidates
@@ -4166,14 +4169,18 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         hasInputText: Boolean? = null,
         japaneseRomajiPrefix: String? = null,
         japaneseSuggestionQuery: JapaneseSuggestionQuery? = null,
+        alreadySanitized: Boolean = false,
     ): List<String> {
         if (lang != Lang.AR || ArabicFunctionLexicon.current == null) {
             return synchronized(YamanSync.identityLock) {
-                suggestionsForTextLocked(before, prefs, maxSuggestions, hasInputText, japaneseRomajiPrefix, japaneseSuggestionQuery)
+                suggestionsForTextLocked(
+                    before, prefs, maxSuggestions, hasInputText,
+                    japaneseRomajiPrefix, japaneseSuggestionQuery,
+                    alreadySanitized = alreadySanitized,
+                )
             }
         }
-        val exclusionPolicy = ArabicWordExclusionPolicyProvider.current()
-        val safeBefore = exclusionPolicy.removeBlockedWords(before)
+        val safeBefore = if (alreadySanitized) before else ArabicWordExclusionPolicyProvider.current().removeBlockedWords(before)
         val prefix = suggestionPrefix(safeBefore, lang)
         val context = if (prefix.isEmpty()) safeBefore else safeBefore.dropLast(prefix.length)
         val contextWords = suggestionContextWords(context, lang)
@@ -4215,8 +4222,12 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             )
         }
         return suggestionsForTextLocked(
-            before, prefs, maxSuggestions, hasInputText,
+            safeBefore, prefs, maxSuggestions, hasInputText,
             japaneseRomajiPrefix, japaneseSuggestionQuery, snapshot,
+            alreadySanitized = true,
+            precomputedPrefix = prefix,
+            precomputedContext = context,
+            precomputedContextWords = contextWords,
         )
     }
 
@@ -4228,12 +4239,17 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         japaneseRomajiPrefix: String? = null,
         japaneseSuggestionQuery: JapaneseSuggestionQuery? = null,
         arabicSnapshot: ArabicSuggestionSnapshot? = null,
+        alreadySanitized: Boolean = false,
+        precomputedPrefix: String? = null,
+        precomputedContext: String? = null,
+        precomputedContextWords: List<String>? = null,
     ): List<String> {
         if (arabicSnapshot != null && ArabicFunctionLexicon.current == null) {
             return synchronized(YamanSync.identityLock) {
                 suggestionsForTextLocked(
                     before, prefs, maxSuggestions, hasInputText,
                     japaneseRomajiPrefix, japaneseSuggestionQuery,
+                    alreadySanitized = alreadySanitized,
                 )
             }
         }
@@ -4243,12 +4259,12 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             )
         ) return emptyList()
         val exclusionPolicy = ArabicWordExclusionPolicyProvider.current()
-        val safeBefore = exclusionPolicy.removeBlockedWords(before)
-        val prefix = japaneseSuggestionQuery?.prefix ?: suggestionPrefix(safeBefore, lang)
+        val safeBefore = if (alreadySanitized) before else exclusionPolicy.removeBlockedWords(before)
+        val prefix = precomputedPrefix ?: japaneseSuggestionQuery?.prefix ?: suggestionPrefix(safeBefore, lang)
         val lookupPrefix = japaneseRomajiPrefix ?: prefix
-        val context = japaneseSuggestionQuery?.contextBefore
+        val context = precomputedContext ?: japaneseSuggestionQuery?.contextBefore
             ?: if (prefix.isEmpty()) safeBefore else safeBefore.dropLast(prefix.length)
-        val contextWords = suggestionContextWords(context, lang)
+        val contextWords = precomputedContextWords ?: suggestionContextWords(context, lang)
         val activePrefixes = arabicSnapshot?.activePrefixes ?: activeDialectPrefixes(
             contextWords, acceptedArabicSuggestionTrail, acceptedArabicPhrasePrefixes,
         )
