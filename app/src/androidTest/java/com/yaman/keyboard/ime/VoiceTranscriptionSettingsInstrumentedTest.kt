@@ -71,12 +71,20 @@ class VoiceTranscriptionSettingsInstrumentedTest {
 
                 val androidChoice = findExactText(settings, "Android")
                 val groqChoice = findExactText(settings, "Groq")
-                assertTrue("Gemini should not appear in voice settings", runCatching { findExactText(settings, "Gemini") }.isFailure)
-                val choiceRow = androidChoice.parent as ViewGroup
-                assertEquals("Voice settings should show only Android and Groq adjacent", listOf("Android", "Groq"),
-                    (0 until choiceRow.childCount).map { (choiceRow.getChildAt(it) as TextView).text.toString() })
+                val geminiChoice = findExactText(settings, "Gemini")
+                val cloudflareChoice = findExactText(settings, "Cloudflare")
+                val deepgramChoice = findExactText(settings, "Deepgram")
+                val firstRow = androidChoice.parent as ViewGroup
+                assertEquals("First row should show Android, Groq, and Gemini", listOf("Android", "Groq", "Gemini"),
+                    (0 until firstRow.childCount).map { (firstRow.getChildAt(it) as TextView).text.toString() })
+                val secondRow = cloudflareChoice.parent as ViewGroup
+                assertEquals("Second row should show Cloudflare and Deepgram", listOf("Cloudflare", "Deepgram"),
+                    (0 until secondRow.childCount).map { (secondRow.getChildAt(it) as TextView).text.toString() })
                 assertProviderChoice(androidChoice, selected = true)
                 assertProviderChoice(groqChoice, selected = false)
+                assertProviderChoice(geminiChoice, selected = false)
+                assertProviderChoice(cloudflareChoice, selected = false)
+                assertProviderChoice(deepgramChoice, selected = false)
                 assertTrue("Android default should show its own page", runCatching {
                     findExactText(settings, "The existing Android system recognizer is the default voice provider.")
                 }.isSuccess)
@@ -85,7 +93,6 @@ class VoiceTranscriptionSettingsInstrumentedTest {
                 assertEquals("groq", selectedVoiceProvider)
                 assertProviderChoice(findExactText(settings, "Groq"), selected = true)
                 assertTrue("Groq selection should show its key page", runCatching { findExactText(settings, "Groq API") }.isSuccess)
-                assertTrue("No Gemini key page should exist in voice settings", runCatching { findExactText(settings, "Gemini API") }.isFailure)
                 val addButton = findExactText(settings, "Add +")
                 assertTrue("The add action should be prominent", addButton.layoutParams.width >= (140 * activity.resources.displayMetrics.density).toInt())
 

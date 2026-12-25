@@ -20,6 +20,8 @@ import javax.crypto.spec.GCMParameterSpec
 enum class VoiceTranscriptionApiKeyProvider {
     GROQ,
     GEMINI,
+    CLOUDFLARE,
+    DEEPGRAM,
 }
 
 /** Safe display metadata; the plaintext API key is available only through [VoiceTranscriptionApiKeyStore.selectedKey]. */
@@ -171,18 +173,24 @@ class VoiceTranscriptionApiKeyStore(context: Context, private val provider: Voic
         get() = when (this) {
             VoiceTranscriptionApiKeyProvider.GROQ -> "groq_transcription_api_keys_v1.enc"
             VoiceTranscriptionApiKeyProvider.GEMINI -> "gemini_transcription_api_keys_v1.enc"
+            VoiceTranscriptionApiKeyProvider.CLOUDFLARE -> "cloudflare_transcription_api_keys_v1.enc"
+            VoiceTranscriptionApiKeyProvider.DEEPGRAM -> "deepgram_transcription_api_keys_v1.enc"
         }
 
     private val VoiceTranscriptionApiKeyProvider.keyAlias: String
         get() = when (this) {
             VoiceTranscriptionApiKeyProvider.GROQ -> "yaman_groq_transcription_api_keys_v1"
             VoiceTranscriptionApiKeyProvider.GEMINI -> "yaman_gemini_transcription_api_keys_v1"
+            VoiceTranscriptionApiKeyProvider.CLOUDFLARE -> "yaman_cloudflare_transcription_api_keys_v1"
+            VoiceTranscriptionApiKeyProvider.DEEPGRAM -> "yaman_deepgram_transcription_api_keys_v1"
         }
 
     private val VoiceTranscriptionApiKeyProvider.aad: String
         get() = when (this) {
             VoiceTranscriptionApiKeyProvider.GROQ -> "com.yaman.keyboard.groq-transcription-api-keys.v1"
             VoiceTranscriptionApiKeyProvider.GEMINI -> "com.yaman.keyboard.gemini-transcription-api-keys.v1"
+            VoiceTranscriptionApiKeyProvider.CLOUDFLARE -> "com.yaman.keyboard.cloudflare-transcription-api-keys.v1"
+            VoiceTranscriptionApiKeyProvider.DEEPGRAM -> "com.yaman.keyboard.deepgram-transcription-api-keys.v1"
         }
 
     private companion object {

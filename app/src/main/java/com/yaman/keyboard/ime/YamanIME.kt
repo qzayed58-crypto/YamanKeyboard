@@ -46,6 +46,12 @@ import com.yaman.keyboard.ai.AiGroundingUsageStore
 import com.yaman.keyboard.ai.GeminiAiClient
 import com.yaman.keyboard.ai.GeminiGroundedAiClient
 import com.yaman.keyboard.ai.GroqAiClient
+import com.yaman.keyboard.voice.CloudflareTranscriptionClient
+import com.yaman.keyboard.voice.CloudflareTranscriptionException
+import com.yaman.keyboard.voice.DeepgramTranscriptionClient
+import com.yaman.keyboard.voice.DeepgramTranscriptionException
+import com.yaman.keyboard.voice.GeminiTranscriptionClient
+import com.yaman.keyboard.voice.GeminiTranscriptionException
 import com.yaman.keyboard.voice.GroqTranscriptionCancellation
 import com.yaman.keyboard.voice.GroqTranscriptionClient
 import com.yaman.keyboard.voice.GroqTranscriptionException
@@ -329,6 +335,9 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private var voiceTranscriptionAudioFile: java.io.File? = null
     private var voiceTranscriptionTarget = TARGET_HOST
     private var cachedGroqVoiceApiKeys: List<VoiceTranscriptionApiKeySummary> = emptyList()
+    private var cachedGeminiVoiceApiKeys: List<VoiceTranscriptionApiKeySummary> = emptyList()
+    private var cachedCloudflareVoiceApiKeys: List<VoiceTranscriptionApiKeySummary> = emptyList()
+    private var cachedDeepgramVoiceApiKeys: List<VoiceTranscriptionApiKeySummary> = emptyList()
     private var voiceSettingsStatus = ""
     private val voiceTranscriptionExecutor = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "yaman-voice-transcription").apply {
@@ -617,6 +626,9 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     )
     private val localPrefs by lazy { getSharedPreferences(KeyboardPreferences.FILE, Context.MODE_PRIVATE) }
     private val groqVoiceApiKeyStore by lazy { VoiceTranscriptionApiKeyStore(this, VoiceTranscriptionApiKeyProvider.GROQ) }
+    private val geminiVoiceApiKeyStore by lazy { VoiceTranscriptionApiKeyStore(this, VoiceTranscriptionApiKeyProvider.GEMINI) }
+    private val cloudflareVoiceApiKeyStore by lazy { VoiceTranscriptionApiKeyStore(this, VoiceTranscriptionApiKeyProvider.CLOUDFLARE) }
+    private val deepgramVoiceApiKeyStore by lazy { VoiceTranscriptionApiKeyStore(this, VoiceTranscriptionApiKeyProvider.DEEPGRAM) }
 
     // مزودو الترجمة والذكاء والصوت وعلم الإقرار مخزنون: قراءتها
     // من التفضيلات عند كل تحديث حرف عمل بلا تغير، ويبطلها مستمع
@@ -3984,6 +3996,9 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             aiKeyboardVisible = aiKeyboardVisible,
             voiceTranscriptionProvider = selectedVoiceProvider().storedValue,
             voiceGroqApiKeys = cachedGroqVoiceApiKeys,
+            voiceGeminiApiKeys = cachedGeminiVoiceApiKeys,
+            voiceCloudflareApiKeys = cachedCloudflareVoiceApiKeys,
+            voiceDeepgramApiKeys = cachedDeepgramVoiceApiKeys,
             voiceTranscriptionStatus = voiceSettingsStatus,
             clipboardSuggestion = clipboardSuggestionState.visibleText?.takeUnless(exclusionPolicy::containsBlockedWord),
             hasActiveInputText = hasInputText,
@@ -5818,13 +5833,24 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             localPrefs.getString(VoiceTranscriptionProviderPolicy.PREFERENCE_KEY, null),
         ).also { cachedVoiceProvider = it }
 
-    private fun voiceKeyStore(provider: String): VoiceTranscriptionApiKeyStore? =
-        if (provider == VoiceTranscriptionProvider.GROQ.storedValue) groqVoiceApiKeyStore else null
+    private fun voiceKeyStore(provider: String): VoiceTranscriptionApiKeyStore? = when (provider) {
+        VoiceTranscriptionProvider.GROQ.storedValue -> groqVoiceApiKeyStore
+        VoiceTranscriptionProvider.GEMINI.storedValue -> geminiVoiceApiKeyStore
+        VoiceTranscriptionProvider.CLOUDFLARE.storedValue -> cloudflareVoiceApiKeyStore
+        VoiceTranscriptionProvider.DEEPGRAM.storedValue -> deepgramVoiceApiKeyStore
+        else -> null
+    }
 
     private fun reloadVoiceApiKeySummaries() {
         val groq = runCatching { groqVoiceApiKeyStore.summaries() }
+        val gemini = runCatching { geminiVoiceApiKeyStore.summaries() }
+        val cloudflare = runCatching { cloudflareVoiceApiKeyStore.summaries() }
+        val deepgram = runCatching { deepgramVoiceApiKeyStore.summaries() }
         cachedGroqVoiceApiKeys = groq.getOrDefault(emptyList())
-        if (groq.isFailure) {
+        cachedGeminiVoiceApiKeys = gemini.getOrDefault(emptyList())
+        cachedCloudflareVoiceApiKeys = cloudflare.getOrDefault(emptyList())
+        cachedDeepgramVoiceApiKeys = deepgram.getOrDefault(emptyList())
+        if (groq.isFailure || gemini.isFailure || cloudflare.isFailure || deepgram.isFailure) {
             voiceSettingsStatus = if (uiLanguage == "ar") "تعذّر قراءة مخزن المفاتيح المشفّرة." else "Could not read the encrypted API-key store."
         }
     }
@@ -5834,6 +5860,9 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             provider = selectedVoiceProvider().storedValue,
             groqKeys = cachedGroqVoiceApiKeys,
             status = voiceSettingsStatus,
+            geminiKeys = cachedGeminiVoiceApiKeys,
+            cloudflareKeys = cachedCloudflareVoiceApiKeys,
+            deepgramKeys = cachedDeepgramVoiceApiKeys,
         )
     }
 
@@ -5845,10 +5874,14 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             updateVoiceSettingsPopup()
             return
         }
+        cachedVoiceProvider = provider
         localPrefs.edit().putString(VoiceTranscriptionProviderPolicy.PREFERENCE_KEY, provider.storedValue).apply()
         voiceSettingsStatus = when (provider) {
             VoiceTranscriptionProvider.ANDROID -> if (uiLanguage == "ar") "تم تفعيل الخيار الافتراضي فقط." else "Only the default provider is active."
             VoiceTranscriptionProvider.GROQ -> if (uiLanguage == "ar") "تم تفعيل Groq فقط. لا يوجد تبديل تلقائي للمفاتيح." else "Groq alone is active. API keys never rotate automatically."
+            VoiceTranscriptionProvider.GEMINI -> if (uiLanguage == "ar") "تم تفعيل Gemini فقط. لا يوجد تبديل تلقائي للمفاتيح." else "Gemini alone is active. API keys never rotate automatically."
+            VoiceTranscriptionProvider.CLOUDFLARE -> if (uiLanguage == "ar") "تم تفعيل Cloudflare فقط. لا يوجد تبديل تلقائي للمفاتيح." else "Cloudflare alone is active. API keys never rotate automatically."
+            VoiceTranscriptionProvider.DEEPGRAM -> if (uiLanguage == "ar") "تم تفعيل Deepgram فقط. لا يوجد تبديل تلقائي للمفاتيح." else "Deepgram alone is active. API keys never rotate automatically."
         }
         updateVoiceSettingsPopup()
     }
@@ -5953,7 +5986,10 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 systemVoiceSessionMode = systemMode
                 beginDictation()
             }
-            VoiceTranscriptionProvider.GROQ -> {
+            VoiceTranscriptionProvider.GROQ,
+            VoiceTranscriptionProvider.GEMINI,
+            VoiceTranscriptionProvider.CLOUDFLARE,
+            VoiceTranscriptionProvider.DEEPGRAM -> {
                 systemVoiceSessionMode = null
                 beginCloudDictation(provider, target)
             }
@@ -6113,6 +6149,9 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         }
         val maxAudioBytes = when (provider) {
             VoiceTranscriptionProvider.GROQ -> GroqTranscriptionClient.MAX_AUDIO_BYTES
+            VoiceTranscriptionProvider.GEMINI -> GeminiTranscriptionClient.MAX_AUDIO_BYTES
+            VoiceTranscriptionProvider.CLOUDFLARE -> CloudflareTranscriptionClient.MAX_AUDIO_BYTES
+            VoiceTranscriptionProvider.DEEPGRAM -> DeepgramTranscriptionClient.MAX_AUDIO_BYTES
             VoiceTranscriptionProvider.ANDROID -> return
         }
         val recorder = VoiceAudioRecorder(this, maxAudioBytes)
@@ -6397,7 +6436,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         }
 
         val generation = ++voiceTranscriptionGeneration
-        val cancellation = if (provider == VoiceTranscriptionProvider.GROQ) GroqTranscriptionCancellation() else null
+        val cancellation = if (VoiceTranscriptionProviderPolicy.isCloud(provider)) GroqTranscriptionCancellation() else null
         voiceTranscriptionInFlight = true
         voiceTranscriptionTarget = target
         voiceTranscriptionAudioFile = audioFile
@@ -6417,10 +6456,31 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                             apiKey,
                             checkNotNull(cancellation),
                         )
+                        VoiceTranscriptionProvider.GEMINI -> GeminiTranscriptionClient().transcribe(
+                            audioFile,
+                            apiKey,
+                            checkNotNull(cancellation),
+                        )
+                        VoiceTranscriptionProvider.CLOUDFLARE -> CloudflareTranscriptionClient().transcribe(
+                            audioFile,
+                            apiKey,
+                            checkNotNull(cancellation),
+                        )
+                        VoiceTranscriptionProvider.DEEPGRAM -> DeepgramTranscriptionClient().transcribe(
+                            audioFile,
+                            apiKey,
+                            checkNotNull(cancellation),
+                        )
                         VoiceTranscriptionProvider.ANDROID -> null
                     }
                     if (transcript.isNullOrBlank()) errorCode = "empty_transcript"
                 } catch (error: GroqTranscriptionException) {
+                    errorCode = error.code
+                } catch (error: GeminiTranscriptionException) {
+                    errorCode = error.code
+                } catch (error: CloudflareTranscriptionException) {
+                    errorCode = error.code
+                } catch (error: DeepgramTranscriptionException) {
                     errorCode = error.code
                 } catch (_: InterruptedException) {
                     errorCode = "cancelled"
@@ -6469,14 +6529,21 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             refresh()
             null
         }
-        if (provider == VoiceTranscriptionProvider.GROQ && voiceTranscriptionTask != null) {
+        val requestTimeoutMs = when (provider) {
+            VoiceTranscriptionProvider.GROQ -> GroqTranscriptionClient.REQUEST_TIMEOUT_MS
+            VoiceTranscriptionProvider.GEMINI -> GeminiTranscriptionClient.REQUEST_TIMEOUT_MS
+            VoiceTranscriptionProvider.CLOUDFLARE -> CloudflareTranscriptionClient.REQUEST_TIMEOUT_MS
+            VoiceTranscriptionProvider.DEEPGRAM -> DeepgramTranscriptionClient.REQUEST_TIMEOUT_MS
+            VoiceTranscriptionProvider.ANDROID -> 0L
+        }
+        if (requestTimeoutMs > 0L && voiceTranscriptionTask != null) {
             val timeout = Runnable {
                 if (!imeDestroyed && generation == voiceTranscriptionGeneration && voiceTranscriptionInFlight) {
                     cancelVoiceTranscription(timeoutExceeded = true)
                 }
             }
             voiceTranscriptionTimeout = timeout
-            mainHandler.postDelayed(timeout, GroqTranscriptionClient.REQUEST_TIMEOUT_MS)
+            mainHandler.postDelayed(timeout, requestTimeoutMs)
         }
     }
 
@@ -6495,9 +6562,9 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         voiceTranscriptionInFlight = false
         if (timeoutExceeded) {
             val message = if (uiLanguage == "ar") {
-                "تجاوز التفريغ خمس ثوانٍ؛ أُلغي الطلب، ويمكنك التسجيل مجددًا."
+                "انتهت مهلة التفريغ؛ أُلغي الطلب، ويمكنك التسجيل مجددًا."
             } else {
-                "Transcription exceeded five seconds and was cancelled; you can record again."
+                "Transcription timed out and was cancelled; you can record again."
             }
             if (target == TARGET_TRANSLATION) translationStatus = message
             else Toast.makeText(this, message, Toast.LENGTH_LONG).show()
@@ -6524,6 +6591,9 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         val ar = uiLanguage == "ar"
         val providerName = when (provider) {
             VoiceTranscriptionProvider.GROQ -> "Groq"
+            VoiceTranscriptionProvider.GEMINI -> "Gemini"
+            VoiceTranscriptionProvider.CLOUDFLARE -> "Cloudflare"
+            VoiceTranscriptionProvider.DEEPGRAM -> "Deepgram"
             VoiceTranscriptionProvider.ANDROID -> "Android"
         }
         return when (error) {

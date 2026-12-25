@@ -14,7 +14,12 @@ internal class GeminiTranscriptionException(val code: String) : IOException(code
 internal class GeminiTranscriptionClient(
     private val endpoint: URL = URL(ENDPOINT),
 ) {
-    fun transcribe(audioFile: File, apiKey: String): String {
+    fun transcribe(
+        audioFile: File,
+        apiKey: String,
+        cancellation: GroqTranscriptionCancellation = GroqTranscriptionCancellation(),
+    ): String {
+        cancellation.throwIfCancelled()
         if (apiKey.isBlank()) throw GeminiTranscriptionException("invalid_api_key")
         if (!audioFile.isFile || audioFile.length() <= 0L) throw GeminiTranscriptionException("empty_audio")
         // Check before reading or opening a connection; base64 expansion remains below the API's 20 MB limit.
@@ -41,8 +46,10 @@ internal class GeminiTranscriptionClient(
             setRequestProperty("Accept", "application/json")
             setRequestProperty("Content-Type", "application/json; charset=utf-8")
         }
+        cancellation.attach(connection)
 
         try {
+            cancellation.throwIfCancelled()
             connection.outputStream.use { output -> output.write(requestBody.toByteArray(Charsets.UTF_8)) }
             val status = connection.responseCode
             if (status !in 200..299) {
@@ -56,14 +63,20 @@ internal class GeminiTranscriptionClient(
             val response = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
             val transcript = GeminiTranscriptionProtocol.transcript(response)
             if (transcript.isNullOrBlank()) throw GeminiTranscriptionException("empty_transcript")
+            cancellation.throwIfCancelled()
             return transcript
         } catch (error: GeminiTranscriptionException) {
             throw error
+        } catch (error: GroqTranscriptionException) {
+            throw GeminiTranscriptionException(error.code)
         } catch (_: SocketTimeoutException) {
-            throw GeminiTranscriptionException("request_timeout")
+            throw GeminiTranscriptionException(if (cancellation.isCancelled()) "cancelled" else "request_timeout")
         } catch (_: IOException) {
-            throw GeminiTranscriptionException("network_error")
+            throw GeminiTranscriptionException(
+                if (cancellation.isCancelled() || Thread.currentThread().isInterrupted) "cancelled" else "network_error",
+            )
         } finally {
+            cancellation.detach(connection)
             connection.disconnect()
         }
     }
@@ -73,6 +86,7 @@ internal class GeminiTranscriptionClient(
         const val MODEL = GeminiTranscriptionProtocol.MODEL
         const val MIME_TYPE = GeminiTranscriptionProtocol.MIME_TYPE
         const val MAX_AUDIO_BYTES = GeminiTranscriptionProtocol.MAX_AUDIO_BYTES
+        const val REQUEST_TIMEOUT_MS = 30_000L
         private const val CONNECT_TIMEOUT_MS = 15_000
         private const val READ_TIMEOUT_MS = 120_000
     }

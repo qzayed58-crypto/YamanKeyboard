@@ -14,7 +14,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import com.yaman.keyboard.voice.VoiceTranscriptionApiKeySummary
 
-/** Exclusive Android/Groq provider selector and local key manager for all voice-input buttons. */
+/** Exclusive Android/Groq/Gemini/Cloudflare/Deepgram provider selector and local key manager for all voice-input buttons. */
 internal class VoiceTranscriptionSettingsPopup(
     private val context: Context,
     private val anchor: View,
@@ -43,6 +43,9 @@ internal class VoiceTranscriptionSettingsPopup(
         }
     private var provider = "android"
     private var groqKeys: List<VoiceTranscriptionApiKeySummary> = emptyList()
+    private var geminiKeys: List<VoiceTranscriptionApiKeySummary> = emptyList()
+    private var cloudflareKeys: List<VoiceTranscriptionApiKeySummary> = emptyList()
+    private var deepgramKeys: List<VoiceTranscriptionApiKeySummary> = emptyList()
     private var status = ""
     private var content: LinearLayout? = null
     private var settingsScroll: ScrollView? = null
@@ -73,9 +76,15 @@ internal class VoiceTranscriptionSettingsPopup(
         provider: String,
         groqKeys: List<VoiceTranscriptionApiKeySummary>,
         status: String,
+        geminiKeys: List<VoiceTranscriptionApiKeySummary> = emptyList(),
+        cloudflareKeys: List<VoiceTranscriptionApiKeySummary> = emptyList(),
+        deepgramKeys: List<VoiceTranscriptionApiKeySummary> = emptyList(),
     ) {
         this.provider = provider
         this.groqKeys = groqKeys
+        this.geminiKeys = geminiKeys
+        this.cloudflareKeys = cloudflareKeys
+        this.deepgramKeys = deepgramKeys
         this.status = status
         if (content?.parent != null && entryPopup?.isShowing != true) render()
     }
@@ -176,53 +185,96 @@ internal class VoiceTranscriptionSettingsPopup(
         val scroll = settingsScroll ?: return
         val previousScroll = scroll.scrollY
         target.removeAllViews()
-        val providerChoices = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            layoutDirection = direction()
+        val providerRows = listOf(
+            listOf("android" to "Android", "groq" to "Groq", "gemini" to "Gemini"),
+            listOf("cloudflare" to "Cloudflare", "deepgram" to "Deepgram"),
+        )
+        providerRows.forEach { rowItems ->
+            val providerChoices = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER
+                layoutDirection = direction()
+            }
+            rowItems.forEach { (id, title) ->
+                val selected = provider == id
+                providerChoices.addView(actionButton(
+                    title,
+                    if (selected) ApiKeyUiPalette.SELECTED_PROVIDER_GREEN else colors.background,
+                    if (selected) Color.WHITE else colors.text,
+                ) {
+                    if (!selected) onSelectProvider(id)
+                }.apply {
+                    contentDescription = "$title ${if (selected) label("محدد", "selected") else label("غير محدد", "not selected")}"
+                }, LinearLayout.LayoutParams(0, dp(38), 1f).apply { setMargins(dp(2), 0, dp(2), 0) })
+            }
+            target.addView(providerChoices, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(42)).apply {
+                bottomMargin = dp(2)
+            })
         }
-        listOf(
-            "android" to "Android",
-            "groq" to "Groq",
-        ).forEach { (id, title) ->
-            val selected = provider == id
-            providerChoices.addView(actionButton(
-                title,
-                if (selected) ApiKeyUiPalette.SELECTED_PROVIDER_GREEN else colors.background,
-                if (selected) Color.WHITE else colors.text,
-            ) {
-                if (!selected) onSelectProvider(id)
-            }.apply {
-                contentDescription = "$title ${if (selected) label("محدد", "selected") else label("غير محدد", "not selected")}"
-            }, LinearLayout.LayoutParams(0, dp(38), 1f).apply { setMargins(dp(2), 0, dp(2), 0) })
-        }
-        target.addView(providerChoices, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(42)))
         target.addView(text(
             label(
-                "يُفعّل خيار واحد فقط من الخيارين. مع Groq، يُرسل التسجيل الكامل إلى API بعد الضغط على تم أو زر الميكروفون. خيار Android يبقي التعرّف الحالي عبر النظام. لا يبدأ AI أو الترجمة تلقائيًا.",
-                "Exactly one of the two providers is active. With Groq, the complete recording is sent to its API after Done or the microphone button. Android keeps the existing system recognizer. AI and translation are never started automatically.",
+                "يُفعّل مزوّد واحد فقط. مع المزوّدات السحابية (Groq أو Gemini أو Cloudflare أو Deepgram) يُرسل التسجيل الكامل إلى API بعد الضغط على تم أو زر الميكروفون. خيار Android يبقي التعرّف الحالي عبر النظام. لا يبدأ AI أو الترجمة تلقائيًا.",
+                "Exactly one provider is active. With cloud providers (Groq, Gemini, Cloudflare, or Deepgram), the complete recording is sent to its API after Done or the microphone button. Android keeps the existing system recognizer. AI and translation are never started automatically.",
             ), 11,
         ).apply { gravity = Gravity.CENTER; setPadding(dp(4), dp(2), dp(4), dp(7)) },
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
 
-        if (provider == "android") providerSection(target, true) { card ->
-            card.addView(text(
-                label("التعرّف الحالي عبر نظام Android هو الخيار الافتراضي.", "The existing Android system recognizer is the default voice provider."),
-                12, true,
-            ).apply { gravity = Gravity.CENTER; setPadding(dp(4), dp(5), dp(4), dp(5)) },
-                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-        }
-        if (provider == "groq") providerSection(target, true) { card ->
-            card.addView(text("Groq API", 13, true).apply { gravity = Gravity.CENTER },
-                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(30)))
-            keySection(card, "groq", groqKeys)
-            card.addView(text(
-                label(
-                    "حدود Groq المجانية المنشورة: 20 طلبًا/دقيقة، 2,000/يوم، 7,200 ثانية صوت/ساعة، و28,800/يوم؛ الحد الأقصى للملف 25 MB. قد تختلف الحصة حسب الحساب. عند رفض الحصة يتوقف الطلب بلا إعادة أو تدوير للمفاتيح.",
-                    "Published Groq Free limits: 20 requests/minute, 2,000/day, 7,200 audio seconds/hour, and 28,800/day; maximum file size is 25 MB. Account limits vary. Quota errors stop the request without retry or key rotation.",
-                ), 10,
-            ).apply { setTextColor(mutedColor()); gravity = if (arabic) Gravity.RIGHT else Gravity.LEFT; setPadding(dp(6), dp(5), dp(6), dp(3)) },
-                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        when (provider) {
+            "android" -> providerSection(target, true) { card ->
+                card.addView(text(
+                    label("التعرّف الحالي عبر نظام Android هو الخيار الافتراضي.", "The existing Android system recognizer is the default voice provider."),
+                    12, true,
+                ).apply { gravity = Gravity.CENTER; setPadding(dp(4), dp(5), dp(4), dp(5)) },
+                    LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            }
+            "groq" -> providerSection(target, true) { card ->
+                card.addView(text("Groq API", 13, true).apply { gravity = Gravity.CENTER },
+                    LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(30)))
+                keySection(card, "groq", groqKeys)
+                card.addView(text(
+                    label(
+                        "حدود Groq المجانية المنشورة: 20 طلبًا/دقيقة، 2,000/يوم، 7,200 ثانية صوت/ساعة، و28,800/يوم؛ الحد الأقصى للملف 25 MB. قد تختلف الحصة حسب الحساب. عند رفض الحصة يتوقف الطلب بلا إعادة أو تدوير للمفاتيح.",
+                        "Published Groq Free limits: 20 requests/minute, 2,000/day, 7,200 audio seconds/hour, and 28,800/day; maximum file size is 25 MB. Account limits vary. Quota errors stop the request without retry or key rotation.",
+                    ), 10,
+                ).apply { setTextColor(mutedColor()); gravity = if (arabic) Gravity.RIGHT else Gravity.LEFT; setPadding(dp(6), dp(5), dp(6), dp(3)) },
+                    LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            }
+            "gemini" -> providerSection(target, true) { card ->
+                card.addView(text("Gemini API", 13, true).apply { gravity = Gravity.CENTER },
+                    LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(30)))
+                keySection(card, "gemini", geminiKeys)
+                card.addView(text(
+                    label(
+                        "يستخدم Gemini نموذج التفريغ الصوتي المخصّص (gemini-3.5-transcribe). الحد الأقصى للملف 12 MB. قد تختلف الحصة حسب الحساب. عند رفض الحصة يتوقف الطلب بلا إعادة أو تدوير للمفاتيح.",
+                        "Gemini uses the dedicated transcription model (gemini-3.5-transcribe). Maximum file size is 12 MB. Account limits vary. Quota errors stop the request without retry or key rotation.",
+                    ), 10,
+                ).apply { setTextColor(mutedColor()); gravity = if (arabic) Gravity.RIGHT else Gravity.LEFT; setPadding(dp(6), dp(5), dp(6), dp(3)) },
+                    LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            }
+            "cloudflare" -> providerSection(target, true) { card ->
+                card.addView(text("Cloudflare Workers AI", 13, true).apply { gravity = Gravity.CENTER },
+                    LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(30)))
+                keySection(card, "cloudflare", cloudflareKeys)
+                card.addView(text(
+                    label(
+                        "أدخل المفتاح بصيغة ACCOUNT_ID:API_TOKEN (معرّف الحساب ثم نقطتان ثم رمز API). يستخدم نموذج @cf/openai/whisper؛ الحد الأقصى للملف 25 MB. عند رفض الحصة يتوقف الطلب بلا إعادة أو تدوير للمفاتيح.",
+                        "Enter the credential as ACCOUNT_ID:API_TOKEN (Account ID, colon, then API token). Uses @cf/openai/whisper; maximum file size is 25 MB. Quota errors stop the request without retry or key rotation.",
+                    ), 10,
+                ).apply { setTextColor(mutedColor()); gravity = if (arabic) Gravity.RIGHT else Gravity.LEFT; setPadding(dp(6), dp(5), dp(6), dp(3)) },
+                    LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            }
+            "deepgram" -> providerSection(target, true) { card ->
+                card.addView(text("Deepgram API", 13, true).apply { gravity = Gravity.CENTER },
+                    LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(30)))
+                keySection(card, "deepgram", deepgramKeys)
+                card.addView(text(
+                    label(
+                        "يستخدم Deepgram نموذج nova-3 مع التنسيق الذكي واكتشاف اللغة تلقائيًا؛ الحد الأقصى للملف 25 MB. عند رفض الحصة يتوقف الطلب بلا إعادة أو تدوير للمفاتيح.",
+                        "Deepgram uses nova-3 with smart formatting and automatic language detection; maximum file size is 25 MB. Quota errors stop the request without retry or key rotation.",
+                    ), 10,
+                ).apply { setTextColor(mutedColor()); gravity = if (arabic) Gravity.RIGHT else Gravity.LEFT; setPadding(dp(6), dp(5), dp(6), dp(3)) },
+                    LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            }
         }
         if (status.isNotBlank()) target.addView(text(status, 11).apply {
             gravity = Gravity.CENTER
@@ -251,8 +303,15 @@ internal class VoiceTranscriptionSettingsPopup(
         ).apply { setMargins(dp(2), dp(5), dp(2), dp(5)) })
     }
 
+    private fun providerDisplayName(api: String): String = when (api) {
+        "gemini" -> "Gemini"
+        "cloudflare" -> "Cloudflare"
+        "deepgram" -> "Deepgram"
+        else -> "Groq"
+    }
+
     private fun keySection(target: LinearLayout, api: String, keys: List<VoiceTranscriptionApiKeySummary>) {
-        val title = "Groq"
+        val title = providerDisplayName(api)
         target.addView(text(label("مفاتيح $title", "$title keys"), 12, true).apply {
             gravity = Gravity.CENTER
             setPadding(dp(3), dp(3), dp(3), 0)
@@ -299,6 +358,7 @@ internal class VoiceTranscriptionSettingsPopup(
     private fun showKeyEntry(api: String) {
         if (entryPopup?.isShowing == true) return
         keyInputProvider = api
+        val title = providerDisplayName(api)
         onEntryOpened()
         val panel = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -307,14 +367,18 @@ internal class VoiceTranscriptionSettingsPopup(
             background = rounded(colors.background, 14, colors.accent, dp(2))
         }
         panel.addView(text(
-            label("مفتاح Groq API", "Groq API key"), 14, true,
+            label("مفتاح $title API", "$title API key"), 14, true,
         ).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(30)))
         val input = EditText(context).apply {
             textSize = 14f
             gravity = Gravity.CENTER
             setTextColor(colors.text)
             setHintTextColor(withAlpha(colors.text, 120))
-            hint = label("ألصق أو اكتب المفتاح", "Paste or type the key")
+            hint = if (api == "cloudflare") {
+                label("ACCOUNT_ID:API_TOKEN", "ACCOUNT_ID:API_TOKEN")
+            } else {
+                label("ألصق أو اكتب المفتاح", "Paste or type the key")
+            }
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD or
                 android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
             imeOptions = EditorInfo.IME_ACTION_DONE
@@ -326,7 +390,7 @@ internal class VoiceTranscriptionSettingsPopup(
             isCursorVisible = true
             background = rounded(colors.key, 10, withAlpha(colors.text, 36), dp(1))
             setPadding(dp(8), 0, dp(8), 0)
-            contentDescription = label("مفتاح Groq API", "Groq API key")
+            contentDescription = label("مفتاح $title API", "$title API key")
             if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
                 importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
             }

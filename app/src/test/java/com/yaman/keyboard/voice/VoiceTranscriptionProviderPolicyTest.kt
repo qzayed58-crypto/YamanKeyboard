@@ -6,29 +6,38 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class VoiceTranscriptionProviderPolicyTest {
-    @Test fun missingUnknownOrLegacyGeminiPreferenceDefaultsToAndroid() {
+    @Test fun missingOrUnknownPreferenceDefaultsToAndroid() {
         assertEquals(VoiceTranscriptionProvider.ANDROID, VoiceTranscriptionProviderPolicy.fromStored(null))
         assertEquals(VoiceTranscriptionProvider.ANDROID, VoiceTranscriptionProviderPolicy.fromStored("unknown"))
-        assertEquals(VoiceTranscriptionProvider.ANDROID, VoiceTranscriptionProviderPolicy.fromStored("gemini"))
     }
 
-    @Test fun onlyAndroidAndGroqAreAvailableAndEachSavedChoiceResolvesToItsProvider() {
+    @Test fun allFiveProvidersAreAvailableAndEachSavedChoiceResolvesToItsProvider() {
         val savedValues = VoiceTranscriptionProvider.values().map { it.storedValue }
-        assertEquals(listOf("android", "groq"), savedValues)
+        assertEquals(listOf("android", "groq", "gemini", "cloudflare", "deepgram"), savedValues)
         assertEquals(savedValues.size, savedValues.toSet().size)
         VoiceTranscriptionProvider.values().forEach { provider ->
             assertEquals(provider, VoiceTranscriptionProviderPolicy.fromStored(provider.storedValue))
         }
     }
 
-    @Test fun onlyGroqRequiresAUserSelectedKey() {
+    @Test fun allCloudProvidersRequireAUserSelectedKey() {
         assertTrue(VoiceTranscriptionProviderPolicy.canSelect(VoiceTranscriptionProvider.ANDROID, false))
-        assertFalse(VoiceTranscriptionProviderPolicy.canSelect(VoiceTranscriptionProvider.GROQ, false))
-        assertTrue(VoiceTranscriptionProviderPolicy.canSelect(VoiceTranscriptionProvider.GROQ, true))
+        listOf(
+            VoiceTranscriptionProvider.GROQ,
+            VoiceTranscriptionProvider.GEMINI,
+            VoiceTranscriptionProvider.CLOUDFLARE,
+            VoiceTranscriptionProvider.DEEPGRAM,
+        ).forEach { provider ->
+            assertFalse("$provider should require a selected key", VoiceTranscriptionProviderPolicy.canSelect(provider, false))
+            assertTrue("$provider should be selectable with a selected key", VoiceTranscriptionProviderPolicy.canSelect(provider, true))
+        }
     }
 
-    @Test fun onlyGroqIsACloudProvider() {
+    @Test fun onlyNonAndroidProvidersAreCloudProviders() {
         assertFalse(VoiceTranscriptionProviderPolicy.isCloud(VoiceTranscriptionProvider.ANDROID))
         assertTrue(VoiceTranscriptionProviderPolicy.isCloud(VoiceTranscriptionProvider.GROQ))
+        assertTrue(VoiceTranscriptionProviderPolicy.isCloud(VoiceTranscriptionProvider.GEMINI))
+        assertTrue(VoiceTranscriptionProviderPolicy.isCloud(VoiceTranscriptionProvider.CLOUDFLARE))
+        assertTrue(VoiceTranscriptionProviderPolicy.isCloud(VoiceTranscriptionProvider.DEEPGRAM))
     }
 }

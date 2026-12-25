@@ -423,6 +423,9 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
     private var translationKeyEntryMode = false
     private var voiceProvider = "android"
     private var voiceGroqKeys: List<VoiceTranscriptionApiKeySummary> = emptyList()
+    private var voiceGeminiKeys: List<VoiceTranscriptionApiKeySummary> = emptyList()
+    private var voiceCloudflareKeys: List<VoiceTranscriptionApiKeySummary> = emptyList()
+    private var voiceDeepgramKeys: List<VoiceTranscriptionApiKeySummary> = emptyList()
     private var voiceSettingsStatus = ""
     private var voiceKeyEntryMode = false
     private var voiceSettingsPopup: VoiceTranscriptionSettingsPopup? = null
@@ -871,6 +874,9 @@ private val specialColor get() = colors.special
         aiKeyboardVisible: Boolean = true,
         voiceTranscriptionProvider: String = "android",
         voiceGroqApiKeys: List<VoiceTranscriptionApiKeySummary> = emptyList(),
+        voiceGeminiApiKeys: List<VoiceTranscriptionApiKeySummary> = emptyList(),
+        voiceCloudflareApiKeys: List<VoiceTranscriptionApiKeySummary> = emptyList(),
+        voiceDeepgramApiKeys: List<VoiceTranscriptionApiKeySummary> = emptyList(),
         voiceTranscriptionStatus: String = "",
         clipboardSuggestion: String? = null,
         chineseSuggestionsHasMore: Boolean = false,
@@ -941,8 +947,18 @@ private val specialColor get() = colors.special
         this.aiKeyboardVisible = aiKeyboardVisible
         voiceProvider = voiceTranscriptionProvider
         voiceGroqKeys = voiceGroqApiKeys
+        voiceGeminiKeys = voiceGeminiApiKeys
+        voiceCloudflareKeys = voiceCloudflareApiKeys
+        voiceDeepgramKeys = voiceDeepgramApiKeys
         voiceSettingsStatus = voiceTranscriptionStatus
-        voiceSettingsPopup?.update(voiceProvider, voiceGroqKeys, voiceSettingsStatus)
+        voiceSettingsPopup?.update(
+            voiceProvider,
+            voiceGroqKeys,
+            voiceSettingsStatus,
+            geminiKeys = voiceGeminiKeys,
+            cloudflareKeys = voiceCloudflareKeys,
+            deepgramKeys = voiceDeepgramKeys,
+        )
         aiApiKeySettingsPopup?.update(aiGeminiApiKeySummaries, aiGroqApiKeySummaries, aiApiKeyStatus, aiAnswerProvider)
         micListening = listening
         dictationTarget = listeningTarget
@@ -1364,7 +1380,14 @@ private val specialColor get() = colors.special
 
     fun showVoiceTranscriptionSettings() {
         val popup = ensureVoiceSettingsPopup()
-        popup.update(voiceProvider, voiceGroqKeys, voiceSettingsStatus)
+        popup.update(
+            voiceProvider,
+            voiceGroqKeys,
+            voiceSettingsStatus,
+            geminiKeys = voiceGeminiKeys,
+            cloudflareKeys = voiceCloudflareKeys,
+            deepgramKeys = voiceDeepgramKeys,
+        )
         popup.contentView()
         if (selectedPanel == "voice_transcription" && !voiceKeyEntryMode &&
             popup.settingsContentForTesting?.parent !== body
@@ -1400,11 +1423,24 @@ private val specialColor get() = colors.special
         provider: String,
         groqKeys: List<VoiceTranscriptionApiKeySummary>,
         status: String,
+        geminiKeys: List<VoiceTranscriptionApiKeySummary> = emptyList(),
+        cloudflareKeys: List<VoiceTranscriptionApiKeySummary> = emptyList(),
+        deepgramKeys: List<VoiceTranscriptionApiKeySummary> = emptyList(),
     ) {
         voiceProvider = provider
         voiceGroqKeys = groqKeys
+        voiceGeminiKeys = geminiKeys
+        voiceCloudflareKeys = cloudflareKeys
+        voiceDeepgramKeys = deepgramKeys
         voiceSettingsStatus = status
-        voiceSettingsPopup?.update(provider, groqKeys, status)
+        voiceSettingsPopup?.update(
+            provider,
+            groqKeys,
+            status,
+            geminiKeys = geminiKeys,
+            cloudflareKeys = cloudflareKeys,
+            deepgramKeys = deepgramKeys,
+        )
     }
 
     fun handleVoiceApiKeyInput(action: KeyAction) {

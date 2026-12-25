@@ -102,8 +102,20 @@ class SettingsActivity : AppCompatActivity(), KeyboardRootView.Listener {
     private val groqVoiceApiKeyStore by lazy {
         VoiceTranscriptionApiKeyStore(this, VoiceTranscriptionApiKeyProvider.GROQ)
     }
+    private val geminiVoiceApiKeyStore by lazy {
+        VoiceTranscriptionApiKeyStore(this, VoiceTranscriptionApiKeyProvider.GEMINI)
+    }
+    private val cloudflareVoiceApiKeyStore by lazy {
+        VoiceTranscriptionApiKeyStore(this, VoiceTranscriptionApiKeyProvider.CLOUDFLARE)
+    }
+    private val deepgramVoiceApiKeyStore by lazy {
+        VoiceTranscriptionApiKeyStore(this, VoiceTranscriptionApiKeyProvider.DEEPGRAM)
+    }
     private var voiceSettingsStatus = ""
     private var cachedGroqVoiceApiKeys: List<VoiceTranscriptionApiKeySummary> = emptyList()
+    private var cachedGeminiVoiceApiKeys: List<VoiceTranscriptionApiKeySummary> = emptyList()
+    private var cachedCloudflareVoiceApiKeys: List<VoiceTranscriptionApiKeySummary> = emptyList()
+    private var cachedDeepgramVoiceApiKeys: List<VoiceTranscriptionApiKeySummary> = emptyList()
 
     private var aiApiKeyStatus = ""
     private var cachedAiApiKeySummaries: List<AiApiKeySummary> = emptyList()
@@ -297,6 +309,9 @@ class SettingsActivity : AppCompatActivity(), KeyboardRootView.Listener {
                 aiProvider = selectedAiProvider(),
                 voiceTranscriptionProvider = selectedVoiceProvider().storedValue,
                 voiceGroqApiKeys = cachedGroqVoiceApiKeys,
+                voiceGeminiApiKeys = cachedGeminiVoiceApiKeys,
+                voiceCloudflareApiKeys = cachedCloudflareVoiceApiKeys,
+                voiceDeepgramApiKeys = cachedDeepgramVoiceApiKeys,
                 voiceTranscriptionStatus = voiceSettingsStatus,
             )
         }
@@ -617,13 +632,24 @@ class SettingsActivity : AppCompatActivity(), KeyboardRootView.Listener {
     private fun selectedVoiceProvider(): VoiceTranscriptionProvider =
         VoiceTranscriptionProviderPolicy.fromStored(localPrefs.getString(VoiceTranscriptionProviderPolicy.PREFERENCE_KEY, null))
 
-    private fun voiceKeyStore(provider: String): VoiceTranscriptionApiKeyStore? =
-        if (provider == VoiceTranscriptionProvider.GROQ.storedValue) groqVoiceApiKeyStore else null
+    private fun voiceKeyStore(provider: String): VoiceTranscriptionApiKeyStore? = when (provider) {
+        VoiceTranscriptionProvider.GROQ.storedValue -> groqVoiceApiKeyStore
+        VoiceTranscriptionProvider.GEMINI.storedValue -> geminiVoiceApiKeyStore
+        VoiceTranscriptionProvider.CLOUDFLARE.storedValue -> cloudflareVoiceApiKeyStore
+        VoiceTranscriptionProvider.DEEPGRAM.storedValue -> deepgramVoiceApiKeyStore
+        else -> null
+    }
 
     private fun reloadVoiceApiKeySummaries() {
         val groq = runCatching { groqVoiceApiKeyStore.summaries() }
+        val gemini = runCatching { geminiVoiceApiKeyStore.summaries() }
+        val cloudflare = runCatching { cloudflareVoiceApiKeyStore.summaries() }
+        val deepgram = runCatching { deepgramVoiceApiKeyStore.summaries() }
         cachedGroqVoiceApiKeys = groq.getOrDefault(emptyList())
-        if (groq.isFailure) {
+        cachedGeminiVoiceApiKeys = gemini.getOrDefault(emptyList())
+        cachedCloudflareVoiceApiKeys = cloudflare.getOrDefault(emptyList())
+        cachedDeepgramVoiceApiKeys = deepgram.getOrDefault(emptyList())
+        if (groq.isFailure || gemini.isFailure || cloudflare.isFailure || deepgram.isFailure) {
             voiceSettingsStatus = if (uiLanguage == "ar") "تعذّر قراءة مخزن المفاتيح المشفّرة." else "Could not read the encrypted API-key store."
         }
     }
@@ -640,6 +666,9 @@ class SettingsActivity : AppCompatActivity(), KeyboardRootView.Listener {
         voiceSettingsStatus = when (provider) {
             VoiceTranscriptionProvider.ANDROID -> if (uiLanguage == "ar") "تم تفعيل الخيار الافتراضي فقط." else "Only the default provider is active."
             VoiceTranscriptionProvider.GROQ -> if (uiLanguage == "ar") "تم تفعيل Groq فقط. لا يوجد تبديل تلقائي للمفاتيح." else "Groq alone is active. API keys never rotate automatically."
+            VoiceTranscriptionProvider.GEMINI -> if (uiLanguage == "ar") "تم تفعيل Gemini فقط. لا يوجد تبديل تلقائي للمفاتيح." else "Gemini alone is active. API keys never rotate automatically."
+            VoiceTranscriptionProvider.CLOUDFLARE -> if (uiLanguage == "ar") "تم تفعيل Cloudflare فقط. لا يوجد تبديل تلقائي للمفاتيح." else "Cloudflare alone is active. API keys never rotate automatically."
+            VoiceTranscriptionProvider.DEEPGRAM -> if (uiLanguage == "ar") "تم تفعيل Deepgram فقط. لا يوجد تبديل تلقائي للمفاتيح." else "Deepgram alone is active. API keys never rotate automatically."
         }
         renderAll()
     }
