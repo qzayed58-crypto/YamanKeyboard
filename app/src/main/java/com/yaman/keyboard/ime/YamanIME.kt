@@ -4787,7 +4787,11 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 ic.setComposingRegion(cursor - plan.prefixLength, cursor)
             if (plan.prefixLength > 0 && !replacedComposingRegion &&
                 !ic.deleteSurroundingText(plan.prefixLength, 0)) return
-            if (!ic.commitText(plan.textToCommit, 1)) return
+            // المسافة التلقائية بعد الاقتراح إدراج مستقل بعد الكلمة،
+            // لا داخل نص الاستبدال نفسه حتى لا يبتلعها المحرر.
+            val (suggestionText, trailingSpace) = splitSuggestionTrailingSpace(plan.textToCommit)
+            if (!ic.commitText(suggestionText, 1)) return
+            if (trailingSpace) ic.commitText(" ", 1)
         } finally {
             ic.endBatchEdit()
         }
@@ -4899,7 +4903,10 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         // أو نقر الكلمة يدرج بعد الفراغ دون حذفها.
         val plan = EmojiTapPolicy.plan(before, emoji)
         if (plan.deleteBeforeCursor > 0) ic.deleteSurroundingText(plan.deleteBeforeCursor, 0)
-        ic.commitText(plan.textToCommit, 1)
+        // المسافة بعد الإيموجي إدراج مستقل كذلك، مثل الاقتراح.
+        val (emojiText, trailingSpace) = splitSuggestionTrailingSpace(plan.textToCommit)
+        ic.commitText(emojiText, 1)
+        if (trailingSpace) ic.commitText(" ", 1)
         rememberRecentEmoji(emoji)
         shift = ShiftState.OFF
         autoCap()
