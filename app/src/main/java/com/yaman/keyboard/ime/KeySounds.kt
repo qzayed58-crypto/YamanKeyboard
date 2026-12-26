@@ -149,7 +149,8 @@ internal object KeySounds {
 
     private val attributes: AudioAttributes
         get() = AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+            // صوت الوسائط: صوت النظام صامت في هواتف كثيرة (الصامت والاهتزاز).
+            .setUsage(AudioAttributes.USAGE_MEDIA)
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
             .build()
 

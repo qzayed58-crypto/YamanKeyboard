@@ -447,19 +447,31 @@ class KeyboardView(context: android.content.Context) : View(context) {
         rects = out
     }
 
-    // أرقام صفحة الرموز دائماً عكس صف الأرقام: الصف عربي
-    // ٠١٢٣٤ فالرموز إنجليزية 01234، والعكس، فلا صفان بصيغة واحدة.
+    // صف الأرقام العلوي بصيغته المحفوظة (إنجليزية افتراضياً).
     private val effectiveArabicDigitRow: Boolean
-        get() = NumberKeyFunctions.effectiveArabicDigitRow(
-            arabicDigitRow = preferences.arabicDigitRow,
-            symbolsLayout = layout.id.startsWith("symbols"),
+        get() = NumberKeyFunctions.effectiveArabicDigitRow(preferences.arabicDigitRow, secondSymbolsRow = false)
+
+    /** رقم الصف الثاني في صفحة الرموز بصيغته المعكوسة، أو null لغيره. */
+    private fun secondRowDigit(key: Key, rowIndex: Int): String? {
+        if (rowIndex != 1 || !layout.id.startsWith("symbols")) return null
+        val text = (key.action as? KeyAction.Text)?.text ?: return null
+        val digit = NumberKeyFunctions.digitOf(text) ?: return null
+        return NumberKeyFunctions.digitLabel(
+            digit,
+            NumberKeyFunctions.effectiveArabicDigitRow(preferences.arabicDigitRow, secondSymbolsRow = true),
         )
+    }
+
+    /** ما يكتبه المفتاح فعلاً: يطابق ما يظهر عليه. */
+    private fun outputAction(kr: KeyRect): KeyAction =
+        secondRowDigit(kr.key, kr.rowIndex)?.let { KeyAction.Text(it) } ?: kr.key.action
 
     private fun labelFor(k: Key, rowIndex: Int = -1): String {
         // صف الأرقام بصيغته الحالية: عربية ٠١٢٣٤ أو إنجليزية 01234.
         digitOfKey(k, rowIndex)?.let {
             return NumberKeyFunctions.digitLabel(it, effectiveArabicDigitRow)
         }
+        secondRowDigit(k, rowIndex)?.let { return it }
         return when (k.action) {
         is KeyAction.Text -> when {
             layout.id == "ko" && shift != ShiftState.OFF -> KoreanHangulComposer.shiftedKey(k.label) ?: k.label
@@ -1345,7 +1357,7 @@ class KeyboardView(context: android.content.Context) : View(context) {
             listener?.onKey(KeyAction.Text(
                 NumberKeyFunctions.digitLabel(digit, effectiveArabicDigitRow),
             ))
-        } else listener?.onKey(kr.key.action)
+        } else listener?.onKey(outputAction(kr))
     }
 
     private fun beginPress(kr: KeyRect, x: Float, pointerId: Int) {
@@ -1362,7 +1374,7 @@ class KeyboardView(context: android.content.Context) : View(context) {
             spaceStartX = x
             spaceSwipeTargetLabel = null
         }
-        KeySounds.play(context, preferences.keySound, (kr.key.action as? KeyAction.Text)?.text, layout.id,
+        KeySounds.play(context, preferences.keySound, (outputAction(kr) as? KeyAction.Text)?.text, layout.id,
             private = muteSpeech() || isPrivateField())
         if (writesOnTouchDown(kr)) {
             commitSimpleKey(kr)
@@ -1638,7 +1650,7 @@ class KeyboardView(context: android.content.Context) : View(context) {
                             listener?.onKey(KeyAction.Text(
                                 NumberKeyFunctions.digitLabel(digit, effectiveArabicDigitRow),
                             ))
-                        } else listener?.onKey(p.key.action)
+                        } else listener?.onKey(outputAction(p))
                     }
                 }
                 finishActiveLongPress(cancelled = switchLanguage)

@@ -50,12 +50,11 @@ object NumberKeyFunctions {
         if (arabicRow) ('٠' + digit).toString() else digit.toString()
 
     /**
-     * صيغة أرقام التخطيط الحالي: صف الأرقام بصيغة زر الصفر،
-     * وأرقام صفحة الرموز دائماً عكسها، فالصف عربي ٠١٢٣٤
-     * والرموز إنجليزية 01234 أو العكس، ولا صفان بصيغة واحدة.
+     * صيغة صف الأرقام: الصف العلوي في كل الصفحات بصيغة زر الصفر،
+     * والصف الثاني في صفحة الرموز دائماً عكسه، فلا صفان بصيغة واحدة.
      */
-    fun effectiveArabicDigitRow(arabicDigitRow: Boolean, symbolsLayout: Boolean): Boolean =
-        if (symbolsLayout) !arabicDigitRow else arabicDigitRow
+    fun effectiveArabicDigitRow(arabicDigitRow: Boolean, secondSymbolsRow: Boolean): Boolean =
+        if (secondSymbolsRow) !arabicDigitRow else arabicDigitRow
 
     /** علامة زاوية الصفر: صيغة الصف الأخرى التي سيبدّل إليها. */
     fun digitRowCornerGlyph(arabicRow: Boolean): String =
