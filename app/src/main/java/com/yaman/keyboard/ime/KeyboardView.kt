@@ -146,7 +146,6 @@ class KeyboardView(context: android.content.Context) : View(context) {
         set(v) {
             val changed = field !== v
             field = v
-            KeySounds.prepare(context, v.keySound)
             if (changed) { rects = emptyList(); cancelPress(); requestLayout(); invalidate() }
         }
     var shift: ShiftState = ShiftState.OFF
@@ -168,6 +167,7 @@ class KeyboardView(context: android.content.Context) : View(context) {
         set(v) {
             if (field == v) return
             field = v
+            KeySounds.prepare(context, v.keySound)
             rects = emptyList()
             requestLayout()
             invalidate()
