@@ -139,6 +139,10 @@ internal object KeySounds {
         else -> null
     }
 
+    /** رقم آخر تشغيل ناجح (صفر إن لم يبدأ صوت)؛ للاختبار على الجهاز. */
+    @Volatile var lastStreamId = 0
+        internal set
+
     private var pool: SoundPool? = null
     private val samples = HashMap<String, Int>()
     private val ready = HashSet<Int>()
@@ -237,7 +241,7 @@ internal object KeySounds {
             created.setOnLoadCompleteListener { loaded, id, status ->
                 if (status != 0) return@setOnLoadCompleteListener
                 ready.add(id)
-                if (id == waiting && SystemClock.uptimeMillis() - waitingSince < 600) loaded.play(id, 1f, 1f, 1, 0, 1f)
+                if (id == waiting && SystemClock.uptimeMillis() - waitingSince < 600) lastStreamId = loaded.play(id, 1f, 1f, 1, 0, 1f)
                 if (id == waiting) waiting = 0
             }
             pool = created
@@ -253,7 +257,7 @@ internal object KeySounds {
         val id = sample(context, asset)
         if (id == 0) return
         if (id in ready) {
-            pool?.play(id, 1f, 1f, 1, 0, rate)
+            lastStreamId = pool?.play(id, 1f, 1f, 1, 0, rate) ?: 0
         } else {
             waiting = id
             waitingSince = SystemClock.uptimeMillis()
