@@ -200,6 +200,10 @@ data class KeyboardPreferences(
         private fun setUnlocked(context: Context, key: String, value: String) {
             val preferences = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
             val e = preferences.edit()
+            // اختيار خلفية جديدة يختار خطها تلقائياً، ويبقى تغييره متاحاً بعدها.
+            if (key == "theme" && preferences.getString("theme", null) != value) {
+                KeyboardDesignArt.byId(value)?.let { e.putString(KeyboardFonts.ARABIC_PREFERENCE_KEY, it.arabicFont) }
+            }
             when (key) {
                 "key_height" -> e.putInt(key, value.toIntOrNull()?.coerceIn(34, 66) ?: 54)
                 "key_gap" -> e.putInt(key, value.toIntOrNull()?.coerceIn(2, 8) ?: 4)

@@ -63,8 +63,8 @@ internal object KeyboardDesignThemes {
         // 01: Colorful Cream — vibrant rainbow rounded keys on warm cream
         KeyboardDesignTheme(
             id = "design_01",
-            labelAr = "كريمي ملون (01)",
-            labelEn = "Colorful Cream (01)",
+            labelAr = "حديقة الزهور (01)",
+            labelEn = "Flower Garden (01)",
             colors = KeyboardColors(
                 background = c("#FEF5E4"),
                 key = c("#DD2B67"),
@@ -85,7 +85,7 @@ internal object KeyboardDesignThemes {
         // 02: Starry Night — deep navy with indigo/violet pill keys and twinkling stars
         KeyboardDesignTheme(
             id = "design_02",
-            labelAr = "سماء الليل (02)",
+            labelAr = "ليلة النجوم (02)",
             labelEn = "Starry Night (02)",
             colors = KeyboardColors(
                 background = c("#111545"),
@@ -107,8 +107,8 @@ internal object KeyboardDesignThemes {
         // 03: Sky Bubbles — airy sky gradient with floating bubbles and bright pill keys
         KeyboardDesignTheme(
             id = "design_03",
-            labelAr = "فقاعات سماوية (03)",
-            labelEn = "Sky Bubbles (03)",
+            labelAr = "أعماق البحر (03)",
+            labelEn = "Deep Sea (03)",
             colors = KeyboardColors(
                 background = c("#A4E1F4"),
                 key = c("#1B9BBE"),
@@ -129,8 +129,8 @@ internal object KeyboardDesignThemes {
         // 04: Sakura Blossom — soft blush pink with petals and berry/plum keys
         KeyboardDesignTheme(
             id = "design_04",
-            labelAr = "أزهار الكرز (04)",
-            labelEn = "Sakura Blossom (04)",
+            labelAr = "بتلات الورد (04)",
+            labelEn = "Rose Petals (04)",
             colors = KeyboardColors(
                 background = c("#FFE8F2"),
                 key = c("#DC3B6C"),
@@ -151,8 +151,8 @@ internal object KeyboardDesignThemes {
         // 05: Arabian Arches — pointed Islamic arch keys on warm sand
         KeyboardDesignTheme(
             id = "design_05",
-            labelAr = "أقواس عربية (05)",
-            labelEn = "Arabian Arches (05)",
+            labelAr = "غروب الصحراء (05)",
+            labelEn = "Desert Sunset (05)",
             colors = KeyboardColors(
                 background = c("#FCCB93"),
                 key = c("#A03D2C"),
@@ -173,8 +173,8 @@ internal object KeyboardDesignThemes {
         // 06: Spring Leaves — pale sage with forest/olive/emerald keys
         KeyboardDesignTheme(
             id = "design_06",
-            labelAr = "أوراق الربيع (06)",
-            labelEn = "Spring Leaves (06)",
+            labelAr = "أوراق الغابة (06)",
+            labelEn = "Forest Leaves (06)",
             colors = KeyboardColors(
                 background = c("#E4F2D8"),
                 key = c("#328760"),
@@ -195,8 +195,8 @@ internal object KeyboardDesignThemes {
         // 07: Pastel Confetti — cloud/scalloped keys in cheerful pastel tones
         KeyboardDesignTheme(
             id = "design_07",
-            labelAr = "حلوى الباستيل (07)",
-            labelEn = "Pastel Confetti (07)",
+            labelAr = "غيوم الحلوى (07)",
+            labelEn = "Candy Clouds (07)",
             colors = KeyboardColors(
                 background = c("#FEF8FC"),
                 key = c("#F6789F"),
@@ -218,7 +218,7 @@ internal object KeyboardDesignThemes {
         KeyboardDesignTheme(
             id = "design_08",
             labelAr = "خلية العسل (08)",
-            labelEn = "Honeycomb Gold (08)",
+            labelEn = "Honeycomb (08)",
             colors = KeyboardColors(
                 background = c("#FFEEB4"),
                 key = c("#BD7816"),
@@ -239,8 +239,8 @@ internal object KeyboardDesignThemes {
         // 09: Cosmic Neon — deep space with glowing outlined dark keys
         KeyboardDesignTheme(
             id = "design_09",
-            labelAr = "نيون الكون (09)",
-            labelEn = "Cosmic Neon (09)",
+            labelAr = "أضواء النيون (09)",
+            labelEn = "Neon Lights (09)",
             colors = KeyboardColors(
                 background = c("#090516"),
                 key = c("#4C104E"),
@@ -261,8 +261,8 @@ internal object KeyboardDesignThemes {
         // 10: Midnight Violet — deep purple with arch jewel-tone keys
         KeyboardDesignTheme(
             id = "design_10",
-            labelAr = "ليل البنفسج (10)",
-            labelEn = "Midnight Violet (10)",
+            labelAr = "الزخرفة الملكية (10)",
+            labelEn = "Royal Ornament (10)",
             colors = KeyboardColors(
                 background = c("#270A45"),
                 key = c("#611AA5"),
@@ -283,8 +283,8 @@ internal object KeyboardDesignThemes {
         // 11: Soft Cloud — airy minimalist pastel keys with dark text
         KeyboardDesignTheme(
             id = "design_11",
-            labelAr = "سحاب هادئ (11)",
-            labelEn = "Soft Cloud (11)",
+            labelAr = "رخام هادئ (11)",
+            labelEn = "Calm Marble (11)",
             colors = KeyboardColors(
                 background = c("#FAFBFD"),
                 key = c("#EEDBE4"),
@@ -305,8 +305,8 @@ internal object KeyboardDesignThemes {
         // 12: Warm Sunset — peach gradient with vibrant sunset rounded keys
         KeyboardDesignTheme(
             id = "design_12",
-            labelAr = "غروب دافئ (12)",
-            labelEn = "Warm Sunset (12)",
+            labelAr = "ألوان مائية (12)",
+            labelEn = "Watercolor (12)",
             colors = KeyboardColors(
                 background = c("#F7D7C3"),
                 key = c("#EE6857"),
@@ -327,8 +327,8 @@ internal object KeyboardDesignThemes {
         // 13: Golden Lantern — deep teal-navy with gold-trimmed gem keys
         KeyboardDesignTheme(
             id = "design_13",
-            labelAr = "فانوس ذهبي (13)",
-            labelEn = "Golden Lantern (13)",
+            labelAr = "فوانيس رمضان (13)",
+            labelEn = "Ramadan Lanterns (13)",
             colors = KeyboardColors(
                 background = c("#0F263C"),
                 key = c("#BA7418"),
@@ -349,8 +349,8 @@ internal object KeyboardDesignThemes {
         // 14: Winter Frost — icy sky with vertical oval keys and snowflakes
         KeyboardDesignTheme(
             id = "design_14",
-            labelAr = "شتاء الجليد (14)",
-            labelEn = "Winter Frost (14)",
+            labelAr = "ثلج الشتاء (14)",
+            labelEn = "Winter Snow (14)",
             colors = KeyboardColors(
                 background = c("#E0F2FE"),
                 key = c("#3385CE"),
@@ -371,8 +371,8 @@ internal object KeyboardDesignThemes {
         // 15: Galaxy Planets — deep cosmic indigo with bright colorful keys
         KeyboardDesignTheme(
             id = "design_15",
-            labelAr = "فضاء ومجرات (15)",
-            labelEn = "Galaxy Planets (15)",
+            labelAr = "رحلة الفضاء (15)",
+            labelEn = "Space Trip (15)",
             colors = KeyboardColors(
                 background = c("#1A1038"),
                 key = c("#D82561"),
@@ -437,8 +437,8 @@ internal object KeyboardDesignThemes {
         // 18: Modern Tiles — crisp geometric palette on soft sunlit cream
         KeyboardDesignTheme(
             id = "design_18",
-            labelAr = "هندسة عصرية (18)",
-            labelEn = "Modern Tiles (18)",
+            labelAr = "قمم الجبال (18)",
+            labelEn = "Mountain Peaks (18)",
             colors = KeyboardColors(
                 background = c("#F7F1BF"),
                 key = c("#162542"),
@@ -459,8 +459,8 @@ internal object KeyboardDesignThemes {
         // 19: Royal Wood — warm timber stripes with forest/crimson/navy framed keys
         KeyboardDesignTheme(
             id = "design_19",
-            labelAr = "خشب ملكي (19)",
-            labelEn = "Royal Wood (19)",
+            labelAr = "خشب وأصالة (19)",
+            labelEn = "Wood Heritage (19)",
             colors = KeyboardColors(
                 background = c("#BA8D60"),
                 key = c("#1F4D41"),
@@ -481,8 +481,8 @@ internal object KeyboardDesignThemes {
         // 20: Sunburst Joy — bright golden rays with rainbow arch keys
         KeyboardDesignTheme(
             id = "design_20",
-            labelAr = "إشراقة الشمس (20)",
-            labelEn = "Sunburst Joy (20)",
+            labelAr = "شعاع الشمس (20)",
+            labelEn = "Sun Rays (20)",
             colors = KeyboardColors(
                 background = c("#FFC637"),
                 key = c("#DA2765"),
@@ -503,8 +503,8 @@ internal object KeyboardDesignThemes {
         // 21: Mint Gems — vibrant mint background with oval jewel keys
         KeyboardDesignTheme(
             id = "design_21",
-            labelAr = "أحجار النعناع (21)",
-            labelEn = "Mint Gems (21)",
+            labelAr = "دوائر مرحة (21)",
+            labelEn = "Happy Circles (21)",
             colors = KeyboardColors(
                 background = c("#5BE0C4"),
                 key = c("#17A99F"),
@@ -525,8 +525,8 @@ internal object KeyboardDesignThemes {
         // 22: Night Emerald — deep slate night with emerald/ocean/violet keys
         KeyboardDesignTheme(
             id = "design_22",
-            labelAr = "ليل الزمرد (22)",
-            labelEn = "Night Emerald (22)",
+            labelAr = "هندسة عصرية (22)",
+            labelEn = "Modern Geometry (22)",
             colors = KeyboardColors(
                 background = c("#121A2D"),
                 key = c("#129285"),
@@ -547,8 +547,8 @@ internal object KeyboardDesignThemes {
         // 23: Ruby Velvet — deep wine damask with gold-trimmed ornate keys
         KeyboardDesignTheme(
             id = "design_23",
-            labelAr = "مخمل عنابي (23)",
-            labelEn = "Ruby Velvet (23)",
+            labelAr = "مخمل أحمر (23)",
+            labelEn = "Red Velvet (23)",
             colors = KeyboardColors(
                 background = c("#53091C"),
                 key = c("#91162E"),
@@ -569,8 +569,8 @@ internal object KeyboardDesignThemes {
         // 24: Festive Spice — warm ivory with scalloped crimson/orange/amber/olive keys
         KeyboardDesignTheme(
             id = "design_24",
-            labelAr = "فستق وزعفران (24)",
-            labelEn = "Festive Spice (24)",
+            labelAr = "فاكهة الصيف (24)",
+            labelEn = "Summer Fruit (24)",
             colors = KeyboardColors(
                 background = c("#FAFBE9"),
                 key = c("#DC4256"),

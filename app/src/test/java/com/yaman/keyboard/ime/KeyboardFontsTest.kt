@@ -14,6 +14,7 @@ class KeyboardFontsTest {
             listOf(
                 "naskh", "kufi", "amiri", "ruqaa", "noto-arabic", "cairo", "tajawal",
                 "almarai", "changa", "el-messiri", "ibm-plex-arabic",
+                "baloo", "marhey", "lalezar",
             ),
             KeyboardFonts.arabicOptions.map { it.id },
         )
@@ -44,7 +45,7 @@ class KeyboardFontsTest {
 
     @Test fun numberNineFontsFollowCurrentLanguage() {
         // خلل مبلغ: في الإنجليزية ظهرت العربية لأن القائمة لم تُحدّث.
-        assertEquals(11, KeyboardFonts.optionsForLanguage("ar").size)
+        assertEquals(14, KeyboardFonts.optionsForLanguage("ar").size)
         assertEquals(
             KeyboardFonts.arabicOptions.map { it.id },
             KeyboardFonts.optionsForLanguage("ar").map { it.id },

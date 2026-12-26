@@ -459,6 +459,52 @@ class KeyboardView(context: android.content.Context) : View(context) {
         }
     }
 
+    private val designHints = mapOf(
+        "ه" to "ة", "ي" to "ئ", "و" to "ؤ", "ا" to "آ", "أ" to "إ", "ل" to "لا", "ح" to "ء",
+    )
+
+    /** يرسم قطع التصميم ويعيد المفاتيح التي غطتها؛ الباقي يُرسم بالطريقة العادية. */
+    private fun drawDesignArt(canvas: Canvas, art: KeyboardDesignArtSpec): Set<KeyRect> {
+        val covered = HashSet<KeyRect>()
+        rects.groupBy { it.rowIndex }.forEach { (rowIndex, row) ->
+            val letterRow = rowIndex - 1
+            if (layout.id == "ar" && letterRow in art.rows.indices && preferences.letterSymbolKeyBackgroundColor == null) {
+                val letters = row.filter { !it.key.special }
+                val groups = art.rows[letterRow]
+                if (letters.size == groups.sumOf { it.size }) {
+                    var start = 0
+                    groups.forEachIndexed { index, group ->
+                        val keys = letters.subList(start, start + group.size)
+                        start += group.size
+                        val bounds = RectF(keys.first().rect.left, keys.first().rect.top, keys.last().rect.right, keys.last().rect.bottom)
+                        if (KeyboardDesignArt.drawGroup(context, canvas, art, letterRow, index, bounds)) covered.addAll(keys)
+                    }
+                }
+            }
+            row.forEach { kr ->
+                val name = designPieceName(kr)
+                if (name != null && KeyboardDesignArt.drawPlain(context, canvas, art, name, kr.rect)) covered.add(kr)
+            }
+        }
+        return covered
+    }
+
+    private fun designPieceName(kr: KeyRect): String? {
+        if (kr.rowIndex == 0) return "number".takeIf { preferences.numberKeyBackgroundColor == null }
+        val bottom = kr.rowIndex == layout.rows.lastIndex
+        if (preferences.bottomButtonBackgroundColor != null) return null
+        if (kr.key.action == KeyAction.Backspace) return "backspace"
+        if (!bottom) return null
+        return when (kr.key.action) {
+            KeyAction.SwitchSymbols, KeyAction.SwitchLetters -> "symbols"
+            KeyAction.SwitchLanguage -> "language"
+            KeyAction.Space -> "space"
+            KeyAction.SwitchHarakat -> "harakat"
+            KeyAction.Enter -> "enter"
+            else -> "comma"
+        }
+    }
+
     override fun onDraw(canvas: Canvas) {
         // منطقة الإبطال: عند ضغط مفتاح أو رفعه تُبطل حدوده وحده،
         // فلا تُرسم الزخرفة والمفاتيح خارجها في ذلك الإطار.
@@ -467,7 +513,12 @@ class KeyboardView(context: android.content.Context) : View(context) {
         val designTheme = KeyboardDesignThemes.byId(preferences.theme)
         val appearance = KeyboardAppearanceColors.resolve(colors, preferences)
         val wallpaper = backgroundWallpaper
-        if (wallpaper != null) {
+        // التصاميم ذات الرسوم: خلفيتها ترسمها اللوحة الأم خلف الشريطين والمفاتيح معاً.
+        val art = KeyboardDesignArt.byId(preferences.theme)
+            ?.takeIf { wallpaper == null && backgroundColor == null }
+        if (art != null) {
+            // لا شيء هنا.
+        } else if (wallpaper != null) {
             wallpaper.setBounds(0, 0, width, height)
             wallpaper.draw(canvas)
         } else if (backgroundColor == null && colors.backgroundEnd != null) {
@@ -548,6 +599,7 @@ class KeyboardView(context: android.content.Context) : View(context) {
         }
 
         val strokeWidthPx = dp(1.2f)
+        val artKeys = if (art != null) drawDesignArt(canvas, art) else emptySet()
         for (kr in rects) {
             if (kr.rect.right < clip.left || kr.rect.left > clip.right ||
                 kr.rect.bottom < clip.top || kr.rect.top > clip.bottom
@@ -591,7 +643,13 @@ class KeyboardView(context: android.content.Context) : View(context) {
                 }
                 KeyboardAppearancePreferences.overImage(fillColor, alpha)
             } else fillColor
-            if (designTheme != null && !photoBackgroundVisible) {
+            val hasArt = art != null && kr in artKeys
+            if (hasArt) {
+                if (kr === pressed || isActiveState) {
+                    keyPaint.color = Color.argb(96, 0, 0, 0)
+                    canvas.drawRoundRect(kr.rect, radius, radius, keyPaint)
+                }
+            } else if (designTheme != null && !photoBackgroundVisible) {
                 val shape = if (isBottomStyled || kr.key.action == KeyAction.Space) {
                     KeyboardKeyShape.ROUNDED
                 } else {
@@ -610,6 +668,9 @@ class KeyboardView(context: android.content.Context) : View(context) {
                 canvas.drawRoundRect(kr.rect, radius, radius, keyPaint)
             }
             val glyphColor = when {
+                hasArt && isDesignLetterKey -> preferences.letterSymbolGlyphColor ?: art!!.letterColor
+                hasArt && isNumberStyled -> preferences.numberKeyGlyphColor ?: art!!.plainTextColor
+                hasArt && !isActiveState -> preferences.bottomButtonGlyphColor ?: art!!.plainTextColor
                 isActiveState && designTheme != null -> Color.WHITE
                 isDesignLetterKey -> designTheme!!.letterTextColor
                 designTheme != null && (isNumberStyled || isBottomStyled || kr.key.special) -> designTheme.numberTextColor
@@ -648,7 +709,20 @@ class KeyboardView(context: android.content.Context) : View(context) {
             if (diacriticLabel) drawMarkLabel(canvas, label, kr.rect.centerX(), kr.rect.centerY(), fontSize, kr.rect)
             else if (kr.key.action == KeyAction.ToggleSymbolPage && layout.id == "ja" && label.endsWith("…")) {
                 drawJapanesePageToggleLabel(canvas, kr.rect, label)
-            } else canvas.drawText(label, kr.rect.centerX(), kr.rect.centerY() - (fm.ascent + fm.descent) / 2, textPaint)
+            } else {
+                val lightLetter = hasArt && isDesignLetterKey && glyphColor == Color.WHITE
+                if (lightLetter) textPaint.setShadowLayer(dp(1.5f), 0f, dp(1f), Color.argb(90, 0, 0, 0))
+                canvas.drawText(label, kr.rect.centerX(), kr.rect.centerY() - (fm.ascent + fm.descent) / 2, textPaint)
+                if (lightLetter) textPaint.clearShadowLayer()
+                // الإشارة الصغيرة فوق الحرف كما في رسم التصميم.
+                val hint = designHints[label]?.takeIf { hasArt && isDesignLetterKey && it in kr.key.popup }
+                if (hint != null) {
+                    textPaint.textSize = dp(fontSize * 0.40f)
+                    textPaint.alpha = 210
+                    canvas.drawText(hint, kr.rect.centerX() + kr.rect.width() * 0.22f, kr.rect.top + kr.rect.height() * 0.22f, textPaint)
+                    textPaint.alpha = 255
+                }
+            }
             // علامة وظيفة الرقم صغيرة في زاويته العليا، رسم خفيف بلا حساب ثقيل.
             digitOfKey(kr.key, kr.rowIndex)?.let { digit ->
                 NumberKeyFunctions.functionFor(digit)?.let { function ->

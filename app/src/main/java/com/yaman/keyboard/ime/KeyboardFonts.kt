@@ -12,9 +12,9 @@ import android.graphics.Typeface
  * ومنها الأرقام والرموز في التخطيطات اللاتينية.
  *
  * كلها خطوط معروفة بأسمائها ومضمّنة في التطبيق بوزنها العريض Bold فقط،
- * مفتوحة الترخيص (OFL، وروبوتو سلاب Apache 2.0): العربية إحدى عشرة
+ * مفتوحة الترخيص (OFL، وروبوتو سلاب Apache 2.0): العربية أربع عشرة
  * (نسخ، كوفي، أميري، رقعة، نوتو عربي، القاهرة، تجوّال، المراعي،
- * تشانغا، المسيري، آي بي إم بلكس عربي)، واللاتينية اثنتا عشرة (نوتو
+ * تشانغا، المسيري، آي بي إم بلكس عربي، بالو، مرحى، لاله زار)، واللاتينية اثنتا عشرة (نوتو
  * سانس، نوتو سيريف، لاتو، روبوتو، أوبن سانس، إنتر، مونتسيرات،
  * بوبنز، روبوتو سلاب، ميريوذر، بلايفير، أوزوالد). لا خطوط نظام
  * عامة ولا أوزان رفيعة. ملفات TTF في assets/fonts وتُرفع من واجهة
@@ -35,6 +35,8 @@ object KeyboardFonts {
         val family: String? = null,
         /** مسار خط مضمّن في أصول التطبيق إن وجد. */
         val assetPath: String? = null,
+        /** false للخط العريض أصلاً بلا ملف Bold، فلا يُضخَّم اصطناعياً. */
+        val syntheticBold: Boolean = true,
     )
 
     val arabicOptions: List<FontOption> = listOf(
@@ -49,6 +51,9 @@ object KeyboardFonts {
         FontOption("changa", "تشانغا", "Changa", assetPath = "fonts/changa_bold.ttf"),
         FontOption("el-messiri", "المسيري", "El Messiri", assetPath = "fonts/el_messiri_bold.ttf"),
         FontOption("ibm-plex-arabic", "آي بي إم بلكس عربي", "IBM Plex Sans Arabic", assetPath = "fonts/ibm_plex_sans_arabic_bold.ttf"),
+        FontOption("baloo", "بالو", "Baloo Bhaijaan 2", assetPath = "fonts/baloo_bhaijaan_bold.ttf"),
+        FontOption("marhey", "مرحى", "Marhey", assetPath = "fonts/marhey_bold.ttf"),
+        FontOption("lalezar", "لاله زار", "Lalezar", assetPath = "fonts/lalezar_regular.ttf", syntheticBold = false),
     )
 
     val latinOptions: List<FontOption> = listOf(
@@ -86,7 +91,7 @@ object KeyboardFonts {
         layoutId == "ar" || layoutId == "harakat" || layoutId.startsWith("ar-")
 
     /**
-     * خطوط قائمة الرقم 9 بحسب لغة اللوحة الحالية: العربية 11 في
+     * خطوط قائمة الرقم 9 بحسب لغة اللوحة الحالية: العربية 14 في
      * العربية، واللاتينية 12 في الإنجليزية وكل لغة لاتينية.
      */
     fun optionsForLanguage(languageId: String): List<FontOption> =
@@ -145,7 +150,7 @@ object KeyboardFonts {
                 }
             }
             if (base != null) {
-                val bold = Typeface.create(base, Typeface.BOLD)
+                val bold = if (option.syntheticBold) Typeface.create(base, Typeface.BOLD) else base
                 synchronized(this) { cachedBoldTypefaces[path] = bold }
                 return bold
             }

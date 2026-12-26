@@ -397,6 +397,7 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
     private var appliedSuggestionBackground: Int? = null
     private var appliedToolbarBackground: Int? = null
     private var appliedKeyboardBackgroundColor: Int? = null
+    private var appliedBackgroundTheme: String? = null
     private var appearancePaletteControl: AppearanceColorControl? = null
     private var appearancePaletteSelectedColor: Int? = null
     private var appearancePaletteReturnSubpanel: String? = null
@@ -1055,8 +1056,13 @@ private val specialColor get() = colors.special
         }.start()
     }
 
+    /** التصميم ذو الرسوم ظاهر: لا صورة ولا لون خلفية اختاره المستخدم فوقه. */
+    private fun designArtVisible(): Boolean = KeyboardDesignArt.byId(lastPrefs.theme) != null &&
+        keyboardBackgroundBitmap == null && lastPrefs.keyboardBackgroundColor == null
+
     private fun suggestionRowSurfaceColor(): Int =
-        if (lastPrefs.keyboardBackgroundImageAllSurfaces && keyboardBackgroundBitmap != null) {
+        if (designArtVisible() && lastPrefs.suggestionBackgroundColor == null) Color.TRANSPARENT
+        else if (lastPrefs.keyboardBackgroundImageAllSurfaces && keyboardBackgroundBitmap != null) {
             KeyboardAppearancePreferences.overImage(
                 appearanceColors.suggestionBackground,
                 112,
@@ -1066,7 +1072,8 @@ private val specialColor get() = colors.special
         } else appearanceColors.suggestionBackground
 
     private fun toolbarSurfaceColor(): Int =
-        if (lastPrefs.keyboardBackgroundImageAllSurfaces && keyboardBackgroundBitmap != null) {
+        if (designArtVisible() && lastPrefs.toolbarBackgroundColor == null) Color.TRANSPARENT
+        else if (lastPrefs.keyboardBackgroundImageAllSurfaces && keyboardBackgroundBitmap != null) {
             KeyboardAppearancePreferences.overImage(
                 appearanceColors.toolbarBackground,
                 112,
@@ -1086,8 +1093,10 @@ private val specialColor get() = colors.special
         if (appliedWallpaperVisible == imageVisible && appliedWallpaperPanelColor == currentPanelColor &&
             appliedWallpaperPanelEndSet && appliedWallpaperPanelEnd == colors.backgroundEnd &&
             appliedWallpaperAllSurfaces == allSurfaces && appliedSuggestionBackground == suggestionSurface &&
-            appliedToolbarBackground == toolbarSurface && appliedKeyboardBackgroundColor == keyboardBackgroundColor
+            appliedToolbarBackground == toolbarSurface && appliedKeyboardBackgroundColor == keyboardBackgroundColor &&
+            appliedBackgroundTheme == lastPrefs.theme
         ) return
+        appliedBackgroundTheme = lastPrefs.theme
 
         appliedWallpaperVisible = imageVisible
         appliedWallpaperPanelColor = currentPanelColor
@@ -1117,7 +1126,10 @@ private val specialColor get() = colors.special
         googleClipboardBody?.setBackgroundColor(panelSurface)
         aiAssistantBody?.setBackgroundColor(panelSurface)
 
-        if (image != null && allSurfaces) {
+        val designBackdrop = if (designArtVisible()) KeyboardDesignArt.backdrop(context, lastPrefs.theme) else null
+        if (designBackdrop != null) {
+            background = designBackdrop
+        } else if (image != null && allSurfaces) {
             val photo = KeyboardWallpaperDrawable(image)
             background = LayerDrawable(
                 arrayOf(photo, ColorDrawable(withAlpha(currentPanelColor, 20))),
