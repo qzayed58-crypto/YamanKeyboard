@@ -29,11 +29,11 @@ class KeyboardDesignThemesTest {
     @Test fun optionsExposeLocalizedLabelsInOrder() {
         val arOptions = KeyboardDesignThemes.options { ar, _ -> ar }
         val enOptions = KeyboardDesignThemes.options { _, en -> en }
-        assertEquals(24, arOptions.size)
-        assertEquals(24, enOptions.size)
-        assertEquals("design_01", arOptions.first().first)
+        assertEquals(35, arOptions.size)
+        assertEquals(35, enOptions.size)
+        assertEquals("clean_01", arOptions.first().first)
         assertEquals("design_24", arOptions.last().first)
-        assertTrue(arOptions.first().second.contains("01"))
+        assertTrue(arOptions.first { it.first == "design_01" }.second.contains("01"))
         assertTrue(enOptions.last().second.contains("24"))
     }
 }
