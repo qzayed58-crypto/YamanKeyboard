@@ -40,7 +40,7 @@ internal class AiApiKeySettingsPopup(
     private val colors: KeyboardColors
         get() {
             val theme = context.getSharedPreferences(KeyboardPreferences.FILE, Context.MODE_PRIVATE)
-                .getString("theme", "") ?: ""
+                .getString("theme", KeyboardPreferences.DEFAULT_THEME) ?: ""
             return KeyboardThemes.resolve(context, theme)
         }
     private var geminiKeys: List<AiApiKeySummary> = emptyList()

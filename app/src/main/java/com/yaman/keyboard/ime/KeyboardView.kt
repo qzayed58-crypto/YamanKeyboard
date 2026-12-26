@@ -146,6 +146,7 @@ class KeyboardView(context: android.content.Context) : View(context) {
         set(v) {
             val changed = field !== v
             field = v
+            KeySounds.prepare(context, v.keySound)
             if (changed) { rects = emptyList(); cancelPress(); requestLayout(); invalidate() }
         }
     var shift: ShiftState = ShiftState.OFF
@@ -209,6 +210,21 @@ class KeyboardView(context: android.content.Context) : View(context) {
     // وتغلق القائمة وتطبّقه، والنقر خارجها يغلقها، والسحب يمرّرها
     // داخل حدود اللوحة إن كثرت خياراتها (جميع لغات الترجمة).
     var backgroundOptions: List<Pair<String, String>> = emptyList()
+    /** حقول المفاتيح السرية داخل اللوحة: لا تُنطق حروفها. */
+    var muteSpeech: () -> Boolean = { false }
+
+    /** كلمات المرور وحقول البريد والروابط لا تُنطق حروفها. */
+    private fun isPrivateField(): Boolean {
+        var current: android.content.Context? = context
+        while (current is android.content.ContextWrapper) {
+            if (current is android.inputmethodservice.InputMethodService) {
+                return isSensitiveInputType(current.currentInputEditorInfo?.inputType ?: 0)
+            }
+            current = current.baseContext
+        }
+        return false
+    }
+
     var currentBackgroundId: String = ""
     var languageOptions: List<Pair<String, String>> = emptyList()
     var currentLanguageCode: String = ""
@@ -655,9 +671,12 @@ class KeyboardView(context: android.content.Context) : View(context) {
                 } else {
                     designTheme.keyShape
                 }
-                KeyboardDesignThemes.buildKeyPath(kr.rect, shape, radius, ornamentPath)
+                val letterSlot = !isBottomStyled && !isNumberStyled && !kr.key.special &&
+                    kr.key.action != KeyAction.ToggleSymbolShift
+                val corner = dp(if (letterSlot) designTheme.letterRadiusDp else designTheme.controlRadiusDp)
+                KeyboardDesignThemes.buildKeyPath(kr.rect, shape, corner, ornamentPath)
                 canvas.drawPath(ornamentPath, keyPaint)
-                designTheme.keyStrokeColor?.let { stroke ->
+                (if (letterSlot) designTheme.letterStrokeColor else designTheme.keyStrokeColor)?.let { stroke ->
                     keyPaint.style = Paint.Style.STROKE
                     keyPaint.strokeWidth = strokeWidthPx
                     keyPaint.color = stroke
@@ -1343,6 +1362,8 @@ class KeyboardView(context: android.content.Context) : View(context) {
             spaceStartX = x
             spaceSwipeTargetLabel = null
         }
+        KeySounds.play(context, preferences.keySound, (kr.key.action as? KeyAction.Text)?.text, layout.id,
+            private = muteSpeech() || isPrivateField())
         if (writesOnTouchDown(kr)) {
             commitSimpleKey(kr)
             longPressHandled = true

@@ -694,6 +694,7 @@ private val specialColor get() = colors.special
         applyKeyboardBackground(prefs.keyboardBackgroundImagePath)
         keyboard.preferences = prefs
         keyboard.backgroundOptions = settingOptions("theme")
+        keyboard.muteSpeech = { voiceApiKeyInputFocused || aiApiKeyInputFocused }
         keyboard.currentBackgroundId = prefs.theme
         keyboard.languageOptions = numberTranslationLanguages()
         keyboard.currentLanguageCode = currentTarget
@@ -3585,6 +3586,10 @@ private val specialColor get() = colors.special
             settingCard(SettingCard("key_height", "↕", label("ارتفاع المفاتيح", "Key height"), lastPrefs.keyHeight.toString())),
             LayoutParams(LayoutParams.MATCH_PARENT, dp(82)).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) },
         )
+        panel.addView(
+            settingCard(SettingCard(KeySounds.PREFERENCE_KEY, "♪", label("أصوات المفاتيح", "Key sounds"), keySoundLabel(lastPrefs.keySound))),
+            LayoutParams(LayoutParams.MATCH_PARENT, dp(82)).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) },
+        )
         panel.addView(sevenSuggestionsToggleCard(), LayoutParams(LayoutParams.MATCH_PARENT, dp(74)).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) })
         panel.addView(arabicPrefixRuleToggleCard(), LayoutParams(LayoutParams.MATCH_PARENT, dp(74)).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) })
         panel.addView(
@@ -5478,6 +5483,7 @@ private val specialColor get() = colors.special
         tile.setOnClickListener {
             settingsSubpanel = settingsParentSubpanel
             settingsParentSubpanel = null
+            if (key == KeySounds.PREFERENCE_KEY) KeySounds.preview(context, value)
             listener.onUiAction("setting", "$key|$value")
         }
         return tile
@@ -5491,6 +5497,7 @@ private val specialColor get() = colors.special
         "font_weight" -> label("سمك الأحرف", "Letter weight")
         "key_gap" -> label("تباعد المفاتيح", "Key spacing")
         "theme" -> label("المظهر", "Theme")
+        KeySounds.PREFERENCE_KEY -> label("أصوات المفاتيح", "Key sounds")
         else -> key
     }
 
@@ -5512,6 +5519,7 @@ private val specialColor get() = colors.special
         "font_size" -> listOf("16" to label("صغير", "Small"), "19" to label("متوسط", "Medium"), "22" to label("كبير", "Large"), "25" to label("كبير جداً", "Extra large"))
         "font_weight" -> listOf("300" to label("رفيع", "Thin"), "400" to label("عادي", "Regular"), "700" to label("عريض", "Bold"))
         "key_gap" -> listOf("2" to label("ضيق", "Tight"), "4" to label("متوسط", "Medium"), "8" to label("واسع", "Wide"))
+        KeySounds.PREFERENCE_KEY -> KeySounds.options.map { (id, ar, en) -> id to label(ar, en) }
         "theme" -> listOf(
             "yaman" to label("يمنية مزخرفة", "Decorated Yemeni"),
             "" to label("تلقائي", "Auto"), "light" to label("فاتح", "Light"), "dark" to label("داكن", "Dark"),
@@ -5519,7 +5527,7 @@ private val specialColor get() = colors.special
             "midnight" to label("أزرق ليلي", "Midnight blue"), "rose" to label("وردي", "Rose"),
             "emerald" to label("أخضر زمردي", "Emerald"), "mint" to label("أخضر نعناعي", "Mint"),
             "violet" to label("بنفسجي", "Violet"), "gold" to label("ذهبي", "Gold"),
-            "sunset" to label("برتقالي غروب (الافتراضي)", "Sunset orange (default)"), "graphite" to label("فحمي فيروزي", "Graphite teal"),
+            "sunset" to label("برتقالي غروب", "Sunset orange"), "graphite" to label("فحمي فيروزي", "Graphite teal"),
         ) + KeyboardDesignThemes.options(::label)
         else -> emptyList()
     }
@@ -5532,6 +5540,7 @@ private val specialColor get() = colors.special
         "font_weight" -> lastPrefs.fontWeight.toString()
         "key_gap" -> lastPrefs.keyGap.toString()
         "theme" -> lastPrefs.theme
+        KeySounds.PREFERENCE_KEY -> lastPrefs.keySound
         else -> ""
     }
 
@@ -5557,6 +5566,8 @@ private val specialColor get() = colors.special
         weight >= 650 -> label("عريض", "Bold")
         else -> label("عادي", "Regular")
     }
+    private fun keySoundLabel(id: String) =
+        settingOptions(KeySounds.PREFERENCE_KEY).firstOrNull { it.first == id }?.second ?: label("بلا صوت", "No sound")
     private fun themeLabel(id: String) = settingOptions("theme").firstOrNull { it.first == id }?.second ?: label("تلقائي", "Auto")
 
     private fun themeSwatch(id: String, selected: Boolean): GradientDrawable {

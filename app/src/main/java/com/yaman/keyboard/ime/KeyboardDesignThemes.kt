@@ -43,6 +43,11 @@ internal data class KeyboardDesignTheme(
     val numberTextColor: Int,
     val keyStrokeColor: Int? = null,
     val motifColor: Int = colors.accent,
+    /** حد مفاتيح الحروف إن اختلف عن حد بقية المفاتيح. */
+    val letterStrokeColor: Int? = keyStrokeColor,
+    /** استدارة زوايا مفاتيح الحروف، ومفاتيح الأرقام والأسفل والخاصة. */
+    val letterRadiusDp: Float = 8f,
+    val controlRadiusDp: Float = 8f,
 ) {
     fun letterKeyColor(rowIndex: Int, colIndex: Int): Int {
         if (letterPalette.isEmpty()) return colors.key
@@ -590,12 +595,58 @@ internal object KeyboardDesignThemes {
         ),
     )
 
-    private val byIdMap: Map<String, KeyboardDesignTheme> = all.associateBy { it.id }
+    /** التصاميم الصافية: كل حرف مفتاح مستقل بلونه، لكل اللغات بالطريقة نفسها. */
+    val clean: List<KeyboardDesignTheme> = listOf(
+        clean("clean_01", "الأصلي الصافي", "Clear original", "#0a0616", "#1c1638", "#7048e0", "#a455e8", "#efeaff", "#ffffff",
+            "#2f4724", "#4b1e6b", "#4a0f4e", "#0b3e5c", "#0f415b"),
+        clean("clean_02", "ليل المحيط", "Ocean night", "#030f18", "#0d2233", "#1f8fb8", "#35b8d8", "#e2f6ff", "#ffffff",
+            "#0f4c5c", "#123a6b", "#0b5d4e", "#24306e", "#1a5276"),
+        clean("clean_03", "ليل الغابة", "Forest night", "#06120a", "#12261a", "#3f9a5c", "#5fc27a", "#e8fbe9", "#ffffff",
+            "#1f5130", "#4a5a1c", "#0f4f45", "#5a3d1a", "#2c4a2a"),
+        clean("clean_04", "ليل العنّاب", "Jujube night", "#14060a", "#2a111a", "#c24a6a", "#e8668a", "#ffeaf0", "#ffffff",
+            "#6b1230", "#4d1650", "#7a2e16", "#571a3c", "#3d1f5e"),
+        clean("clean_05", "ليل الذهب", "Gold night", "#0b0a07", "#1c1912", "#a8862c", "#d4af45", "#fbefc8", "#ffffff",
+            "#4a3a0e", "#2f3336", "#5a2e12", "#343d1c", "#3b2b45"),
+        clean("clean_06", "ليل الكحلي", "Navy night", "#070b1c", "#141d3d", "#4a63d8", "#6c86ff", "#eaeeff", "#ffffff",
+            "#22317a", "#3b2478", "#0f4a70", "#54205e", "#1d4f5c"),
+        clean("clean_07", "صباح اللافندر", "Lavender morning", "#f6f2ff", "#ffffff", "#9b7be8", "#9a6be0", "#2a1a55", "#24143f",
+            "#dcedc8", "#e1cbf7", "#f7cbe8", "#c4e4f7", "#cbeef0"),
+        clean("clean_08", "صباح السماء", "Sky morning", "#eef8ff", "#ffffff", "#4ba3dc", "#3b93d0", "#0b3558", "#0b2c4a",
+            "#bfe3ff", "#cfd9ff", "#c2f0ea", "#ddd0fa", "#d3f0ff"),
+        clean("clean_09", "صباح الخوخ", "Peach morning", "#fff5ee", "#ffffff", "#e8946a", "#e07c52", "#5a2410", "#4a1c0a",
+            "#ffd3ba", "#ffe6a8", "#ffc9d0", "#f6d5f0", "#ffdfc4"),
+        clean("clean_10", "صباح النعناع", "Mint morning", "#effbf4", "#ffffff", "#52b788", "#3da374", "#0f3d2a", "#0b3222",
+            "#c3efd4", "#e2f2b8", "#c0ece8", "#d4e4fb", "#fff0bd"),
+        clean("clean_11", "صباح مشرق", "Bright morning", "#ffffff", "#f3f4f8", "#8a90a6", "#5b6178", "#1d2130", "#ffffff",
+            "#4d7c2f", "#7b3fb0", "#a8327a", "#1d6fa5", "#12807a"),
+    )
+
+    private fun clean(
+        id: String, labelAr: String, labelEn: String, background: String, key: String,
+        edge: String, letterEdge: String, ink: String, letter: String, vararg palette: String,
+    ) = KeyboardDesignTheme(
+        id = id,
+        labelAr = labelAr,
+        labelEn = labelEn,
+        colors = KeyboardColors(c(background), c(key), c(key), c(ink), c(edge), backgroundEnd = c(background)),
+        keyShape = KeyboardKeyShape.ROUNDED,
+        motif = KeyboardBgMotif.NONE,
+        letterPalette = IntArray(palette.size) { c(palette[it]) },
+        letterTextColor = c(letter),
+        numberKeyColor = c(key),
+        numberTextColor = c(ink),
+        keyStrokeColor = c(edge),
+        letterStrokeColor = c(letterEdge),
+        letterRadiusDp = 7f,
+        controlRadiusDp = 13f,
+    )
+
+    private val byIdMap: Map<String, KeyboardDesignTheme> = (clean + all).associateBy { it.id }
 
     fun byId(id: String): KeyboardDesignTheme? = byIdMap[id]
 
     fun options(label: (String, String) -> String): List<Pair<String, String>> =
-        all.map { it.id to label(it.labelAr, it.labelEn) }
+        (clean + all).map { it.id to label(it.labelAr, it.labelEn) }
 
     fun buildKeyPath(rect: RectF, shape: KeyboardKeyShape, radius: Float, out: Path) {
         out.reset()

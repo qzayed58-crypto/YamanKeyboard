@@ -1408,6 +1408,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     }
 
     override fun onDestroy() {
+        KeySounds.release()
         repeatedSuggestionSender.cancel()
         imeDestroyed = true
         inputViewRefreshGeneration++

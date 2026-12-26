@@ -19,7 +19,7 @@ class KeyboardPreferencesTest {
         assertTrue(defaults.sevenSuggestions)
         assertEquals(listOf(Lang.EN.id, Lang.AR.id), defaults.enabledKeyboardLanguages)
         assertEquals("system", defaults.appLanguage)
-        assertEquals("sunset", defaults.theme) // برتقالي غروب
+        assertEquals("clean_06", defaults.theme) // ليل الكحلي
         assertEquals("amiri", defaults.arabicFont) // أميري عريض افتراضياً للعربية
         assertEquals(KeyLongPressAction.OPEN_LANGUAGE_POPUP, defaults.spaceLongPressAction)
         assertEquals(KeyLongPressAction.NONE, defaults.enterLongPressAction)

@@ -626,7 +626,7 @@ internal class AiAssistantPanelView(
         }
         private val WORD_LIMITS = listOf(30, 50, 75, 100, 150)
         private fun currentTheme(context: Context) = context.getSharedPreferences(KeyboardPreferences.FILE, Context.MODE_PRIVATE)
-            .getString("theme", "") ?: ""
+            .getString("theme", KeyboardPreferences.DEFAULT_THEME) ?: ""
         private fun languageIsArabic(context: Context): Boolean {
             val language = context.getSharedPreferences(KeyboardPreferences.FILE, Context.MODE_PRIVATE)
                 .getString("app_language", "ar") ?: "ar"

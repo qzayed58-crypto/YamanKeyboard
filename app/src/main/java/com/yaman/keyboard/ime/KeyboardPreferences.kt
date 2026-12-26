@@ -15,7 +15,8 @@ data class KeyboardPreferences(
     val arabicFont: String = KeyboardFonts.ARABIC_DEFAULT_ID,
     /** خط اللاتينية المختار من قسم الخط، للتركية وكل لغة لاتينية. */
     val latinFont: String = KeyboardFonts.LATIN_DEFAULT_ID,
-    val theme: String = "sunset", // المظهر برتقالي غروب افتراضياً
+    val theme: String = DEFAULT_THEME, // ليل الكحلي افتراضياً
+    val keySound: String = "",
     val quranDisplayStyle: String = QuranDisplayStyles.PURPLE, // بنفسجي ملكي افتراضياً للقرآن
     val quranTextStyle: String = QuranTextStyles.SIMPLE, // الرسم الإملائي الحديث افتراضياً
     val defaultLanguage: String = "en",
@@ -61,6 +62,7 @@ data class KeyboardPreferences(
 ) {
     companion object {
         const val FILE = "yaman_prefs"
+        const val DEFAULT_THEME = "clean_06"
         const val KEYBOARD_BACKGROUND_IMAGE_PATH = "keyboard_background_image_path"
         val DEFAULT_TOOLBAR = listOf("set", "quran", "clip", "emo", "calculator", "google", "tr", "mic")
 
@@ -85,9 +87,12 @@ data class KeyboardPreferences(
                 keyGap = p.getInt("key_gap", 4).coerceIn(2, 8),
                 fontSize = p.getInt("font_size", 22).coerceIn(16, 25),
                 fontWeight = p.getInt("font_weight", 300).coerceIn(300, 700),
-                arabicFont = KeyboardFonts.normalizeArabic(p.getString(KeyboardFonts.ARABIC_PREFERENCE_KEY, null)),
+                arabicFont = KeyboardFonts.normalizeArabic(
+                    p.getString(KeyboardFonts.ARABIC_PREFERENCE_KEY, if (p.contains("theme")) null else "cairo"),
+                ),
                 latinFont = KeyboardFonts.normalizeLatin(p.getString(KeyboardFonts.LATIN_PREFERENCE_KEY, null)),
-                theme = p.getString("theme", "sunset") ?: "sunset",
+                theme = p.getString("theme", DEFAULT_THEME) ?: DEFAULT_THEME,
+                keySound = KeySounds.normalize(p.getString(KeySounds.PREFERENCE_KEY, null)),
                 quranDisplayStyle = QuranDisplayStyles.normalize(
                     p.getString(QuranDisplayStyles.PREFERENCE_KEY, QuranDisplayStyles.PURPLE),
                 ),
@@ -202,7 +207,9 @@ data class KeyboardPreferences(
             val e = preferences.edit()
             // اختيار خلفية جديدة يختار خطها تلقائياً، ويبقى تغييره متاحاً بعدها.
             if (key == "theme" && preferences.getString("theme", null) != value) {
-                KeyboardDesignArt.byId(value)?.let { e.putString(KeyboardFonts.ARABIC_PREFERENCE_KEY, it.arabicFont) }
+                val font = KeyboardDesignArt.byId(value)?.arabicFont
+                    ?: "cairo".takeIf { KeyboardDesignThemes.clean.any { theme -> theme.id == value } }
+                font?.let { e.putString(KeyboardFonts.ARABIC_PREFERENCE_KEY, it) }
             }
             when (key) {
                 "key_height" -> e.putInt(key, value.toIntOrNull()?.coerceIn(34, 66) ?: 54)
@@ -274,6 +281,7 @@ data class KeyboardPreferences(
                 QuranDisplayStyles.PREFERENCE_KEY -> e.putString(key, QuranDisplayStyles.normalize(value))
                 QuranTextStyles.PREFERENCE_KEY -> e.putString(key, QuranTextStyles.normalize(value))
                 "theme", "app_language" -> e.putString(key, value)
+                KeySounds.PREFERENCE_KEY -> e.putString(key, KeySounds.normalize(value))
                 KEYBOARD_BACKGROUND_IMAGE_PATH -> {
                     e.putString(key, value)
                     e.remove(KeyboardAppearancePreferences.KEYBOARD_BACKGROUND_COLOR)
