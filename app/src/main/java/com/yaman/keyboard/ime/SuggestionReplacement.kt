@@ -155,6 +155,20 @@ internal fun suggestionReplacementPlan(
     return SuggestionReplacementPlan(prefix, contextBefore, committed)
 }
 
+/**
+ * المسافة التلقائية بعد الاقتراح تُفصل عن نص الإدراج لتُدرج وحدها
+ * بعد الكلمة: إدراجها داخل نص استبدال منطقة التأليف نفسه يجعل بعض
+ * المحررات تبتلعها فلا تظهر مسافة بعد الاقتراح المختار. الإدراج
+ * المستقل بعد إتمام الكلمة يضعها كما تضعها ضغطة المسافة نفسها.
+ * يعيد النص بلا المسافة الأخيرة، وهل كانت فيه مسافة أخيرة تُدرج.
+ */
+internal fun splitSuggestionTrailingSpace(textToCommit: String): Pair<String, Boolean> =
+    if (textToCommit.length > 1 && textToCommit.endsWith(' ')) {
+        textToCommit.dropLast(1) to true
+    } else {
+        textToCommit to false
+    }
+
 internal fun chineseContinuationReplacementPlan(
     beforeCursor: String,
     firstCharacter: String,

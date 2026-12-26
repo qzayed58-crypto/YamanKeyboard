@@ -15,6 +15,22 @@ class SuggestionReplacementTest {
         }
     }
 
+    @Test fun trailingAutoSpaceIsSplitForItsOwnCommitAfterTheWord() {
+        // المسافة التلقائية تُدرج وحدها بعد الكلمة حتى لا يبتلعها
+        // المحرر داخل نص استبدال منطقة التأليف.
+        assertEquals("على" to true, splitSuggestionTrailingSpace("على "))
+        assertEquals("coffee" to true, splitSuggestionTrailingSpace("coffee "))
+        assertEquals("🇾🇪" to true, splitSuggestionTrailingSpace("🇾🇪 "))
+        // بلا مسافة أخيرة لا شيء يُدرج بعدها: إعادة استعمال مسافة
+        // موجودة بعد المؤشر، والصينية واليابانية بلا مسافة أصلاً.
+        assertEquals("على" to false, splitSuggestionTrailingSpace("على"))
+        assertEquals("马" to false, splitSuggestionTrailingSpace("马"))
+        assertEquals("漢字" to false, splitSuggestionTrailingSpace("漢字"))
+        // المسافة البادئة وحدها ليست مسافة أخيرة تُفصل.
+        assertEquals(" بك" to true, splitSuggestionTrailingSpace(" بك "))
+        assertEquals(" " to false, splitSuggestionTrailingSpace(" "))
+    }
+
     @Test fun japaneseSuggestionReplacementAddsNoSpacesAndUsesTheAcceptedWordBoundary() {
         val state = JapaneseSuggestionInputState()
         state.recordAccepted("前", "今日")
