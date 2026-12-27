@@ -4148,7 +4148,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                         dialectProfile = if (preferences.learnWords) dialectProfileSnapshot() else emptyMap(),
                     )
                 }
-                val limit = if (!hasInputText) 4 else if (preferences.sevenSuggestions) 7 else defaultSuggestionCount(Lang.AR)
+                val limit = if (preferences.sevenSuggestions) 7 else if (!hasInputText) 4 else defaultSuggestionCount(Lang.AR)
                 val wordSuggestions = if (TemporaryLanguagePolicy.isFullyActive(
                         Lang.AR.id, enabledLanguages, tempReturnId,
                     )
@@ -4188,9 +4188,21 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                         EmojiKeywordSuggestions.current?.suggestFor(it)
                     }.orEmpty()
                 } else emptyList()
+                val extras = listOfNotNull(quranMuqattaatSuggestion) + previousWordEmojis + emojiSuggestions
+                val filledWords = if (TemporaryLanguagePolicy.isFullyActive(
+                        Lang.AR.id, enabledLanguages, tempReturnId,
+                    )
+                ) {
+                    exclusionPolicy.filterSuggestions(
+                        engine.fillSuggestions(
+                            wordSuggestions, activePrefix, context, Lang.AR,
+                            limit - extras.size, snapshot.suppressed,
+                        ),
+                    )
+                } else wordSuggestions
                 val limited = EmojiSuggestionBounds.limit(
                     (listOfNotNull(quranMuqattaatSuggestion) + previousWordEmojis +
-                        wordSuggestions + emojiSuggestions).distinct(),
+                        filledWords + emojiSuggestions).distinct(),
                 )
                 val combined = synchronized(YamanSync.identityLock) {
                     limited
@@ -4338,20 +4350,30 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         }
         // حد صارم: إيموجيان على الأكثر في الشريط، فلا يزاحم الإيموجي
         // الأزرار ولا يلتصق بها، ويختفي عند أول حرف جديد.
+        val barLimit = when {
+            aiPromptActive -> 4
+            prefs.sevenSuggestions -> 7
+            initialSuggestionRow -> 4
+            else -> defaultSuggestionCount(lang)
+        }
+        val extrasCount = (listOfNotNull(quranMuqattaatSuggestion) + previousWordEmojis + emojiSuggestions).size
+        val filledWords = if (aiPromptActive) wordSuggestions else suggestionEngineFor(lang, prefs)?.fillSuggestions(
+            wordSuggestions,
+            activePrefix,
+            before.dropLast(activePrefix.length.coerceAtMost(before.length)),
+            lang,
+            barLimit - extrasCount,
+            suggestionSuppression.hiddenCandidates(),
+        ) ?: wordSuggestions
         val candidates = EmojiSuggestionBounds.limit(
             (listOfNotNull(quranMuqattaatSuggestion) + previousWordEmojis +
-                wordSuggestions + emojiSuggestions).distinct(),
+                filledWords + emojiSuggestions).distinct(),
         )
             .filterNot(suggestionSuppression::isSuppressed)
             .filterNot {
                 suggestionAttemptSuppression.isSuppressed(it, lang, activePrefix, japaneseReadingMatcher)
             }
-            .take(when {
-                aiPromptActive -> 4
-                initialSuggestionRow -> 4
-                prefs.sevenSuggestions -> 7
-                else -> defaultSuggestionCount(lang)
-            })
+            .take(barLimit)
         return SharedSuggestionPolicy.filterSuggestions(candidates)
     }
 

@@ -28,7 +28,7 @@ class KeyboardPreferencesTest {
         assertEquals(100, defaults.clipboardHistoryLimit)
         assertFalse(defaults.clipboardAutoReturn)
         assertTrue(defaults.learnWords)
-        assertTrue(defaults.arabicPrefixRule)
+        assertFalse(defaults.arabicPrefixRule)
         assertTrue(defaults.arabicDialects.isEmpty())
         assertEquals(SystemVoiceButtonMode.CONTINUOUS, defaults.systemVoiceButtonMode)
         assertEquals(Lang.builtInLanguageIds, defaults.availableKeyboardLanguages)
