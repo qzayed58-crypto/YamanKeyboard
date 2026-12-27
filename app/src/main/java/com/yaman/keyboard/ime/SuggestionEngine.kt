@@ -585,7 +585,7 @@ class SuggestionEngine private constructor(
                 addAll(learnedRecentNextWords[LocalSuggestionLearningData.GLOBAL_RECENT_WORDS_CONTEXT].orEmpty())
             }
         }
-        val learnedFallbackWords = learned.keys.toList().asReversed()
+        val learnedFallbackWords by lazy { learned.keys.toList().asReversed() }
         val staticNextByContext = when (language) {
             Lang.AR -> arabicNextWordsByContext
             Lang.EN -> englishNextWordsByContext
@@ -1092,6 +1092,15 @@ class SuggestionEngine private constructor(
             addAll(countRankedDirectWords(), personal = true, directContinuation = true)
         }
 
+        // Personal completions matching the typed prefix come ahead of bundled continuations
+        // so slot #1 is always the user's most recently used match for the typed letters.
+        if (enabled && prefixKey.isNotEmpty() && ordered.size < limit && !alPrefix && !wawPrefix) {
+            addAll(personalRecent, personal = true)
+            if (ordered.size < limit) {
+                addAll(learnedPrefixWords ?: learnedFallbackWords, personal = true)
+            }
+        }
+
         // Bundled continuations come from the one next-words map (for Arabic, the merged
         // pool map above); personal/learned words above are the user's own data, not a
         // bundled category.
@@ -1131,20 +1140,12 @@ class SuggestionEngine private constructor(
         // Under a و prefix the user's own و-words (e.g. وش) still lead, except an
         // original-و word never appears under و+letter (وكالة not under وك; it
         // comes through وو). Personal base words rank in the و branch below.
-        if (enabled && prefixKey.isNotEmpty() && ordered.size < limit) {
-            val personal = personalRecent + learnedFallbackWords
-            // و+letter personal words are ranked together in the و branch so
-            // base and clitic forms keep one recency order.
-            if (!alPrefix && (!wawPrefix || wawRemainder.isEmpty())) {
-                addAll(
-                    if (wawPrefix) {
-                        personal.filter { suggestionIdentityKey(it, language).startsWith(prefixKey) }
-                    } else {
-                        personal
-                    },
-                    personal = true,
-                )
-            }
+        if (enabled && prefixKey.isNotEmpty() && ordered.size < limit && wawPrefix && wawRemainder.isEmpty()) {
+            val personal = personalRecent + (learnedPrefixWords ?: learnedFallbackWords)
+            addAll(
+                personal.filter { suggestionIdentityKey(it, language).startsWith(prefixKey) },
+                personal = true,
+            )
         }
 
         // Prefix completions come from the one pool index below; there are no separate

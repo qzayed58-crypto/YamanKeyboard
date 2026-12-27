@@ -4682,7 +4682,11 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 maxSuggestions = remainingArabicSuggestions,
                 suppressedCandidates = searchSuppressedCandidates,
                 personalChinesePinyinWords = personalChineseWords,
-                learnedPrefixWords = arabicSnapshot?.learnedPrefixWords,
+                learnedPrefixWords = arabicSnapshot?.learnedPrefixWords ?: if (
+                    prefs.learnWords && lookupPrefix.isNotEmpty() && lang != Lang.ZH && lang != Lang.JA
+                ) {
+                    suggestionLearningByLanguage.getValue(lang).wordsForPrefix(lookupPrefix)
+                } else null,
             ))
         }
         val progressive = progressiveOptionalSuggestionCandidates.apply(

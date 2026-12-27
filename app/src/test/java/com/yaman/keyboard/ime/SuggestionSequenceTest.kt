@@ -444,6 +444,32 @@ class SuggestionSequenceTest {
         assertEquals("حالك", suggest(engine, learning, "", "كيف ", Lang.AR).first())
     }
 
+    @Test fun nonArabicPersonalPrefixRecencyOutranksBundledContinuationsAndUsesIndexedPrefixWords() {
+        val learning = LocalSuggestionLearningData(Lang.EN)
+        learning.remember("brilliant", "")
+        learning.remember("better", "")
+        val engine = SuggestionEngine.defaultForTests(
+            englishWords = listOf("back", "best", "both", "book"),
+            englishNextWords = mapOf("is" to listOf("back", "best", "both")),
+        )
+        // Typing "b" after "is " must put the user's most recently used "b" words first
+        // even though bundled next-words also contain "back", "best", "both".
+        val suggestions = engine.suggest(
+            prefix = "b",
+            beforeWord = "is ",
+            learned = emptyMap(),
+            enabled = true,
+            learnedNextWords = learning.nextWords,
+            language = Lang.EN,
+            learnedRecentNextWords = learning.recentNextWords,
+            learnedRecentWords = learning.recentWords,
+            maxSuggestions = 7,
+            learnedPrefixWords = learning.wordsForPrefix("b"),
+        )
+        assertEquals(listOf("better", "brilliant"), suggestions.take(2))
+        assertEquals(listOf("better", "brilliant", "back"), splitSuggestionRows(suggestions).expanded)
+    }
+
     private fun suggest(
         engine: SuggestionEngine,
         learning: LocalSuggestionLearningData,
