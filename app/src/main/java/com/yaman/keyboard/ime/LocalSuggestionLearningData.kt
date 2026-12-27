@@ -359,6 +359,37 @@ internal fun suggestionIdentityKey(text: String, language: Lang): String = norma
 internal fun contextKey(words: List<String>, language: Lang): String =
     words.joinToString(" ") { suggestionIdentityKey(it, language) }
 
+/** أطول سياق يُبحث به عن كلمات المستخدم. */
+internal const val MAX_SUGGESTION_CONTEXT_WORDS = 7
+
+/**
+ * مفاتيح سياق الجملة الحالية من الأطول (7 كلمات) إلى الأقصر (كلمة واحدة)،
+ * وفي أول الجملة مفتاح بداية الجملة.
+ */
+internal fun suggestionContextKeys(contextWords: List<String>, language: Lang): List<String> =
+    if (contextWords.isEmpty()) {
+        listOf(LocalSuggestionLearningData.SENTENCE_START_CONTEXT_PREFIX)
+    } else {
+        (minOf(MAX_SUGGESTION_CONTEXT_WORDS, contextWords.size) downTo 1)
+            .map { contextKey(contextWords.takeLast(it), language) }
+    }
+
+/**
+ * كلمات المستخدم المحفوظة في السياقات الأخص من الكلمة السابقة وحدها
+ * (أو في أول الجملة): الأطول سياقاً أولاً، وفي كل سياق الأحدث ثم الأكثر.
+ */
+internal fun longContextWords(
+    contextWords: List<String>,
+    language: Lang,
+    counts: Map<String, Map<String, Int>>,
+    recent: Map<String, List<String>>,
+): List<String> {
+    val keys = suggestionContextKeys(contextWords, language)
+    return (if (contextWords.isEmpty()) keys else keys.dropLast(1)).flatMap { key ->
+        recent[key].orEmpty() + counts[key]?.entries?.sortedByDescending { it.value }?.map { it.key }.orEmpty()
+    }.distinctBy { suggestionIdentityKey(it, language) }
+}
+
 private fun promote(recent: MutableList<String>, word: String, language: Lang, limit: Int) {
     val key = suggestionIdentityKey(word, language)
     recent.removeAll { suggestionIdentityKey(it, language) == key }

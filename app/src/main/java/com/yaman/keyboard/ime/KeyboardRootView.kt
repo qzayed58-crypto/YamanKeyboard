@@ -3463,7 +3463,8 @@ private val specialColor get() = colors.special
     }
 
     private fun updateAppearancePaletteDoneButton() {
-        val shouldShow = selectedPanel == "set" &&
+        val soundsPage = selectedPanel == "set" && settingsSubpanel == KeySounds.PREFERENCE_KEY
+        val shouldShow = soundsPage || selectedPanel == "set" &&
             settingsSubpanel in setOf("appearance_color_palette", "appearance_background_palette") &&
             appearancePaletteControl != null
         val existing = appearancePaletteDoneButton
@@ -3475,9 +3476,15 @@ private val specialColor get() = colors.special
         if (existing?.parent === body) return
 
         val doneButton = actionButton(label("تم", "Done"), accent, Color.WHITE) {
-            finishAppearanceColorPalette()
+            if (settingsSubpanel == KeySounds.PREFERENCE_KEY) {
+                settingsSubpanel = settingsParentSubpanel
+                settingsParentSubpanel = null
+                renderBody()
+            } else {
+                finishAppearanceColorPalette()
+            }
         }.apply {
-            contentDescription = label("تأكيد اللون المختار", "Apply selected color")
+            contentDescription = if (soundsPage) label("تم", "Done") else label("تأكيد اللون المختار", "Apply selected color")
             elevation = dp(6).toFloat()
         }
         appearancePaletteDoneButton = doneButton
@@ -5448,7 +5455,44 @@ private val specialColor get() = colors.special
         header.addView(back, LayoutParams(dp(84), dp(34)))
         panel.addView(header, LayoutParams(LayoutParams.MATCH_PARENT, dp(46)))
 
-        val options = settingOptions(key)
+        if (key == "theme") {
+            themeSections(panel)
+            return
+        }
+        optionRows(panel, key, settingOptions(key))
+        // مساحة حتى لا يغطي زر «تم» العائم آخر صوت.
+        if (key == KeySounds.PREFERENCE_KEY) panel.addView(View(context), LayoutParams(LayoutParams.MATCH_PARENT, dp(64)))
+    }
+
+    /** المظاهر في ثلاثة أطر: الحروف الملونة أولاً، ثم الصافية، ثم المجمّعة. */
+    private fun themeSections(panel: LinearLayout) {
+        val all = settingOptions("theme")
+        val colored = KeyboardDesignThemes.clean.map { it.id }.toSet()
+        val grouped = KeyboardDesignThemes.all.map { it.id }.toSet()
+        listOf(
+            label("خلفيات حروف ملونة", "Colored letters") to all.filter { it.first in colored },
+            label("خلفيات صافية", "Plain backgrounds") to all.filter { it.first !in colored && it.first !in grouped },
+            label("خلفيات الحروف المجمّعة", "Grouped letters") to all.filter { it.first in grouped },
+        ).forEach { (heading, options) ->
+            val frame = LinearLayout(context).apply {
+                orientation = VERTICAL
+                layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+                setPadding(dp(4), dp(4), dp(4), dp(4))
+                background = roundedStroke(Color.TRANSPARENT, 16, withAlpha(textColor, 90), dp(1))
+            }
+            frame.addView(title(heading).apply {
+                textSize = 15f
+                typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
+            }, LayoutParams(LayoutParams.MATCH_PARENT, dp(36)))
+            optionRows(frame, "theme", options)
+            panel.addView(frame, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                setMargins(0, dp(4), 0, dp(8))
+            })
+        }
+    }
+
+    private fun optionRows(panel: LinearLayout, key: String, options: List<Pair<String, String>>) {
         options.chunked(2).forEach { pair ->
             val row = LinearLayout(context).apply {
                 orientation = HORIZONTAL
@@ -5481,8 +5525,11 @@ private val specialColor get() = colors.special
         tile.addView(text, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
         if (selected) tile.addView(TextView(context).apply { this.text = "✓"; textSize = 18f; typeface = Typeface.DEFAULT_BOLD; setTextColor(accent); gravity = Gravity.CENTER }, LayoutParams(dp(22), LayoutParams.MATCH_PARENT))
         tile.setOnClickListener {
-            settingsSubpanel = settingsParentSubpanel
-            settingsParentSubpanel = null
+            // المظهر والأصوات تبقى شاشتهما مفتوحة للتجربة حتى يخرج المستخدم بنفسه.
+            if (key != "theme" && key != KeySounds.PREFERENCE_KEY) {
+                settingsSubpanel = settingsParentSubpanel
+                settingsParentSubpanel = null
+            }
             if (key == KeySounds.PREFERENCE_KEY) KeySounds.preview(context, value)
             listener.onUiAction("setting", "$key|$value")
         }

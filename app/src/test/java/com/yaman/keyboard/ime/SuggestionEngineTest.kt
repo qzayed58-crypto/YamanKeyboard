@@ -819,7 +819,7 @@ class SuggestionEngineTest {
         assertTrue(result.all { ' ' !in it })
     }
 
-    @Test fun directThenPrefixPersonalThenDictionaryNeverSkipsToLaterPhraseWord() {
+    @Test fun longerContextThenPreviousWordThenPrefixPersonalAndDictionary() {
         val indexed = SuggestionEngine.defaultForTests(
             englishWords = listOf("dictionary", "person", "provide", "program", "property", "perhaps"),
             englishNextWords = emptyMap(),
@@ -847,8 +847,7 @@ class SuggestionEngineTest {
             maxSuggestions = 7,
         )
 
-        assertEquals(listOf("next", "dictionary", "person", "provide", "program", "property", "perhaps"), withoutPrefix)
-        assertFalse(withoutPrefix.contains("phrase"))
+        assertEquals(listOf("phrase", "next", "dictionary", "person", "provide", "program", "property"), withoutPrefix)
         assertFalse(withoutPrefix.contains("personal"))
         assertEquals(listOf("private", "personal"), withPrefix.take(2))
         assertTrue(withPrefix.contains("provide"))

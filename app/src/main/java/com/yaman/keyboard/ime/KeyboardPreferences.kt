@@ -15,7 +15,7 @@ data class KeyboardPreferences(
     val arabicFont: String = KeyboardFonts.ARABIC_DEFAULT_ID,
     /** خط اللاتينية المختار من قسم الخط، للتركية وكل لغة لاتينية. */
     val latinFont: String = KeyboardFonts.LATIN_DEFAULT_ID,
-    val theme: String = DEFAULT_THEME, // ليل الكحلي افتراضياً
+    val theme: String = DEFAULT_THEME, // ليل الذهب افتراضياً
     val keySound: String = "",
     val quranDisplayStyle: String = QuranDisplayStyles.PURPLE, // بنفسجي ملكي افتراضياً للقرآن
     val quranTextStyle: String = QuranTextStyles.SIMPLE, // الرسم الإملائي الحديث افتراضياً
@@ -62,7 +62,8 @@ data class KeyboardPreferences(
 ) {
     companion object {
         const val FILE = "yaman_prefs"
-        const val DEFAULT_THEME = "clean_06"
+        const val DEFAULT_THEME = "clean_05"
+        private const val BALOO_DEFAULT_APPLIED = "baloo_default_v1"
         const val KEYBOARD_BACKGROUND_IMAGE_PATH = "keyboard_background_image_path"
         val DEFAULT_TOOLBAR = listOf("set", "quran", "clip", "emo", "calculator", "google", "tr", "mic")
 
@@ -72,6 +73,10 @@ data class KeyboardPreferences(
                 p.edit().putBoolean("community_sharing", false).apply()
             }
             if (p.contains("google_search_url")) p.edit().remove("google_search_url").apply()
+            // مرة واحدة: امسح الخط الذي اختارته الخلفيات سابقاً ليصير «بالو».
+            if (!p.getBoolean(BALOO_DEFAULT_APPLIED, false)) {
+                p.edit().remove(KeyboardFonts.ARABIC_PREFERENCE_KEY).putBoolean(BALOO_DEFAULT_APPLIED, true).apply()
+            }
             val order = p.getString("toolbar_order", null)?.split(',')
             // اللغة الافتراضية عربية إن كانت لغة النظام عربية، وإنجليزية لغيرها.
             val systemDefaultLanguage = if (java.util.Locale.getDefault().language == "ar") "ar" else "en"
@@ -88,7 +93,7 @@ data class KeyboardPreferences(
                 fontSize = p.getInt("font_size", 22).coerceIn(16, 25),
                 fontWeight = p.getInt("font_weight", 300).coerceIn(300, 700),
                 arabicFont = KeyboardFonts.normalizeArabic(
-                    p.getString(KeyboardFonts.ARABIC_PREFERENCE_KEY, if (p.contains("theme")) null else "cairo"),
+                    p.getString(KeyboardFonts.ARABIC_PREFERENCE_KEY, null),
                 ),
                 latinFont = KeyboardFonts.normalizeLatin(p.getString(KeyboardFonts.LATIN_PREFERENCE_KEY, null)),
                 theme = p.getString("theme", DEFAULT_THEME) ?: DEFAULT_THEME,
@@ -205,12 +210,12 @@ data class KeyboardPreferences(
         private fun setUnlocked(context: Context, key: String, value: String) {
             val preferences = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
             val e = preferences.edit()
-            // اختيار خلفية جديدة يختار خطها تلقائياً، ويبقى تغييره متاحاً بعدها.
+            // كل خلفية جديدة تبدأ بخط «بالو»، ويبقى تغييره متاحاً بعدها.
             if (key == "theme" && preferences.getString("theme", null) != value) {
-                val font = KeyboardDesignArt.byId(value)?.arabicFont
-                    ?: "cairo".takeIf { KeyboardDesignThemes.clean.any { theme -> theme.id == value } }
-                font?.let { e.putString(KeyboardFonts.ARABIC_PREFERENCE_KEY, it) }
+                e.putString(KeyboardFonts.ARABIC_PREFERENCE_KEY, KeyboardFonts.ARABIC_DEFAULT_ID)
+                e.putBoolean(BALOO_DEFAULT_APPLIED, true)
             }
+            if (key == KeyboardFonts.ARABIC_PREFERENCE_KEY) e.putBoolean(BALOO_DEFAULT_APPLIED, true)
             when (key) {
                 "key_height" -> e.putInt(key, value.toIntOrNull()?.coerceIn(34, 66) ?: 54)
                 "key_gap" -> e.putInt(key, value.toIntOrNull()?.coerceIn(2, 8) ?: 4)
