@@ -32,20 +32,6 @@ internal class SuggestionCandidateScanWindow(
     }
 }
 
-internal fun rankByPrefixCompletionRatio(prefix: String, candidates: List<String>, language: Lang): List<String> {
-    if (prefix.isEmpty() || language != Lang.AR) return candidates
-    val typedIdentity = suggestionIdentityKey(prefix, language)
-    val typedLength = typedIdentity.codePointCount(0, typedIdentity.length)
-    return candidates.withIndex()
-        .sortedWith(
-            compareByDescending<IndexedValue<String>> {
-                val identity = suggestionIdentityKey(it.value, language)
-                typedLength.toDouble() / identity.codePointCount(0, identity.length).coerceAtLeast(1)
-            }.thenBy { it.index },
-        )
-        .map { it.value }
-}
-
 /** Offline suggestions with language-matched bundled vocabulary and on-device learned words. */
 class SuggestionEngine private constructor(
     @Volatile private var englishWords: List<String>,
@@ -292,6 +278,88 @@ class SuggestionEngine private constructor(
         personalChinesePinyinWords = personalChinesePinyinWords,
         learnedPrefixWords = learnedPrefixWords,
     )
+
+    /**
+     * يملأ خانات الاقتراح الباقية: بعد المستخدم مؤخراً والسياق تأتي تتمات
+     * الكلمة السابقة ثم الكلمات الشائعة المطابقة لما يُكتب، فلا يبقى الشريط
+     * ناقصاً. وإن لم تطابق الحروف شيئاً بقيت الكلمة المكتوبة وحدها.
+     */
+    internal fun fillSuggestions(
+        current: List<String>,
+        prefix: String,
+        beforeWord: String,
+        language: Lang,
+        limit: Int,
+        suppressed: Set<String> = emptySet(),
+    ): List<String> {
+        if (language == Lang.ZH || language == Lang.JA || current.size >= limit) return current
+        val prefixKey = normalizeSuggestionText(prefix, language)
+        val previous = suggestionContextWords(beforeWord, language).lastOrNull()
+        val previousKey = previous?.let { contextKey(listOf(it), language) }
+        val hidden = suppressed.mapTo(hashSetOf()) { suggestionIdentityKey(it, language) }
+        val seen = current.mapTo(hashSetOf()) { suggestionIdentityKey(it, language) }
+        val result = current.toMutableList()
+        val sentenceStart = previous == null
+
+        fun fill(words: Sequence<String>) {
+            for (word in words) {
+                if (result.size >= limit) return
+                val candidate = word.trim()
+                if (!isLearnableSuggestionWord(candidate, language)) continue
+                val identity = suggestionIdentityKey(candidate, language)
+                if (identity in hidden || identity in seen || identity == previousKey) continue
+                if (prefixKey.isNotEmpty() && (!identity.startsWith(prefixKey) || identity == prefixKey)) continue
+                if (ArabicWordExclusionPolicyProvider.current().containsBlockedWord(candidate)) continue
+                if (SharedSuggestionPolicy.containsBlockedWord(candidate)) continue
+                seen += identity
+                result += format(candidate, prefix, sentenceStart, language)
+            }
+        }
+
+        val words = when (language) {
+            Lang.AR -> arabicPoolWords
+            Lang.EN -> englishWords
+            Lang.TR -> turkishWords
+            Lang.ID -> indonesianWords
+            Lang.KO -> koreanWords
+            Lang.FR -> frenchWords
+            Lang.ES -> spanishWords
+            Lang.ZH, Lang.JA -> emptyList()
+        }
+        val index = when (language) {
+            Lang.AR -> arabicWordsByPrefix
+            Lang.EN -> englishWordsByPrefix
+            Lang.TR -> turkishWordsByPrefix
+            Lang.ID -> indonesianWordsByPrefix
+            Lang.KO -> koreanWordsByPrefix
+            Lang.FR -> frenchWordsByPrefix
+            Lang.ES -> spanishWordsByPrefix
+            Lang.ZH, Lang.JA -> emptyMap()
+        }
+        if (previousKey != null) {
+            val next = when (language) {
+                Lang.AR -> arabicNextWordsByContext
+                Lang.EN -> englishNextWordsByContext
+                else -> emptyMap()
+            }
+            fill(next[previousKey].orEmpty().asSequence())
+        }
+        if (prefixKey.isEmpty()) {
+            if (language == Lang.AR) fill(ARABIC_STARTERS.asSequence())
+            fill(words.asSequence())
+        } else {
+            fill(wordsForPrefix(words, index, prefixKey, language).asSequence())
+            if (language == Lang.AR && result.size < limit) {
+                fill(ArabicFunctionLexicon.current?.suggest(prefix, TARGET_SUGGESTION_COUNT * 2).orEmpty().asSequence())
+            }
+            val literal = prefix.trim()
+            if (result.isEmpty() && prefixKey !in hidden && isLearnableSuggestionWord(literal, language) &&
+                !ArabicWordExclusionPolicyProvider.current().containsBlockedWord(literal) &&
+                !SharedSuggestionPolicy.containsBlockedWord(literal)
+            ) result += literal
+        }
+        return result
+    }
 
     internal fun selectedChinesePinyinSyllable(word: String, input: String): ChinesePinyinSyllable? =
         chinesePinyinIndex?.selectedSyllableFor(word, input)
@@ -573,19 +641,13 @@ class SuggestionEngine private constructor(
 
         val candidateWindow = SuggestionCandidateScanWindow()
         fun rankedCandidateWindow(prefix: String, candidates: Sequence<String>, neededSuggestions: Int): Iterable<String> =
-            rankByPrefixCompletionRatio(
-                prefix,
-                candidateWindow.scan(candidates, neededSuggestions).toList(),
-                language,
-            )
+            candidateWindow.scan(candidates, neededSuggestions).toList()
         fun candidateWordsForPrefix(prefix: String): Iterable<String> {
             var candidates = wordsForPrefix(dictionaryWords, dictionaryIndex, prefix, language).asSequence()
             // 25% rule: scan only the length groups the typed letters can cover (the
             // bucket is sorted by length), never the whole list.
             if (language == Lang.AR && arabicPrefixRuleEnabled && prefix.isNotEmpty() && prefix == prefixKey) {
-                val maxLength = ArabicPrefixCoveragePolicy.maxIdentityLength(literalPrefixForCoverage)
                 candidates = candidates
-                    .takeWhile { it.length <= maxLength || suggestionIdentityKey(it, language).length <= maxLength }
                     .filter { ArabicPrefixCoveragePolicy.covers(literalPrefixForCoverage, it) }
             }
             return rankedCandidateWindow(prefix, candidates, (limit - ordered.size).coerceAtLeast(0))
@@ -1706,6 +1768,7 @@ class SuggestionEngine private constructor(
         private val WORD_REGEX = Regex("[\\p{L}][\\p{L}\\p{M}'’]*")
         // Three-character buckets keep longer-prefix searches selective without copying buckets.
         private const val MAX_PREFIX_INDEX_LENGTH = 3
+        private val ARABIC_STARTERS = listOf("في", "من", "على", "إلى", "أن", "ما", "هذا", "الله", "أنا", "يا", "مع", "هل", "كيف", "لا")
 
         /** 25% rule switch (all languages), set from the keyboard setting (off by default for plain engine use). */
         @Volatile internal var arabicPrefixRuleEnabled: Boolean = false
@@ -2405,16 +2468,6 @@ class SuggestionEngine private constructor(
                 val identity = if (alreadyValidated) word else suggestionIdentityKey(word, language)
                 for (length in 1..minOf(MAX_PREFIX_INDEX_LENGTH, identity.length)) {
                     indexed.getOrPut(identity.take(length)) { mutableListOf() }.add(word)
-                }
-            }
-            // A fixed prefix has the same numerator for every candidate, so shorter base words
-            // have the higher completion ratio. Keep source/frequency order as the stable tie-break.
-            if (language == Lang.AR || language == Lang.EN) {
-                indexed.values.forEach { bucket ->
-                    bucket.sortBy { word ->
-                        val identity = if (alreadyValidated) word else suggestionIdentityKey(word, language)
-                        identity.codePointCount(0, identity.length)
-                    }
                 }
             }
             // Buckets remain private mutable lists exposed only as read-only views.

@@ -27,7 +27,7 @@ data class KeyboardPreferences(
     val communitySharing: Boolean = false,
     val communityNoticeShown: Boolean = false,
     val sevenSuggestions: Boolean = true,
-    val arabicPrefixRule: Boolean = true,
+    val arabicPrefixRule: Boolean = false,
     /** اللهجات المفعّلة لاقتراحات الأفعال (المعرّفات في VerbSuggestions.allDialects). */
     val arabicDialects: Set<String> = emptySet(), // مغلقة افتراضياً؛ العربية العامة تلقائية دائماً خارج هذا الزر
     val alefSwap: Boolean = true,
@@ -63,6 +63,7 @@ data class KeyboardPreferences(
     companion object {
         const val FILE = "yaman_prefs"
         const val DEFAULT_THEME = "clean_05"
+        private const val PREFIX_RULE_OFF_APPLIED = "prefix_rule_off_v1"
         private const val BALOO_DEFAULT_APPLIED = "baloo_default_v1"
         private const val SLAB_DEFAULT_APPLIED = "roboto_slab_default_v1"
         const val KEYBOARD_BACKGROUND_IMAGE_PATH = "keyboard_background_image_path"
@@ -81,6 +82,10 @@ data class KeyboardPreferences(
             // مرة واحدة: الخط اللاتيني المحفوظ سابقاً يصير Roboto Slab.
             if (!p.getBoolean(SLAB_DEFAULT_APPLIED, false)) {
                 p.edit().remove(KeyboardFonts.LATIN_PREFERENCE_KEY).putBoolean(SLAB_DEFAULT_APPLIED, true).apply()
+            }
+            // مرة واحدة: أوقف قاعدة الربع المحفوظة، وتبقى متاحة في الإعدادات.
+            if (!p.getBoolean(PREFIX_RULE_OFF_APPLIED, false)) {
+                p.edit().remove("arabic_prefix_rule").putBoolean(PREFIX_RULE_OFF_APPLIED, true).apply()
             }
             val order = p.getString("toolbar_order", null)?.split(',')
             // اللغة الافتراضية عربية إن كانت لغة النظام عربية، وإنجليزية لغيرها.
@@ -119,7 +124,7 @@ data class KeyboardPreferences(
                 communitySharing = false,
                 communityNoticeShown = p.getBoolean("community_notice_shown", false),
                 sevenSuggestions = p.getBoolean("seven_suggestions", true),
-                arabicPrefixRule = p.getBoolean("arabic_prefix_rule", true),
+                arabicPrefixRule = p.getBoolean("arabic_prefix_rule", false),
                 arabicDialects = VerbSuggestions.allDialects.filterTo(linkedSetOf()) { p.getBoolean("dialect_$it", false) },
                 alefSwap = p.getBoolean("alef_swap", true),
                 arabicDigitRow = p.getBoolean("arabic_digit_row", false),
@@ -232,7 +237,10 @@ data class KeyboardPreferences(
                 KeyboardFonts.ARABIC_PREFERENCE_KEY -> e.putString(key, KeyboardFonts.normalizeArabic(value))
                 KeyboardFonts.LATIN_PREFERENCE_KEY -> e.putString(key, KeyboardFonts.normalizeLatin(value))
                 "learn_words" -> e.putBoolean(key, value == "true")
-                "arabic_prefix_rule" -> e.putBoolean(key, value == "true")
+                "arabic_prefix_rule" -> {
+                    e.putBoolean(key, value == "true")
+                    e.putBoolean(PREFIX_RULE_OFF_APPLIED, true)
+                }
                 "dialect_yemen", "dialect_maghreb", "dialect_egypt", "dialect_gulf",
                 "dialect_iraq", "dialect_levant", "dialect_fusha" -> e.putBoolean(key, value == "true")
                 "alef_swap" -> e.putBoolean(key, value == "true")
