@@ -29,8 +29,8 @@ class SuggestionEngineSevenTest {
         )
 
         assertEquals(7, result.size)
-        assertEquals(listOf("there", "today", "to", "together"), result.take(4))
-        assertEquals(listOf("theremin", "theme"), result.drop(4).take(2))
+        assertEquals(listOf("there", "today", "theremin", "theme"), result.take(4))
+        assertEquals(listOf("to", "together"), result.drop(4).take(2))
         assertEquals(listOf("the"), result.drop(6))
     }
 

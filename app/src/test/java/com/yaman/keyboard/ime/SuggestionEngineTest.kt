@@ -953,8 +953,8 @@ class SuggestionEngineTest {
             learnedRecentWords = listOf("مريم"),
             maxSuggestions = 7,
         )
-        assertEquals(corpusWords.take(5), result.take(5))
-        assertEquals("مريم", result[5])
+        assertEquals("مريم", result[0])
+        assertEquals(corpusWords.take(5), result.drop(1).take(5))
         assertTrue(result.count { it in corpusWords } <= 7)
         assertTrue(result.none { ' ' in it })
     }
