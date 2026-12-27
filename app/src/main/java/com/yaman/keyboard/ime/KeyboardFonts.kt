@@ -25,7 +25,7 @@ object KeyboardFonts {
     const val LATIN_PREFERENCE_KEY = "latin_font"
     const val DEFAULT_ID = "baloo" // الخط الافتراضي للعربية «بالو»
     const val ARABIC_DEFAULT_ID = "baloo"
-    const val LATIN_DEFAULT_ID = "noto-sans"
+    const val LATIN_DEFAULT_ID = "roboto-slab"
 
     data class FontOption(
         val id: String,

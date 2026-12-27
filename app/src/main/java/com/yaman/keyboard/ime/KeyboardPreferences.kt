@@ -64,6 +64,7 @@ data class KeyboardPreferences(
         const val FILE = "yaman_prefs"
         const val DEFAULT_THEME = "clean_05"
         private const val BALOO_DEFAULT_APPLIED = "baloo_default_v1"
+        private const val SLAB_DEFAULT_APPLIED = "roboto_slab_default_v1"
         const val KEYBOARD_BACKGROUND_IMAGE_PATH = "keyboard_background_image_path"
         val DEFAULT_TOOLBAR = listOf("set", "quran", "clip", "emo", "calculator", "google", "tr", "mic")
 
@@ -76,6 +77,10 @@ data class KeyboardPreferences(
             // مرة واحدة: امسح الخط الذي اختارته الخلفيات سابقاً ليصير «بالو».
             if (!p.getBoolean(BALOO_DEFAULT_APPLIED, false)) {
                 p.edit().remove(KeyboardFonts.ARABIC_PREFERENCE_KEY).putBoolean(BALOO_DEFAULT_APPLIED, true).apply()
+            }
+            // مرة واحدة: الخط اللاتيني المحفوظ سابقاً يصير Roboto Slab.
+            if (!p.getBoolean(SLAB_DEFAULT_APPLIED, false)) {
+                p.edit().remove(KeyboardFonts.LATIN_PREFERENCE_KEY).putBoolean(SLAB_DEFAULT_APPLIED, true).apply()
             }
             val order = p.getString("toolbar_order", null)?.split(',')
             // اللغة الافتراضية عربية إن كانت لغة النظام عربية، وإنجليزية لغيرها.
@@ -214,7 +219,10 @@ data class KeyboardPreferences(
             if (key == "theme" && preferences.getString("theme", null) != value) {
                 e.putString(KeyboardFonts.ARABIC_PREFERENCE_KEY, KeyboardFonts.ARABIC_DEFAULT_ID)
                 e.putBoolean(BALOO_DEFAULT_APPLIED, true)
+                e.putString(KeyboardFonts.LATIN_PREFERENCE_KEY, KeyboardFonts.LATIN_DEFAULT_ID)
+                e.putBoolean(SLAB_DEFAULT_APPLIED, true)
             }
+            if (key == KeyboardFonts.LATIN_PREFERENCE_KEY) e.putBoolean(SLAB_DEFAULT_APPLIED, true)
             if (key == KeyboardFonts.ARABIC_PREFERENCE_KEY) e.putBoolean(BALOO_DEFAULT_APPLIED, true)
             when (key) {
                 "key_height" -> e.putInt(key, value.toIntOrNull()?.coerceIn(34, 66) ?: 54)

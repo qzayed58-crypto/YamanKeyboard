@@ -190,8 +190,7 @@ internal class VoiceTranscriptionSettingsPopup(
         target.removeAllViews()
         val displayedProvider = viewedProvider ?: provider
         val providerRows = listOf(
-            listOf("android" to "Android", "groq" to "Groq", "gemini" to "Gemini"),
-            listOf("cloudflare" to "Cloudflare", "deepgram" to "Deepgram"),
+            listOf("android" to "Android", "groq" to "Groq"),
         )
         providerRows.forEach { rowItems ->
             val providerChoices = LinearLayout(context).apply {
