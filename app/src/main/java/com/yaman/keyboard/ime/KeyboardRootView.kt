@@ -6285,6 +6285,8 @@ private val specialColor get() = colors.special
             val visibility = if (matches) View.VISIBLE else View.GONE
             if (row.visibility != visibility) row.visibility = visibility
         }
+        // لا زر «المزيد» أثناء البحث؛ البحث يشمل الحافظة كلها.
+        clipboardMoreButton?.visibility = if (query.isEmpty()) View.VISIBLE else View.GONE
         val noResultsVisibility = if (hasMatches) View.GONE else View.VISIBLE
         if (clipboardNoResultsView?.visibility != noResultsVisibility) {
             clipboardNoResultsView?.visibility = noResultsVisibility
@@ -6453,6 +6455,7 @@ private val specialColor get() = colors.special
                 listener.onUiAction("clipboard_load_more")
             }
             moreButton.contentDescription = label("تحميل 100 نسخة أقدم", "Load 100 older clipboard items")
+            moreButton.visibility = if (query.isEmpty()) View.VISIBLE else View.GONE
             clipboardMoreButton = moreButton
             panel.addView(
                 moreButton,

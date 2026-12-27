@@ -3009,6 +3009,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                     } else {
                         clipboardReturnPanel = if (googleSearchUiActive && activePanel == "google") "google" else activePanel
                         activePanel = "clip"
+                        clipboardSearchQuery = ""
                         visibleClipboardLimit = ClipboardHistoryDisplayPolicy.INITIAL_VISIBLE_COUNT
                         invalidateVisibleClipboardCache()
                         loadDeferredPanelDataInBackground()
@@ -3071,16 +3072,15 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             "clipboard_search_open" -> {
                 cancelClipboardSearchSuggestionUpdate()
                 clipboardSearchActive = true
-                if (clipboardSearchQuery.isNotBlank()) invalidateVisibleClipboardCache()
-                clipboardSearchQuery = ""
+                // نص البحث باقٍ في الحقل، فيبقى البحث على الحافظة كاملة.
                 if (!clipboardHistoryLoaded) loadDeferredPanelDataInBackground()
-                clipboardSearchSuggestions = clipboardSuggestionsForQuery("")
+                clipboardSearchSuggestions = clipboardSuggestionsForQuery(clipboardSearchQuery)
             }
             "clipboard_search_close" -> {
+                // إغلاق كيبورد البحث لا يلغي البحث: النتائج تبقى من الحافظة
+                // كاملة، ويُمسح النص عند مغادرة الحافظة فقط.
                 cancelClipboardSearchSuggestionUpdate()
                 clipboardSearchActive = false
-                if (clipboardSearchQuery.isNotBlank()) invalidateVisibleClipboardCache()
-                clipboardSearchQuery = ""
                 clipboardSearchSuggestions = emptyList()
             }
             "clipboard_search_changed" -> {
@@ -3904,6 +3904,10 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         suggestionRefreshPolicy.onRefreshed()
         if (clipboardDeleteUndoState.expireIfNeeded(System.currentTimeMillis())) clearClipboardDeleteUndoPersistence()
         val v = root ?: return
+        if (activePanel != "clip" && clipboardSearchQuery.isNotEmpty()) {
+            clipboardSearchQuery = ""
+            invalidateVisibleClipboardCache()
+        }
         val current = prefs
         if (lang.id !in current.availableKeyboardLanguages) {
             if (lang == Lang.ZH) chinesePinyinLearning.discardPendingSentence()
