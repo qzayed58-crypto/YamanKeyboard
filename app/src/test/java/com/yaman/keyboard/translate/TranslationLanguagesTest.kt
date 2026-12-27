@@ -24,9 +24,14 @@ class TranslationLanguagesTest {
         assertTrue(TranslationLanguages.isSupportedTarget("zh-CN") { false })
         assertTrue(TranslationLanguages.isSupportedTarget("zh-TW") { false })
     }
-    @Test fun recentLanguageMovesToFrontWithoutDuplicatesAndKeepsOnlyFive() {
+    @Test fun recentLanguageMovesToFrontWithoutDuplicates() {
         val result = TranslationLanguages.recordRecent(listOf("fr", "de", "ar", "it", "en"), "DE")
         assertEquals(listOf("DE", "fr", "ar", "it", "en"), result)
+    }
+    @Test fun recentLanguagesKeepUpToTen() {
+        val codes = listOf("fr", "de", "ar", "it", "en", "es", "tr", "ru", "ja", "ko", "hi")
+        val result = TranslationLanguages.recordRecent(codes, "fa")
+        assertEquals(listOf("fa") + codes.take(9), result)
     }
     @Test fun recentLanguagesComeFirstAndRemainingLanguagesKeepTheirOrder() {
         val available = listOf(
