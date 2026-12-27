@@ -348,6 +348,8 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
     private var selectedEmojiCategory = "ibdaa"
     private val pickerScrollPositions = PickerScrollPositionState()
     private var emojiCategoryScrollView: HorizontalScrollView? = null
+    private var emojiOrderEditing = false
+    private var emojiEditPopup: PopupWindow? = null
     private var emojiCategoryArrow: TextView? = null
     private var emojiContentScrollView: ScrollView? = null
     private var emojiPanelRoot: LinearLayout? = null
@@ -1246,6 +1248,9 @@ private val specialColor get() = colors.special
         } else if (selectedPanel != "quran") {
             quranHistoryMode = false
         }
+        if (panel != "emo") emojiOrderEditing = false
+        emojiEditPopup?.dismiss()
+        emojiEditPopup = null
         if (panel != "clip") {
             clipboardSearchActive = false
             clipboardSearchFocused = false
@@ -1751,6 +1756,11 @@ private val specialColor get() = colors.special
             frame.addView(icon, FrameLayout.LayoutParams(iconSize, iconSize, Gravity.CENTER))
             if (id == "mic" && isSystemVoiceHoldMode()) {
                 installSystemVoiceButtonHold(frame)
+            } else if (id == "emo") {
+                frame.setOnLongClickListener {
+                    showEmojiEditPopup(frame)
+                    true
+                }
             } else {
                 frame.setOnLongClickListener {
                     if (Build.VERSION.SDK_INT < 24) return@setOnLongClickListener false
@@ -2821,7 +2831,7 @@ private val specialColor get() = colors.special
             rememberEmojiScrollPosition()
             emojiContentScrollView?.setBackgroundColor(emojiGridColor)
             updateEmojiCategoryTabStyles()
-            if (shouldRebuildEmojiGrid(displayedEmojiCategory, selectedEmojiCategory, emojiRenderedRecentItems, lastRecents)) {
+            if (!emojiOrderEditing && shouldRebuildEmojiGrid(displayedEmojiCategory, selectedEmojiCategory, emojiRenderedRecentItems, lastRecents)) {
                 updateEmojiContentInPlace()
             }
             return
@@ -6484,6 +6494,10 @@ private val specialColor get() = colors.special
 
     /** Category tabs remain fixed while only the reference-style emoji content scrolls. */
     private fun emojiPanel() {
+        if (emojiOrderEditing) {
+            emojiOrderPanel()
+            return
+        }
         val container = LinearLayout(context).apply { orientation = VERTICAL; setBackgroundColor(panelColor) }
         emojiPanelRoot = container
         val categoriesScroll = HorizontalScrollView(context).apply {
@@ -6514,8 +6528,6 @@ private val specialColor get() = colors.special
                     }
                 }
             }
-            // النقر المطول ثم السحب يميناً أو يساراً يقدم القسم أو يؤخره ويغير مكانه، ويُحفظ الترتيب.
-            configureEmojiCategoryDrag(tab, categories, categoriesScroll)
             emojiCategoryTabs[category.id] = tab
             categories.addView(tab, LayoutParams(dp(44), dp(38)).apply { setMargins(dp(2), 0, dp(2), 0) })
         }
@@ -6572,11 +6584,8 @@ private val specialColor get() = colors.special
     }
 
     /**
-     * أقسام الإيموجي بترتيبها المحفوظ، والافتراضي الظاهر أولاً: المستخدمة مؤخراً،
-     * الوجوه، الأيدي (🧑 وفيه إشارات الأصابع)، إبداع (رسومات من عدة أشياء)،
-     * القلوب، ثم الحيوانات فالقلوب قبل القطط، وبقية الأقسام بعدها.
-     * ومرة واحدة يُعاد ترتيب المحفوظ القديم بهذا الترتيب، ثم يبقى سحب
-     * الأقسام بالنقر المطوّل محفوظاً كما يرتبه المستخدم بعد ذلك.
+     * أقسام الإيموجي بترتيبها المحفوظ، و«المستخدمة مؤخراً» ثابتة أولها.
+     * الترتيب يُغيَّر من «تعديل» بالنقر المطوّل على زر الإيموجي في الأدوات.
      */
     private fun orderedEmojiCategories(): List<EmojiCategory> {
         val byId = EmojiCatalog.categories.associateBy { it.id }
@@ -6593,88 +6602,176 @@ private val specialColor get() = colors.special
                 .apply()
             return reordered
         }
-        return ordered
+        return ordered.sortedBy { if (it.id == "recent") 0 else 1 }
+    }
+
+    private fun showEmojiEditPopup(anchor: View) {
+        emojiEditPopup?.dismiss()
+        val item = actionButton(label("تعديل", "Edit"), keyColor, textColor) { openEmojiOrderPanel() }.apply {
+            textSize = 15f
+        }
+        emojiEditPopup = PopupWindow(item, dp(110), dp(46), false).apply {
+            isOutsideTouchable = true
+            setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+            elevation = dp(8).toFloat()
+            showAsDropDown(anchor, 0, 0)
+        }
+    }
+
+    private fun openEmojiOrderPanel() {
+        emojiEditPopup?.dismiss()
+        emojiEditPopup = null
+        emojiOrderEditing = true
+        emojiPanelRoot = null
+        if (selectedPanel == "emo") renderBody() else listener.onUiAction("tool", "emo")
+    }
+
+    /** صفحة بحجم اللوحة فيها رموز الأقسام وحدها، وكل صف يُسحب من ☰ على طرفيه. */
+    private fun emojiOrderPanel() {
+        val page = LinearLayout(context).apply { orientation = VERTICAL; setBackgroundColor(panelColor) }
+        emojiPanelRoot = page
+        emojiCategoryScrollView = null
+        emojiCategoryArrow = null
+        emojiContentScrollView = null
+        emojiCategoryTabs.clear()
+        displayedEmojiCategory = null
+
+        val header = LinearLayout(context).apply { orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        header.addView(title(label("ترتيب الأقسام", "Arrange categories")).apply {
+            textSize = 15f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+        }, LayoutParams(0, dp(40), 1f))
+        header.addView(actionButton(label("تم", "Done"), accent, Color.WHITE) {
+            emojiOrderEditing = false
+            emojiPanelRoot = null
+            renderBody()
+        }, LayoutParams(dp(76), dp(34)).apply { setMargins(dp(6), 0, dp(6), 0) })
+        page.addView(header, LayoutParams(LayoutParams.MATCH_PARENT, dp(44)))
+
+        val scroll = ScrollView(context)
+        val list = LinearLayout(context).apply { orientation = VERTICAL; setPadding(dp(8), 0, dp(8), dp(8)) }
+        orderedEmojiCategories().forEach { category ->
+            val row = LinearLayout(context).apply {
+                orientation = HORIZONTAL
+                layoutDirection = View.LAYOUT_DIRECTION_LTR
+                gravity = Gravity.CENTER_VERTICAL
+                background = rounded(keyColor, 10)
+                tag = category.id
+                contentDescription = if (isArabic) category.nameAr else category.nameEn
+            }
+            val movable = category.id != "recent"
+            fun handle() = TextView(context).apply {
+                text = if (movable) "☰" else ""
+                textSize = 20f
+                gravity = Gravity.CENTER
+                setTextColor(textColor)
+                if (movable) configureEmojiRowDrag(this, row, list, scroll)
+            }
+            row.addView(handle(), LayoutParams(dp(56), LayoutParams.MATCH_PARENT))
+            row.addView(TextView(context).apply {
+                text = category.icon
+                textSize = 22f
+                gravity = Gravity.CENTER
+                setTextColor(textColor)
+            }, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
+            row.addView(handle(), LayoutParams(dp(56), LayoutParams.MATCH_PARENT))
+            list.addView(row, LayoutParams(LayoutParams.MATCH_PARENT, dp(44)).apply { setMargins(0, dp(2), 0, dp(2)) })
+        }
+        scroll.addView(list, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        page.addView(scroll, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+        body.addView(page, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+    }
+
+    /**
+     * السحب من ☰ للأعلى أو للأسفل. يُنقل الصف المجاور لا الصف المسحوب حتى
+     * لا تنقطع اللمسة، ولا يتجاوز أي صف «المستخدمة مؤخراً»، ويُحفظ عند الرفع.
+     */
+    private fun configureEmojiRowDrag(handle: View, row: View, list: LinearLayout, scroll: ScrollView) {
+        val slot = dp(48)
+        var anchorY = 0f
+        var lastY = 0f
+        var dragging = false
+        fun follow() {
+            var offset = lastY - anchorY
+            while (offset > slot / 2) {
+                val index = list.indexOfChild(row)
+                if (index >= list.childCount - 1) break
+                val next = list.getChildAt(index + 1)
+                list.removeViewAt(index + 1)
+                list.addView(next, index)
+                anchorY += slot
+                offset -= slot
+            }
+            while (offset < -slot / 2) {
+                val index = list.indexOfChild(row)
+                if (index <= 1) break
+                val previous = list.getChildAt(index - 1)
+                list.removeViewAt(index - 1)
+                list.addView(previous, index)
+                anchorY -= slot
+                offset += slot
+            }
+            val index = list.indexOfChild(row)
+            row.translationY = when {
+                index <= 1 -> offset.coerceAtLeast(0f)
+                index >= list.childCount - 1 -> offset.coerceAtMost(0f)
+                else -> offset
+            }
+        }
+        // قرب الحافة تتمرر القائمة وحدها للوصول إلى الأقسام البعيدة.
+        val autoScroll = object : Runnable {
+            override fun run() {
+                if (!dragging) return
+                val location = IntArray(2)
+                scroll.getLocationOnScreen(location)
+                val step = when {
+                    lastY < location[1] + slot / 2 -> -dp(6)
+                    lastY > location[1] + scroll.height - slot / 2 -> dp(6)
+                    else -> 0
+                }
+                if (step != 0) {
+                    val before = scroll.scrollY
+                    scroll.scrollBy(0, step)
+                    anchorY -= (scroll.scrollY - before)
+                    follow()
+                }
+                scroll.postDelayed(this, 16L)
+            }
+        }
+        handle.setOnTouchListener { view, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    dragging = true
+                    anchorY = event.rawY
+                    lastY = event.rawY
+                    view.parent.requestDisallowInterceptTouchEvent(true)
+                    row.elevation = dp(6).toFloat()
+                    row.alpha = 0.85f
+                    view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    scroll.post(autoScroll)
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    lastY = event.rawY
+                    follow()
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    dragging = false
+                    scroll.removeCallbacks(autoScroll)
+                    row.translationY = 0f
+                    row.elevation = 0f
+                    row.alpha = 1f
+                    saveEmojiCategoryOrder(list)
+                }
+            }
+            true
+        }
     }
 
     private fun saveEmojiCategoryOrder(categories: LinearLayout) {
         val ids = (0 until categories.childCount).mapNotNull { categories.getChildAt(it).tag as? String }
         context.getSharedPreferences(KeyboardPreferences.FILE, Context.MODE_PRIVATE)
             .edit().putString("emoji_category_order", ids.joinToString(",")).apply()
-    }
-
-    /**
-     * النقر المطول على قسم ثم سحب العنصر نفسه يميناً أو يساراً يقدمه أو يؤخره،
-     * والنقر المطول يمنع سحب الشريط نفسه فلا يتحرك إلا العنصر.
-     * سرعة التجاوز قسم واحد كل ثلث ثانية، أي ثلاثة أقسام في الثانية،
-     * حتى يصل العنصر إلى مكانه المناسب، ويُحفظ الترتيب عند رفع الإصبع.
-     */
-    private fun configureEmojiCategoryDrag(tab: TextView, categories: LinearLayout, categoriesScroll: HorizontalScrollView) {
-        var dragging = false
-        var downRawX = 0f
-        var startIndex = 0
-        var desiredTarget = 0
-        val stepMillis = 333L
-        fun moveOneStepTowardDesired(view: View) {
-            val current = categories.indexOfChild(view)
-            if (current < 0 || current == desiredTarget) return
-            val next = if (desiredTarget > current) current + 1 else current - 1
-            categories.removeView(view)
-            categories.addView(view, next, LayoutParams(dp(44), dp(38)).apply { setMargins(dp(2), 0, dp(2), 0) })
-            view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-        }
-        val stepRunnable = object : Runnable {
-            override fun run() {
-                if (!dragging) return
-                moveOneStepTowardDesired(tab)
-                tab.postDelayed(this, stepMillis)
-            }
-        }
-        tab.isLongClickable = true
-        tab.setOnLongClickListener { view ->
-            dragging = true
-            startIndex = categories.indexOfChild(view)
-            desiredTarget = startIndex
-            // النقر المطول يمنع سحب الشريط: الشريط ثابت والعنصر وحده يتحرك.
-            categoriesScroll.requestDisallowInterceptTouchEvent(true)
-            view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-            view.scaleX = 1.18f
-            view.scaleY = 1.18f
-            view.elevation = dp(6).toFloat()
-            view.bringToFront()
-            view.postDelayed(stepRunnable, stepMillis)
-            true
-        }
-        tab.setOnTouchListener { view, event ->
-            when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    downRawX = event.rawX
-                    false
-                }
-                MotionEvent.ACTION_MOVE -> {
-                    if (!dragging) return@setOnTouchListener false
-                    val step = dp(48).toFloat()
-                    val dx = event.rawX - downRawX
-                    desiredTarget = (startIndex + Math.round(dx / step)).coerceIn(0, categories.childCount - 1)
-                    val current = categories.indexOfChild(view)
-                    view.translationX = (dx - (current - startIndex) * step).coerceIn(-step, step)
-                    true
-                }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    if (!dragging) return@setOnTouchListener false
-                    dragging = false
-                    view.removeCallbacks(stepRunnable)
-                    view.translationX = 0f
-                    view.scaleX = 1f
-                    view.scaleY = 1f
-                    view.elevation = 0f
-                    categoriesScroll.requestDisallowInterceptTouchEvent(false)
-                    saveEmojiCategoryOrder(categories)
-                    updateEmojiCategoryArrow()
-                    true
-                }
-                else -> dragging
-            }
-        }
     }
 
     /** السهم الجانبي يظهر ما دام هناك أقسام لم تظهر بعد في الطرف، ويختفي عند بلوغ آخر الصف. */
