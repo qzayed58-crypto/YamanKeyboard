@@ -11,12 +11,11 @@ class VoiceTranscriptionProviderPolicyTest {
         assertEquals(VoiceTranscriptionProvider.ANDROID, VoiceTranscriptionProviderPolicy.fromStored("unknown"))
     }
 
-    @Test fun allFiveProvidersAreAvailableAndEachSavedChoiceResolvesToItsProvider() {
-        val savedValues = VoiceTranscriptionProvider.values().map { it.storedValue }
-        assertEquals(listOf("android", "groq", "gemini", "cloudflare", "deepgram"), savedValues)
-        assertEquals(savedValues.size, savedValues.toSet().size)
-        VoiceTranscriptionProvider.values().forEach { provider ->
-            assertEquals(provider, VoiceTranscriptionProviderPolicy.fromStored(provider.storedValue))
+    @Test fun onlyAndroidAndGroqAreOfferedAndRemovedChoicesFallBack() {
+        assertEquals(listOf("android", "groq"), VoiceTranscriptionProviderPolicy.OFFERED.map { it.storedValue })
+        assertEquals(VoiceTranscriptionProvider.GROQ, VoiceTranscriptionProviderPolicy.fromStored("groq"))
+        listOf("gemini", "cloudflare", "deepgram").forEach {
+            assertEquals(VoiceTranscriptionProvider.ANDROID, VoiceTranscriptionProviderPolicy.fromStored(it))
         }
     }
 

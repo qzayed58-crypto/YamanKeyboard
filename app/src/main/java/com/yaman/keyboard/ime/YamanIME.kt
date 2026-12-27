@@ -50,6 +50,7 @@ import com.yaman.keyboard.voice.CloudflareTranscriptionClient
 import com.yaman.keyboard.voice.CloudflareTranscriptionException
 import com.yaman.keyboard.voice.DeepgramTranscriptionClient
 import com.yaman.keyboard.voice.DeepgramTranscriptionException
+import com.yaman.keyboard.voice.GroqTranscriptCorrector
 import com.yaman.keyboard.voice.GeminiTranscriptionClient
 import com.yaman.keyboard.voice.GeminiTranscriptionException
 import com.yaman.keyboard.voice.GroqTranscriptionCancellation
@@ -6493,7 +6494,16 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                             audioFile,
                             apiKey,
                             checkNotNull(cancellation),
-                        )
+                        ).let { raw ->
+                            // وصل النص: لا تُضِعه بمهلة التفريغ أثناء التصحيح،
+                            // فللتصحيح مهلة اتصال خاصة قصيرة.
+                            mainHandler.post {
+                                if (generation == voiceTranscriptionGeneration) {
+                                    voiceTranscriptionTimeout?.let(mainHandler::removeCallbacks)
+                                }
+                            }
+                            GroqTranscriptCorrector().correct(raw, apiKey, checkNotNull(cancellation))
+                        }
                         VoiceTranscriptionProvider.GEMINI -> GeminiTranscriptionClient().transcribe(
                             audioFile,
                             apiKey,
