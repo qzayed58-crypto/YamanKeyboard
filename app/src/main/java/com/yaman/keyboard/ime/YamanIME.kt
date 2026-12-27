@@ -1059,6 +1059,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
 
     override fun onStartInput(info: EditorInfo, restarting: Boolean) {
         super.onStartInput(info, restarting)
+        if (!restarting) unsentDraft = null
         if (!restarting) repeatedSuggestionSender.cancel()
         focusedTextEditorActive = ImeKeyboardShowPolicy.isTextEntryInputType(info.inputType)
         if (!focusedTextEditorActive) {
@@ -1321,6 +1322,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         }
         if (!hostInputIsEmpty) clipboardSuggestionState.onTypedInput()
         clipboardSuggestionState.onHostInputCleared(hostInputIsEmpty)
+        learnSentDraft(oldSelStart, oldSelEnd, newSelStart, newSelEnd, hostInputIsEmpty)
         // بعد الإرسال يخلو المكان تماماً فيعود كبيراً، والمؤشر في
         // بداية السطر كذلك. قفزة المؤشر وحدها تستدعي الفحص، فلا
         // كلفة مع كل حرف مكتوب (تقدمه واحد). والتصغير اليدوي في
@@ -1716,6 +1718,8 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             }
             KeyAction.Backspace -> {
                 profanityReminderVisible = false
+                // ما يمحوه المستخدم بنفسه ليس رسالة مرسلة.
+                unsentDraft = null
                 if (lang == Lang.KO && !symbols) {
                     recordManualSuggestionKey(action)
                     if (backspaceKoreanHostJamo(ic)) {
@@ -2543,6 +2547,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             if (textBeforeCursor.isNotEmpty()) {
                 input.beginBatchEdit()
                 try {
+                    unsentDraft = null
                     input.deleteSurroundingText(textBeforeCursor.length, 0)
                 } finally {
                     input.endBatchEdit()
@@ -3952,6 +3957,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                     emptyList()
                 } else {
                     val fullBefore = if (hostBeforeCursor!!.length < 120) hostBeforeCursor else suggestionTextBeforeCursor(ic)
+                    unsentDraft = fullBefore
                     requestArabicSuggestionsAsync(
                         rawBefore = fullBefore,
                         preferences = current,
@@ -4114,17 +4120,18 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                         learnedPrefixWords = if (preferences.learnWords && activePrefix.isNotEmpty()) {
                             suggestionLearningByLanguage.getValue(Lang.AR).wordsForPrefix(activePrefix)
                         } else emptyList(),
-                        learnedNextWords = if (preferences.learnWords && previousContextKey != null) {
-                            learnedNextWords[previousContextKey]?.let { mapOf(previousContextKey to it.toMap()) }
-                                .orEmpty()
+                        learnedNextWords = if (preferences.learnWords) {
+                            buildMap {
+                                suggestionContextKeys(contextWords, Lang.AR).forEach { key ->
+                                    learnedNextWords[key]?.let { put(key, it.toMap()) }
+                                }
+                            }
                         } else emptyMap(),
                         learnedRecentNextWords = if (preferences.learnWords) {
                             buildMap {
                                 put(LocalSuggestionLearningData.GLOBAL_RECENT_WORDS_CONTEXT, globalRecent)
-                                if (previousContextKey != null) {
-                                    learnedRecentNextWords[previousContextKey]?.let {
-                                        put(previousContextKey, it.toList())
-                                    }
+                                suggestionContextKeys(contextWords, Lang.AR).forEach { key ->
+                                    learnedRecentNextWords[key]?.let { put(key, it.toList()) }
                                 }
                             }
                         } else emptyMap(),
@@ -4269,6 +4276,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 else suggestionTextBeforeCursor(ic)
             }
         }
+        if (!aiPromptActive && !translationInputActive) unsentDraft = rawBefore
         val before = ArabicWordExclusionPolicyProvider.current().removeBlockedWords(rawBefore)
         val japaneseRomajiPrefix = activeJapaneseRomajiQuery(before, translationInputActive)
         val japaneseSuggestionQuery = if (lang == Lang.JA && !translationInputActive && !aiPromptActive) japaneseSuggestionInputState.query(before) else null
@@ -4418,17 +4426,18 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 learnedPrefixWords = if (prefs.learnWords && prefix.isNotEmpty()) {
                     suggestionLearningByLanguage.getValue(Lang.AR).wordsForPrefix(prefix)
                 } else emptyList(),
-                learnedNextWords = if (prefs.learnWords && previousContextKey != null) {
-                    learnedNextWords[previousContextKey]?.let { mapOf(previousContextKey to it.toMap()) }
-                        .orEmpty()
+                learnedNextWords = if (prefs.learnWords) {
+                    buildMap {
+                        suggestionContextKeys(contextWords, Lang.AR).forEach { key ->
+                            learnedNextWords[key]?.let { put(key, it.toMap()) }
+                        }
+                    }
                 } else emptyMap(),
                 learnedRecentNextWords = if (prefs.learnWords) {
                     buildMap {
                         put(LocalSuggestionLearningData.GLOBAL_RECENT_WORDS_CONTEXT, globalRecent)
-                        if (previousContextKey != null) {
-                            learnedRecentNextWords[previousContextKey]?.let {
-                                put(previousContextKey, it.toList())
-                            }
+                        suggestionContextKeys(contextWords, Lang.AR).forEach { key ->
+                            learnedRecentNextWords[key]?.let { put(key, it.toList()) }
                         }
                     }
                 } else emptyMap(),
@@ -4587,7 +4596,8 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                     previousContextKey?.let { learnedNextWords[it]?.toMap() }.orEmpty()
                 } else emptyMap(),
                 learnedContextRecentWords = if (prefs.learnWords) {
-                    previousContextKey?.let { learnedRecentNextWords[it]?.toList() }.orEmpty()
+                    longContextWords(contextWords, lang, learnedNextWords, learnedRecentNextWords) +
+                        previousContextKey?.let { learnedRecentNextWords[it]?.toList() }.orEmpty()
                 } else emptyList(),
                 suppressedIdentities = suppressedIdentities.toSet(),
                 favoritePhrases = if (prefs.learnWords) favoriteArabicPhrases.toMap() else emptyMap(),
@@ -4911,6 +4921,22 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         shift = ShiftState.OFF
         autoCap()
         activePanel = null
+    }
+
+    /** آخر نص كُتب قبل المؤشر، لتعلّم كلمته إن أفرغ التطبيق الحقل عند الإرسال. */
+    private var unsentDraft: String? = null
+
+    private fun learnSentDraft(oldSelStart: Int, oldSelEnd: Int, newSelStart: Int, newSelEnd: Int, hostEmpty: Boolean) {
+        if (!hostEmpty) return
+        val draft = unsentDraft ?: return
+        unsentDraft = null
+        if (!prefs.learnWords || isSensitiveInput() ||
+            !SentDraftPolicy.wasSent(draft, oldSelStart, oldSelEnd, newSelStart, newSelEnd)
+        ) return
+        val language = lang
+        runCatching {
+            learningExecutor.execute { rememberLastWordBeforeCursor(draft, language, checkSensitive = false) }
+        }
     }
 
     private fun learnCompletedWord() {

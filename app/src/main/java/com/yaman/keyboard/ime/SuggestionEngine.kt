@@ -1005,8 +1005,16 @@ class SuggestionEngine private constructor(
                 .map(RankedWord::key)
         }
 
-        // Only the immediately preceding word is a contextual key. Phrase/suffix scans are
-        // intentionally avoided so later words in a learned sentence cannot jump the queue.
+        // The user's own longer contexts (up to seven words, or the sentence start) lead;
+        // the immediately preceding word alone follows.
+        if (enabled) {
+            val longer = longContextWords(contextWords, language, learnedNextWords, learnedRecentNextWords)
+            when {
+                alPrefix -> addAlContextAll(longer, personal = true)
+                wawPrefix -> addWawContextAll(longer, personal = true)
+                else -> addAll(longer, personal = true, directContinuation = true)
+            }
+        }
         if (enabled && previousContextKey != null) {
             if (alPrefix) {
                 addAlContextAll(learnedRecentNextWords[previousContextKey].orEmpty(), personal = true)
@@ -1549,6 +1557,13 @@ class SuggestionEngine private constructor(
 
         // Words the user has actually used come first and are exempt from the
         // 25% rule (personal = true bypasses it in add()).
+        // الأخص أولاً: ما كُتب بعد الكلمات نفسها (حتى 7) قبل ما كُتب بعد الأخيرة.
+        if (enabled) {
+            for (word in longContextWords(contextWords, language, learnedNextWords, learnedRecentNextWords)) {
+                if (ordered.size >= limit) break
+                add(word, personal = true, directContinuation = true)
+            }
+        }
         if (enabled && previousContextKey != null) {
             for (word in learnedRecentNextWords[previousContextKey].orEmpty()) {
                 if (ordered.size >= limit) break
