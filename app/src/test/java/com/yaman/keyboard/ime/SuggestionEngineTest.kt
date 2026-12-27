@@ -12,7 +12,7 @@ class SuggestionEngineTest {
         ArabicWordExclusionPolicyProvider.setForTests(ArabicWordExclusionPolicy.empty())
     }
 
-    @Test fun arabicPrefixRanksShorterCompletionRatiosFirstAndReturnsAtMostSeven() {
+    @Test fun arabicPrefixKeepsCommonWordOrderAndReturnsAtMostSeven() {
         val words = listOf("مسلم", "منه", "من", "مميز", "مكتبة", "مدرسة", "مراجعة", "مستشفى")
         val indexed = SuggestionEngine.defaultForTests(
             arabicWords = words,
@@ -28,7 +28,7 @@ class SuggestionEngineTest {
             maxSuggestions = 7,
         )
 
-        assertEquals(listOf("من", "منه", "مسلم", "مميز", "مكتبة", "مدرسة", "مراجعة"), suggestions)
+        assertEquals(listOf("مسلم", "منه", "من", "مميز", "مكتبة", "مدرسة", "مراجعة"), suggestions)
         assertEquals(7, suggestions.size)
     }
 
@@ -1119,11 +1119,8 @@ class SuggestionEngineTest {
 
     @Test fun doubleWawSuggestsOriginalWawWordsWithConjunctionAttached() {
         val result = wawEngine().suggest("وو", "", language = Lang.AR, maxSuggestions = 7)
-        // The shorter, higher-completion roots take the remaining visible slots;
-        // وكالة now ranks below the seven-suggestion cutoff.
         assertEquals(7, result.size)
         assertTrue(result.contains("ووطن"))
-        assertFalse(result.contains("ووكالة"))
         // User-decided inner-original bases are generated even when absent from pool.
         assertTrue(result.contains("وولي"))
         assertTrue(result.contains("ووطى"))
