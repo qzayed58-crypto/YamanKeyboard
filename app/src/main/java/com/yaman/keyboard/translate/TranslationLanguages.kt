@@ -281,7 +281,9 @@ object TranslationLanguages {
 
     fun byCode(code: String): TranslationLanguage? = all.firstOrNull { it.code.equals(code, ignoreCase = true) }
 
-    fun recordRecent(recentCodes: List<String>, selectedCode: String, limit: Int = 5): List<String> {
+    const val RECENT_LIMIT = 10
+
+    fun recordRecent(recentCodes: List<String>, selectedCode: String, limit: Int = RECENT_LIMIT): List<String> {
         require(limit > 0)
         return (listOf(selectedCode) + recentCodes.filterNot { it.equals(selectedCode, ignoreCase = true) })
             .distinctBy { it.lowercase() }
@@ -291,7 +293,7 @@ object TranslationLanguages {
     fun prioritize(
         available: List<TranslationLanguage>,
         recentCodes: List<String>,
-        limit: Int = 5,
+        limit: Int = RECENT_LIMIT,
     ): Pair<List<TranslationLanguage>, List<TranslationLanguage>> {
         val byCode = available.associateBy { it.code.lowercase() }
         val recent = recentCodes.asSequence()
