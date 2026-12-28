@@ -1,30 +1,35 @@
 package com.yaman.keyboard.ime
 
-import android.graphics.Bitmap
-import android.util.Base64
 import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.webkit.WebView
 import android.widget.FrameLayout
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.fail
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.io.ByteArrayOutputStream
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
-/** Temporary: a picture of the real keyboard frame. Removed before merging. */
+/** Temporary: the structure of the real assistant pages. Removed before merging. */
 @RunWith(AndroidJUnit4::class)
 class AssistantProbeInstrumentedTest {
-    @Test(timeout = 100_000L) fun toolbar() = shoot("toolbar", null)
+    @Test(timeout = 100_000L) fun gemini() = probe("gemini", SmartAssistant.GEMINI)
 
-    @Test(timeout = 100_000L) fun gemini() = shoot("gemini", SmartAssistant.GEMINI)
+    @Test(timeout = 100_000L) fun chatgpt() = probe("chatgpt", SmartAssistant.CHATGPT)
 
-    @Test(timeout = 100_000L) fun chatgpt() = shoot("chatgpt", SmartAssistant.CHATGPT)
+    private fun findWeb(view: View): WebView? {
+        if (view is WebView) return view
+        if (view is ViewGroup) for (i in 0 until view.childCount) findWeb(view.getChildAt(i))?.let { return it }
+        return null
+    }
 
-    private fun shoot(name: String, assistant: SmartAssistant?) {
+    private fun probe(name: String, assistant: SmartAssistant) {
         val scenario = ActivityScenario.launch(GoogleSearchTestHostActivity::class.java)
         var keyboard: KeyboardRootView? = null
-        var picture = ""
+        var found = ""
         try {
             scenario.onActivity { activity ->
                 val root = KeyboardRootView(activity, object : KeyboardRootView.Listener {
@@ -52,29 +57,55 @@ class AssistantProbeInstrumentedTest {
                     listening = false,
                     listeningTarget = "host",
                 )
-                if (assistant != null) {
-                    root.setGoogleSearchMode(true, assistant)
-                    root.setPanel("google")
-                    root.setGoogleSearchQuery("ما هي عاصمة اليمن؟")
-                    root.submitGoogleSearch()
-                }
+                root.setGoogleSearchMode(true, assistant)
+                root.setPanel("google")
+                root.setGoogleSearchQuery("ما هي عاصمة اليمن؟")
+                root.submitGoogleSearch()
             }
-            Thread.sleep(if (assistant == null) 3_000L else 30_000L)
-            val screen: Bitmap = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
+            Thread.sleep(32_000L)
+            val latch = CountDownLatch(1)
             scenario.onActivity {
-                val root = keyboard!!
-                val at = IntArray(2)
-                root.getLocationOnScreen(at)
-                val top = at[1].coerceIn(0, screen.height - 1)
-                val cut = Bitmap.createBitmap(screen, 0, top, screen.width, root.height.coerceIn(1, screen.height - top))
-                val small = Bitmap.createScaledBitmap(cut, 300, 300 * cut.height / cut.width, true)
-                val bytes = ByteArrayOutputStream()
-                small.compress(Bitmap.CompressFormat.JPEG, 55, bytes)
-                picture = Base64.encodeToString(bytes.toByteArray(), Base64.NO_WRAP)
+                findWeb(keyboard!!)!!.evaluateJavascript(SCRIPT) { found = it.orEmpty(); latch.countDown() }
             }
+            latch.await(20, TimeUnit.SECONDS)
         } finally {
             runCatching { scenario.close() }
         }
-        fail("SHOT $name $picture ENDSHOT")
+        fail("DOM $name $found ENDDOM")
     }
+
+    private val SCRIPT = """
+(function () {
+  var question = 'ما هي عاصمة اليمن؟';
+  var text = function (e) { return (e.innerText || '').replace(/\s+/g, ' ').trim(); };
+  var d = function (el) {
+    var r = el.getBoundingClientRect(), s = getComputedStyle(el), a = '';
+    ['data-test-id','data-testid','role','aria-label','name','data-message-author-role','data-turn'].forEach(function (n) {
+      if (el.hasAttribute(n)) a += '[' + n + '=' + el.getAttribute(n).slice(0, 30) + ']';
+    });
+    var c = typeof el.className === 'string' ? el.className.split(/\s+/).filter(Boolean).slice(0, 4).join('.') : '';
+    return el.tagName.toLowerCase() + (el.id ? '#' + el.id : '') + (c ? '.' + c : '') + a +
+      '{' + s.position + ' ' + Math.round(r.top) + '+' + Math.round(r.height) + ' n' + el.children.length +
+      (s.overflowY === 'auto' || s.overflowY === 'scroll' ? ' scroll' : '') + '}';
+  };
+  var chain = function (el) { var s = []; while (el && el !== document.documentElement) { s.push(d(el)); el = el.parentElement; } return s.join(' < '); };
+  var leaves = function (test) {
+    var m = [].filter.call(document.querySelectorAll('body *'), function (e) {
+      return !/^(SCRIPT|STYLE|NOSCRIPT)${'$'}/.test(e.tagName) && e.getClientRects().length > 0 && test(text(e), e);
+    });
+    return m.filter(function (e) { return !m.some(function (o) { return o !== e && e.contains(o); }); });
+  };
+  var out = ['URL ' + location.pathname, 'H ' + innerHeight + ' W ' + innerWidth];
+  var add = function (label, list) { list.slice(0, 3).forEach(function (e) { out.push(label + ': ' + chain(e)); }); };
+  add('box', leaves(function (t, e) { return e.matches('textarea,[contenteditable="true"]'); }));
+  add('signin', leaves(function (t) { return /^(Sign in|Log in|Get app)|تسجيل الدخول/.test(t); }));
+  add('mistakes', leaves(function (t) { return /can make mistakes|يخطئ|أخطاء/.test(t); }));
+  add('asked', leaves(function (t) { return t === question; }));
+  add('answer', leaves(function (t, e) { return t.indexOf('صنعاء') >= 0 && !e.matches('textarea,[contenteditable="true"]'); }));
+  add('fixed', [].filter.call(document.querySelectorAll('body *'), function (e) {
+    var p = getComputedStyle(e).position; return (p === 'fixed' || p === 'sticky') && e.getClientRects().length > 0;
+  }));
+  return out.join('\n');
+})()
+""".trim()
 }
