@@ -524,8 +524,8 @@ class SuggestionEngine private constructor(
     /**
      * الترتيب النهائي للشريط حسب الأحدث استخداماً، وهو الكلمة الأخيرة على أي
      * ترتيب آخر: الأحدث في الخانة الأولى (وسط الصف السفلي) ثم قبله وهكذا، وبعدها
-     * بقية المقترحات بترتيبها. ما كُتب بعد هذا السياق أولاً ثم آخر الكلمات
-     * عموماً، وأثناء الكتابة يُكتفى منها بما يطابق الحروف.
+     * بقية المقترحات بترتيبها. قبل أي حرف: ما كُتب بعد هذا السياق فقط والباقي
+     * كلمات عامة. أثناء الكتابة: ما يطابق الحروف من السياق ثم من آخر الكلمات.
      */
     internal fun orderByRecency(
         current: List<String>,
@@ -548,7 +548,7 @@ class SuggestionEngine private constructor(
         // أثناء كتابة الحروف، ثم آخر الكلمات عموماً.
         val followers = suggestionContextKeys(contextWords, language)
             .flatMap { learnedRecentNextWords[it].orEmpty() }
-        val personal = followers + globalRecent + if (prefixKey.isEmpty()) emptyList() else learnedPrefixWords
+        val personal = if (prefixKey.isEmpty()) followers else followers + globalRecent + learnedPrefixWords
         val recent = personal.asSequence().map { it.trim() }.filter { candidate ->
             val identity = suggestionIdentityKey(candidate, language)
             isLearnableSuggestionWord(candidate, language) && identity !in hidden && identity != previousKey &&
@@ -559,9 +559,14 @@ class SuggestionEngine private constructor(
                 !ArabicWordExclusionPolicyProvider.current().containsBlockedWord(candidate) &&
                 !SharedSuggestionPolicy.containsBlockedWord(candidate)
         }.map { format(it, prefix, contextWords.isEmpty(), language) }.toList()
-        if (recent.isEmpty()) return current
+        // قبل أي حرف: الخانات التي لا يملؤها هذا السياق كلمات عامة، لا كلمات
+        // المستخدم من سياقات أخرى.
+        val elsewhere = if (prefixKey.isEmpty()) {
+            globalRecent.mapTo(hashSetOf()) { suggestionIdentityKey(it, language) }
+        } else emptySet<String>()
         val (emojis, words) = current.partition { EmojiSuggestionBounds.isEmojiOnly(it) }
-        val ordered = (recent + words).distinctBy { suggestionIdentityKey(it, language) }
+        val others = words.filterNot { suggestionIdentityKey(it, language) in elsewhere }
+        val ordered = (recent + others).distinctBy { suggestionIdentityKey(it, language) }
         return ordered.take((limit - emojis.size).coerceAtLeast(0)) + emojis
     }
 
