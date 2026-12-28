@@ -1,64 +1,80 @@
 package com.yaman.keyboard.ime
 
+import android.graphics.Bitmap
+import android.util.Base64
+import android.view.Gravity
+import android.widget.FrameLayout
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.fail
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
+import java.io.ByteArrayOutputStream
 
-/** Temporary: reports what the real assistant sites do inside the panel. Removed before merging. */
+/** Temporary: a picture of the real keyboard frame. Removed before merging. */
 @RunWith(AndroidJUnit4::class)
 class AssistantProbeInstrumentedTest {
-    @Test(timeout = 200_000L) fun gemini() = probe(SmartAssistant.GEMINI)
+    @Test(timeout = 100_000L) fun toolbar() = shoot("toolbar", null)
 
-    @Test(timeout = 200_000L) fun chatgpt() = probe(SmartAssistant.CHATGPT)
+    @Test(timeout = 100_000L) fun gemini() = shoot("gemini", SmartAssistant.GEMINI)
 
-    private fun probe(assistant: SmartAssistant) {
+    @Test(timeout = 100_000L) fun chatgpt() = shoot("chatgpt", SmartAssistant.CHATGPT)
+
+    private fun shoot(name: String, assistant: SmartAssistant?) {
         val scenario = ActivityScenario.launch(GoogleSearchTestHostActivity::class.java)
-        var panel: GoogleSearchPanelView? = null
-        val report = StringBuilder("PROBE ${assistant.id}")
-        fun ask(question: String) {
-            scenario.onActivity {
-                panel!!.setQuery(question)
-                panel!!.submitSearch()
-            }
-        }
-        fun look(tag: String, question: String) {
-            val latch = CountDownLatch(1)
-            scenario.onActivity {
-                val view = panel!!
-                val js = """(function(q){var all=function(s){return Array.prototype.slice.call(document.querySelectorAll(s))};
-                    var vis=function(e){return e.getClientRects().length>0};
-                    return [location.pathname.slice(0,30),
-                    'asked='+all('p[data-user-message-copy], .query-text').map(function(n){return n.innerText.replace(/\s+/g,' ').trim()}).join(' / '),
-                    'boxes='+all('[contenteditable=true],textarea').map(function(e){return e.tagName+'#'+e.id+' name='+e.getAttribute('name')+' testid='+(e.getAttribute('data-testid')||e.getAttribute('data-test-id'))+' label='+e.getAttribute('aria-label')+' shown='+vis(e)+' text='+(e.value||e.innerText||'').slice(0,30)}).join(';'),
-                    'body='+document.body.innerText.replace(/\s+/g,' ').slice(0,250)].join(' ## ')})(${SmartAssistantScript.jsString(question)})"""
-                view.webViewForTesting.evaluateJavascript(js) { value ->
-                    report.append(" @@@ $tag note=[${view.infoNoteForTesting.text}] query=[${view.queryTextForTesting}] page=$value")
-                    latch.countDown()
-                }
-            }
-            latch.await(10, TimeUnit.SECONDS)
-        }
+        var keyboard: KeyboardRootView? = null
+        var picture = ""
         try {
             scenario.onActivity { activity ->
-                val view = GoogleSearchPanelView(activity, onReturnToKeyboard = {}, assistant = assistant)
-                panel = view
-                activity.setContentView(view)
+                val root = KeyboardRootView(activity, object : KeyboardRootView.Listener {
+                    override fun onKey(action: KeyAction) = Unit
+                    override fun onUiAction(action: String, value: String) = Unit
+                })
+                keyboard = root
+                val frame = FrameLayout(activity)
+                frame.addView(root, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
+                activity.setContentView(frame)
+                root.render(
+                    prefs = KeyboardPreferences(appLanguage = "ar"),
+                    layout = KeyboardLayouts.arabic,
+                    shift = ShiftState.OFF,
+                    enterLabel = "Enter",
+                    lang = Lang.AR,
+                    suggested = emptyList(),
+                    clipItems = emptyList(),
+                    recentItems = emptyList(),
+                    quranHistoryItems = emptyList(),
+                    draft = "",
+                    selectionStart = 0,
+                    selectionEnd = 0,
+                    translateStatus = "",
+                    listening = false,
+                    listeningTarget = "host",
+                )
+                if (assistant != null) {
+                    root.setGoogleSearchMode(true, assistant)
+                    root.setPanel("google")
+                    root.setGoogleSearchQuery("ما هي عاصمة اليمن؟")
+                    root.submitGoogleSearch()
+                }
             }
-            val first = "ما هي عاصمة اليمن؟"
-            ask(first)
-            Thread.sleep(14_000L); look("first14s", first)
-            Thread.sleep(14_000L); look("first28s", first)
-            val second = "وما عاصمة عمان؟"
-            ask(second)
-            Thread.sleep(16_000L); look("second16s", second)
+            Thread.sleep(if (assistant == null) 3_000L else 30_000L)
+            val screen: Bitmap = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
+            scenario.onActivity {
+                val root = keyboard!!
+                val at = IntArray(2)
+                root.getLocationOnScreen(at)
+                val top = at[1].coerceIn(0, screen.height - 1)
+                val cut = Bitmap.createBitmap(screen, 0, top, screen.width, root.height.coerceIn(1, screen.height - top))
+                val small = Bitmap.createScaledBitmap(cut, 300, 300 * cut.height / cut.width, true)
+                val bytes = ByteArrayOutputStream()
+                small.compress(Bitmap.CompressFormat.JPEG, 55, bytes)
+                picture = Base64.encodeToString(bytes.toByteArray(), Base64.NO_WRAP)
+            }
         } finally {
-            panel?.let { view -> runCatching { scenario.onActivity { view.destroy() } } }
             runCatching { scenario.close() }
         }
-        fail(report.toString().replace('\n', ' '))
+        fail("SHOT $name $picture ENDSHOT")
     }
 }
