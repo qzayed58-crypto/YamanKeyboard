@@ -22,6 +22,8 @@ import java.util.concurrent.TimeUnit
 class AssistantProbeInstrumentedTest {
     @Test(timeout = 150_000L) fun gemini() = probe("gemini", SmartAssistant.GEMINI)
 
+    @Test(timeout = 150_000L) fun chatgpt() = probe("chatgpt", SmartAssistant.CHATGPT)
+
     private fun findWeb(view: View): WebView? {
         if (view is WebView) return view
         if (view is ViewGroup) for (i in 0 until view.childCount) findWeb(view.getChildAt(i))?.let { return it }
@@ -79,7 +81,7 @@ class AssistantProbeInstrumentedTest {
             found += " SHOT ${name}2 " + picture(scenario, keyboard!!) + " ENDSHOT"
             val again = CountDownLatch(1)
             scenario.onActivity {
-                findWeb(keyboard!!)!!.evaluateJavascript(SCRIPT) { found += " LAYOUT after $it ENDLAYOUT"; again.countDown() }
+                findWeb(keyboard!!)!!.evaluateJavascript(SCRIPT) { found += " LAYOUT ${name} $it ENDLAYOUT"; again.countDown() }
             }
             again.await(20, TimeUnit.SECONDS)
         } finally {

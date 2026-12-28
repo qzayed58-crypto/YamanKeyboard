@@ -53,7 +53,7 @@ internal object SmartAssistantScript {
         append('"')
     }
 
-    /** Hides the page's own box and top bars so the keyboard's frame shows the conversation. */
+    /** Hides everything around the conversation so the keyboard's frame shows the answer. */
     fun focusAnswer(): String = "($FOCUS_FUNCTION)()"
 
     private val COMPOSERS = """
@@ -93,30 +93,51 @@ function () {
     }
     el.style.setProperty(name, value, 'important');
   };
+  var hide = function (el) { set(el, 'display', 'none'); };
+  // Something the user has to answer: a modal prompt or a visible embedded check.
+  var needed = function (el) {
+    var asks = '[aria-modal="true"], [role="alertdialog"], [role="dialog"], dialog[open], iframe';
+    var found = [].slice.call(el.querySelectorAll(asks));
+    if (el.matches(asks)) found.push(el);
+    return found.some(function (ask) {
+      if (ask.getClientRects().length === 0) return false;
+      var box = ask.getBoundingClientRect();
+      if (ask.tagName === 'IFRAME') return box.width > 100 && box.height > 40;
+      return ask.getAttribute('aria-modal') === 'true' || ask.getAttribute('role') === 'alertdialog' ||
+        box.height > window.innerHeight / 2;
+    });
+  };
   var apply = function () {
-    var talk = document.querySelector('[data-test-id="chat-history-container"], [aria-label="Conversation"], ' +
-      'user-query, [data-message-author-role="user"], [data-user-message-bubble]');
+    var turn = document.querySelector(
+      '[data-user-message-bubble], [data-user-message-copy], [data-message-author-role="user"]');
+    var talk = document.querySelector('[data-test-id="chat-history-container"], chat-window-content, infinite-scroller') ||
+      (turn && turn.closest('main'));
     if (!talk) return; // A page that isn't recognised is left as it is.
-    var hide = function (el) {
-      if (el && el !== document.body && !el.contains(talk)) set(el, 'display', 'none');
-    };
-    var box = null;
-    for (var i = 0; !box && i < composers.length; i++) box = document.querySelector(composers[i]);
-    var bar = null;
-    for (var el = box; el && el !== document.body && !el.contains(talk); el = el.parentElement) {
-      if (/^(fixed|absolute|sticky)/.test(window.getComputedStyle(el).position)) bar = el;
+    // Everything beside the conversation goes: the page's box, bars and adverts, however it lays them out.
+    for (var node = talk; node && node !== document.body; node = node.parentElement) {
+      var beside = node.parentElement ? node.parentElement.children : [];
+      for (var i = 0; i < beside.length; i++) {
+        var other = beside[i];
+        if (other !== node && !/^(SCRIPT|STYLE|LINK|TEMPLATE|NOSCRIPT)$/.test(other.tagName) && !needed(other)) hide(other);
+      }
     }
-    hide(bar || (box && box.closest('form')));
-    var all = document.querySelectorAll('body *');
-    for (var j = 0; j < all.length; j++) {
-      var item = all[j];
+    var box = null;
+    for (var c = 0; !box && c < composers.length; c++) box = document.querySelector(composers[c]);
+    if (box && !talk.contains(box)) {
+      while (box.parentElement && box.parentElement !== document.body && !box.parentElement.contains(talk)) {
+        box = box.parentElement;
+      }
+      hide(box);
+    }
+    var inside = talk.querySelectorAll('*');
+    for (var j = 0; j < inside.length; j++) {
+      var item = inside[j];
       var position = window.getComputedStyle(item).position;
       if (position !== 'fixed' && position !== 'sticky') continue;
       var rect = item.getBoundingClientRect();
-      // Only short bars at the top: dialogs and notices the user has to answer stay.
-      if (!talk.contains(item)) {
-        if (rect.height > 0 && rect.height <= 90 && rect.top >= 0 && rect.top <= 12) hide(item);
-      } else if (position === 'sticky' && rect.height <= 60 && /mistakes|أخطاء|يخطئ/.test(item.textContent)) {
+      if (position === 'fixed') {
+        if (rect.height > 0 && rect.height <= 160 && rect.top >= 0 && rect.top <= 12 && !needed(item)) hide(item);
+      } else if (rect.height <= 60 && /mistakes|أخطاء|يخطئ/.test(item.textContent)) {
         hide(item);
       }
     }
