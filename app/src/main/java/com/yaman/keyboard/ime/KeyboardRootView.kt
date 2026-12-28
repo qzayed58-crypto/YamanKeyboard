@@ -172,6 +172,8 @@ class KeyboardRootView(context: Context, private val listener: Listener) : Linea
     private val translationStatusView = TextView(context).apply { visibility = GONE; maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
     private val body = FrameLayout(context)
     private var googleSearchMode = false
+    /** Non-null while the search panel is asking the smart assistant instead of Google. */
+    private var searchAssistant: SmartAssistant? = null
     private var googleSearchKeyboardVisible = false
     private var googleSearchExpandedBodyHeight = 0
     private var googleSearchPanel: GoogleSearchPanelView? = null
@@ -1303,8 +1305,16 @@ private val specialColor get() = colors.special
         repositionShortcutEditorPopup()
     }
 
-    fun setGoogleSearchMode(active: Boolean) {
-        if (googleSearchMode == active) return
+    internal fun setGoogleSearchMode(active: Boolean, assistant: SmartAssistant? = null) {
+        val nextAssistant = assistant.takeIf { active }
+        if (googleSearchMode == active && searchAssistant == nextAssistant) return
+        if (searchAssistant != nextAssistant) {
+            // لكل من البحث والمساعد لوحته؛ لا تُعاد صفحة أحدهما للآخر.
+            googleSearchPanel?.destroy()
+            (googleSearchPanel?.parent as? ViewGroup)?.removeView(googleSearchPanel)
+            googleSearchPanel = null
+        }
+        searchAssistant = nextAssistant
         googleSearchMode = active
         googleSearchKeyboardVisible = active
         googleSearchExpandedBodyHeight = 0
@@ -1687,6 +1697,7 @@ private val specialColor get() = colors.special
             chineseSuggestionsHasMore = chineseSuggestionsHasMore,
             systemVoiceButtonMode = lastPrefs.systemVoiceButtonMode,
             voiceProvider = voiceProvider,
+            searchAssistant = searchAssistant?.id,
         )
         if (!toolbarRenderCache.shouldRender(signature)) {
             if (expandedSuggestionsVisible) updateExpandedSuggestionViews()
@@ -1707,7 +1718,7 @@ private val specialColor get() = colors.special
             "quran" to com.yaman.keyboard.R.drawable.ic_tool_quran,
             "clip" to com.yaman.keyboard.R.drawable.ic_tool_clipboard,
             "emo" to com.yaman.keyboard.R.drawable.ic_tool_emoji,
-            "calculator" to com.yaman.keyboard.R.drawable.ic_tool_calculator,
+            "assistant" to com.yaman.keyboard.R.drawable.ic_tool_assistant,
             "google" to com.yaman.keyboard.R.drawable.ic_tool_google_search,
             "tr" to com.yaman.keyboard.R.drawable.ic_tool_translate,
             "mic" to com.yaman.keyboard.R.drawable.ic_tool_microphone,
@@ -1717,13 +1728,18 @@ private val specialColor get() = colors.special
             "quran" to label("المصحف الشريف", "Qur'an"),
             "clip" to label("الحافظة", "Clipboard"),
             "emo" to label("الرموز التعبيرية", "Emoji"),
-            "calculator" to label("الحاسبة", "Calculator"),
+            "assistant" to label("المساعد الذكي", "Smart assistant"),
             "google" to label("بحث", "Search"),
             "tr" to label("الترجمة", "Translate"),
             "mic" to label("الإملاء الصوتي", "Voice typing"),
         )
         lastPrefs.toolbarOrder.filterNot { it == "ai" }.forEach { id ->
-            val selected = selectedPanel == id || (id == "tr" && selectedPanel == "translate")
+            val selected = when (id) {
+                "google" -> selectedPanel == "google" && searchAssistant == null
+                "assistant" -> selectedPanel == "google" && searchAssistant != null
+                "tr" -> selectedPanel == "tr" || selectedPanel == "translate"
+                else -> selectedPanel == id
+            }
             val recording = id == "mic" && micListening
             val frame = FrameLayout(context).apply {
                 tag = id
@@ -2404,6 +2420,7 @@ private val specialColor get() = colors.special
         return googleSearchPanel ?: GoogleSearchPanelView(context, onReturnToKeyboard = {
             listener.onUiAction("google_search_close")
         }, initialUrl = GoogleSearchUrlPolicy.DEFAULT_URL, themeAccentColor = { accent },
+            assistant = searchAssistant,
             onDictateSearch = { listener.onUiAction("google_search_voice") },
             onSearchSubmitted = {
                 setGoogleSearchKeyboardVisible(false)
@@ -3564,6 +3581,15 @@ private val specialColor get() = colors.special
 
         panel.addView(
             settingCard(SettingCard("calculator", "÷", label("الحاسبة", "Calculator"), label("إدراج العملية وخطواتها والناتج", "Insert the operation, steps, and result"))),
+            LayoutParams(LayoutParams.MATCH_PARENT, dp(82)).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) },
+        )
+        panel.addView(
+            settingCard(SettingCard(
+                SmartAssistant.PREFERENCE_KEY,
+                "✦",
+                label("المساعد الذكي", "Smart assistant"),
+                SmartAssistant.fromStored(lastPrefs.smartAssistant).title,
+            )),
             LayoutParams(LayoutParams.MATCH_PARENT, dp(82)).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) },
         )
         panel.addView(
@@ -5556,10 +5582,12 @@ private val specialColor get() = colors.special
         "key_gap" -> label("تباعد المفاتيح", "Key spacing")
         "theme" -> label("المظهر", "Theme")
         KeySounds.PREFERENCE_KEY -> label("أصوات المفاتيح", "Key sounds")
+        SmartAssistant.PREFERENCE_KEY -> label("المساعد الذكي", "Smart assistant")
         else -> key
     }
 
     private fun settingOptions(key: String): List<Pair<String, String>> = when (key) {
+        SmartAssistant.PREFERENCE_KEY -> SmartAssistant.values().map { it.id to it.title }
         ClipboardHistoryCapacity.PREFERENCE_KEY -> listOf(
             "10" to label("10 عناصر", "10 items"),
             "100" to label("100 عنصر", "100 items"),
@@ -5599,6 +5627,7 @@ private val specialColor get() = colors.special
         "key_gap" -> lastPrefs.keyGap.toString()
         "theme" -> lastPrefs.theme
         KeySounds.PREFERENCE_KEY -> lastPrefs.keySound
+        SmartAssistant.PREFERENCE_KEY -> lastPrefs.smartAssistant
         else -> ""
     }
 

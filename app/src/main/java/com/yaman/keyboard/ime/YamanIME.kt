@@ -239,6 +239,8 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
     private var clipboardSearchQuery = ""
     private var clipboardSearchSuggestions: List<String> = emptyList()
     private var googleSearchHostIdentity: String? = null
+    /** المساعد الذكي المفتوح في لوحة البحث؛ null يعني بحث جوجل. */
+    private var searchAssistant: SmartAssistant? = null
     private val googleSearchUiActive: Boolean get() = GoogleSearchSession.active
     private var targetLanguage = "en"
     private var recentTargetLanguages = listOf<String>()
@@ -1474,6 +1476,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         flushLearnedWords()
         googleSearchSuggestions = emptyList()
         googleSearchHostIdentity = null
+        searchAssistant = null
         if (activePanel == "google") activePanel = null
         if (active?.get() === this) active = null
         super.onDestroy()
@@ -2249,7 +2252,8 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
      * ومحركه. إن أُعطي استعلام وُضع فيها وأُرسل بحثه مباشرة، وإن
      * كان فارغاً فُتحت فارغة كما يفعل زر البحث نفسه.
      */
-    private fun openGoogleSearch(query: String = "") {
+    private fun openGoogleSearch(query: String = "", assistant: SmartAssistant? = null) {
+        searchAssistant = assistant
         if (activePanel == "ai") cancelAiRequest()
         if (activePanel == "translate") cancelTranslation()
         clipboardReturnPanel = null
@@ -2697,6 +2701,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         GoogleSearchSession.end()
         clipboardReturnPanel = null
         googleSearchHostIdentity = null
+        searchAssistant = null
         if (activePanel == "google") activePanel = null
         googleSearchSuggestions = emptyList()
         if (refreshUi) refresh() else {
@@ -2997,11 +3002,18 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                     if (systemMode != SystemVoiceButtonMode.HOLD_TO_TALK || dictationActive) {
                         toggleDictation(target, systemMode)
                     }
-                } else if (value == "google") {
-                    if (ToolbarSearchTogglePolicy.shouldCloseSearch(activePanel, googleSearchUiActive)) {
+                } else if (value == "google" || value == "assistant") {
+                    val asksAssistant = value == "assistant"
+                    if (ToolbarSearchTogglePolicy.shouldCloseSearch(
+                            activePanel, googleSearchUiActive, searchAssistant != null, asksAssistant,
+                        )
+                    ) {
                         closeGoogleSearch(refreshUi = false)
                     } else {
-                        openGoogleSearch()
+                        if (dictationActive && dictationTarget == TARGET_SEARCH) stopDictation(refreshUi = false)
+                        openGoogleSearch(
+                            assistant = if (asksAssistant) SmartAssistant.fromStored(prefs.smartAssistant) else null,
+                        )
                     }
                 } else if (value == "clip") {
                     if (activePanel == "clip") {
@@ -4020,7 +4032,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             clipboardHasMore = clipboardHistoryLoaded && ClipboardHistoryDisplayPolicy.hasMore(clips, visibleClips().size),
             clipboardHistoryLoading = clipboardHistoryLoading,
             temporaryLanguageActive = temporaryReturnLanguageId != null)
-        v.setGoogleSearchMode(googleSearchUiActive)
+        v.setGoogleSearchMode(googleSearchUiActive, searchAssistant)
         v.setPanel(activePanel)
         v.setExpandedSuggestionMode(
             active = shouldShowExpandedSuggestionToolbar(
