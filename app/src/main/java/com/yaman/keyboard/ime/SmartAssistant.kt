@@ -36,8 +36,9 @@ internal enum class SmartAssistant(val id: String, val title: String, private va
 
 /** Types the question into the assistant page and presses its send button, one step per call. */
 internal object SmartAssistantScript {
-    fun send(question: String, mayInsert: Boolean, checkEcho: Boolean, verifying: Boolean): String =
-        "($SEND_FUNCTION)(${jsString(question)}, $mayInsert, $checkEcho, $verifying)"
+    /** [fromAddress] marks a new page that was given the question in its address and may send it itself. */
+    fun send(question: String, fromAddress: Boolean, verifying: Boolean): String =
+        "($SEND_FUNCTION)(${jsString(question)}, $fromAddress, $verifying)"
 
     fun jsString(value: String): String = buildString {
         append('"')
@@ -54,7 +55,7 @@ internal object SmartAssistantScript {
 
     // Returns: wait, blocked, filled, clicked, sent, or (when verifying) pending.
     private val SEND_FUNCTION = """
-function (question, mayInsert, checkEcho, verifying) {
+function (question, fromAddress, verifying) {
   var norm = function (s) { return (s || '').replace(/[\u200e\u200f]/g, '').replace(/\s+/g, ' ').trim(); };
   var shown = function (el) { return el.getClientRects().length > 0; };
   var first = function (selectors, ok) {
@@ -66,13 +67,18 @@ function (question, mayInsert, checkEcho, verifying) {
   };
   var read = function (el) { return norm(el.tagName === 'TEXTAREA' ? el.value : (el.innerText || el.textContent)); };
   var wanted = norm(question);
-  if (checkEcho) {
-    var turns = document.querySelectorAll('[data-message-author-role="user"]');
+  if (fromAddress) {
+    // A conversation address or the question already shown means the page sent it: never send twice.
+    if (/^\/u?c\//.test(window.location.pathname)) return 'sent';
+    var turns = document.querySelectorAll(
+      '[data-message-author-role="user"], [data-user-message-bubble], [data-user-message-copy]');
     for (var k = 0; k < turns.length; k++) if (norm(turns[k].innerText || turns[k].textContent) === wanted) return 'sent';
   }
   var composer = first([
     '[data-test-id="prompt-input"][contenteditable="true"]',
     '#prompt-textarea',
+    'textarea#mobile-composer-prompt',
+    'textarea[name="prompt"]',
     'rich-textarea [contenteditable="true"][role="textbox"]',
     'rich-textarea .ql-editor[contenteditable="true"]',
     'textarea[name="prompt-textarea"]',
@@ -81,7 +87,11 @@ function (question, mayInsert, checkEcho, verifying) {
   if (verifying) return (!composer || !read(composer)) ? 'sent' : 'pending';
   if (!composer) return 'wait';
   if (read(composer) !== wanted) {
-    if (!mayInsert) return 'wait';
+    if (fromAddress && !read(composer)) {
+      // Give the page time to send the question it was given before typing it again.
+      window.__yamanBoxSeen = window.__yamanBoxSeen || Date.now();
+      if (Date.now() - window.__yamanBoxSeen < 6000) return 'wait';
+    }
     composer.focus();
     if (composer.tagName === 'TEXTAREA') {
       Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set.call(composer, question);
@@ -123,11 +133,8 @@ internal enum class SmartAssistantNext { FILL, VERIFY, SENT, PRESS_SEND, UNAVAIL
 /** Decides what follows each script step; a click is verified and never repeated. */
 internal object SmartAssistantSendPolicy {
     const val POLL_MILLIS = 500L
-    const val MAX_FILL_ATTEMPTS = 30
+    const val MAX_FILL_ATTEMPTS = 40
     const val MAX_VERIFY_ATTEMPTS = 8
-
-    /** Polls to wait for a page that fills its own box from the address before typing into it. */
-    const val INSERT_AFTER_ATTEMPTS = 4
 
     fun next(result: String, attempt: Int, verifying: Boolean): SmartAssistantNext = when {
         result == "sent" -> SmartAssistantNext.SENT

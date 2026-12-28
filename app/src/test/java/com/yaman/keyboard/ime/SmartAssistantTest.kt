@@ -29,9 +29,9 @@ class SmartAssistantTest {
 
     @Test fun theQuestionCannotBreakOutOfTheScriptString() {
         assertEquals("\"a\\\"b\\\\c\\u000ad\\u003c\\u2028\"", SmartAssistantScript.jsString("a\"b\\c\nd<\u2028"))
-        val script = SmartAssistantScript.send("ما هذا؟", mayInsert = true, checkEcho = false, verifying = true)
-        assertTrue(script.startsWith("(function (question, mayInsert, checkEcho, verifying)"))
-        assertTrue(script.endsWith("(\"ما هذا؟\", true, false, true)"))
+        val script = SmartAssistantScript.send("ما هذا؟", fromAddress = false, verifying = true)
+        assertTrue(script.startsWith("(function (question, fromAddress, verifying)"))
+        assertTrue(script.endsWith("(\"ما هذا؟\", false, true)"))
     }
 
     @Test fun aClickIsVerifiedAndAMissingBoxBecomesUnavailable() {

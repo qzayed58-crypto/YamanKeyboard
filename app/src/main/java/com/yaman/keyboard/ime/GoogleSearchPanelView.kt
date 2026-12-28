@@ -699,12 +699,7 @@ internal class GoogleSearchPanelView(
                 step("wait")
                 return@postDelayed
             }
-            val script = SmartAssistantScript.send(
-                question = question,
-                mayInsert = !fresh || !target.fillsFromAddress || attempt >= SmartAssistantSendPolicy.INSERT_AFTER_ATTEMPTS,
-                checkEcho = fresh && target.fillsFromAddress,
-                verifying = verifying,
-            )
+            val script = SmartAssistantScript.send(question, fresh && target.fillsFromAddress, verifying)
             searchWebView.evaluateJavascript(script) { encoded ->
                 if (destroyed || token != searchRequestToken) return@evaluateJavascript
                 step(encoded.orEmpty().trim('"'))
