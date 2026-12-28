@@ -4331,7 +4331,10 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             prefs,
             limit = if (translationInputActive || aiPromptActive || !prefs.sevenSuggestions) 4 else 7,
         )
-        if (translationInputActive) return wordSuggestions
+        if (translationInputActive) return suggestionEngineFor(lang, prefs)?.fillSuggestions(
+            wordSuggestions, activePrefix, before.dropLast(activePrefix.length.coerceAtMost(before.length)),
+            lang, 4, suggestionSuppression.hiddenCandidates(),
+        ) ?: wordSuggestions
         val emojiContext = EmojiContextSuggestions.context(before, lang)
         val emojiSuggestions = EmojiContextSuggestions.suggest(
             context = emojiContext,
@@ -4364,7 +4367,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             else -> defaultSuggestionCount(lang)
         }
         val extrasCount = (listOfNotNull(quranMuqattaatSuggestion) + previousWordEmojis + emojiSuggestions).size
-        val filledWords = if (aiPromptActive) wordSuggestions else suggestionEngineFor(lang, prefs)?.fillSuggestions(
+        val filledWords = suggestionEngineFor(lang, prefs)?.fillSuggestions(
             wordSuggestions,
             activePrefix,
             before.dropLast(activePrefix.length.coerceAtMost(before.length)),

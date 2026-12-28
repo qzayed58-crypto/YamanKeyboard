@@ -30,12 +30,12 @@ class SuggestionFillTest {
         assertEquals(listOf("مرحبا", "مريم", "مرسى", "مرحلة", "مرة"), ordered)
     }
 
-    @Test fun afterSpaceContextFollowersComeBeforeOtherRecentWords() {
+    @Test fun afterSpaceOtherContextsDoNotFillTheBar() {
         val ordered = engine.orderByRecency(
-            listOf("في", "من"), "", "ذهبت ", Lang.AR,
+            listOf("مدرسة", "في", "من"), "", "ذهبت ", Lang.AR,
             mapOf("ذهبت" to listOf("إلى"), global to listOf("ذهبت", "مدرسة", "إلى")), emptyList(), 7,
         )
-        assertEquals(listOf("إلى", "مدرسة", "في", "من"), ordered)
+        assertEquals(listOf("إلى", "في", "من"), ordered)
     }
 
     @Test fun contextStillLeadsWhileTypingLetters() {
