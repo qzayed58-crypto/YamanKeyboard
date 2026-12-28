@@ -92,8 +92,13 @@ internal object ClipboardHistoryDisplayPolicy {
 }
 
 internal object ToolbarSearchTogglePolicy {
-    fun shouldCloseSearch(activePanel: String?, searchSessionActive: Boolean): Boolean =
-        activePanel == "google" && searchSessionActive
+    /** The assistant shares the search panel: pressing the other button switches instead of closing. */
+    fun shouldCloseSearch(
+        activePanel: String?,
+        searchSessionActive: Boolean,
+        assistantOpen: Boolean = false,
+        assistantPressed: Boolean = false,
+    ): Boolean = activePanel == "google" && searchSessionActive && assistantOpen == assistantPressed
 }
 
 internal object ClipboardPanelLayoutPolicy {

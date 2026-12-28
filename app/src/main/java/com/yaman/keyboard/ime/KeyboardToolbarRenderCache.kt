@@ -14,6 +14,7 @@ internal data class KeyboardToolbarRenderSignature(
     val chineseSuggestionsHasMore: Boolean = false,
     val systemVoiceButtonMode: SystemVoiceButtonMode = SystemVoiceButtonMode.CONTINUOUS,
     val voiceProvider: String = "android",
+    val searchAssistant: String? = null,
 )
 
 /** Keeps the toolbar's existing Views when a refresh changes only host text or suggestions. */

@@ -49,6 +49,8 @@ internal class GoogleSearchPanelView(
     private val onKeyboardVisibilityToggle: (Boolean) -> Unit = {},
     private val onQueryChanged: (String, Int, Int) -> Unit = { _, _, _ -> },
     private val onInsertSelectedText: (String) -> Unit = {},
+    /** When set, the same panel asks this assistant instead of searching Google. */
+    val assistant: SmartAssistant? = null,
 ) : FrameLayout(context) {
     private var destroyed = false
     private var voiceInputListening = false
@@ -59,6 +61,11 @@ internal class GoogleSearchPanelView(
     private var searchRequestToken = 0
     private var activeSearchUri: Uri? = null
     private var googleSignInRestrictionShown = false
+    private var assistantNote: String? = null
+    private var conversationStarted = false
+    private var geminiFallbackActive = false
+    private var awaitingNewDocument = false
+    private var signInDemanded = false
     private val queryInput: EditText
     private val searchWebView: WebView
     private val resultsArea: FrameLayout
@@ -93,6 +100,21 @@ internal class GoogleSearchPanelView(
             return language == "ar" || (language == "system" &&
                 (resources.configuration.locales[0]?.language ?: "en").startsWith("ar"))
         }
+
+    private fun queryHint(): String = when {
+        assistant != null -> if (isArabic) "اسأل ${assistant.title}" else "Ask ${assistant.title}"
+        else -> if (isArabic) "ابحث أو أدخل نصاً" else "Search or enter text"
+    }
+
+    private fun submitLabel(): String = when {
+        assistant != null -> if (isArabic) "اسأل" else "Ask"
+        else -> if (isArabic) "بحث" else "Search"
+    }
+
+    private fun submitDescription(): String = when {
+        assistant != null -> if (isArabic) "اسأل ${assistant.title} داخل لوحة Yaman" else "Ask ${assistant.title} inside Yaman"
+        else -> if (isArabic) "بحث داخل لوحة Yaman" else "Search inside Yaman"
+    }
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density + 0.5f).toInt()
 
@@ -147,7 +169,7 @@ internal class GoogleSearchPanelView(
             typeface = Typeface.DEFAULT
             setTextColor(Color.rgb(32, 33, 36))
             setHintTextColor(Color.rgb(95, 99, 104))
-            hint = if (isArabic) "ابحث أو أدخل نصاً" else "Search or enter text"
+            hint = queryHint()
             gravity = (if (isArabic) Gravity.RIGHT else Gravity.LEFT) or Gravity.CENTER_VERTICAL
             layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
             setPadding(dp(12), 0, dp(12), 0)
@@ -181,7 +203,7 @@ internal class GoogleSearchPanelView(
         })
 
         searchButton = TextView(context).apply {
-            text = if (isArabic) "بحث" else "Search"
+            text = submitLabel()
             textSize = 11f
             includeFontPadding = false
             maxLines = 1
@@ -189,7 +211,7 @@ internal class GoogleSearchPanelView(
             setPadding(dp(2), 0, dp(2), 0)
             gravity = Gravity.CENTER
             textAlignment = View.TEXT_ALIGNMENT_CENTER
-            contentDescription = if (isArabic) "بحث داخل لوحة Yaman" else "Search inside Yaman"
+            contentDescription = submitDescription()
             isClickable = true
             isFocusable = true
             setTextColor(Color.WHITE)
@@ -243,16 +265,24 @@ internal class GoogleSearchPanelView(
                 mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
             }
             webViewClient = object : WebViewClient() {
+                // An assistant page's own frames (for example a human check) are left alone.
                 override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean =
-                    shouldBlockNavigation(request?.url)
+                    if (assistant != null && request?.isForMainFrame == false) false
+                    else shouldBlockNavigation(request?.url)
 
                 override fun shouldOverrideUrlLoading(view: WebView?, url: String?): Boolean =
                     shouldBlockNavigation(url?.let(Uri::parse))
 
+                override fun onPageCommitVisible(view: WebView?, url: String?) {
+                    super.onPageCommitVisible(view, url)
+                    awaitingNewDocument = false
+                }
+
                 override fun onPageFinished(view: WebView?, url: String?) {
                     super.onPageFinished(view, url)
+                    awaitingNewDocument = false
                     val activeView = view ?: return
-                    if (destroyed) return
+                    if (destroyed || assistant != null) return
                     val pageUri = url?.let(Uri::parse) ?: return
                     if (!isActiveSearchResultsPage(pageUri)) return
                     val requestToken = searchRequestToken
@@ -299,7 +329,13 @@ internal class GoogleSearchPanelView(
         }
         resultsArea = FrameLayout(context).apply {
             setBackgroundColor(Color.WHITE)
-            addView(searchWebView, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+            addView(
+                searchWebView,
+                FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT).apply {
+                    // زرا إظهار اللوحة واللصق لا يغطيان خانة صفحة المساعد وزرها.
+                    if (assistant != null) bottomMargin = dp(50)
+                },
+            )
             addView(
                 resultsReturnButton,
                 FrameLayout.LayoutParams(dp(32), dp(32), Gravity.BOTTOM or Gravity.LEFT).apply {
@@ -352,6 +388,7 @@ internal class GoogleSearchPanelView(
         keyboardVisible = visible
         updateResultsVisibility()
         updateReturnButtonState()
+        if (visible && assistant != null) queryInput.requestFocus()
     }
 
     private fun updateResultsVisibility() {
@@ -378,21 +415,29 @@ internal class GoogleSearchPanelView(
         layoutDirection = rtl
         columnLayout.layoutDirection = rtl
         topBarLayout.layoutDirection = rtl
-        queryInput.hint = if (isArabic) "ابحث أو أدخل نصاً" else "Search or enter text"
+        queryInput.hint = queryHint()
         queryInput.gravity = (if (isArabic) Gravity.RIGHT else Gravity.LEFT) or Gravity.CENTER_VERTICAL
         queryInput.layoutDirection = rtl
         updateReturnButtonState()
-        searchButton.text = if (isArabic) "بحث" else "Search"
-        searchButton.contentDescription = if (isArabic) "بحث داخل لوحة Yaman" else "Search inside Yaman"
+        searchButton.text = submitLabel()
+        searchButton.contentDescription = submitDescription()
         voiceSearchButton.contentDescription = voiceSearchDescription()
-        infoNote.text = if (googleSignInRestrictionShown) {
-            if (isArabic) "صفحات تسجيل الدخول الخارجي لا تُفتح داخل نافذة البحث."
-            else "External sign-in pages can't open in the search panel."
-        } else ""
-        infoNote.visibility = if (googleSignInRestrictionShown) View.VISIBLE else View.GONE
+        applyInfoNote()
         infoNote.gravity = if (isArabic) Gravity.RIGHT or Gravity.CENTER_VERTICAL else Gravity.LEFT or Gravity.CENTER_VERTICAL
         infoNote.textAlignment = if (isArabic) View.TEXT_ALIGNMENT_VIEW_END else View.TEXT_ALIGNMENT_VIEW_START
-        infoNote.contentDescription = infoNote.text
+    }
+
+    private fun applyInfoNote() {
+        val message = assistantNote ?: when {
+            !googleSignInRestrictionShown -> ""
+            assistant != null -> if (isArabic) "تسجيل الدخول لا يعمل داخل لوحة المفاتيح."
+                else "Signing in doesn't work inside the keyboard."
+            else -> if (isArabic) "صفحات تسجيل الدخول الخارجي لا تُفتح داخل نافذة البحث."
+                else "External sign-in pages can't open in the search panel."
+        }
+        infoNote.text = message
+        infoNote.contentDescription = message
+        infoNote.visibility = if (message.isEmpty()) View.GONE else View.VISIBLE
     }
 
     private fun shouldBlockNavigation(uri: Uri?): Boolean {
@@ -407,13 +452,8 @@ internal class GoogleSearchPanelView(
 
     private fun showGoogleSignInRestriction() {
         googleSignInRestrictionShown = true
-        infoNote.text = if (isArabic) {
-            "صفحات تسجيل الدخول الخارجي لا تُفتح داخل نافذة البحث."
-        } else {
-            "External sign-in pages can't open in the search panel."
-        }
-        infoNote.contentDescription = infoNote.text
-        infoNote.visibility = View.VISIBLE
+        signInDemanded = true
+        applyInfoNote()
     }
 
     private fun outlinedBackground() = roundedBackground(Color.WHITE, dp(24)).apply {
@@ -453,7 +493,10 @@ internal class GoogleSearchPanelView(
             if (selectedText.isNullOrBlank()) {
                 Toast.makeText(
                     context,
-                    if (isArabic) "حدّد نصًا من نتائج البحث أولًا." else "Select text in the results first.",
+                    when {
+                        assistant != null -> if (isArabic) "حدّد نصًا من الإجابة أولًا." else "Select text in the answer first."
+                        else -> if (isArabic) "حدّد نصًا من نتائج البحث أولًا." else "Select text in the results first."
+                    },
                     Toast.LENGTH_SHORT,
                 ).show()
                 return@evaluateJavascript
@@ -578,6 +621,10 @@ internal class GoogleSearchPanelView(
         if (destroyed) return
         val query = queryInput.text.toString().trim()
         if (query.isEmpty()) return
+        assistant?.let {
+            askAssistant(it, query)
+            return
+        }
         val url = GoogleSearchUrlPolicy.searchUrl(initialUrl, query)
         if (shouldBlockNavigation(Uri.parse(url))) return
         searchRequestToken++
@@ -588,6 +635,112 @@ internal class GoogleSearchPanelView(
         setKeyboardVisible(false)
         searchWebView.loadUrl(url)
         onSearchSubmitted()
+    }
+
+    private fun askAssistant(target: SmartAssistant, question: String) {
+        val token = ++searchRequestToken
+        hasSubmittedSearch = true
+        resultsReady = true
+        assistantNote = null
+        googleSignInRestrictionShown = false
+        signInDemanded = false
+        applyInfoNote()
+        setKeyboardVisible(false)
+        if (geminiFallbackActive) {
+            showGeminiFallback(question)
+            onSearchSubmitted()
+            return
+        }
+        // A follow-up question goes into the open conversation; otherwise the page is loaded.
+        val followUp = conversationStarted && target.owns(searchWebView.url)
+        if (!followUp) {
+            conversationStarted = false
+            awaitingNewDocument = true
+            searchWebView.stopLoading()
+            searchWebView.loadUrl(target.pageUrl(question))
+        }
+        onSearchSubmitted()
+        searchWebView.requestFocus()
+        pollAssistant(target, question, token, fresh = !followUp, attempt = 0, verifying = false)
+    }
+
+    private fun pollAssistant(
+        target: SmartAssistant,
+        question: String,
+        token: Int,
+        fresh: Boolean,
+        attempt: Int,
+        verifying: Boolean,
+        round: Int = 1,
+    ) {
+        searchWebView.postDelayed({
+            if (destroyed || token != searchRequestToken) return@postDelayed
+            if (signInDemanded) {
+                onAssistantUnavailable(target, question)
+                return@postDelayed
+            }
+            val step = { result: String ->
+                when (SmartAssistantSendPolicy.next(result, attempt, verifying, round)) {
+                    SmartAssistantNext.FILL -> pollAssistant(target, question, token, fresh, attempt + 1, false, round)
+                    SmartAssistantNext.VERIFY ->
+                        pollAssistant(target, question, token, fresh, if (verifying) attempt + 1 else 0, true, round)
+                    SmartAssistantNext.RETRY -> pollAssistant(target, question, token, fresh, 0, false, round + 1)
+                    SmartAssistantNext.SENT -> {
+                        conversationStarted = true
+                        clearSentQuestion(question)
+                        searchWebView.evaluateJavascript(SmartAssistantScript.focusAnswer(), null)
+                    }
+                    SmartAssistantNext.PRESS_SEND -> {
+                        conversationStarted = true
+                        showAssistantNote(if (isArabic) "اضغط زر الإرسال داخل الصفحة." else "Press the send button on the page.")
+                    }
+                    SmartAssistantNext.UNAVAILABLE -> onAssistantUnavailable(target, question)
+                }
+            }
+            // Never type into another site or into the page that is being replaced.
+            if (awaitingNewDocument || !target.owns(searchWebView.url)) {
+                step("wait")
+                return@postDelayed
+            }
+            val script = SmartAssistantScript.send(question, fresh && target.fillsFromAddress, round, verifying)
+            searchWebView.evaluateJavascript(script) { encoded ->
+                if (destroyed || token != searchRequestToken) return@evaluateJavascript
+                step(encoded.orEmpty().trim('"'))
+            }
+        }, SmartAssistantSendPolicy.POLL_MILLIS)
+    }
+
+    private fun onAssistantUnavailable(target: SmartAssistant, question: String) {
+        if (target == SmartAssistant.GEMINI) {
+            geminiFallbackActive = true
+            showGeminiFallback(question)
+        } else {
+            showAssistantNote(
+                if (isArabic) "تعذّر إرسال السؤال. أكمل ما تطلبه الصفحة ثم اسأل مجدداً."
+                else "Couldn't send. Finish what the page asks, then ask again.",
+            )
+        }
+    }
+
+    private fun showGeminiFallback(question: String) {
+        showAssistantNote(
+            if (isArabic) "تعذّر فتح Gemini، فهذه إجابة الذكاء الاصطناعي من جوجل."
+            else "Gemini didn't open, so this is Google's AI answer.",
+        )
+        searchWebView.stopLoading()
+        searchWebView.loadUrl(SmartAssistant.geminiFallbackUrl(question))
+        clearSentQuestion(question)
+    }
+
+    private fun showAssistantNote(message: String) {
+        assistantNote = message
+        applyInfoNote()
+    }
+
+    /** Empties the box for the next question unless the user already started typing another. */
+    private fun clearSentQuestion(question: String) {
+        if (queryInput.text?.toString()?.trim() != question) return
+        updateQuery { queryInput.text?.clear() }
     }
 
     fun destroy() {

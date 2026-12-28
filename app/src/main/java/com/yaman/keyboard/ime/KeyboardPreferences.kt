@@ -34,6 +34,8 @@ data class KeyboardPreferences(
     /** صف الأرقام بالعربية ٠١٢٣٤؛ يُبدَّل بالنقر المطوّل على الصفر ويُحفظ. */
     val arabicDigitRow: Boolean = false,
     val toolbarOrder: List<String> = DEFAULT_TOOLBAR,
+    /** المساعد الذكي في زر الأدوات: "gemini" أو "chatgpt". */
+    val smartAssistant: String = SmartAssistant.GEMINI.id,
     val spaceLongPressAction: KeyLongPressAction = KeyLongPressAction.OPEN_LANGUAGE_POPUP, // اختيار لغة اللوحة افتراضياً
     val enterLongPressAction: KeyLongPressAction = KeyLongPressSettings.defaultAction(LongPressKeyTarget.ENTER),
     val backspaceLongPressAction: KeyLongPressAction = KeyLongPressSettings.defaultAction(LongPressKeyTarget.BACKSPACE),
@@ -67,7 +69,7 @@ data class KeyboardPreferences(
         private const val BALOO_DEFAULT_APPLIED = "baloo_default_v1"
         private const val SLAB_DEFAULT_APPLIED = "roboto_slab_default_v1"
         const val KEYBOARD_BACKGROUND_IMAGE_PATH = "keyboard_background_image_path"
-        val DEFAULT_TOOLBAR = listOf("set", "quran", "clip", "emo", "calculator", "google", "tr", "mic")
+        val DEFAULT_TOOLBAR = listOf("set", "quran", "clip", "emo", "assistant", "google", "tr", "mic")
 
         fun read(context: Context): KeyboardPreferences {
             val p = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
@@ -129,6 +131,7 @@ data class KeyboardPreferences(
                 alefSwap = p.getBoolean("alef_swap", true),
                 arabicDigitRow = p.getBoolean("arabic_digit_row", false),
                 toolbarOrder = normalizeToolbarOrder(order),
+                smartAssistant = SmartAssistant.fromStored(p.getString(SmartAssistant.PREFERENCE_KEY, null)).id,
                 spaceLongPressAction = KeyLongPressSettings.normalizeAction(
                     LongPressKeyTarget.SPACE,
                     p.getString(
@@ -303,6 +306,7 @@ data class KeyboardPreferences(
                 QuranTextStyles.PREFERENCE_KEY -> e.putString(key, QuranTextStyles.normalize(value))
                 "theme", "app_language" -> e.putString(key, value)
                 KeySounds.PREFERENCE_KEY -> e.putString(key, KeySounds.normalize(value))
+                SmartAssistant.PREFERENCE_KEY -> e.putString(key, SmartAssistant.fromStored(value).id)
                 KEYBOARD_BACKGROUND_IMAGE_PATH -> {
                     e.putString(key, value)
                     e.remove(KeyboardAppearancePreferences.KEYBOARD_BACKGROUND_COLOR)
@@ -337,7 +341,9 @@ data class KeyboardPreferences(
 internal fun normalizeToolbarOrder(order: List<String>?): List<String> {
     val defaults = KeyboardPreferences.DEFAULT_TOOLBAR
     val valid = defaults.toSet()
-    val result = order?.filter { it in valid }?.distinct()?.toMutableList() ?: return defaults
+    // المساعد الذكي أخذ مكان الحاسبة في الأدوات، فيبقى في الموضع الذي رتّبه المستخدم.
+    val result = order?.map { if (it == "calculator") "assistant" else it }
+        ?.filter { it in valid }?.distinct()?.toMutableList() ?: return defaults
     if (result.isEmpty()) return defaults
     defaults.filterNot { it in result }.forEach { missing ->
         when (missing) {
@@ -345,13 +351,13 @@ internal fun normalizeToolbarOrder(order: List<String>?): List<String> {
                 val settingsPosition = result.indexOf("set")
                 if (settingsPosition >= 0) result.add(settingsPosition + 1, missing) else result.add(missing)
             }
-            "calculator" -> {
+            "assistant" -> {
                 val translationPosition = result.indexOf("tr")
                 if (translationPosition >= 0) result.add(translationPosition, missing) else result.add(missing)
             }
             "google" -> {
-                val calculatorPosition = result.indexOf("calculator")
-                if (calculatorPosition >= 0) result.add(calculatorPosition + 1, missing)
+                val assistantPosition = result.indexOf("assistant")
+                if (assistantPosition >= 0) result.add(assistantPosition + 1, missing)
                 else {
                     val translationPosition = result.indexOf("tr")
                     if (translationPosition >= 0) result.add(translationPosition, missing) else result.add(missing)
