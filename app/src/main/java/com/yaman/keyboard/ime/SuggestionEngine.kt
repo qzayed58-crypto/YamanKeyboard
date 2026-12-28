@@ -292,7 +292,9 @@ class SuggestionEngine private constructor(
         limit: Int,
         suppressed: Set<String> = emptySet(),
     ): List<String> {
-        if (language == Lang.ZH || language == Lang.JA || current.size >= limit) return current
+        if (current.size >= limit) return current
+        // أثناء الكتابة بالبينيين أو الكانا يكمل محرك اللغة نفسه.
+        if ((language == Lang.ZH || language == Lang.JA) && prefix.isNotEmpty()) return current
         val prefixKey = normalizeSuggestionText(prefix, language)
         val previous = suggestionContextWords(beforeWord, language).lastOrNull()
         val previousKey = previous?.let { contextKey(listOf(it), language) }
@@ -345,7 +347,7 @@ class SuggestionEngine private constructor(
             fill(next[previousKey].orEmpty().asSequence())
         }
         if (prefixKey.isEmpty()) {
-            if (language == Lang.AR) fill(ARABIC_STARTERS.asSequence())
+            fill(GENERAL_STARTERS[language].orEmpty().asSequence())
             fill(words.asSequence())
         } else {
             fill(wordsForPrefix(words, index, prefixKey, language).asSequence())
@@ -522,10 +524,10 @@ class SuggestionEngine private constructor(
     }
 
     /**
-     * الترتيب النهائي للشريط حسب الأحدث استخداماً، وهو الكلمة الأخيرة على أي
-     * ترتيب آخر: الأحدث في الخانة الأولى (وسط الصف السفلي) ثم قبله وهكذا، وبعدها
-     * بقية المقترحات بترتيبها. قبل أي حرف: ما كُتب بعد هذا السياق فقط والباقي
-     * كلمات عامة. أثناء الكتابة: ما يطابق الحروف من السياق ثم من آخر الكلمات.
+     * الترتيب النهائي للشريط حسب الأحدث استخداماً لكل اللغات، وهو الكلمة الأخيرة
+     * على أي ترتيب آخر: الأحدث في الخانة الأولى (وسط الصف السفلي) ثم قبله وهكذا.
+     * قبل أي حرف: ما كُتب بعد هذا السياق فقط والباقي كلمات عامة. أثناء الكتابة:
+     * ما يطابق المكتوب من السياق ثم من آخر الكلمات.
      */
     internal fun orderByRecency(
         current: List<String>,
@@ -537,34 +539,48 @@ class SuggestionEngine private constructor(
         limit: Int,
         suppressed: Set<String> = emptySet(),
     ): List<String> {
-        if (language == Lang.ZH || language == Lang.JA) return current
         if (current.firstOrNull() == SharedSuggestionPolicy.REMINDER_PHRASE) return current
+        // الصينية واليابانية بلا مسافات: سياقهما آخر الأحرف، والمطابقة بالنطق.
+        val byCharacters = language == Lang.ZH || language == Lang.JA
         val prefixKey = normalizeSuggestionText(prefix, language)
+        val typing = if (byCharacters) prefix.isNotBlank() else prefixKey.isNotEmpty()
         val contextWords = suggestionContextWords(beforeWord, language)
-        val previousKey = contextWords.lastOrNull()?.let { contextKey(listOf(it), language) }
+        val previousKey = if (byCharacters) null else
+            contextWords.lastOrNull()?.let { contextKey(listOf(it), language) }
         val hidden = suppressed.mapTo(hashSetOf()) { suggestionIdentityKey(it, language) }
-        val globalRecent = learnedRecentNextWords[LocalSuggestionLearningData.GLOBAL_RECENT_WORDS_CONTEXT].orEmpty()
-        // السياق أولاً (الأطول ثم الأقصر، أو بداية الجملة) سواء بعد المسافة أو
-        // أثناء كتابة الحروف، ثم آخر الكلمات عموماً.
-        val followers = suggestionContextKeys(contextWords, language)
-            .flatMap { learnedRecentNextWords[it].orEmpty() }
-        val personal = if (prefixKey.isEmpty()) followers else followers + globalRecent + learnedPrefixWords
+        val globalRecent = learnedRecentNextWords[
+            if (byCharacters) LocalSuggestionLearningData.GLOBAL_CHOICES_CONTEXT
+            else LocalSuggestionLearningData.GLOBAL_RECENT_WORDS_CONTEXT
+        ].orEmpty()
+        // السياق أولاً (الأطول ثم الأقصر، أو بداية الجملة) سواء قبل الكتابة أو
+        // أثناءها، ثم آخر الكلمات عموماً أثناء الكتابة فقط.
+        val contextKeys = if (byCharacters) choiceContextKeys(beforeWord)
+            else suggestionContextKeys(contextWords, language)
+        val followers = contextKeys.flatMap { learnedRecentNextWords[it].orEmpty() }
+        val personal = if (!typing) followers else followers + globalRecent + learnedPrefixWords
         val recent = personal.asSequence().map { it.trim() }.filter { candidate ->
             val identity = suggestionIdentityKey(candidate, language)
-            isLearnableSuggestionWord(candidate, language) && identity !in hidden && identity != previousKey &&
-                (prefixKey.isEmpty() || (identity.startsWith(prefixKey) && identity != prefixKey)) &&
+            val matches = !typing || when (language) {
+                Lang.ZH -> chinesePinyinMatchesSuggestion(candidate, prefix)
+                Lang.JA -> japaneseReadingMatches(candidate, prefix)
+                else -> identity.startsWith(prefixKey) && identity != prefixKey
+            }
+            matches && isLearnableSuggestionWord(candidate, language) && identity !in hidden &&
+                identity != previousKey &&
                 // الكلمة التي واوها أصلية (وكالة) لا تظهر تحت واو العطف.
                 !(language == Lang.AR && prefixKey.length >= 2 && prefixKey.startsWith("و") &&
                     isOriginalWawWord(candidate, arabicPoolIdentities, arabicWawOverridesState)) &&
                 !ArabicWordExclusionPolicyProvider.current().containsBlockedWord(candidate) &&
                 !SharedSuggestionPolicy.containsBlockedWord(candidate)
-        }.map { format(it, prefix, contextWords.isEmpty(), language) }.toList()
+        }.map { if (byCharacters) it else format(it, prefix, contextWords.isEmpty(), language) }.toList()
+        if (byCharacters && recent.isEmpty()) return current
         // قبل أي حرف: الخانات التي لا يملؤها هذا السياق كلمات عامة، لا كلمات
         // المستخدم من سياقات أخرى.
-        val elsewhere = if (prefixKey.isEmpty()) {
+        val elsewhere = if (!typing && !byCharacters) {
             globalRecent.mapTo(hashSetOf()) { suggestionIdentityKey(it, language) }
         } else emptySet<String>()
-        val (emojis, words) = current.partition { EmojiSuggestionBounds.isEmojiOnly(it) }
+        val (emojis, words) = current.filter { it.isNotBlank() }
+            .partition { EmojiSuggestionBounds.isEmojiOnly(it) }
         val others = words.filterNot { suggestionIdentityKey(it, language) in elsewhere }
         val ordered = (recent + others).distinctBy { suggestionIdentityKey(it, language) }
         return ordered.take((limit - emojis.size).coerceAtLeast(0)) + emojis
@@ -1819,6 +1835,19 @@ class SuggestionEngine private constructor(
         // Three-character buckets keep longer-prefix searches selective without copying buckets.
         private const val MAX_PREFIX_INDEX_LENGTH = 3
         private val ARABIC_STARTERS = listOf("في", "من", "على", "إلى", "أن", "ما", "هذا", "الله", "أنا", "يا", "مع", "هل", "كيف", "لا")
+
+        /** كلمات عامة لكل لغة تملأ الخانات التي لا يملؤها سياق المستخدم. */
+        private val GENERAL_STARTERS: Map<Lang, List<String>> = mapOf(
+            Lang.AR to ARABIC_STARTERS,
+            Lang.EN to listOf("the", "and", "to", "you", "of", "in", "is", "it", "for", "that"),
+            Lang.TR to listOf("bir", "bu", "ve", "için", "ne", "çok", "ben", "de", "da", "ile"),
+            Lang.ID to listOf("yang", "dan", "di", "ini", "itu", "saya", "tidak", "ke", "dengan", "untuk"),
+            Lang.KO to listOf("나는", "그리고", "저는", "오늘", "정말", "우리", "너무", "이제", "그냥", "지금"),
+            Lang.FR to listOf("je", "de", "le", "et", "la", "les", "un", "pas", "est", "que"),
+            Lang.ES to listOf("de", "que", "el", "la", "en", "no", "un", "por", "con", "es"),
+            Lang.ZH to listOf("的", "我", "是", "了", "在", "你", "不", "很", "有", "也"),
+            Lang.JA to listOf("の", "に", "は", "を", "が", "で", "と", "も", "です", "ます"),
+        )
 
         /** 25% rule switch (all languages), set from the keyboard setting (off by default for plain engine use). */
         @Volatile internal var arabicPrefixRuleEnabled: Boolean = false

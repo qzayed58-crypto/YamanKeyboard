@@ -157,6 +157,24 @@ internal class LocalSuggestionLearningData(
         return true
     }
 
+    /**
+     * لغات بلا مسافات (الصينية واليابانية): يُحفظ ما اختير بعد نهاية النص نفسها،
+     * بالأحرف لا بالكلمات، بالترتيب نفسه (الأحدث أولاً).
+     */
+    fun rememberChoice(word: String, contextBefore: String): Boolean {
+        val safeWord = LearningPrivacyPolicy.sanitizeForLearning(word).trim()
+        if (wordExclusionPolicy().isBlockedWord(safeWord) || !isLearnableSuggestionWord(safeWord, language)) return false
+        val safeContext = LearningPrivacyPolicy.sanitizeForLearning(contextBefore)
+        (choiceContextKeys(safeContext) + GLOBAL_CHOICES_CONTEXT).forEach { key ->
+            val recent = recentNextWords.remove(key) ?: mutableListOf()
+            promote(recent, safeWord, language, recentLimit)
+            recentNextWords[key] = recent
+        }
+        val keys = recentNextWords.keys.filter { it.startsWith(CHOICE_CONTEXT_PREFIX) }
+        keys.take((keys.size - MAX_CHOICE_CONTEXTS).coerceAtLeast(0)).forEach { recentNextWords.remove(it) }
+        return true
+    }
+
     /** Remove older excluded entries before they can influence local suggestions again. */
     fun pruneBlockedEntries(): Boolean {
         val exclusionPolicy = wordExclusionPolicy()
@@ -327,6 +345,9 @@ internal class LocalSuggestionLearningData(
     companion object {
         const val GLOBAL_RECENT_WORDS_CONTEXT = "~"
         const val SENTENCE_START_CONTEXT_PREFIX = "^ "
+        const val CHOICE_CONTEXT_PREFIX = "> "
+        const val GLOBAL_CHOICES_CONTEXT = "> *"
+        const val MAX_CHOICE_CONTEXTS = 500
         const val DEFAULT_MAX_WORDS = 1000
         const val DEFAULT_MAX_TRANSITIONS = 10_000
         const val DEFAULT_MAX_CONTEXT_WORDS = 8
@@ -358,6 +379,14 @@ internal fun suggestionIdentityKey(text: String, language: Lang): String = norma
 
 internal fun contextKey(words: List<String>, language: Lang): String =
     words.joinToString(" ") { suggestionIdentityKey(it, language) }
+
+/** مفاتيح سياق الصينية واليابانية: آخر 7 أحرف متصلة ثم أقل حتى حرف واحد. */
+internal fun choiceContextKeys(textBefore: String): List<String> {
+    val run = textBefore.takeLastWhile { it.isLetter() }
+    val prefix = LocalSuggestionLearningData.CHOICE_CONTEXT_PREFIX
+    if (run.isEmpty()) return listOf("$prefix^")
+    return (minOf(MAX_SUGGESTION_CONTEXT_WORDS, run.length) downTo 1).map { prefix + run.takeLast(it) }
+}
 
 /** أطول سياق يُبحث به عن كلمات المستخدم. */
 internal const val MAX_SUGGESTION_CONTEXT_WORDS = 7

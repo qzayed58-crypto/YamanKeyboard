@@ -81,4 +81,13 @@ class SuggestionContextSpecTest {
         assertEquals("حالك", bar("كيف ح").first())
         assertEquals("مبلغا", bar("كيف م").first())
     }
+
+    @Test fun longerSentencesFollowTheSameRuleLongestContextFirst() {
+        write("يا أخي العزيز كيف حالك")
+        write("كيف العمل")
+        write("كيف صحتك")
+        assertEquals(listOf("حالك", "صحتك", "العمل"), bar("يا أخي العزيز كيف ").take(3))
+        write("يا أخي العزيز كيف أهلك")
+        assertEquals(listOf("أهلك", "حالك", "صحتك", "العمل"), bar("يا أخي العزيز كيف ").take(4))
+    }
 }

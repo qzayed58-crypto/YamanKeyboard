@@ -1564,8 +1564,9 @@ private val specialColor get() = colors.special
 
     fun applyClipboardSearchSuggestion(suggestion: String) {
         val input = clipboardSearchInput ?: return
-        input.setText(suggestion)
-        input.setSelection(suggestion.length)
+        // متطلب ثابت من المستخدم: مسافة بعد كل كلمة مختارة. لا تحذفها.
+        input.setText("$suggestion ")
+        input.setSelection(input.text.length)
         input.requestFocus()
         clipboardSearchFocused = true
     }
