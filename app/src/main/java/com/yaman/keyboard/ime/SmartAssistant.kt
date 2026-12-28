@@ -53,9 +53,96 @@ internal object SmartAssistantScript {
         append('"')
     }
 
+    /** Hides the page's own box and top bars so the keyboard's frame shows the conversation. */
+    fun focusAnswer(): String = "($FOCUS_FUNCTION)()"
+
+    private val COMPOSERS = """
+[
+    '[data-test-id="prompt-input"][contenteditable="true"]',
+    '#prompt-textarea',
+    'textarea#mobile-composer-prompt',
+    'textarea[name="prompt"]',
+    'rich-textarea [contenteditable="true"][role="textbox"]',
+    'rich-textarea .ql-editor[contenteditable="true"]',
+    'textarea[name="prompt-textarea"]',
+    'div[contenteditable="true"][role="textbox"]'
+  ]
+""".trim()
+
+    // Puts back everything focusAnswer changed, so the box can be typed into again.
+    private val RESTORE = """
+  clearInterval(window.__yamanFocus);
+  (window.__yamanStyled || []).forEach(function (entry) {
+    var el = entry[0], name = entry[1], old = el['__yaman_' + name];
+    if (!old) return;
+    if (old[0]) el.style.setProperty(name, old[0], old[1]); else el.style.removeProperty(name);
+    delete el['__yaman_' + name];
+  });
+  window.__yamanStyled = [];
+""".trim()
+
+    // Styles are set one property at a time: these pages refuse injected style sheets.
+    private val FOCUS_FUNCTION = """
+function () {
+  var composers = $COMPOSERS;
+  var set = function (el, name, value) {
+    var key = '__yaman_' + name;
+    if (!el[key]) {
+      el[key] = [el.style.getPropertyValue(name), el.style.getPropertyPriority(name)];
+      window.__yamanStyled.push([el, name]);
+    }
+    el.style.setProperty(name, value, 'important');
+  };
+  var apply = function () {
+    var talk = document.querySelector('[data-test-id="chat-history-container"], [aria-label="Conversation"], ' +
+      'user-query, [data-message-author-role="user"], [data-user-message-bubble]');
+    if (!talk) return; // A page that isn't recognised is left as it is.
+    var hide = function (el) {
+      if (el && el !== document.body && !el.contains(talk)) set(el, 'display', 'none');
+    };
+    var box = null;
+    for (var i = 0; !box && i < composers.length; i++) box = document.querySelector(composers[i]);
+    var bar = null;
+    for (var el = box; el && el !== document.body && !el.contains(talk); el = el.parentElement) {
+      if (/^(fixed|absolute|sticky)/.test(window.getComputedStyle(el).position)) bar = el;
+    }
+    hide(bar || (box && box.closest('form')));
+    var all = document.querySelectorAll('body *');
+    for (var j = 0; j < all.length; j++) {
+      var item = all[j];
+      var position = window.getComputedStyle(item).position;
+      if (position !== 'fixed' && position !== 'sticky') continue;
+      var rect = item.getBoundingClientRect();
+      // Only short bars at the top: dialogs and notices the user has to answer stay.
+      if (!talk.contains(item)) {
+        if (rect.height > 0 && rect.height <= 90 && rect.top >= 0 && rect.top <= 12) hide(item);
+      } else if (position === 'sticky' && rect.height <= 60 && /mistakes|أخطاء|يخطئ/.test(item.textContent)) {
+        hide(item);
+      }
+    }
+    // Takes back the room that was kept for the hidden top bar.
+    for (var up = talk; up && up !== document.documentElement; up = up.parentElement) {
+      var style = window.getComputedStyle(up);
+      if (parseFloat(style.marginTop) > 20) set(up, 'margin-top', '0px');
+      if (parseFloat(style.paddingTop) > 20) set(up, 'padding-top', '0px');
+    }
+  };
+  window.__yamanStyled = window.__yamanStyled || [];
+  clearInterval(window.__yamanFocus);
+  apply();
+  var runs = 0;
+  window.__yamanFocus = setInterval(function () {
+    apply();
+    if (++runs >= 90) clearInterval(window.__yamanFocus);
+  }, 1000);
+  return 'focused';
+}
+""".trim()
+
     // Returns: wait, blocked, filled, clicked, sent, or (when verifying) pending.
     private val SEND_FUNCTION = """
 function (question, fromAddress, round, verifying) {
+  $RESTORE
   var norm = function (s) { return (s || '').replace(/[\u200e\u200f]/g, '').replace(/\s+/g, ' ').trim(); };
   var shown = function (el) { return el.getClientRects().length > 0; };
   var first = function (selectors, ok) {
@@ -74,16 +161,7 @@ function (question, fromAddress, round, verifying) {
       '[data-message-author-role="user"], [data-user-message-bubble], [data-user-message-copy]');
     for (var k = 0; k < turns.length; k++) if (norm(turns[k].innerText || turns[k].textContent) === wanted) return 'sent';
   }
-  var composer = first([
-    '[data-test-id="prompt-input"][contenteditable="true"]',
-    '#prompt-textarea',
-    'textarea#mobile-composer-prompt',
-    'textarea[name="prompt"]',
-    'rich-textarea [contenteditable="true"][role="textbox"]',
-    'rich-textarea .ql-editor[contenteditable="true"]',
-    'textarea[name="prompt-textarea"]',
-    'div[contenteditable="true"][role="textbox"]'
-  ], shown);
+  var composer = first($COMPOSERS, shown);
   if (verifying) return (!composer || !read(composer)) ? 'sent' : 'pending';
   if (!composer) return 'wait';
   if (fromAddress) {

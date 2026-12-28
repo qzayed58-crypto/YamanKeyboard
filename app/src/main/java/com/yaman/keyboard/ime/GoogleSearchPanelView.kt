@@ -688,6 +688,7 @@ internal class GoogleSearchPanelView(
                     SmartAssistantNext.SENT -> {
                         conversationStarted = true
                         clearSentQuestion(question)
+                        searchWebView.evaluateJavascript(SmartAssistantScript.focusAnswer(), null)
                     }
                     SmartAssistantNext.PRESS_SEND -> {
                         conversationStarted = true
