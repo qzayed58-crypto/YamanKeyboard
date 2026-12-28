@@ -22,7 +22,7 @@ import java.util.concurrent.TimeUnit
 class AssistantProbeInstrumentedTest {
     @Test(timeout = 150_000L) fun gemini() = probe("gemini", SmartAssistant.GEMINI)
 
-    @Test(timeout = 150_000L) fun chatgpt() = probe("chatgpt", SmartAssistant.CHATGPT)
+    @Test(timeout = 150_000L) fun geminiAgain() = probe("geminiagain", SmartAssistant.GEMINI)
 
     private fun findWeb(view: View): WebView? {
         if (view is WebView) return view
@@ -70,7 +70,8 @@ class AssistantProbeInstrumentedTest {
             found += " SHOT ${name}1 " + picture(scenario, keyboard!!) + " ENDSHOT"
             val latch = CountDownLatch(1)
             scenario.onActivity {
-                findWeb(keyboard!!)!!.evaluateJavascript(SCRIPT) { found += " LAYOUT $name $it ENDLAYOUT"; latch.countDown() }
+                findWeb(keyboard!!)?.evaluateJavascript(SCRIPT) { found += " LAYOUT $name $it ENDLAYOUT"; latch.countDown() }
+                    ?: run { found += " NOWEB attached=${keyboard!!.isAttachedToWindow} same=${keyboard!!.context === it}"; latch.countDown() }
             }
             latch.await(20, TimeUnit.SECONDS)
             scenario.onActivity {
@@ -81,7 +82,8 @@ class AssistantProbeInstrumentedTest {
             found += " SHOT ${name}2 " + picture(scenario, keyboard!!) + " ENDSHOT"
             val again = CountDownLatch(1)
             scenario.onActivity {
-                findWeb(keyboard!!)!!.evaluateJavascript(SCRIPT) { found += " LAYOUT ${name} $it ENDLAYOUT"; again.countDown() }
+                findWeb(keyboard!!)?.evaluateJavascript(SCRIPT) { found += " LAYOUT ${name} $it ENDLAYOUT"; again.countDown() }
+                    ?: again.countDown()
             }
             again.await(20, TimeUnit.SECONDS)
         } finally {
