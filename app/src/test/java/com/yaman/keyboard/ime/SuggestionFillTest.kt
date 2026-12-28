@@ -41,7 +41,11 @@ class SuggestionFillTest {
     @Test fun contextStillLeadsWhileTypingLetters() {
         val ordered = engine.orderByRecency(
             listOf("من"), "م", "ذهبت إلى ", Lang.AR,
-            mapOf("إلى" to listOf("مكتبي"), "ذهبت إلى" to listOf("مدرستي"), global to listOf("مسجد", "مكتبي")),
+            mapOf(
+                contextKey(listOf("إلى"), Lang.AR) to listOf("مكتبي"),
+                contextKey(listOf("ذهبت", "إلى"), Lang.AR) to listOf("مدرستي"),
+                global to listOf("مسجد", "مكتبي"),
+            ),
             listOf("مسجد", "مكتبي", "مدرستي"), 7,
         )
         assertEquals(listOf("مدرستي", "مكتبي", "مسجد", "من"), ordered)
