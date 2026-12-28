@@ -671,6 +671,7 @@ internal class GoogleSearchPanelView(
         fresh: Boolean,
         attempt: Int,
         verifying: Boolean,
+        round: Int = 1,
     ) {
         searchWebView.postDelayed({
             if (destroyed || token != searchRequestToken) return@postDelayed
@@ -679,10 +680,11 @@ internal class GoogleSearchPanelView(
                 return@postDelayed
             }
             val step = { result: String ->
-                when (SmartAssistantSendPolicy.next(result, attempt, verifying)) {
-                    SmartAssistantNext.FILL -> pollAssistant(target, question, token, fresh, attempt + 1, false)
+                when (SmartAssistantSendPolicy.next(result, attempt, verifying, round)) {
+                    SmartAssistantNext.FILL -> pollAssistant(target, question, token, fresh, attempt + 1, false, round)
                     SmartAssistantNext.VERIFY ->
-                        pollAssistant(target, question, token, fresh, if (verifying) attempt + 1 else 0, true)
+                        pollAssistant(target, question, token, fresh, if (verifying) attempt + 1 else 0, true, round)
+                    SmartAssistantNext.RETRY -> pollAssistant(target, question, token, fresh, 0, false, round + 1)
                     SmartAssistantNext.SENT -> {
                         conversationStarted = true
                         clearSentQuestion(question)
@@ -699,7 +701,7 @@ internal class GoogleSearchPanelView(
                 step("wait")
                 return@postDelayed
             }
-            val script = SmartAssistantScript.send(question, fresh && target.fillsFromAddress, verifying)
+            val script = SmartAssistantScript.send(question, fresh && target.fillsFromAddress, round, verifying)
             searchWebView.evaluateJavascript(script) { encoded ->
                 if (destroyed || token != searchRequestToken) return@evaluateJavascript
                 step(encoded.orEmpty().trim('"'))

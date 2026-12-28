@@ -29,9 +29,9 @@ class SmartAssistantTest {
 
     @Test fun theQuestionCannotBreakOutOfTheScriptString() {
         assertEquals("\"a\\\"b\\\\c\\u000ad\\u003c\\u2028\"", SmartAssistantScript.jsString("a\"b\\c\nd<\u2028"))
-        val script = SmartAssistantScript.send("ما هذا؟", fromAddress = false, verifying = true)
-        assertTrue(script.startsWith("(function (question, fromAddress, verifying)"))
-        assertTrue(script.endsWith("(\"ما هذا؟\", false, true)"))
+        val script = SmartAssistantScript.send("ما هذا؟", fromAddress = false, round = 2, verifying = true)
+        assertTrue(script.startsWith("(function (question, fromAddress, round, verifying)"))
+        assertTrue(script.endsWith("(\"ما هذا؟\", false, 2, true)"))
     }
 
     @Test fun aClickIsVerifiedAndAMissingBoxBecomesUnavailable() {
@@ -40,7 +40,11 @@ class SmartAssistantTest {
         assertEquals(SmartAssistantNext.VERIFY, policy.next("clicked", 3, verifying = false))
         assertEquals(SmartAssistantNext.SENT, policy.next("sent", 0, verifying = true))
         assertEquals(SmartAssistantNext.VERIFY, policy.next("pending", 0, verifying = true))
-        assertEquals(SmartAssistantNext.PRESS_SEND, policy.next("pending", policy.MAX_VERIFY_ATTEMPTS, verifying = true))
+        assertEquals(SmartAssistantNext.RETRY, policy.next("pending", policy.MAX_VERIFY_ATTEMPTS, verifying = true))
+        assertEquals(
+            SmartAssistantNext.PRESS_SEND,
+            policy.next("pending", policy.MAX_VERIFY_ATTEMPTS, verifying = true, round = policy.MAX_ROUNDS),
+        )
         assertEquals(SmartAssistantNext.UNAVAILABLE, policy.next("wait", policy.MAX_FILL_ATTEMPTS, verifying = false))
         assertEquals(SmartAssistantNext.UNAVAILABLE, policy.next("blocked", policy.MAX_FILL_ATTEMPTS, verifying = false))
         assertEquals(SmartAssistantNext.PRESS_SEND, policy.next("filled", policy.MAX_FILL_ATTEMPTS, verifying = false))

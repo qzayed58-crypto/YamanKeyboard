@@ -37,8 +37,8 @@ internal enum class SmartAssistant(val id: String, val title: String, private va
 /** Types the question into the assistant page and presses its send button, one step per call. */
 internal object SmartAssistantScript {
     /** [fromAddress] marks a new page that was given the question in its address and may send it itself. */
-    fun send(question: String, fromAddress: Boolean, verifying: Boolean): String =
-        "($SEND_FUNCTION)(${jsString(question)}, $fromAddress, $verifying)"
+    fun send(question: String, fromAddress: Boolean, round: Int, verifying: Boolean): String =
+        "($SEND_FUNCTION)(${jsString(question)}, $fromAddress, $round, $verifying)"
 
     fun jsString(value: String): String = buildString {
         append('"')
@@ -55,7 +55,7 @@ internal object SmartAssistantScript {
 
     // Returns: wait, blocked, filled, clicked, sent, or (when verifying) pending.
     private val SEND_FUNCTION = """
-function (question, fromAddress, verifying) {
+function (question, fromAddress, round, verifying) {
   var norm = function (s) { return (s || '').replace(/[\u200e\u200f]/g, '').replace(/\s+/g, ' ').trim(); };
   var shown = function (el) { return el.getClientRects().length > 0; };
   var first = function (selectors, ok) {
@@ -86,15 +86,20 @@ function (question, fromAddress, verifying) {
   ], shown);
   if (verifying) return (!composer || !read(composer)) ? 'sent' : 'pending';
   if (!composer) return 'wait';
-  if (read(composer) !== wanted) {
-    if (fromAddress && !read(composer)) {
-      // Give the page time to send the question it was given before typing it again.
-      window.__yamanBoxSeen = window.__yamanBoxSeen || Date.now();
-      if (Date.now() - window.__yamanBoxSeen < 6000) return 'wait';
-    }
+  if (fromAddress) {
+    // Give the page time to send the question it was given by itself.
+    window.__yamanBoxSeen = window.__yamanBoxSeen || Date.now();
+    if (Date.now() - window.__yamanBoxSeen < 5000) return 'wait';
+  }
+  if (read(composer) !== wanted || composer.__yamanRound !== round) {
+    // Typed through the page's own events, even over a box it pre-filled, so the click sends it.
+    composer.__yamanRound = round;
     composer.focus();
     if (composer.tagName === 'TEXTAREA') {
-      Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set.call(composer, question);
+      var setValue = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set;
+      setValue.call(composer, '');
+      composer.dispatchEvent(new Event('input', { bubbles: true }));
+      setValue.call(composer, question);
     } else {
       var range = document.createRange();
       range.selectNodeContents(composer);
@@ -128,18 +133,23 @@ function (question, fromAddress, verifying) {
 """.trim()
 }
 
-internal enum class SmartAssistantNext { FILL, VERIFY, SENT, PRESS_SEND, UNAVAILABLE }
+internal enum class SmartAssistantNext { FILL, VERIFY, RETRY, SENT, PRESS_SEND, UNAVAILABLE }
 
-/** Decides what follows each script step; a click is verified and never repeated. */
+/**
+ * Decides what follows each script step. A send that works empties the box at once, so the click is
+ * repeated only when the box still holds the question after the verification time.
+ */
 internal object SmartAssistantSendPolicy {
     const val POLL_MILLIS = 500L
     const val MAX_FILL_ATTEMPTS = 40
-    const val MAX_VERIFY_ATTEMPTS = 8
+    const val MAX_VERIFY_ATTEMPTS = 6
+    const val MAX_ROUNDS = 3
 
-    fun next(result: String, attempt: Int, verifying: Boolean): SmartAssistantNext = when {
+    fun next(result: String, attempt: Int, verifying: Boolean, round: Int = 1): SmartAssistantNext = when {
         result == "sent" -> SmartAssistantNext.SENT
         result == "clicked" -> SmartAssistantNext.VERIFY
-        verifying -> if (attempt >= MAX_VERIFY_ATTEMPTS) SmartAssistantNext.PRESS_SEND else SmartAssistantNext.VERIFY
+        verifying && attempt < MAX_VERIFY_ATTEMPTS -> SmartAssistantNext.VERIFY
+        verifying -> if (round < MAX_ROUNDS) SmartAssistantNext.RETRY else SmartAssistantNext.PRESS_SEND
         attempt < MAX_FILL_ATTEMPTS -> SmartAssistantNext.FILL
         result == "filled" -> SmartAssistantNext.PRESS_SEND
         else -> SmartAssistantNext.UNAVAILABLE
