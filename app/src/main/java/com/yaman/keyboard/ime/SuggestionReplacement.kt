@@ -146,7 +146,10 @@ internal fun suggestionReplacementPlan(
     }
     val needsLeadingSpace = prefix.isEmpty() && beforeCursor.isNotEmpty() &&
         !beforeCursor.last().isWhitespace() && beforeCursor.last() !in "([{\""
-    val needsTrailingSpace = afterCursor.firstOrNull()?.isWhitespace() != true
+    // متطلب ثابت من المستخدم — لا يحذفه أي عميل ولا يعطّله: مسافة بعد كل كلمة
+    // تُختار من الاقتراحات. لا تُضاف فقط إن كانت بعد المؤشر مسافة أصلاً.
+    // يحرسه AutoSpaceAfterSuggestionTest.
+    val needsTrailingSpace = afterCursor.firstOrNull() != ' '
     val committed = buildString {
         if (needsLeadingSpace) append(' ')
         append(suggestion)
@@ -161,6 +164,8 @@ internal fun suggestionReplacementPlan(
  * المحررات تبتلعها فلا تظهر مسافة بعد الاقتراح المختار. الإدراج
  * المستقل بعد إتمام الكلمة يضعها كما تضعها ضغطة المسافة نفسها.
  * يعيد النص بلا المسافة الأخيرة، وهل كانت فيه مسافة أخيرة تُدرج.
+ *
+ * متطلب ثابت من المستخدم: لا يحذف أي عميل هذه المسافة.
  */
 internal fun splitSuggestionTrailingSpace(textToCommit: String): Pair<String, Boolean> =
     if (textToCommit.length > 1 && textToCommit.endsWith(' ')) {

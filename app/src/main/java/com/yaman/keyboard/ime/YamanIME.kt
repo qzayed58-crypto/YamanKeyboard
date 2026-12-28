@@ -4329,7 +4329,11 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             before,
             activePrefix,
             prefs,
-            limit = if (translationInputActive || aiPromptActive || !prefs.sevenSuggestions) 4 else 7,
+            limit = when {
+                translationInputActive || aiPromptActive || !hasInputText -> 4
+                prefs.sevenSuggestions || lang == Lang.ZH -> 7
+                else -> 4
+            },
         )
         if (translationInputActive) return suggestionEngineFor(lang, prefs)?.fillSuggestions(
             wordSuggestions, activePrefix, before.dropLast(activePrefix.length.coerceAtMost(before.length)),
@@ -4360,10 +4364,10 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         }
         // حد صارم: إيموجيان على الأكثر في الشريط، فلا يزاحم الإيموجي
         // الأزرار ولا يلتصق بها، ويختفي عند أول حرف جديد.
+        // الحقل الفارغ يعرض صفاً واحداً من أربعة، فلا يختفي الأحدث في صف غير ظاهر.
         val barLimit = when {
-            aiPromptActive -> 4
-            prefs.sevenSuggestions -> 7
-            initialSuggestionRow -> 4
+            aiPromptActive || initialSuggestionRow -> 4
+            prefs.sevenSuggestions || lang == Lang.ZH -> 7
             else -> defaultSuggestionCount(lang)
         }
         val extrasCount = (listOfNotNull(quranMuqattaatSuggestion) + previousWordEmojis + emojiSuggestions).size
@@ -4399,6 +4403,8 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 lang.id, prefs.enabledKeyboardLanguages, temporaryReturnLanguageId,
             )
         ) return current
+        // صفحات الصينية التالية تُعرض كما هي.
+        if (lang == Lang.ZH && chineseSuggestionPage > 0) return current
         val engine = suggestionEngineFor(lang, prefs) ?: return current
         val context = before.dropLast(prefix.length.coerceAtMost(before.length))
         return synchronized(YamanSync.identityLock) {
@@ -4873,9 +4879,11 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         runCatching {
             learningExecutor.execute {
                 remember(word, plan.contextBefore, language = acceptedLanguage, checkSensitive = false)
+                rememberCharacterChoice(word, plan.contextBefore, acceptedLanguage)
             }
         }.onFailure {
             remember(word, plan.contextBefore, language = acceptedLanguage, checkSensitive = false)
+            rememberCharacterChoice(word, plan.contextBefore, acceptedLanguage)
         }
         if (lang == Lang.JA) japaneseSuggestionInputState.recordAccepted(plan.contextBefore, word)
         if (lang == Lang.ZH) {
@@ -4892,6 +4900,15 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         }
         noteAcceptedDialectSuggestion(word, exclusionPolicy.removeBlockedWords(plan.contextBefore))
         shift = ShiftState.OFF; autoCap(); activePanel = null
+    }
+
+    private fun rememberCharacterChoice(word: String, contextBefore: String, language: Lang) {
+        if (language != Lang.ZH && language != Lang.JA) return
+        synchronized(YamanSync.identityLock) {
+            if (!prefs.learnWords || suggestionSuppression.isSuppressed(word)) return
+            if (!suggestionLearningByLanguage.getValue(language).rememberChoice(word, contextBefore)) return
+            persistLearnedWords(language)
+        }
     }
 
     private fun rememberChinesePinyinSelection(
@@ -7426,6 +7443,16 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             while (contexts.hasNext()) {
                 val storedContext = contexts.next()
                 val context = storedContext.lowercase(language.locale)
+                if (context.startsWith(LocalSuggestionLearningData.CHOICE_CONTEXT_PREFIX)) {
+                    // سياقات الأحرف (الصينية واليابانية) تُحفظ بمفتاحها كما هو.
+                    val source = outer.optJSONArray(storedContext) ?: continue
+                    val choices = (0 until source.length()).map { source.optString(it).trim() }
+                        .filter { !ArabicWordExclusionPolicyProvider.current().isBlockedWord(it) &&
+                            isSuggestionCandidateForLanguage(it, language) }
+                        .distinct().take(RECENT_CONTEXT_SUGGESTIONS)
+                    if (choices.isNotEmpty()) target[context] = choices.toMutableList()
+                    continue
+                }
                 val globalRecent = context == LocalSuggestionLearningData.GLOBAL_RECENT_WORDS_CONTEXT
                 val sentenceStart = context.startsWith(LocalSuggestionLearningData.SENTENCE_START_CONTEXT_PREFIX)
                 val contextText = if (sentenceStart) context.removePrefix(LocalSuggestionLearningData.SENTENCE_START_CONTEXT_PREFIX) else context
