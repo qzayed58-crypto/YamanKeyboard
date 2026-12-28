@@ -524,8 +524,8 @@ class SuggestionEngine private constructor(
     /**
      * الترتيب النهائي للشريط حسب الأحدث استخداماً، وهو الكلمة الأخيرة على أي
      * ترتيب آخر: الأحدث في الخانة الأولى (وسط الصف السفلي) ثم قبله وهكذا، وبعدها
-     * بقية المقترحات بترتيبها. أثناء الكتابة: ما يطابق الحروف من المستخدم
-     * مؤخراً. بعد المسافة: ما كُتب بعد هذا السياق ثم آخر الكلمات عموماً.
+     * بقية المقترحات بترتيبها. ما كُتب بعد هذا السياق أولاً ثم آخر الكلمات
+     * عموماً، وأثناء الكتابة يُكتفى منها بما يطابق الحروف.
      */
     internal fun orderByRecency(
         current: List<String>,
@@ -544,13 +544,11 @@ class SuggestionEngine private constructor(
         val previousKey = contextWords.lastOrNull()?.let { contextKey(listOf(it), language) }
         val hidden = suppressed.mapTo(hashSetOf()) { suggestionIdentityKey(it, language) }
         val globalRecent = learnedRecentNextWords[LocalSuggestionLearningData.GLOBAL_RECENT_WORDS_CONTEXT].orEmpty()
-        val personal = if (prefixKey.isEmpty()) {
-            val followers = if (contextWords.isEmpty()) emptyList() else
-                suggestionContextKeys(contextWords, language).flatMap { learnedRecentNextWords[it].orEmpty() }
-            followers + globalRecent
-        } else {
-            globalRecent + learnedPrefixWords
-        }
+        // السياق أولاً (الأطول ثم الأقصر، أو بداية الجملة) سواء بعد المسافة أو
+        // أثناء كتابة الحروف، ثم آخر الكلمات عموماً.
+        val followers = suggestionContextKeys(contextWords, language)
+            .flatMap { learnedRecentNextWords[it].orEmpty() }
+        val personal = followers + globalRecent + if (prefixKey.isEmpty()) emptyList() else learnedPrefixWords
         val recent = personal.asSequence().map { it.trim() }.filter { candidate ->
             val identity = suggestionIdentityKey(candidate, language)
             isLearnableSuggestionWord(candidate, language) && identity !in hidden && identity != previousKey &&
