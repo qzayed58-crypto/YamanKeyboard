@@ -133,7 +133,14 @@ function () {
   var runs = 0;
   window.__yamanFocus = setInterval(function () {
     apply();
-    if (++runs >= 90) clearInterval(window.__yamanFocus);
+    runs++;
+    // Once or twice only, so reading further down is not interrupted: show the newest question.
+    if (runs === 1 || runs === 3) {
+      var turns = document.querySelectorAll('user-query, [data-message-author-role="user"], [data-user-message-bubble]');
+      var last = turns[turns.length - 1];
+      if (last && last.scrollIntoView) last.scrollIntoView({ block: 'start' });
+    }
+    if (runs >= 90) clearInterval(window.__yamanFocus);
   }, 1000);
   return 'focused';
 }

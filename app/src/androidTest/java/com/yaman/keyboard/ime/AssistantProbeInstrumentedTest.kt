@@ -22,8 +22,6 @@ import java.util.concurrent.TimeUnit
 class AssistantProbeInstrumentedTest {
     @Test(timeout = 150_000L) fun gemini() = probe("gemini", SmartAssistant.GEMINI)
 
-    @Test(timeout = 150_000L) fun chatgpt() = probe("chatgpt", SmartAssistant.CHATGPT)
-
     private fun findWeb(view: View): WebView? {
         if (view is WebView) return view
         if (view is ViewGroup) for (i in 0 until view.childCount) findWeb(view.getChildAt(i))?.let { return it }
@@ -79,6 +77,11 @@ class AssistantProbeInstrumentedTest {
             }
             Thread.sleep(28_000L)
             found += " SHOT ${name}2 " + picture(scenario, keyboard!!) + " ENDSHOT"
+            val again = CountDownLatch(1)
+            scenario.onActivity {
+                findWeb(keyboard!!)!!.evaluateJavascript(SCRIPT) { found += " LAYOUT after $it ENDLAYOUT"; again.countDown() }
+            }
+            again.await(20, TimeUnit.SECONDS)
         } finally {
             runCatching { scenario.close() }
         }
@@ -106,14 +109,23 @@ class AssistantProbeInstrumentedTest {
 
     private val SCRIPT = """
 (function () {
-  var talk = document.querySelector('[data-test-id="chat-history-container"], [aria-label="Conversation"], user-query, [data-message-author-role="user"], [data-user-message-bubble]');
-  var out = ['URL ' + location.pathname + ' H ' + innerHeight + ' doc ' + document.documentElement.scrollHeight + ' styled ' + (window.__yamanStyled || []).length];
-  (window.__yamanStyled || []).forEach(function (p) { out.push('set ' + p[0].tagName + '.' + String(p[0].className).slice(0, 30) + ' ' + p[1]); });
-  for (var el = talk; el && el !== document.documentElement; el = el.parentElement) {
+  var text = function (e) { return (e.innerText || '').replace(/\s+/g, ' ').trim(); };
+  var d = function (el) {
     var r = el.getBoundingClientRect(), s = getComputedStyle(el);
-    out.push(el.tagName.toLowerCase() + '.' + String(el.className).split(' ')[0] + ' ' + Math.round(r.top) + '+' + Math.round(r.height) +
-      ' mt ' + s.marginTop + ' pt ' + s.paddingTop + ' pb ' + s.paddingBottom + ' h ' + s.height + ' top ' + s.top);
-  }
+    var c = typeof el.className === 'string' ? el.className.split(/\s+/).filter(Boolean).slice(0, 3).join('.') : '';
+    return el.tagName.toLowerCase() + (c ? '.' + c : '') + '{' + s.position + ' ' + Math.round(r.top) + '+' + Math.round(r.height) + '}';
+  };
+  var chain = function (el) { var o = []; while (el && el !== document.body) { o.push(d(el)); el = el.parentElement; } return o.join(' < '); };
+  var out = ['URL ' + location.pathname + ' styled ' + (window.__yamanStyled || []).length];
+  var m = [].filter.call(document.querySelectorAll('body *'), function (e) {
+    return e.getClientRects().length > 0 && /Try app|Open app|Google Play/.test(text(e));
+  });
+  m.filter(function (e) { return !m.some(function (o) { return o !== e && e.contains(o); }); }).slice(0, 2)
+    .forEach(function (e) { out.push('banner ' + chain(e)); });
+  [].forEach.call(document.querySelectorAll('user-query'), function (q) { out.push('asked ' + Math.round(q.getBoundingClientRect().top) + ' ' + text(q).slice(0, 40)); });
+  [].forEach.call(document.querySelectorAll('model-response'), function (a) { out.push('answer ' + Math.round(a.getBoundingClientRect().top) + ' ' + text(a).slice(0, 80)); });
+  var sc = document.querySelector('infinite-scroller');
+  if (sc) out.push('scroll ' + Math.round(sc.scrollTop) + ' of ' + sc.scrollHeight + ' view ' + sc.clientHeight);
   return out.join('\n');
 })()
 """.trim()
