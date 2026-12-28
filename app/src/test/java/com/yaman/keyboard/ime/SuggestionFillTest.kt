@@ -19,4 +19,22 @@ class SuggestionFillTest {
     @Test fun unknownLettersKeepOnlyTheTypedWord() {
         assertEquals(listOf("qzxqzx"), engine.fillSuggestions(emptyList(), "qzxqzx", "", Lang.EN, 7))
     }
+
+    private val global = LocalSuggestionLearningData.GLOBAL_RECENT_WORDS_CONTEXT
+
+    @Test fun typingPutsTheMostRecentlyUsedMatchFirst() {
+        val ordered = engine.orderByRecency(
+            listOf("مرحلة", "مرة", "مرحبا"), "مر", "", Lang.AR,
+            mapOf(global to listOf("مرحبا", "بيت", "مريم")), listOf("مرحبا", "مريم", "مرسى"), 7,
+        )
+        assertEquals(listOf("مرحبا", "مريم", "مرسى", "مرحلة", "مرة"), ordered)
+    }
+
+    @Test fun afterSpaceContextFollowersComeBeforeOtherRecentWords() {
+        val ordered = engine.orderByRecency(
+            listOf("في", "من"), "", "ذهبت ", Lang.AR,
+            mapOf("ذهبت" to listOf("إلى"), global to listOf("ذهبت", "مدرسة", "إلى")), emptyList(), 7,
+        )
+        assertEquals(listOf("إلى", "مدرسة", "في", "من"), ordered)
+    }
 }

@@ -521,6 +521,52 @@ class SuggestionEngine private constructor(
         }
     }
 
+    /**
+     * الترتيب النهائي للشريط حسب الأحدث استخداماً، وهو الكلمة الأخيرة على أي
+     * ترتيب آخر: الأحدث في الخانة الأولى (وسط الصف السفلي) ثم قبله وهكذا، وبعدها
+     * بقية المقترحات بترتيبها. أثناء الكتابة: ما يطابق الحروف من المستخدم
+     * مؤخراً. بعد المسافة: ما كُتب بعد هذا السياق ثم آخر الكلمات عموماً.
+     */
+    internal fun orderByRecency(
+        current: List<String>,
+        prefix: String,
+        beforeWord: String,
+        language: Lang,
+        learnedRecentNextWords: Map<String, List<String>>,
+        learnedPrefixWords: List<String>,
+        limit: Int,
+        suppressed: Set<String> = emptySet(),
+    ): List<String> {
+        if (language == Lang.ZH || language == Lang.JA) return current
+        if (current.firstOrNull() == SharedSuggestionPolicy.REMINDER_PHRASE) return current
+        val prefixKey = normalizeSuggestionText(prefix, language)
+        val contextWords = suggestionContextWords(beforeWord, language)
+        val previousKey = contextWords.lastOrNull()?.let { contextKey(listOf(it), language) }
+        val hidden = suppressed.mapTo(hashSetOf()) { suggestionIdentityKey(it, language) }
+        val globalRecent = learnedRecentNextWords[LocalSuggestionLearningData.GLOBAL_RECENT_WORDS_CONTEXT].orEmpty()
+        val personal = if (prefixKey.isEmpty()) {
+            val followers = if (contextWords.isEmpty()) emptyList() else
+                suggestionContextKeys(contextWords, language).flatMap { learnedRecentNextWords[it].orEmpty() }
+            followers + globalRecent
+        } else {
+            globalRecent + learnedPrefixWords
+        }
+        val recent = personal.asSequence().map { it.trim() }.filter { candidate ->
+            val identity = suggestionIdentityKey(candidate, language)
+            isLearnableSuggestionWord(candidate, language) && identity !in hidden && identity != previousKey &&
+                (prefixKey.isEmpty() || (identity.startsWith(prefixKey) && identity != prefixKey)) &&
+                // الكلمة التي واوها أصلية (وكالة) لا تظهر تحت واو العطف.
+                !(language == Lang.AR && prefixKey.length >= 2 && prefixKey.startsWith("و") &&
+                    isOriginalWawWord(candidate, arabicPoolIdentities, arabicWawOverridesState)) &&
+                !ArabicWordExclusionPolicyProvider.current().containsBlockedWord(candidate) &&
+                !SharedSuggestionPolicy.containsBlockedWord(candidate)
+        }.map { format(it, prefix, contextWords.isEmpty(), language) }.toList()
+        if (recent.isEmpty()) return current
+        val (emojis, words) = current.partition { EmojiSuggestionBounds.isEmojiOnly(it) }
+        val ordered = (recent + words).distinctBy { suggestionIdentityKey(it, language) }
+        return ordered.take((limit - emojis.size).coerceAtLeast(0)) + emojis
+    }
+
     private fun suggestLanguage(
         prefix: String,
         beforeWord: String,

@@ -4156,7 +4156,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                     SuggestionEngine.arabicPrefixRuleEnabled = preferences.arabicPrefixRule
                     SuggestionEngine.arabicEnabledDialects = preferences.arabicDialects
                     exclusionPolicy.filterSuggestions(
-                        engine.suggest(
+                        engine.orderByRecency(engine.suggest(
                             prefix = activePrefix,
                             beforeWord = context,
                             learned = emptyMap(),
@@ -4171,7 +4171,8 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                             maxSuggestions = limit,
                             suppressedCandidates = snapshot.suppressed,
                             learnedPrefixWords = snapshot.learnedPrefixWords,
-                        ),
+                        ), activePrefix, context, Lang.AR, snapshot.learnedRecentNextWords,
+                            snapshot.learnedPrefixWords, limit, snapshot.suppressed),
                     )
                 } else emptyList()
                 val emojiContext = EmojiContextSuggestions.context(before, Lang.AR)
@@ -4201,8 +4202,8 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                     )
                 } else wordSuggestions
                 val limited = EmojiSuggestionBounds.limit(
-                    (listOfNotNull(quranMuqattaatSuggestion) + previousWordEmojis +
-                        filledWords + emojiSuggestions).distinct(),
+                    (listOfNotNull(quranMuqattaatSuggestion) + filledWords +
+                        previousWordEmojis + emojiSuggestions).distinct(),
                 )
                 val combined = synchronized(YamanSync.identityLock) {
                     limited
@@ -4322,8 +4323,14 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 alreadySanitized = true,
             )
         }
-        val wordSuggestions = suggestionResolution.candidates
-        if (suggestionResolution.usedFixedInitialRow) return wordSuggestions
+        if (suggestionResolution.usedFixedInitialRow) return suggestionResolution.candidates
+        val wordSuggestions = orderByRecentUse(
+            suggestionResolution.candidates,
+            before,
+            activePrefix,
+            prefs,
+            limit = if (translationInputActive || aiPromptActive || !prefs.sevenSuggestions) 4 else 7,
+        )
         if (translationInputActive) return wordSuggestions
         val emojiContext = EmojiContextSuggestions.context(before, lang)
         val emojiSuggestions = EmojiContextSuggestions.suggest(
@@ -4365,9 +4372,10 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             barLimit - extrasCount,
             suggestionSuppression.hiddenCandidates(),
         ) ?: wordSuggestions
+        // الكلمات قبل الإيموجي حتى يبقى الأحدث استخداماً في الوسط.
         val candidates = EmojiSuggestionBounds.limit(
-            (listOfNotNull(quranMuqattaatSuggestion) + previousWordEmojis +
-                filledWords + emojiSuggestions).distinct(),
+            (listOfNotNull(quranMuqattaatSuggestion) + filledWords +
+                previousWordEmojis + emojiSuggestions).distinct(),
         )
             .filterNot(suggestionSuppression::isSuppressed)
             .filterNot {
@@ -4375,6 +4383,28 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             }
             .take(barLimit)
         return SharedSuggestionPolicy.filterSuggestions(candidates)
+    }
+
+    private fun orderByRecentUse(
+        current: List<String>,
+        before: String,
+        prefix: String,
+        prefs: KeyboardPreferences,
+        limit: Int,
+    ): List<String> {
+        if (!prefs.learnWords || !TemporaryLanguagePolicy.isFullyActive(
+                lang.id, prefs.enabledKeyboardLanguages, temporaryReturnLanguageId,
+            )
+        ) return current
+        val engine = suggestionEngineFor(lang, prefs) ?: return current
+        val context = before.dropLast(prefix.length.coerceAtMost(before.length))
+        return synchronized(YamanSync.identityLock) {
+            engine.orderByRecency(
+                current, prefix, context, lang, learnedRecentNextWords,
+                if (prefix.isEmpty()) emptyList() else suggestionLearningByLanguage.getValue(lang).wordsForPrefix(prefix),
+                limit, suggestionSuppression.hiddenCandidates(),
+            )
+        }
     }
 
     private fun cancelClipboardSearchSuggestionUpdate() {
