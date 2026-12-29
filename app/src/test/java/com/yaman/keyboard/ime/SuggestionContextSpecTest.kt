@@ -90,4 +90,25 @@ class SuggestionContextSpecTest {
         write("يا أخي العزيز كيف أهلك")
         assertEquals(listOf("أهلك", "حالك", "صحتك", "العمل"), bar("يا أخي العزيز كيف ").take(4))
     }
+
+    @Test fun functionComposedWordsStayInContextSequenceWithoutTypingALetter() {
+        write("إيش بتعمل")
+        write("إيش بتعملي")
+        // No letter typed at all: both function-composed forms appear directly in recency order.
+        val afterEysh = bar("إيش ")
+        assertEquals(listOf("بتعملي", "بتعمل"), afterEysh.take(2))
+        assertEquals(7, afterEysh.size)
+
+        // Typing ب keeps both matching context forms in slots #1 and #2.
+        assertEquals(listOf("بتعملي", "بتعمل"), bar("إيش ب").take(2))
+
+        // Writing a new branch بتقول puts it at #1 when typing بتق and drops بتعملي/بتعمل.
+        write("إيش بتقول")
+        val afterQafPrefix = bar("إيش بتق")
+        assertEquals("بتقول", afterQafPrefix.first())
+        assertEquals(false, "بتعمل" in afterQafPrefix)
+        assertEquals(false, "بتعملي" in afterQafPrefix)
+        // Without typing any letter, all three remain in recency order: #1 بتقول, #2 بتعملي, #3 بتعمل.
+        assertEquals(listOf("بتقول", "بتعملي", "بتعمل"), bar("إيش ").take(3))
+    }
 }
