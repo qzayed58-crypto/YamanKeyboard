@@ -296,8 +296,10 @@ class SuggestionEngine private constructor(
         // أثناء الكتابة بالبينيين أو الكانا يكمل محرك اللغة نفسه.
         if ((language == Lang.ZH || language == Lang.JA) && prefix.isNotEmpty()) return current
         val prefixKey = normalizeSuggestionText(prefix, language)
-        val previous = suggestionContextWords(beforeWord, language).lastOrNull()
+        val contextWords = suggestionContextWords(beforeWord, language)
+        val previous = contextWords.lastOrNull()
         val previousKey = previous?.let { contextKey(listOf(it), language) }
+        val typedContext = contextWords.mapTo(hashSetOf()) { suggestionIdentityKey(it, language) }
         val hidden = suppressed.mapTo(hashSetOf()) { suggestionIdentityKey(it, language) }
         val seen = current.mapTo(hashSetOf()) { suggestionIdentityKey(it, language) }
         val result = current.toMutableList()
@@ -309,7 +311,7 @@ class SuggestionEngine private constructor(
                 val candidate = word.trim()
                 if (!isLearnableSuggestionWord(candidate, language)) continue
                 val identity = suggestionIdentityKey(candidate, language)
-                if (identity in hidden || identity in seen || identity == previousKey) continue
+                if (identity in hidden || identity in seen || identity == previousKey || identity in typedContext) continue
                 if (prefixKey.isNotEmpty() && (!identity.startsWith(prefixKey) || identity == prefixKey)) continue
                 if (ArabicWordExclusionPolicyProvider.current().containsBlockedWord(candidate)) continue
                 if (SharedSuggestionPolicy.containsBlockedWord(candidate)) continue
@@ -547,6 +549,8 @@ class SuggestionEngine private constructor(
         val contextWords = suggestionContextWords(beforeWord, language)
         val previousKey = if (byCharacters) null else
             contextWords.lastOrNull()?.let { contextKey(listOf(it), language) }
+        val typedContext = if (byCharacters) emptySet() else
+            contextWords.mapTo(hashSetOf()) { suggestionIdentityKey(it, language) }
         val hidden = suppressed.mapTo(hashSetOf()) { suggestionIdentityKey(it, language) }
         val globalRecent = learnedRecentNextWords[
             if (byCharacters) LocalSuggestionLearningData.GLOBAL_CHOICES_CONTEXT
@@ -581,7 +585,10 @@ class SuggestionEngine private constructor(
         } else emptySet<String>()
         val (emojis, words) = current.filter { it.isNotBlank() }
             .partition { EmojiSuggestionBounds.isEmojiOnly(it) }
-        val others = words.filterNot { suggestionIdentityKey(it, language) in elsewhere }
+        val others = words.filterNot {
+            val id = suggestionIdentityKey(it, language)
+            id in elsewhere || id in typedContext
+        }
         val ordered = (recent + others).distinctBy { suggestionIdentityKey(it, language) }
         return ordered.take((limit - emojis.size).coerceAtLeast(0)) + emojis
     }

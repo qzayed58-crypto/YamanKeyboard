@@ -470,6 +470,62 @@ class SuggestionSequenceTest {
         assertEquals(listOf("better", "brilliant", "back"), splitSuggestionRows(suggestions).expanded)
     }
 
+    @Test fun salamContextBranchesAndNeverRepeatsSentenceWords() {
+        val learning = LocalSuggestionLearningData(Lang.AR)
+        fun learnSentence(text: String) {
+            val words = text.split(" ")
+            words.forEachIndexed { index, word ->
+                learning.remember(word, words.take(index).joinToString(" "))
+            }
+        }
+        learnSentence("السلام عليكم ورحمة الله وبركاته")
+        learnSentence("السلام عليكم ماذا تفعلون")
+        learnSentence("السلام عليكم أيش الأخبار")
+
+        val engine = SuggestionEngine.defaultForTests(
+            arabicWords = listOf("السلام", "عليكم", "ماذا", "ورحمة", "أيش", "كتاب", "كلام", "كيف", "جميل", "اليوم", "بخير", "الخير"),
+            arabicNextWords = emptyMap(),
+        )
+
+        val afterSalam = suggest(engine, learning, "", "السلام عليكم ", Lang.AR)
+        assertEquals(listOf("أيش", "ماذا", "ورحمة"), afterSalam.take(3))
+        assertEquals(
+            listOf("ماذا", "أيش", "ورحمة"),
+            middleSuggestionChildOrder(splitSuggestionRows(afterSalam).expanded, rightToLeft = true),
+        )
+        assertFalse(afterSalam.contains("السلام"))
+        assertFalse(afterSalam.contains("عليكم"))
+
+        val afterWhat = engine.fillSuggestions(
+            suggest(engine, learning, "", "السلام عليكم ماذا ", Lang.AR),
+            "", "السلام عليكم ماذا ", Lang.AR, 7,
+        )
+        assertEquals("تفعلون", afterWhat.first())
+        assertFalse(afterWhat.contains("ماذا"))
+        assertFalse(afterWhat.contains("السلام"))
+        assertFalse(afterWhat.contains("عليكم"))
+
+        val afterRahma = engine.fillSuggestions(
+            suggest(engine, learning, "", "السلام عليكم ورحمة ", Lang.AR),
+            "", "السلام عليكم ورحمة ", Lang.AR, 7,
+        )
+        assertEquals("الله", afterRahma.first())
+        assertFalse(afterRahma.contains("ورحمة"))
+        assertFalse(afterRahma.contains("السلام"))
+        assertFalse(afterRahma.contains("عليكم"))
+
+        assertEquals("وبركاته", suggest(engine, learning, "", "السلام عليكم ورحمة الله ", Lang.AR).first())
+        assertEquals("ورحمة", suggest(engine, learning, "و", "السلام عليكم ", Lang.AR).first())
+        assertEquals("ماذا", suggest(engine, learning, "م", "السلام عليكم ", Lang.AR).first())
+
+        val afterKaf = suggest(engine, learning, "ك", "السلام عليكم ", Lang.AR)
+        assertTrue(afterKaf.isNotEmpty())
+        assertTrue(afterKaf.all { normalizeArabicSuggestionPrefix(it).startsWith("ك") })
+        assertFalse(afterKaf.contains("أيش"))
+        assertFalse(afterKaf.contains("ماذا"))
+        assertFalse(afterKaf.contains("ورحمة"))
+    }
+
     private fun suggest(
         engine: SuggestionEngine,
         learning: LocalSuggestionLearningData,

@@ -1707,6 +1707,16 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                     maskCompletedWordAfterSpace(beforeSpace)
                 }
                 ic.commitText(" ", 1)
+                if (spaceLanguage == Lang.AR && beforeSpace.isNotEmpty() && !beforeSpace.last().isWhitespace()) {
+                    val finishedWord = suggestionPrefix(beforeSpace, Lang.AR)
+                    cancelPendingArabicSuggestion(clearLast = false)
+                    if (finishedWord.isNotEmpty()) {
+                        val finishedIdentity = suggestionIdentityKey(finishedWord, Lang.AR)
+                        lastAsyncArabicCandidates = lastAsyncArabicCandidates.filterNot {
+                            suggestionIdentityKey(it, Lang.AR) == finishedIdentity
+                        }
+                    }
+                }
                 if (!skipLearning && beforeSpace.isNotEmpty() &&
                     !beforeSpace.last().isWhitespace()
                 ) {
@@ -1827,9 +1837,7 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         if (!keepEmojiPanel || keepTranslationPanelVisible) {
             // Letter first: typing keys commit immediately and refresh after,
             // coalescing rapid taps into one suggestion/render pass.
-            if (action is KeyAction.Text || action == KeyAction.Space ||
-                action == KeyAction.Backspace || action == KeyAction.Enter
-            ) {
+            if (action is KeyAction.Text || action == KeyAction.Backspace || action == KeyAction.Enter) {
                 scheduleKeyRefresh()
             } else {
                 refresh()
@@ -4888,6 +4896,13 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
             ic.endBatchEdit()
         }
         val acceptedLanguage = lang
+        if (acceptedLanguage == Lang.AR) {
+            val acceptedIdentity = suggestionIdentityKey(word, Lang.AR)
+            cancelPendingArabicSuggestion(clearLast = false)
+            lastAsyncArabicCandidates = lastAsyncArabicCandidates.filterNot {
+                suggestionIdentityKey(it, Lang.AR) == acceptedIdentity
+            }
+        }
         runCatching {
             learningExecutor.execute {
                 remember(word, plan.contextBefore, language = acceptedLanguage, checkSensitive = false)
