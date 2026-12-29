@@ -1717,7 +1717,29 @@ class SuggestionEngine private constructor(
                 }
             }
         }
-        if (enabled && ordered.size < limit) {
+        // Bundled/recorded Arabic context continuations (merged pool + dialects).
+        if (ordered.size < limit) {
+            if (previousContextKey != null) {
+                for (word in arabicNextWordsByContext[previousContextKey].orEmpty()) {
+                    if (ordered.size >= limit) break
+                    add(word, personal = false, directContinuation = true)
+                }
+            } else if (contextWords.isEmpty() && prefixKey.isEmpty()) {
+                for (word in arabicNextWordsByContext["^"].orEmpty()) {
+                    if (ordered.size >= limit) break
+                    add(word, personal = false)
+                }
+            }
+        }
+        // Default Arabic continuations after a completed word when context slots remain.
+        if (prefixKey.isEmpty() && previousContextKey != null && ordered.size < limit) {
+            for (word in arabicDefaultContinuations) {
+                if (ordered.size >= limit) break
+                add(word, personal = false)
+            }
+        }
+        // Personal completions are a prefix tier, never a global filler after a completed word.
+        if (enabled && prefixKey.isNotEmpty() && ordered.size < limit) {
             for (word in learnedRecentWords) {
                 if (ordered.size >= limit) break
                 add(word, personal = true)
@@ -1728,7 +1750,7 @@ class SuggestionEngine private constructor(
                     add(word, personal = true)
                 }
             }
-            if (prefixKey.isNotEmpty() && ordered.size < limit) {
+            if (ordered.size < limit) {
                 // المتعلم خارج حد العشرين وله الأولوية: الأحدث أولاً،
                 // ويُفحص كله حتى تمتلئ السبعة قبل بحث الإضافة. القائمة
                 // المفهرسة بالبادئة هي نفس التسلسل دون مسح ألف كلمة.
