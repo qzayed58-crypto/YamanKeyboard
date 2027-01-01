@@ -315,18 +315,31 @@ internal class LocalSuggestionLearningData(
             if (followers.isEmpty()) nextWords.remove(context)
         }
         // Global cap: the maintained count replaces re-summing every context
-        // and building a list of all 10,000 transitions on every word; the
-        // weakest search is one pass and keeps the same first-weakest choice.
+        // and building a list of all transitions on every word. First prefer
+        // evicting from contexts NOT touched by this keystroke so a context
+        // the user just linked on Space is never immediately evicted.
         while (transitionCount > maxTransitions) {
             var weakestContext: String? = null
             var weakestWord: String? = null
             var weakestCount = Int.MAX_VALUE
             nextWords.forEach { (context, followers) ->
+                if (context in touchedContexts) return@forEach
                 followers.forEach { (word, count) ->
                     if (count < weakestCount) {
                         weakestCount = count
                         weakestContext = context
                         weakestWord = word
+                    }
+                }
+            }
+            if (weakestContext == null) {
+                nextWords.forEach { (context, followers) ->
+                    followers.forEach { (word, count) ->
+                        if (count < weakestCount) {
+                            weakestCount = count
+                            weakestContext = context
+                            weakestWord = word
+                        }
                     }
                 }
             }
@@ -348,20 +361,24 @@ internal class LocalSuggestionLearningData(
         const val CHOICE_CONTEXT_PREFIX = "> "
         const val GLOBAL_CHOICES_CONTEXT = "> *"
         const val MAX_CHOICE_CONTEXTS = 500
-        const val DEFAULT_MAX_WORDS = 1000
-        const val DEFAULT_MAX_TRANSITIONS = 10_000
+        const val DEFAULT_MAX_WORDS = 3000
+        const val DEFAULT_MAX_TRANSITIONS = 25_000
         const val DEFAULT_MAX_CONTEXT_WORDS = 8
         const val DEFAULT_RECENT_LIMIT = 7
-        const val MAX_FOLLOWERS_PER_CONTEXT = 50
+        const val MAX_FOLLOWERS_PER_CONTEXT = 80
+        internal val WHITESPACE_REGEX = Regex("\\s+")
+        internal val BRACKET_CONTENT_REGEX = Regex("\\[[^]]*]")
+        internal val PAREN_CONTENT_REGEX = Regex("\\([^)]*\\)")
+        internal val SENTENCE_SPLIT_REGEX = Regex("[.!?؟۔\\n]+")
     }
 }
 
 /** Words in only the active sentence; comma and semicolon deliberately preserve the context. */
 internal fun suggestionContextWords(text: String, language: Lang, maxWords: Int = 24): List<String> {
     val currentSentence = text
-        .replace(Regex("\\[[^]]*]"), " ")
-        .replace(Regex("\\([^)]*\\)"), " ")
-        .split(Regex("[.!?؟۔\\n]+"))
+        .replace(LocalSuggestionLearningData.BRACKET_CONTENT_REGEX, " ")
+        .replace(LocalSuggestionLearningData.PAREN_CONTENT_REGEX, " ")
+        .split(LocalSuggestionLearningData.SENTENCE_SPLIT_REGEX)
         .lastOrNull()
         .orEmpty()
     val tokens = languageWordRegex(language)

@@ -204,4 +204,20 @@ class LocalSuggestionLearningDataTest {
         assertTrue(learning.nextWords.values.sumOf { it.size } <= 4)
         assertEquals(listOf("six"), learning.recentNextWords["five"])
     }
+
+    @Test fun expandedRetentionDefaultsAndFreshContextProtectedFromSelfEviction() {
+        assertEquals(3000, LocalSuggestionLearningData.DEFAULT_MAX_WORDS)
+        assertEquals(25_000, LocalSuggestionLearningData.DEFAULT_MAX_TRANSITIONS)
+        assertEquals(80, LocalSuggestionLearningData.MAX_FOLLOWERS_PER_CONTEXT)
+
+        val learning = LocalSuggestionLearningData(
+            language = Lang.AR,
+            maxTransitions = 5,
+        )
+        learning.remember("قديمة", "كلمة")
+        learning.remember("جديدة", "سياق")
+        // The just-linked context must survive trimming over older untouched contexts.
+        assertEquals(listOf("جديدة"), learning.recentNextWords["سياق"])
+        assertEquals(1, learning.nextWords["سياق"]?.get("جديدة"))
+    }
 }

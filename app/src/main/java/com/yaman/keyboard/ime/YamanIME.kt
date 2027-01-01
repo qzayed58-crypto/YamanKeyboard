@@ -1722,6 +1722,11 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
                 ) {
                     learningExecutor.execute {
                         rememberLastWordBeforeCursor(beforeSpace, spaceLanguage, checkSensitive = false)
+                        if (spaceLanguage == Lang.AR || spaceLanguage == Lang.EN) {
+                            mainHandler.post {
+                                if (!imeDestroyed && lang == spaceLanguage) scheduleKeyRefresh()
+                            }
+                        }
                     }
                 }
                 pendingChinesePinyinSelection = null
@@ -7570,9 +7575,9 @@ class YamanIME : android.inputmethodservice.InputMethodService(), KeyboardRootVi
         private const val OFFLINE_NOTICE_DURATION_MS = 2_000L
         private const val CLIPBOARD_DELETE_UNDO_SNAPSHOT_KEY = "clipboard_delete_undo_snapshot"
         private const val CLIPBOARD_DELETE_UNDO_EXPIRES_AT_KEY = "clipboard_delete_undo_expires_at"
-        private const val MAX_LEARNED_WORDS = 1000
-        private const val MAX_LEARNED_TRANSITIONS = 10_000
-        private const val LEARNED_WORDS_PERSIST_DELAY_MS = 3_000L
+        private const val MAX_LEARNED_WORDS = 3000
+        private const val MAX_LEARNED_TRANSITIONS = 25_000
+        private const val LEARNED_WORDS_PERSIST_DELAY_MS = 1_500L
         private const val MAX_LEARNED_EMOJI_CONTEXTS = 400
         private const val MAX_DIALECT_PROFILE_SCORE = 100000
         private const val MAX_DIALECT_FAVORITES = 120
